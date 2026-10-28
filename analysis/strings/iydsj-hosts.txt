@@ -1,0 +1,9 @@
+     22 gxapp-images.iydsj.com
+     16 h5.gxapp.iydsj.com
+      7 datapoint.gxapp.iydsj.com
+      3 gxapp-vedio.iydsj.com
+      2 run.gxapp.iydsj.com
+      2 partner.iydsj.com
+      1 swapp-image.gxapp.iydsj.com
+      1 discovery.gxapp.iydsj.com
+      1 api.physictool.iydsj.com
