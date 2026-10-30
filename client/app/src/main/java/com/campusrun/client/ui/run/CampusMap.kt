@@ -28,6 +28,8 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.campusrun.client.data.location.CampusRoads
+import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.CampusZone
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.location.MapProjection
@@ -51,6 +53,8 @@ fun CampusMap(
     accuracyMeters: Float?,
     /** `policy=1`: the ordinals are a visiting order, and only the first unpassed point is "next". */
     sequential: Boolean = false,
+    /** OSM campus roads, already GCJ-02. Empty = no basemap, the map still works. */
+    roads: CampusRoads = CampusRoads(emptyList()),
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -72,10 +76,19 @@ fun CampusMap(
 
     // Re-fit only when the input set changes, not on every frame: the projection is cheap to
     // build but rebuilding it inside a draw pass would allocate on each animation tick.
-    val fitPoints = remember(zone, samples.size, current) {
+    // The frame is the campus box, then the server's fence: roads only ever follow it, they never
+    // widen it (the bundled extract carries a margin around the campus on purpose).
+    val fitPoints = remember(zone, samples.size, current, roads) {
         buildList {
             zone.zone?.boundary?.let(::addAll)
             zone.zone?.checkpoints?.forEach { add(it.point) }
+            if (isEmpty()) {
+                // No fence yet (loading, error, or demo): frame on the campus box itself.
+                roads.frame?.let {
+                    add(GeoPoint(it.south, it.west, CoordinateSystem.GCJ02))
+                    add(GeoPoint(it.north, it.east, CoordinateSystem.GCJ02))
+                }
+            }
             addAll(samples.map { it.point })
             current?.let { add(it) }
         }
@@ -90,6 +103,12 @@ fun CampusMap(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val projection = MapProjection.fit(fitPoints, size.width, size.height, paddingPx = 28f)
             drawMapBackground(colors.surfaceContainerLow)
+            drawRoads(
+                roads = roads,
+                projection = projection,
+                roadColor = colors.outlineVariant,
+                footColor = colors.outlineVariant.copy(alpha = 0.6f),
+            )
             zone.zone?.let { drawZone(it, projection, fill = zoneFill, stroke = zoneStroke) }
             drawTrack(samples, projection, trackColor)
             checkpointStates.forEach { state ->
@@ -140,6 +159,43 @@ private fun DrawScope.drawMapBackground(color: Color) {
         size = size,
         cornerRadius = CornerRadius(12f, 12f),
     )
+}
+
+/**
+ * Basemap: OSM ways, already in GCJ-02 so they land in the same frame as the fence and the fixes.
+ * Vehicular roads get a wider stroke than footways; both stay under the checkpoint layer so a road
+ * never hides a point.
+ */
+private fun DrawScope.drawRoads(
+    roads: CampusRoads,
+    projection: MapProjection,
+    roadColor: Color,
+    footColor: Color,
+) {
+    if (roads.isEmpty) return
+    val box = roads.frame
+    roads.roads.forEachIndexed { index, road ->
+        if (box != null) {
+            val b = roads.roadBounds[index]
+            // A way whose whole extent is outside the campus box cannot show inside the frame.
+            if (b[2] < box.south || b[0] > box.north || b[3] < box.west || b[1] > box.east) return@forEachIndexed
+        }
+        if (road.points.size < 2) return@forEachIndexed
+        val path = Path()
+        road.points.forEachIndexed { index, point ->
+            val px = projection.toPixel(point).toOffset()
+            if (index == 0) path.moveTo(px.x, px.y) else path.lineTo(px.x, px.y)
+        }
+        drawPath(
+            path = path,
+            color = if (road.isFoot) footColor else roadColor,
+            style = Stroke(
+                width = if (road.isFoot) 3f else 6f,
+                cap = StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round,
+            ),
+        )
+    }
 }
 
 private fun DrawScope.drawZone(

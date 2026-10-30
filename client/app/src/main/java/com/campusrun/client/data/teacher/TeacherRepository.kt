@@ -88,6 +88,7 @@ object TeacherMapping {
             tags = classNames.distinct(),
             classId = primaryClass?.cid,
             teacherMid = row.mid,
+            classes = classes,
             isDemo = false,
             isBound = row.myTeacher,
         )

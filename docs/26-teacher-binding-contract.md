@@ -9,6 +9,12 @@
 >
 > 本轮**未碰设备、未发任何请求、未做写操作、未 git commit**；
 > 未改动 `client/`、`docs/16`、`docs/21`、`docs/24`、`docs/25`。
+>
+> **2026-10-30 晚补（实测，推翻上面的 `likely`）**：`POST {"cid":1256965,"mid":6117}` 在真实账号上返回
+> `{"error":10000,"message":"成功","data":null}`，随后 `student/get/class` 回读该老师 `myTeacher: true`、
+> 该班 `myClass: true`。**键名 `{cid, mid}` 已从 `likely` 升为 confirmed**，键序不影响服务端解析
+> （`{"mid":…,"cid":…}` 也成功；两种顺序见 `ChooseClassContract`）。证据与复现见
+> `analysis/findings/2026-10-30-teacher-bind-live.md`。下一节的 `likely` 评级保留为当时的静态结论。
 
 ---
 
@@ -17,7 +23,7 @@
 | 项 | 结论 | 等级 |
 | --- | --- | --- |
 | `choose/class` 的方法/路径/参数形态 | `@POST` + 唯一参数 `@Body RequestBody`，`Content-Type: application/json;charset=utf-8` | **confirmed** |
-| `choose/class` body 的**键名** | **最佳假设 `{cid, mid}`**，来自 `ClassReqModel` 的两个实例字段（无 `@SerializedName`、无 Gson 命名策略、54 个 `.so` 明文里无其它候选键）。拼 body 的 `ChooseCourseActivity.uploadData` 是 native 空桩，**没有任何一条证据把 `ClassReqModel` 和 `uploadData` 连起来**（该类在 entity dex 里无外部构造点） | **likely**（不可当契约，见 §0.1 与 `analysis/findings/2026-10-30-uploaddata-native-verify.md` §6） |
+| `choose/class` body 的**键名** | **已实测确认（2026-10-30）：`{cid, mid}`**。下面是当时的静态推断记录：**最佳假设 `{cid, mid}`**，来自 `ClassReqModel` 的两个实例字段（无 `@SerializedName`、无 Gson 命名策略、54 个 `.so` 明文里无其它候选键）。拼 body 的 `ChooseCourseActivity.uploadData` 是 native 空桩，**没有任何一条证据把 `ClassReqModel` 和 `uploadData` 连起来**（该类在 entity dex 里无外部构造点） | **likely**（不可当契约，见 §0.1 与 `analysis/findings/2026-10-30-uploaddata-native-verify.md` §6） |
 | `choose/class` 是否带 body 内 `sign` | 不通过 Retrofit 层带；签名是 `headerSign` 头，由 OkHttp 拦截器加 | **confirmed**（无 body 内 sign 是 likely） |
 | `choose/class` body 的**键序** | **无证据**。DEX 字段声明序是 `cid → mid`，但 `ClassReqModel.<init>(I,I)V` 的实参序是 **`mid` 先**（`this.mid=p1; this.cid=p2`），两种顺序都无法排除；JSON 对象键无序，只在做签名复算时才重要，而该接口的签名在 `headerSign` 头、不动 body | **unknown** |
 | `choose/class` body 是否加密 | 会被 `SecretUtils.encryptStringToServer` 整体加密后发送（`encryptBody=true`） | **confirmed**（代码路径）／实际是否触发取决于 `NativeNetworkEncipherPolicy.isEncipherEnabled()` |

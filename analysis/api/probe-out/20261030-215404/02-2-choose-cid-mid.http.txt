@@ -1,0 +1,38 @@
+== REQUEST ==
+POST https://run.gxapp.iydsj.com/api/v67/student/choose/class
+
+-- plaintext JSON body (this is what the interceptors consume) --
+{"cid":1256965,"mid":6117}
+
+-- headers as signed (values masked) --
+Accept: application/json
+Content-Type: application/json
+CustomDeviceId: 
+DeviceId: f186***94b (len=32)
+IMEI: 
+androidId: 
+appInstallTime: 1793316387215
+appUpdateTime: 1793368177593
+appVersion: 7.3.93
+blMac: 
+cpuModel: arm64-v8a
+deviceName: Xiaomi 25032RP42C
+headerSign: <len=1568>
+isRoot: 0
+logicPixel: 420x746
+nonce: bf7e***838 (len=36)
+osType: 0
+osVersion: 17
+physicPixel: 3200x2136
+timeStamp: 1793368444568
+token: 090e***f31 (len=36)
+tokenSign: 1fee***659 (len=32)
+uid: 14***
+wifiMac: 
+
+== RESPONSE ==
+http=200 OK elapsedMs=267
+content-type=application/json;charset=UTF-8
+bodyLen=42
+
+{"error":10000,"message":"成功","data":null}
