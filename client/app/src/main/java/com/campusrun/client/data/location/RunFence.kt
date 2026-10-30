@@ -103,8 +103,12 @@ class DemoRunFenceRepository(
  */
 object RunFenceParser {
     /** `glon/glat` are the GCJ-02 pair; `lng/glng` is NOT what this endpoint sends. */
-    private val lonKeys = listOf("glon", "lon", "lng", "longitude", "glng")
-    private val latKeys = listOf("glat", "lat", "latitude")
+    private val gcjLonKeys = listOf("glon", "gLng")
+    private val gcjLatKeys = listOf("glat", "gLat")
+
+    /** The bare pair is BD-09 magnitude, not WGS-84 (see [parsePoint]). */
+    private val bdLonKeys = listOf("lon", "lng", "longitude", "glng")
+    private val bdLatKeys = listOf("lat", "latitude")
 
     fun parseEnvelope(text: String): RunFenceSet {
         val root = runCatching { JsonParser.parseString(text) }.getOrNull()
@@ -147,12 +151,25 @@ object RunFenceParser {
         return RunFenceSet(updateTime = updateTime, fences = fences)
     }
 
+    /**
+     * `glon/glat` is the GCJ-02 pair and wins. A vertex carrying only the bare `lon/lat` is **not**
+     * WGS-84: live samples put it a steady `+0.00647°` lon / `+0.00625°` lat from the GCJ pair
+     * (~962 m), BD-09 magnitude — running it through the WGS-84 transform would land 1289 m off
+     * (analysis/findings/2026-10-30-coordinate-pair-glon-lat.md). So it goes through the BD-09
+     * inverse. The ring keeps whatever system its own field says.
+     */
     private fun parsePoint(element: com.google.gson.JsonElement): GeoPoint? {
         val obj = element as? JsonObject ?: return null
-        val lon = obj.doubleOrNull(lonKeys) ?: return null
-        val lat = obj.doubleOrNull(latKeys) ?: return null
-        if (!GeoMath.isPlausible(lat, lon)) return null
-        return GeoPoint(lat, lon, CoordinateSystem.GCJ02)
+        val gcjLon = obj.doubleOrNull(gcjLonKeys)
+        val gcjLat = obj.doubleOrNull(gcjLatKeys)
+        if (gcjLon != null && gcjLat != null) {
+            if (!GeoMath.isPlausible(gcjLat, gcjLon)) return null
+            return GeoPoint(gcjLat, gcjLon, CoordinateSystem.GCJ02)
+        }
+        val bdLon = obj.doubleOrNull(bdLonKeys) ?: return null
+        val bdLat = obj.doubleOrNull(bdLatKeys) ?: return null
+        if (!GeoMath.isPlausible(bdLat, bdLon)) return null
+        return CoordinateTransforms.bd09ToGcj02(GeoPoint(bdLat, bdLon, CoordinateSystem.BD09))
     }
 
     private fun JsonObject.doubleOrNull(keys: List<String>): Double? = keys.firstNotNullOfOrNull { key ->

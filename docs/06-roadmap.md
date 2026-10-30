@@ -31,6 +31,7 @@
 | 滑块 | 原生拖动方案跑通，真机 17/17；真实账号闭环 `geevalidate 200 → login 200 → student/get/class 200` | `docs/18`、`analysis/findings/2026-10-30-geetest.md` |
 | 定位与跑步校验 | 只有高德 AMap、GCJ-02、无手写坐标公式、模拟定位照收不丢、客户端硬门槛与逐点状态机全部还原 | `docs/17` |
 | 定点跑会话 | 起跑→取点→判定→结束→上传全链路；`sign` 可离线算；`isValidPoint` 是加权打分 > 65；轨迹只在 OBS `run_data` | `docs/25` |
+| 坐标系订正 | 取点响应里的 `lon/lat` **不是** WGS-84：257 点实测为常数偏移 ~962 m（BD-09 量级、无旋转项），WGS 假设被证否（转换后偏 1289 m）；客户端兜底改走 BD-09 逆变换 | `analysis/findings/2026-10-30-coordinate-pair-glon-lat.md`、`docs/24` §3.4.7 |
 | 老师绑定 | 两条写接口的方法/路径/参数形态钉死；`cancel/class` 无参无 body；`choose/class` 的 body 字段名静态不可恢复 | `docs/26` |
 
 ### 端点契约

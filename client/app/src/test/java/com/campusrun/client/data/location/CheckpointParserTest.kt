@@ -13,9 +13,11 @@ import org.junit.Test
  * `points` / … — keys this endpoint never sends — so a 200 with five points became zero points,
  * `canStart` stayed false and the run screen had no start button at all.
  *
- * Each element carries **two** coordinate pairs: `lon/lat` in WGS-84 and `glon/glat` in GCJ-02.
- * The fence, the device fixes and the map are all GCJ-02, so `glon/glat` must win; the WGS pair is
- * only a last resort and is marked as GCJ-02 when used (700 m opt-in, not 700 m silent shift).
+ * Each element carries **two** coordinate pairs: `glon/glat` in GCJ-02 and a bare `lon/lat` that is
+ * **not** WGS-84 — across 109 live points the bare pair sits a steady ~962 m `+dlon/+dlat` from the
+ * GCJ pair, BD-09 magnitude (analysis findings 2026-10-30-coordinate-pair-glon-lat §3). The fence,
+ * the device fixes and the map are all GCJ-02, so `glon/glat` must win; the bare pair is a last
+ * resort that goes through the BD-09 inverse, not the WGS-84 one (which would land 1289 m off).
  */
 class CheckpointParserTest {
     @Test
@@ -28,7 +30,7 @@ class CheckpointParserTest {
     }
 
     @Test
-    fun theGcjPairWinsOverTheWgsPair() {
+    fun theGcjPairWinsOverTheBarePair() {
         val points = CheckpointParser.parseEnvelope(LIVE_BODY)
 
         // Fourth point (学生宿舍4): glat/glon is what the map and the fence speak.
@@ -36,33 +38,33 @@ class CheckpointParserTest {
         assertEquals("学生宿舍4", dorm.name)
         assertEquals(22.4771, dorm.point.latitude, 1e-9)
         assertEquals(113.4152, dorm.point.longitude, 1e-9)
-        // The WGS-84 copy sits ~700 m away and must not leak into the model.
+        // The bare lon/lat copy sits ~962 m away and must not leak into the model.
         assertFalse(dorm.point.latitude == 22.4831)
         assertFalse(dorm.point.longitude == 113.4218)
         assertEquals(CoordinateSystem.GCJ02, dorm.point.system)
     }
 
     @Test
-    fun aPointWithoutGlonGlatFallsBackToLonLatTransformed() {
+    fun aPointWithoutGlonGlatFallsBackThroughTheBd09Inverse() {
         val body = """
             {"error":10000,"data":{"pointsResModels":[
-              {"lon":113.4218,"lat":22.4831,"isFixed":0,"pointName":"只有 WGS 的点"}
+              {"lon":113.4218,"lat":22.4831,"isFixed":0,"pointName":"只有裸坐标的点"}
             ]}}
         """.trimIndent()
 
         val point = CheckpointParser.parseEnvelope(body).single()
-        val expected = CoordinateTransforms.wgs84ToGcj02(
-            GeoPoint(22.4831, 113.4218, CoordinateSystem.WGS84),
+        val expected = CoordinateTransforms.bd09ToGcj02(
+            GeoPoint(22.4831, 113.4218, CoordinateSystem.BD09),
         )
 
         assertEquals(expected.latitude, point.point.latitude, 1e-9)
         assertEquals(expected.longitude, point.point.longitude, 1e-9)
         assertEquals(CoordinateSystem.GCJ02, point.point.system)
-        // Copying the WGS numbers as GCJ-02 would be ~500 m off; the transform is the whole point.
-        assertTrue(
-            "fallback must shift the point, not copy it",
-            GeoMath.distanceMeters(GeoPoint(22.4831, 113.4218, CoordinateSystem.GCJ02), point.point) > 100,
-        )
+        // Live measurement: the bare pair is ~962 m north-east of the GCJ pair (bearing 349–351°
+        // from GCJ), so the inverse walks south-west.
+        val shift = GeoMath.distanceMeters(GeoPoint(22.4831, 113.4218, CoordinateSystem.GCJ02), point.point)
+        assertTrue("fallback must shift ~960 m, got $shift", shift in 900.0..1020.0)
+        assertTrue("and toward the south-west", point.point.latitude < 22.4831 && point.point.longitude < 113.4218)
     }
 
     @Test
@@ -85,10 +87,10 @@ class CheckpointParserTest {
         val point = CheckpointParser.parseEnvelope(body).single()
 
         assertEquals("东门", point.name)
-        // No `glat/glon`: the bare pair is WGS-84 and goes through the transform.
+        // No `glat/glon`: the bare pair goes through the BD-09 inverse, labelled GCJ-02 after.
         assertEquals(CoordinateSystem.GCJ02, point.point.system)
         assertEquals(
-            CoordinateTransforms.wgs84ToGcj02(GeoPoint(22.4801, 113.4201, CoordinateSystem.WGS84)).latitude,
+            CoordinateTransforms.bd09ToGcj02(GeoPoint(22.4801, 113.4201, CoordinateSystem.BD09)).latitude,
             point.point.latitude,
             1e-9,
         )
