@@ -71,26 +71,53 @@ fun CampusMap(
     val passedColor = colors.primary
     val currentColor = colors.tertiary
     val labelColor = colors.onSurface
+    // Basemap areas: buildings as a flat slab, water tinted, grounds a step lighter. All three sit
+    // below the run layers and are toned down so a checkpoint is never lost against a building.
+    val isDark = colors.surface.luminance() < 0.5f
+    val buildingFill = colors.outlineVariant.copy(alpha = if (isDark) 0.22f else 0.34f)
+    val waterFill = colors.primary.copy(alpha = if (isDark) 0.20f else 0.16f)
+    val groundFill = colors.secondary.copy(alpha = if (isDark) 0.12f else 0.10f)
+    val campusStroke = colors.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.7f)
+    val streamColor = colors.primary.copy(alpha = if (isDark) 0.45f else 0.38f)
+    val areaLabelColor = colors.onSurfaceVariant.copy(alpha = 0.85f)
     // In a sequential run the first unpassed point is the only admissible arrival; it gets a ring.
     val activeId = if (sequential) checkpointStates.firstOrNull { !it.passed }?.id else null
+
+    // The bundled basemap was generated for one campus. If the fence the server is serving now is
+    // somewhere else, drawing this school's dormitories under it would look like a positioning
+    // bug; show the run area alone instead. `zone.zone` is null while loading, in which case the
+    // basemap is the only thing there is to draw and it is kept.
+    val fenceBox = remember(zone.zone) {
+        zone.zone?.boundary?.takeIf { it.isNotEmpty() }?.let { CampusRoads.Frame.of(it) }
+    }
+    val basemap = remember(roads, fenceBox) { roads.forFence(fenceBox) }
 
     // Re-fit only when the input set changes, not on every frame: the projection is cheap to
     // build but rebuilding it inside a draw pass would allocate on each animation tick.
     // The frame is the campus box, then the server's fence: roads only ever follow it, they never
     // widen it (the bundled extract carries a margin around the campus on purpose).
-    val fitPoints = remember(zone, samples.size, current, roads) {
+    val fitPoints = remember(zone, samples.size, current, basemap) {
         buildList {
             zone.zone?.boundary?.let(::addAll)
             zone.zone?.checkpoints?.forEach { add(it.point) }
             if (isEmpty()) {
                 // No fence yet (loading, error, or demo): frame on the campus box itself.
-                roads.frame?.let {
+                basemap.frame?.let {
                     add(GeoPoint(it.south, it.west, CoordinateSystem.GCJ02))
                     add(GeoPoint(it.north, it.east, CoordinateSystem.GCJ02))
                 }
             }
             addAll(samples.map { it.point })
-            current?.let { add(it) }
+            // The live fix joins the fit only when it is inside the frame. On a cold start the
+            // network provider can report a cell-tower fix a kilometre away; letting it into the
+            // fit zoomed the map out until the campus became a smudge and the scale bar read 1 km.
+            // A stray fix is still drawn — it is simply not allowed to define the view.
+            current?.let { point ->
+                val frame = basemap.frame
+                val insideFrame = frame == null ||
+                    (point.latitude in frame.south..frame.north && point.longitude in frame.west..frame.east)
+                if (insideFrame || samples.isNotEmpty()) add(point)
+            }
         }
     }
 
@@ -103,12 +130,24 @@ fun CampusMap(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val projection = MapProjection.fit(fitPoints, size.width, size.height, paddingPx = 28f)
             drawMapBackground(colors.surfaceContainerLow)
+            drawAreas(
+                roads = basemap,
+                projection = projection,
+                building = buildingFill,
+                water = waterFill,
+                ground = groundFill,
+            )
             drawRoads(
-                roads = roads,
+                roads = basemap,
                 projection = projection,
                 roadColor = colors.outlineVariant,
                 footColor = colors.outlineVariant.copy(alpha = 0.6f),
             )
+            drawStreams(basemap, projection, streamColor)
+            // The OSM campus outline sits under the fence. Where the fence already covers it the
+            // extra line is noise, so it is skipped — this is what makes the map read the same on
+            // a campus whose fence is the whole university.
+            drawCampusOutline(basemap, projection, zone.zone, campusStroke)
             zone.zone?.let { drawZone(it, projection, fill = zoneFill, stroke = zoneStroke) }
             drawTrack(samples, projection, trackColor)
             checkpointStates.forEach { state ->
@@ -137,6 +176,21 @@ fun CampusMap(
                     accuracy = accuracyMeters,
                 )
             }
+            drawAreaLabels(
+                roads = basemap,
+                projection = projection,
+                color = areaLabelColor,
+                chipColor = colors.surfaceContainerLow,
+                // The frame's own name doubles as the ODbL attribution: OSM data has to be
+                // credited wherever it is drawn, and the map has no other line of text.
+                attribution = if (basemap.isEmpty) null else {
+                    val credit = "© OpenStreetMap"
+                    if (basemap.name.isBlank()) credit else "${basemap.name} · $credit"
+                },
+                textMeasurer = textMeasurer,
+                // ~one label per 120 px of width: 5 on a phone canvas, 12 on a tablet.
+                budget = (size.width / 120f).toInt().coerceIn(4, 12),
+            )
             drawScaleBar(projection, colors.onSurfaceVariant, colors.outline, textMeasurer)
         }
         if (zone.isDemo) {
@@ -159,6 +213,127 @@ private fun DrawScope.drawMapBackground(color: Color) {
         size = size,
         cornerRadius = CornerRadius(12f, 12f),
     )
+}
+
+/**
+ * Basemap fill: OSM polygons (buildings, water, grounds), already GCJ-02.
+ *
+ * Drawn before the roads so a road edge stays visible against a building slab, and kept fairly
+ * transparent because the run layers (fence, track, checkpoints) own the contrast budget.
+ */
+private fun DrawScope.drawAreas(
+    roads: CampusRoads,
+    projection: MapProjection,
+    building: Color,
+    water: Color,
+    ground: Color,
+) {
+    if (roads.areas.isEmpty()) return
+    val box = roads.frame
+    roads.areas.forEachIndexed { index, area ->
+        if (box != null) {
+            val b = roads.areaBounds[index]
+            if (b[2] < box.south || b[0] > box.north || b[3] < box.west || b[1] > box.east) return@forEachIndexed
+        }
+        if (area.points.size < 3) return@forEachIndexed
+        val path = Path()
+        area.points.forEachIndexed { i, point ->
+            val px = projection.toPixel(point).toOffset()
+            if (i == 0) path.moveTo(px.x, px.y) else path.lineTo(px.x, px.y)
+        }
+        path.close()
+        val fill = when (area.kind) {
+            "building" -> building
+            "water" -> water
+            else -> ground
+        }
+        drawPath(path = path, color = fill)
+    }
+}
+
+/**
+ * Names on the basemap — dormitory numbers, canteens, the clinic.
+ *
+ * At a 260 dp canvas over ~700 m the buildings are 12–40 px wide, so text cannot fit *inside*
+ * them; requiring that produced a clean but anonymous map. Instead the largest polygons are
+ * labelled first, each label sits on a small surface-coloured chip (so it stays readable over a
+ * slab), and two labels never overlap. The budget scales with the canvas width.
+ */
+private fun DrawScope.drawAreaLabels(
+    roads: CampusRoads,
+    projection: MapProjection,
+    color: Color,
+    chipColor: Color,
+    /** ODbL credit (and the campus name) drawn bottom-left; null when no basemap is shown. */
+    attribution: String?,
+    textMeasurer: TextMeasurer,
+    budget: Int,
+) {
+    val labelled = roads.labelledAreas
+    // The attribution is drawn even when nothing is named: a nameless campus still needs its
+    // credit, and drawing it here keeps every basemap label in one place.
+    val credit = attribution?.let {
+        textMeasurer.measure(
+            it,
+            TextStyle(color = color.copy(alpha = 0.55f), fontSize = 8.sp),
+        )
+    }
+    credit?.let {
+        // Bottom-left, clear of the scale bar (bottom-right) and of the buildings in the middle.
+        drawText(it, topLeft = Offset(6f, size.height - it.size.height - 6f))
+    }
+    if (labelled.isEmpty()) return
+    val style = TextStyle(color = color, fontSize = 9.sp)
+
+    val box = roads.frame
+    val candidates = labelled.mapNotNull { area ->
+        // Same frame clip as the fill pass: a name must never outlive the slab it names.
+        if (box != null) {
+            val b = area.bounds()
+            if (b[2] < box.south || b[0] > box.north || b[3] < box.west || b[1] > box.east) {
+                return@mapNotNull null
+            }
+        }
+        var minX = Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        area.points.forEach { point ->
+            val px = projection.toPixel(point).toOffset()
+            if (px.x < minX) minX = px.x
+            if (px.x > maxX) maxX = px.x
+            if (px.y < minY) minY = px.y
+            if (px.y > maxY) maxY = px.y
+        }
+        if (maxX < 0f || maxY < 0f || minX > size.width || minY > size.height) return@mapNotNull null
+        // A sliver cannot carry a name and its centroid would land on a neighbour.
+        if (maxX - minX < 14f || maxY - minY < 8f) return@mapNotNull null
+        androidx.compose.ui.geometry.Rect(minX, minY, maxX, maxY) to area.name
+    }.sortedByDescending { (rect, _) -> rect.width * rect.height }
+
+    val placed = ArrayList<androidx.compose.ui.geometry.Rect>(budget)
+    candidates.forEach { (rect, name) ->
+        if (placed.size >= budget) return@forEach
+        val layout = textMeasurer.measure(name, style)
+        val topLeft = Offset(
+            x = rect.center.x - layout.size.width / 2f,
+            y = rect.center.y - layout.size.height / 2f,
+        )
+        val box = androidx.compose.ui.geometry.Rect(
+            offset = topLeft,
+            size = androidx.compose.ui.geometry.Size(layout.size.width.toFloat(), layout.size.height.toFloat()),
+        )
+        if (placed.any { it.overlaps(box) }) return@forEach
+        placed += box
+        // Chip under the text: 2 px padding, so the glyphs never sit on a building edge.
+        drawRoundRect(
+            color = chipColor,
+            topLeft = Offset(box.left - 2f, box.top - 1f),
+            size = androidx.compose.ui.geometry.Size(box.width + 4f, box.height + 2f),
+            cornerRadius = CornerRadius(3f, 3f),
+        )
+        drawText(layout, topLeft = topLeft)
+    }
 }
 
 /**
@@ -194,6 +369,71 @@ private fun DrawScope.drawRoads(
                 cap = StrokeCap.Round,
                 join = androidx.compose.ui.graphics.StrokeJoin.Round,
             ),
+        )
+    }
+}
+
+/**
+ * The campus boundary OSM publishes (`amenity=university`), when the server's fence does not
+ * already trace it.
+ *
+ * A university polygon is usually much larger than the run area (it includes hills, lakes and
+ * roads that are not runnable). Drawing it inside a fence box of different shape at least says
+ * "this is the campus edge"; drawing it under a fence of the same shape says nothing, so the two
+ * are compared and the outline is skipped when the fence already covers at least 85 % of it.
+ */
+private fun DrawScope.drawCampusOutline(
+    roads: CampusRoads,
+    projection: MapProjection,
+    fence: CampusZone?,
+    color: Color,
+) {
+    val campus = roads.campus ?: return
+    val campusBox = CampusRoads.Frame.of(campus.points) ?: return
+    val fenceBox = fence?.boundary?.takeIf { it.isNotEmpty() }?.let { CampusRoads.Frame.of(it) }
+    if (fenceBox != null) {
+        val south = maxOf(campusBox.south, fenceBox.south)
+        val north = minOf(campusBox.north, fenceBox.north)
+        val west = maxOf(campusBox.west, fenceBox.west)
+        val east = minOf(campusBox.east, fenceBox.east)
+        if (north > south && east > west) {
+            val overlap = (north - south) * (east - west)
+            val fenceArea = (fenceBox.north - fenceBox.south) * (fenceBox.east - fenceBox.west)
+            if (fenceArea > 0 && overlap / fenceArea >= 0.85) return
+        }
+    }
+    val path = Path()
+    campus.points.forEachIndexed { index, point ->
+        val px = projection.toPixel(point).toOffset()
+        if (index == 0) path.moveTo(px.x, px.y) else path.lineTo(px.x, px.y)
+    }
+    path.close()
+    drawPath(
+        path = path,
+        color = color,
+        style = Stroke(width = 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f))),
+    )
+}
+
+/** Open water lines: thin, tinted, never as wide as a path — a stream is not a route. */
+private fun DrawScope.drawStreams(roads: CampusRoads, projection: MapProjection, color: Color) {
+    if (roads.streams.isEmpty()) return
+    val box = roads.frame
+    roads.streams.forEach { stream ->
+        if (stream.points.size < 2) return@forEach
+        if (box != null) {
+            val b = stream.bounds()
+            if (b[2] < box.south || b[0] > box.north || b[3] < box.west || b[1] > box.east) return@forEach
+        }
+        val path = Path()
+        stream.points.forEachIndexed { index, point ->
+            val px = projection.toPixel(point).toOffset()
+            if (index == 0) path.moveTo(px.x, px.y) else path.lineTo(px.x, px.y)
+        }
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(width = 2.5f, cap = StrokeCap.Round),
         )
     }
 }
