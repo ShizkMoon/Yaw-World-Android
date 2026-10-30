@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.location.LocationPermission
 import com.campusrun.client.data.location.RunChainStage
 import com.campusrun.client.data.location.LocationState
@@ -375,6 +376,7 @@ fun RunScreen(
 
 @Composable
 private fun CampusMapCard(uiState: RunUiState, onRetry: () -> Unit) {
+    val context = LocalContext.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.small,
@@ -409,6 +411,8 @@ private fun CampusMapCard(uiState: RunUiState, onRetry: () -> Unit) {
                 // The ordinals on the map are the server's array order; they only mean "visit them
                 // in this order" when the server said `policy=1`.
                 sequential = uiState.policyMode == RunMode.SEQUENCE,
+                // OSM basemap, bundled as GCJ-02 vector geometry (© OpenStreetMap contributors).
+                roads = remember(context) { CampusRoads.load(context) },
                 modifier = Modifier.padding(top = if (uiState.zoneLoading || uiState.zoneError != null) 8.dp else 0.dp),
             )
         }

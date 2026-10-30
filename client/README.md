@@ -94,6 +94,10 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
 - 指标：已用时长、距离（km）、当前配速、已通过点位 n/N、定位精度。
 - **自绘地图**：等距圆柱投影（`MapProjection`，经度乘 `cos(lat)`），绘制校园区轮廓、
   打卡点圆（未通过描边 / 已通过实心打勾）、当前位置蓝点 + 精度环、轨迹折线、1-2-5 比例尺。
+- **底图道路来自 OpenStreetMap**（`assets/campus-roads.json`，21 条 way / 297 点 / 7.6 KB，已转 GCJ-02）：
+  数据 © OpenStreetMap contributors，ODbL-1.0。只在跑区 `frame` 内绘制，运行时**不联网**。
+  校园路网变了就重跑 `../tools/osm/campus-roads.py`（拉 OSM → 转 GCJ-02 → 裁剪 → 写资产）。
+  有测试（`CampusRoadsTest.theBundledAssetIsNotSilentlyEmpty`）保证资产不会悄悄变空。
   不引入高德/百度等地图 SDK。
 - 打卡点来自 Live 四步链：`api/v70103/runModePolicy` →（`policy==2` 就此停止）→
   `api/v1/getGeoFenceForRun` 取几何 → `api/v560/get/1/distance/{minDistance}` 取点；
@@ -112,8 +116,11 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
 ### 老师绑定
 
 - 读取当前绑定 + 候选（同一个 `api/v69/student/get/class`，本地过滤），搜索 240 ms 防抖。
-- 绑定走 `api/v67/student/choose/class`，解绑走 `api/v43/student/cancel/class`。
-- 选中后出现轻量二次确认底栏；绑定失败保留旧绑定并弹出服务端/网络错误原文。
+- 绑定走 `api/v67/student/choose/class`（body `{cid, mid}`，2026-10-30 实测确认），解绑走 `api/v43/student/cancel/class`（无 body）。
+- 绑定的**成功判据是回读**：写完立刻重读 `student/get/class`，只有该老师 `myTeacher=true` 才算成功；
+  200 + `error:10000` 不算。老师的班多于一个时必须先选班——写接口提交的是 `cid`，不是老师。
+- 选中后出现轻量二次确认底栏，班里多于一个时底栏带一行可横向滑动的班级 chip。
+- 绑定失败保留旧绑定并弹出服务端/网络错误原文。
 - 当前老师持久化在本机，跑步页与「我的」共用。
 
 ### 我的
@@ -136,7 +143,7 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
 | 密码登录 | POST | `api/v70100/login` | 已实现：Basic + JSON |
 | 当前选课/老师 | GET | `api/v69/student/get/class` | 已实现：读取当前绑定 + 候选 + 客户端过滤 |
 | 取消选课（解绑） | POST | `api/v43/student/cancel/class` | 已接入「解绑」；请求体待确认 |
-| 学生选课（绑定） | POST | `api/v67/student/choose/class` | 已接入「绑定」；请求体键名 `{cid, mid}` 为 **`likely`**（静态到此为止，需一次明文抓包） |
+| 学生选课（绑定） | POST | `api/v67/student/choose/class` | 已接入「绑定」；请求体 `{cid, mid}` **2026-10-30 实测成功**，写入后以回读 `myTeacher` 为准 |
 | 跑法策略 | POST | `api/v70103/runModePolicy` | 已接入：`policy` / `minDistance` / `runAreaModels[]` 的唯一来源；实测只回 `policy ∈ {0,1}` |
 | 跑区几何 | POST | `api/v1/getGeoFenceForRun` | 已接入：跑区多边形（`glon/glat`），跑区几何的唯一来源；实测 200/10000，37 顶点 |
 | 随机/顺序取点 | POST | `api/v560/get/1/distance/{minDistance}` | 已接入；`sign` 离线算，**实测 200/10000 返回 5 个点**（真 `sign`）；5 分钟内限 3 次 |
@@ -249,7 +256,7 @@ tokenSign = md5(preSign).lowercaseHex
   依据 `analysis/findings/2026-10-30-client-live-e2e.md` §2。
 - `DeviceId` 仍是每安装一次的随机 32 位 hex，不是官方 OAID/指纹算法。
 - 请求体/响应体加密：服务端可能使用易盾/SecretUtils；当前只处理明文 JSON，加密响应标记 `needsDecryption`。
-- 绑定/解绑请求体：`api/v67/student/choose/class` 的键名 `{cid, mid}` 为 **`likely`**、键序 `unknown`；
+- 绑定/解绑请求体的键序：`{cid, mid}` 与 `{mid, cid}` 都实测成功，服务端不依赖键序；
   `api/v43/student/cancel/class` 客户端**确定不发 body**（Retrofit 层无参数），服务端是否要求 body 未知。
   两者都**没有抓包确认**；缺少 `cid`/`mid` 时直接报 TODO，不提交空对象。
 - `api/v560/get/1/distance/{minDistance}` 的**响应形状已由服务端真值确定**（2026-10-30 09:30 真实会话，

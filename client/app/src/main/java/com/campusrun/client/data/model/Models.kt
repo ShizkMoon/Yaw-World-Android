@@ -1,5 +1,6 @@
 package com.campusrun.client.data.model
 
+import com.campusrun.client.data.model.entity.ClassResModel
 import java.time.LocalDateTime
 
 data class CampusUser(
@@ -41,6 +42,12 @@ data class Teacher(
     val tags: List<String> = emptyList(),
     val classId: Int? = null,
     val teacherMid: Int? = null,
+    /**
+     * Every class this teacher runs, in server order. A teacher is not a binding target on its
+     * own — `choose/class` takes a `cid` — so the page lets the student pick among these when
+     * there is a real choice to make. Empty for demo rows.
+     */
+    val classes: List<ClassResModel> = emptyList(),
     val isDemo: Boolean = false,
     /** True for the teacher the account is currently bound to (from this launch's API read). */
     val isBound: Boolean = false,

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -56,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusrun.client.data.model.Teacher
+import com.campusrun.client.data.model.entity.ClassResModel
 import com.campusrun.client.ui.components.Avatar
 import com.campusrun.client.ui.components.EmptyState
 import com.campusrun.client.ui.components.ErrorState
@@ -89,7 +92,8 @@ fun TeacherScreen(
                 bottom = navigationBarInset + if (uiState.pendingTeacher != null &&
                     uiState.pendingTeacher?.id != uiState.boundTeacher?.id
                 ) {
-                    118.dp
+                    // The confirm bar gains one chip row when a class has to be picked.
+                    if (uiState.pendingClasses.size > 1) 158.dp else 118.dp
                 } else {
                     28.dp
                 },
@@ -230,9 +234,12 @@ fun TeacherScreen(
         if (pending != null && pending.id != uiState.boundTeacher?.id) {
             BindBar(
                 pending = pending,
+                classes = uiState.pendingClasses,
+                selectedClassId = uiState.pendingClassId,
                 isBinding = uiState.isBinding,
                 writesEnabled = uiState.writesEnabled,
                 writesDisabledReason = uiState.writesDisabledReason,
+                onSelectClass = viewModel::selectClass,
                 onBind = viewModel::bindSelected,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
@@ -392,7 +399,11 @@ private fun TeacherCard(
                     }
                 }
                 Text(
-                    text = teacher.department,
+                    text = if (teacher.classes.size > 1) {
+                        "${teacher.classes.size} 个班 · ${teacher.classes.joinToString("、") { it.className.orEmpty() }}"
+                    } else {
+                        teacher.department
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -418,12 +429,16 @@ private fun TeacherCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BindBar(
     pending: Teacher,
+    classes: List<ClassResModel>,
+    selectedClassId: Int?,
     isBinding: Boolean,
     writesEnabled: Boolean,
     writesDisabledReason: String?,
+    onSelectClass: (Int) -> Unit,
     onBind: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -447,6 +462,7 @@ private fun BindBar(
                     text = when {
                         !writesEnabled -> writesDisabledReason ?: "绑定暂未开放"
                         isBinding -> "正在提交"
+                        classes.size > 1 && selectedClassId == null -> "先选一个班级"
                         else -> "绑定后用于下一次定点跑"
                     },
                     style = MaterialTheme.typography.labelMedium,
@@ -455,11 +471,35 @@ private fun BindBar(
                     overflow = TextOverflow.Ellipsis,
                     modifier = if (!writesEnabled) Modifier.testTag("bind_disabled_reason") else Modifier,
                 )
+                // A teacher row names a person; the write names a class. When the server lists
+                // more than one, the student has to choose — submitting the first would bind a
+                // timetable slot by accident.
+                if (classes.size > 1 && writesEnabled) {
+                    Spacer(Modifier.height(6.dp))
+                    // One row that scrolls sideways: a teacher with ten classes must not push the
+                    // bar up over half the screen.
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(classes, key = { it.cid }) { cls ->
+                            FilterChip(
+                                selected = cls.cid == selectedClassId,
+                                onClick = { onSelectClass(cls.cid) },
+                                label = {
+                                    Text(
+                                        text = cls.className.orEmpty().ifBlank { "班级 ${cls.cid}" },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                modifier = Modifier.testTag("class_chip_${cls.cid}"),
+                            )
+                        }
+                    }
+                }
             }
             Spacer(Modifier.width(12.dp))
             Button(
                 onClick = onBind,
-                enabled = writesEnabled && !isBinding,
+                enabled = writesEnabled && !isBinding && (classes.size <= 1 || selectedClassId != null),
                 modifier = Modifier.testTag("confirm_teacher"),
             ) {
                 Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(17.dp))

@@ -56,6 +56,9 @@ object EndpointProbe {
         "token", "accessToken", "access_token", "tokenSign", "Authorization",
         "uid", "username", "account", "password", "studentNo", "stuNo", "studentId",
         "nickname", "nickName", "realName", "name", "phone", "mobile", "deviceId",
+        // A teacher's or a student's name identifies a real person just as well as a nickname
+        // does; probing `student/get/class` would otherwise write 36 real names into the artifact.
+        "teacherName", "studentName",
         "DeviceId", "nonce", "uuid", "openId", "openid", "idCard", "idcard",
     )
 
@@ -252,7 +255,7 @@ object EndpointProbe {
                     appendLine("content-type=${response.header("Content-Type")}")
                     appendLine("bodyLen=${raw.length}")
                     appendLine()
-                    appendLine(maskJson(raw))
+                    appendLine(responseArtifact(raw, obj))
                 },
             )
             Log.i(TAG, "$name -> ${response.code} len=${raw.length} ${elapsed}ms")
@@ -265,23 +268,44 @@ object EndpointProbe {
         }.onFailure { Log.w(TAG, "write $name failed", it) }
     }
 
-    private fun maskJson(json: String): String {
+    /**
+     * The artifact for a response, written without the identifying names that were not the point
+     * of the probe.
+     *
+     * `name` semantics are suspended for one probe case at most, and only through
+     * `"excludeFromMask": ["teacherName"]` in the case. The names not asked about are still
+     * masked — including the nine other entries of the mask set whose *values* can be a name —
+     * so a 36-row teacher list lands on disk with one real name and 35 stars.
+     */
+    private fun responseArtifact(raw: String, caseObj: JsonObject): String {
+        val unmasked = caseObj.getAsJsonArray("excludeFromMask")
+            ?.mapNotNull { it.takeIf(JsonElement::isJsonPrimitive)?.asString }
+            .orEmpty()
+        return maskJson(raw, only = unmasked.toSet())
+    }
+
+    private fun maskJson(json: String, only: Set<String>? = null): String {
         if (json.isBlank()) return json
         return runCatching {
             val element: JsonElement = JsonParser.parseString(json)
-            maskElement(element).toString()
+            maskElement(element, only).toString()
         }.getOrElse { json }
     }
 
-    private fun maskElement(element: JsonElement): JsonElement = when {
+    private fun maskElement(element: JsonElement, only: Set<String>?): JsonElement = when {
         element.isJsonObject -> JsonObject().apply {
             element.asJsonObject.entrySet().forEach { (k, v) ->
-                add(k, if (sensitiveKeys.any { it.equals(k, true) }) maskValue(v) else maskElement(v))
+                // `only` is the *exclusion* list: keys in it keep their value. Everything else
+                // in [sensitiveKeys] stays masked, including the other names on the page.
+                val masked = sensitiveKeys.any {
+                    it.equals(k, true) && (only == null || it !in only)
+                }
+                add(k, if (masked) maskValue(v) else maskElement(v, only))
             }
         }
 
         element.isJsonArray -> com.google.gson.JsonArray().apply {
-            element.asJsonArray.forEach { add(maskElement(it)) }
+            element.asJsonArray.forEach { add(maskElement(it, only)) }
         }
 
         else -> element

@@ -28,6 +28,26 @@ class MapProjection private constructor(
     private val centerX = center.longitude * cosLat0
     private val centerY = -center.latitude
 
+    /**
+     * Geographic box the canvas can show, as (south, west, north, east), inflated by
+     * [paddingPx] so geometry that touches the edge is not clipped early.
+     *
+     * Used to skip road segments that cannot contribute a pixel — the bundled basemap carries a
+     * margin around the fence and most of it is off-frame at any zoom.
+     */
+    fun visibleBox(paddingPx: Float = 0f): DoubleArray {
+        val halfWidthM = metersForPixels(widthPx / 2f + paddingPx)
+        val halfHeightM = metersForPixels(heightPx / 2f + paddingPx)
+        val dLat = halfHeightM / metersPerDegree
+        val dLon = halfWidthM / (metersPerDegree * cosLat0)
+        return doubleArrayOf(
+            center.latitude - dLat,
+            center.longitude - dLon,
+            center.latitude + dLat,
+            center.longitude + dLon,
+        )
+    }
+
     fun toPixel(point: GeoPoint): Offset2D {
         val dxDegrees = point.longitude * cosLat0 - centerX
         val dyDegrees = -point.latitude - centerY
