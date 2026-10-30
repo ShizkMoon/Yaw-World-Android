@@ -1,6 +1,7 @@
 package com.campusrun.client.data.location
 
 import android.content.Context
+import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 
 /**
@@ -11,20 +12,34 @@ import com.google.gson.JsonParser
  * `highway=*` ways around the campus, already converted to **GCJ-02** — the datum of the fence,
  * the checkpoints and the device fix — so no transform runs at draw time.
  *
- * Source: © OpenStreetMap contributors, ODbL-1.0. The file is small (~11 KB) and static; refresh
- * it with `tools/osm/campus-roads.py` when the campus changes, no network at runtime.
+ * Besides roads the extract carries campus **areas** — buildings, water and grounds — the open
+ * **streams** and the `amenity=university` **campus outline**, so the map reads as a campus rather
+ * than a set of lines. Areas are drawn underneath the run layers and labelled where OSM gives a
+ * name (dormitory numbers, canteens, the clinic).
+ *
+ * Source: © OpenStreetMap contributors, ODbL-1.0. The file is small (~20 KB) and static; refresh
+ * it with `tools/osm/campus-roads.py --fence <getGeoFenceForRun reply>` for whichever campus the
+ * account runs on, no network at runtime.
  *
  * A missing or malformed asset is not fatal: the map simply draws without roads, exactly as it did
  * before they were bundled.
  */
 class CampusRoads(
     val roads: List<Road>,
+    /** Buildings / water / grounds, drawn under the roads. Same datum and frame as [roads]. */
+    val areas: List<Area> = emptyList(),
     /**
      * The campus itself, as the server's fence (GCJ-02). Roads are drawn only within it: the
      * bundled extract carries a margin, and drawing the margin turns the map into a district view
      * that makes the campus — where the run happens — small and unreadable.
      */
     val frame: Frame? = null,
+    /** Open water lines (`waterway=stream|drain`); not areas, drawn thinner than a footpath. */
+    val streams: List<Road> = emptyList(),
+    /** The `amenity=university` polygon from OSM — the campus outline, not the run area. */
+    val campus: Area? = null,
+    /** The campus name as OSM (or the fence) spells it; empty when neither had one. */
+    val name: String = "",
 ) {
     /** Bounding box of the runnable campus, (south, west, north, east). */
     data class Frame(val south: Double, val west: Double, val north: Double, val east: Double) {
@@ -64,9 +79,71 @@ class CampusRoads(
         }
     }
 
-    val isEmpty: Boolean get() = roads.isEmpty()
+    /**
+     * A polygon the map fills. [kind] is `building`, `water` or `ground`; [name] is the OSM label
+     * and may be empty (most water and grounds are).
+     */
+    data class Area(
+        val kind: String,
+        val name: String,
+        /** Closed ring in GCJ-02; first and last point are the same. */
+        val points: List<GeoPoint>,
+    ) {
+        fun bounds(): DoubleArray {
+            var s = Double.MAX_VALUE
+            var w = Double.MAX_VALUE
+            var n = -Double.MAX_VALUE
+            var e = -Double.MAX_VALUE
+            points.forEach { p ->
+                if (p.latitude < s) s = p.latitude
+                if (p.latitude > n) n = p.latitude
+                if (p.longitude < w) w = p.longitude
+                if (p.longitude > e) e = p.longitude
+            }
+            return doubleArrayOf(s, w, n, e)
+        }
+    }
+
+    val isEmpty: Boolean get() = roads.isEmpty() && areas.isEmpty() && streams.isEmpty()
+
+    /** Areas worth labelling: named, and big enough that a label does not become noise. */
+    val labelledAreas: List<Area> get() = areas.filter { it.name.isNotBlank() && it.points.size >= 4 }
 
     val allPoints: List<GeoPoint> get() = roads.flatMap { it.points }
+
+    /**
+     * Whether this basemap is the one for [other] — the frame the server is currently serving.
+     *
+     * The asset is generated per campus (`tools/osm/campus-roads.py --fence …`). An account at a
+     * different school would otherwise draw this school's dormitories under its own fence, which
+     * reads as a positioning bug instead of missing data. Require the two boxes to overlap by at
+     * least a quarter of the smaller one: a fence that moved by a street still counts, a campus on
+     * the other side of the country never does.
+     */
+    fun belongsTo(other: Frame): Boolean {
+        val mine = frame ?: return false
+        val south = maxOf(mine.south, other.south)
+        val north = minOf(mine.north, other.north)
+        val west = maxOf(mine.west, other.west)
+        val east = minOf(mine.east, other.east)
+        if (north <= south || east <= west) return false
+        val overlap = (north - south) * (east - west)
+        val smaller = minOf(
+            (mine.north - mine.south) * (mine.east - mine.west),
+            (other.north - other.south) * (other.east - other.west),
+        )
+        return smaller > 0 && overlap / smaller >= 0.25
+    }
+
+    /**
+     * This basemap if it belongs at [fence], otherwise an empty one.
+     *
+     * The map is still always drawable: without a basemap it shows the run area and the points,
+     * exactly as it did before any roads were bundled. Drawing another school's geometry is the
+     * one outcome to avoid.
+     */
+    fun forFence(fence: Frame?): CampusRoads =
+        if (fence == null || belongsTo(fence)) this else CampusRoads(emptyList())
 
     /**
      * [CampusRoads.Road.bounds] precomputed at parse time, index-aligned with [roads].
@@ -75,6 +152,8 @@ class CampusRoads(
      * screen" by walking 300 vertices per frame would allocate on every animation tick.
      */
     val roadBounds: List<DoubleArray> by lazy { roads.map { it.bounds() } }
+
+    val areaBounds: List<DoubleArray> by lazy { areas.map { it.bounds() } }
 
     companion object {
         const val ASSET = "campus-roads.json"
@@ -96,23 +175,35 @@ class CampusRoads(
             if (text.isNullOrBlank()) return CampusRoads(emptyList())
             return runCatching {
                 val root = JsonParser.parseString(text).asJsonObject
-                val roads = root.getAsJsonArray("roads").mapNotNull { element ->
-                    val obj = element.asJsonObject
-                    val points = obj.getAsJsonArray("p").mapNotNull { pair ->
+                fun line(element: JsonElement, minimum: Int): List<GeoPoint>? =
+                    element.asJsonObject.getAsJsonArray("p")?.mapNotNull { pair ->
                         val coords = pair.asJsonArray
                         val lat = coords[0].asDouble
                         val lon = coords[1].asDouble
                         if (!GeoMath.isPlausible(lat, lon)) null
                         else GeoPoint(lat, lon, CoordinateSystem.GCJ02)
-                    }
-                    if (points.size < 2) null
-                    else Road(
-                        kind = obj.get("k")?.asString.orEmpty(),
-                        name = obj.get("n")?.asString.orEmpty(),
-                        points = points,
-                    )
+                    }?.takeIf { it.size >= minimum }
+
+                val roads = root.getAsJsonArray("roads")?.mapNotNull { element ->
+                    val points = line(element, 2) ?: return@mapNotNull null
+                    val obj = element.asJsonObject
+                    Road(obj.get("k")?.asString.orEmpty(), obj.get("n")?.asString.orEmpty(), points)
+                }.orEmpty()
+                val streams = root.getAsJsonArray("streams")?.mapNotNull { element ->
+                    val points = line(element, 2) ?: return@mapNotNull null
+                    val obj = element.asJsonObject
+                    Road(obj.get("k")?.asString.orEmpty(), obj.get("n")?.asString.orEmpty(), points)
+                }.orEmpty()
+                val areas = root.getAsJsonArray("areas")?.mapNotNull { element ->
+                    val ring = line(element, 4) ?: return@mapNotNull null
+                    val obj = element.asJsonObject
+                    Area(obj.get("k")?.asString.orEmpty(), obj.get("n")?.asString.orEmpty(), ring)
+                }.orEmpty()
+                val campus = root.getAsJsonObject("campus")?.let { obj ->
+                    val ring = line(obj, 3) ?: return@let null
+                    Area("campus", obj.get("n")?.asString.orEmpty(), ring)
                 }
-                CampusRoads(roads, frame = root.getAsJsonArray("frame")?.let { box ->
+                val frame = root.getAsJsonArray("frame")?.let { box ->
                     if (box.size() != 4) null
                     else Frame(
                         south = box[0].asDouble,
@@ -120,7 +211,15 @@ class CampusRoads(
                         north = box[2].asDouble,
                         east = box[3].asDouble,
                     )
-                })
+                }
+                CampusRoads(
+                    roads = roads,
+                    areas = areas,
+                    frame = frame,
+                    streams = streams,
+                    campus = campus,
+                    name = root.get("name")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(),
+                )
             }.getOrDefault(CampusRoads(emptyList()))
         }
     }

@@ -120,7 +120,7 @@ cd client
 
 ```bash
 cd client
-./gradlew :app:testDebugUnitTest        # 331 tests / 43 classes，全绿为基线
+./gradlew :app:testDebugUnitTest        # 340 tests / 44 classes，全绿为基线
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug   # 一次跑全
 ```
 

@@ -94,10 +94,18 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
 - 指标：已用时长、距离（km）、当前配速、已通过点位 n/N、定位精度。
 - **自绘地图**：等距圆柱投影（`MapProjection`，经度乘 `cos(lat)`），绘制校园区轮廓、
   打卡点圆（未通过描边 / 已通过实心打勾）、当前位置蓝点 + 精度环、轨迹折线、1-2-5 比例尺。
-- **底图道路来自 OpenStreetMap**（`assets/campus-roads.json`，21 条 way / 297 点 / 7.6 KB，已转 GCJ-02）：
-  数据 © OpenStreetMap contributors，ODbL-1.0。只在跑区 `frame` 内绘制，运行时**不联网**。
-  校园路网变了就重跑 `../tools/osm/campus-roads.py`（拉 OSM → 转 GCJ-02 → 裁剪 → 写资产）。
-  有测试（`CampusRoadsTest.theBundledAssetIsNotSilentlyEmpty`）保证资产不会悄悄变空。
+- **底图来自 OpenStreetMap**（`assets/campus-roads.json`，44 条 way / 422 点 / 20 KB，已转 GCJ-02）：
+  道路（`highway=*`，机动车道粗、步道细）+ 建筑/水体/绿地多边形（`areas`，带名字的可标注）+
+  水系线（`streams`，明渠/溪流；`tunnel=culvert` 的地下段不画）+ 学校轮廓（`campus`，虚线，跑区
+  围栏已覆盖 ≥85% 时不重复画）。数据 © OpenStreetMap contributors，ODbL-1.0，**每张底图左下角都印
+  校名 + © OpenStreetMap**（ODbL 的署名要求）；只在跑区 `frame` 内绘制，运行时**不联网**。
+  - **换学校**：`../tools/osm/campus-roads.py --fence <getGeoFenceForRun 原始响应>`，frame 直接取
+    服务端围栏的 `glat/glon` 包围盒，不用改脚本里的常量。
+  - **兼容**：资产里存了生成时的 `frame`；运行时若服务端围栏和它重叠不足 25%（换了校区/学校），
+    底图整体不画，只留跑区、点位、轨迹——宁可没有底图，也不在别的校园里画出广药的宿舍楼
+    （`CampusRoads.forFence`，测试 `aBasemapThatDoesNotBelongToTheFenceIsNotDrawn`）。
+  - 有测试（`CampusRoadsTest.theBundledAssetIsNotSilentlyEmpty` / `…CarriesAreasAndNames` /
+    `…IsScopedToTheFenceItWasGeneratedFor`）保证资产不会悄悄变空、丢多边形或换错学校。
   不引入高德/百度等地图 SDK。
 - 打卡点来自 Live 四步链：`api/v70103/runModePolicy` →（`policy==2` 就此停止）→
   `api/v1/getGeoFenceForRun` 取几何 → `api/v560/get/1/distance/{minDistance}` 取点；

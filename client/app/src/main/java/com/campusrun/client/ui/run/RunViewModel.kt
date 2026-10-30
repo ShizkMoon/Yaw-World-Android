@@ -291,11 +291,11 @@ class RunViewModel(
         // The run chain is a precondition, not an enhancement: without the server's policy, its
         // minDistance and the real points, a run would "pass" checkpoints that nobody drew.
         if (state.zoneError != null || state.zoneLoading) {
-            _events.tryEmit(NO_POINTS_MESSAGE)
+            _events.tryEmit(blockReason(state)?.takeIf { it.isNotBlank() } ?: NO_POINTS_MESSAGE)
             return
         }
         if (state.checkpointsTotal == 0) {
-            _events.tryEmit(NO_POINTS_MESSAGE)
+            _events.tryEmit(blockReason(state)?.takeIf { it.isNotBlank() } ?: NO_POINTS_MESSAGE)
             return
         }
         if (!granted) {
@@ -678,10 +678,16 @@ class RunViewModel(
             else -> UNBOUND_NOTE
         }
 
-        /** Why "开始" is off, in the runner's terms; the chain reasons come first. */
+        /**
+         * Why "开始" is off, in the runner's terms; the chain reasons come first.
+         *
+         * When the chain failed, the card shows the server's own sentence (`zoneError`): "不在有效
+         * 跑步时间内" is a completely different problem from "the network is down", and replacing it
+         * with the generic [NO_POINTS_MESSAGE] told the runner nothing they could act on.
+         */
         fun noStartMessage(state: RunUiState): String = when {
             state.zoneLoading -> "正在加载跑区点位…"
-            state.zoneError != null -> NO_POINTS_MESSAGE
+            state.zoneError != null -> state.zoneError
             state.checkpointsTotal == 0 -> NO_POINTS_MESSAGE
             else -> noLocationMessage(state)
         }
