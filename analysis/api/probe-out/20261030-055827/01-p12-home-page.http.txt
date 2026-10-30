@@ -1,0 +1,38 @@
+== REQUEST ==
+POST https://run.gxapp.iydsj.com/api/v77/home/page
+
+-- plaintext JSON body (this is what the interceptors consume) --
+{}
+
+-- headers as signed (values masked) --
+Accept: application/json
+Content-Type: application/json
+CustomDeviceId: 
+DeviceId: 1470***ac0 (len=32)
+IMEI: 
+androidId: 
+appInstallTime: 1793309382095
+appUpdateTime: 1793310250632
+appVersion: 7.3.93
+blMac: 
+cpuModel: arm64-v8a
+deviceName: Xi***(len=17)
+headerSign: <len=1568>
+isRoot: 0
+logicPixel: 420x750
+nonce: 6ee8***b84 (len=36)
+osType: 0
+osVersion: 17
+physicPixel: 3200x2136
+timeStamp: 1793311107190
+token: ***
+tokenSign: ***
+uid: 14***
+wifiMac: 
+
+== RESPONSE ==
+http=200 OK elapsedMs=276
+content-type=application/json;charset=UTF-8
+bodyLen=4947
+
+{"error": 10000, "message": "成功", "data": {"semesterInfoModel": {"sid": 9617, "sname": "20***(len=11)", "startDate": 1789401600000, "endDate": 1798387199000, "semesterGoal": 100000.0, "semesterGoalCount": 0, "goalMethod": 0, "morningSemesterGoal": 0.0, "morningSemesterGoalCount": 0, "morningGoalMethod": -1, "daysGoal": -1, "daysGoalStandardMeter": 0.0}, "schoolInfoModel": {"name": "广东***", "members": 0, "schoolPicUrls": [], "adPositionPlatform": ""}, "runModeModel": {"freedomRunCalculate": false}, "morningRunModeModel": {"freedomRunCalculate": false}, "runModel": {"totalDis": 6.168, "validTotalDis": 6.168, "validTotalCount": 0, "totalCount": 0, "morningTotalDis": 0.0, "morningTotalCount": 0, "morningValidTotalDis": 0.0, "morningValidTotalCount": 0, "reachStandardDays": 0}, "semesterInfo": [{"sid": 9617, "sname": "20***(len=11)", "startDate": 1789401600000, "endDate": 1798387199000}, {"sid": 9029, "sname": "20***(len=11)", "startDate": 1772985600000, "endDate": 1781798399000}, {"sid": 8246, "sname": "20***(len=11)", "startDate": 1757865600000, "endDate": 1766332799000}, {"sid": 7777, "sname": "20***(len=11)", "startDate": 1742140800000, "endDate": 1750089599000}, {"sid": 7063, "sname": "20***(len=11)", "startDate": 1726761600000, "endDate": 1734883199000}, {"sid": 6528, "sname": "20***(len=11)", "startDate": 1710086400000, "endDate": 1719158399000}, {"sid": 5946, "sname": "20***(len=11)", "startDate": 1695139200000, "endDate": 1703433599000}, {"sid": 5454, "sname": "20***(len=11)", "startDate": 1679241600000, "endDate": 1687708799000}, {"sid": 4851, "sname": "20***(len=11)", "startDate": 1662912000000, "endDate": 1671379199000}, {"sid": 4399, "sname": "20***(len=11)", "startDate": 1646582400000, "endDate": 1655654399000}, {"sid": 3796, "sname": "20***(len=11)", "startDate": 1631635200000, "endDate": 1639756799000}, {"sid": 3332, "sname": "20***(len=11)", "startDate": 1615737600000, "endDate": 1624031999000}, {"sid": 2947, "sname": "20***(len=14)", "startDate": 1602172800000, "endDate": 1609689599000}, {"sid": 2159, "sname": "20***(len=14)", "startDate": 1568563200000, "endDate": 1576252799000}, {"sid": 1775, "sname": "20***(len=14)", "startDate": 1552233600000, "endDate": 1560527999000}, {"sid": 1378, "sname": "20***(len=14)", "startDate": 1537804800000, "endDate": 1544975999000}, {"sid": 1050, "sname": "20***(len=12)", "startDate": 1521388800000, "endDate": 1527263999000}, {"sid": 314, "sname": "20***(len=12)", "startDate": 1506268800000, "endDate": 1519833599000}, {"sid": 313, "sname": "20***(len=5)", "startDate": 1494518400000, "endDate": 1498838399000}, {"sid": 312, "sname": "20***(len=17)", "startDate": 1472659200000, "endDate": 1483199999000}], "shouldSign": false, "configModel": {"welfareUrl": null, "welfareImgUrl": null, "promoteImgUrl": null, "promoteJumpUrl": null, "sportStartIcon": "", "sportStartIconId": 0, "floatingId": 22, "floatingImgUrl": "<url len=96>", "floatingRetractImgUrl": "<url len=96>", "floatingJumpUrl": "<url len=48>", "topEntranceId": 0, "topEntranceImgUrl": "", "topEntranceJumpUrl": "", "topicEntranceId": 0, "topicEntranceImgUrl": "", "topicDescription": "", "topicEntranceJumpUrl": ""}, "todayRunner": {"number": 1517, "avatarUrls": ["<url len=89>", "<url len=96>", "<url len=90>", "<url len=89>", "<url len=95>", "<url len=96>", "<url len=95>", "<url len=95>", "<url len=95>", "<url len=95>", "<url len=96>", "<url len=95>", "<url len=96>", "<url len=95>", "<url len=96>", "<url len=89>", "<url len=95>", "<url len=95>"]}, "openDiana": false, "showFreeRunEnableSwitch": false, "isSigned": 1}}

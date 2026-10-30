@@ -1,0 +1,257 @@
+# libnetseckit-4.2.4.so —— 反调试桩、lazy resolver、静态对象与 .init_array 全景
+# 样本: analysis/native/lib/arm64-v8a/libnetseckit-4.2.4.so
+#       sha256 eab13555f9650f885ebb80a67bbf20eb2fc8b5f2dc1052af6d3b16a34b15954a
+# 工具: readelf -dW/-rW/-SW、capstone 线性扫描（work/armdis.py + 内联脚本）
+# 生成: 2026-10-30
+
+## 0. 前版报告的错误（本版已纠正）
+  旧 §2 的 PLT 映射（0xf9a0=dlopen / 0xf910=dlsym / 0xf7c0=signal …）是对的，
+  但旧 §4 把 0x54568 的 dlopen 目标写成"易盾自家 KNED 门禁模块"，**错了**：
+  两个栈缓冲解出来是 `libc.so` 和 `__system_property_get`（见 §3）。
+  旧 §5 的 ptrace 结论方向正确（虚表项、无直接调用者），本版补上"谁在调"的完整链路。
+
+## 1. PLT 桩全表（.plt @ 0xf580，PLT0 在 0xf580，桩从 0xf5a0 起每 16 字节）
+  重建方式：逐桩解 `adrp x16,#0x180000` + `ldr x17,[x16,#imm]`，把 GOT 地址
+  与 `readelf -rW` 的 `.rela.plt` 对照。
+
+  GOT 基址 0x1805e0（PLT0 用），桩 GOT 从 0x1805e8 起。
+  （旧报告写的 GOT0=0x1805e8 差 8；实测 PLT0 的 add 目标是 0x1805e0）
+
+  关键桩：
+    0xf5a0 strerror        0xf6f0 strcmp          0xf7d0 strlen
+    0xf5b0 memcpy          0xf700 malloc          0xf7e0 wcscoll
+    0xf5c0 fopen           0xf740 sprintf         0xf800 realloc
+    0xf5d0 gettimeofday    0xf750 rand            0xf810 iswctype
+    0xf5e0 memchr          0xf760 pthread_setspecific
+    0xf5f0 inet_ntop       0xf770 inet_ntoa       0xf840 fprintf
+    0xf600 __ctype_get_mb_cur_max                  0xf870 strncmp
+    0xf630 btowc           0xf780 read            0xf880 srand
+    0xf650 close           0xf790 memmove         0xf900 pthread_mutex_unlock
+    0xf6a0 free            0xf7a0 pthread_once    0xf910 dlsym
+    0xf6c0 strtold         0xf7b0 __google_potentially_blocking_region_end
+    0xf6d0 calloc          0xf7c0 signal          0xf920 strcoll
+    0xf930 dlclose         0xf970 fwrite          0xf9b0 __google_potentially_blocking_region_begin
+    0xf940 putwc           0xf980 syscall         0xf9c0 pthread_getspecific
+    0xf950 fgetc           0xf990 memset          0xf9e0 putchar
+    0xf960 wctob           0xf9a0 dlopen          0xf9f0 abort
+    0xfa00 __cxa_atexit    0xfa10 atoi            0xfa20 fseek
+    0xfa30 setvbuf         0xfa40 exit            0xfa50 ptrace
+    0xfa60 memcmp          0xfa70 write           0xfa80 __errno
+    0xfa90 tolower         0xfaa0 wcrtomb         0xfab0 ungetc
+    0xfac0 pthread_mutex_lock                     0xfad0 toupper
+    0xfae0 __cxa_finalize  0xfaf0 fflush          0xfb00 pthread_key_create
+    0xfb10 time            0xfb20 __stack_chk_fail 0xfb30 wcsxfrm
+    0xfb40 puts            0xfb50 strtof          0xfb60 fputs
+    0xfb70 ungetwc         0xfb80 setlocale       0xfb90 dl_iterate_phdr
+    0xfba0 vsprintf        0xfbb0 open
+
+  校验：`work/venv/bin/python work/armdis.py lib/arm64-v8a/libnetseckit-4.2.4.so 0xfa50 --max 4`
+    0x00fa50  adrp x16, #0x180000
+    0x00fa54  ldr  x17, [x16, #0x840]   → 0x180840 = ptrace@LIBC  ✅
+
+## 2. 导入面
+  readelf --dyn-syms -W lib/arm64-v8a/libnetseckit-4.2.4.so | grep UND
+  网络相关未定义符号: connect / inet_addr / inet_ntoa / inet_ntop / getsockname
+  载入相关:            dlopen / dlsym / dlclose
+  调试相关:            ptrace / syscall / signal
+  **没有** socket / send / recv / sendto / recvfrom / getaddrinfo / gethostbyname / poll / epoll
+  （`readelf --dyn-syms | grep -cE 'socket|send|recv|getaddrinfo|gethostbyname|poll|epoll'` → 0）
+
+  R_AARCH64_GLOB_DAT（只取地址，不直接调用）:
+    0x180910 getsockname      0x180c80 connect
+    0x180b28 inet_ntoa        0x180df8 inet_addr
+  R_AARCH64_JUMP_SLOT（经 PLT 调用）:
+    0x180610 inet_ntop (0xf5f0)   0x1806d0 inet_ntoa (0xf770)
+    0x1807e8 dlopen  (0xf9a0)     0x1807a0 dlsym ？见下
+
+  ⚠ 旧报告把 dlsym 的 GOT 写成 0x1807a0（那是 dlsym 吗？）—— 用 §1 的桩表反查：
+    0xf910 → GOT 0x180798 = dlsym；0x1807a0 属 0xf920 = strcoll。
+    正确值：**dlsym JUMP_SLOT = 0x180798 / 桩 0xf910**。
+    0x1807e8 = dlopen / 0xf9a0；0x180840 = ptrace / 0xfa50；
+    0x1807d8 = syscall / 0xf980（注意 0xf990=0x1807e0=memset）。
+
+## 3. 调用点（全 .text 线性扫描，303163 条指令）
+  dlopen   : 0x54770   （函数 0x54568）
+  dlsym    : 0x547b4   （同一函数）
+  dlclose  : 0x547c0   （同一函数）
+  ptrace   : 0x4d6b8   （函数 0x4d6a0，唯一调用点）
+  syscall  : 0xfdb90 / 0xfdc78 / 0xfdcf0（同一函数，x0=0x62 = __NR_gettid）
+  signal   : 0x105e4（w0=5）与 0x10600（w0=2），均在 0x1059c 内
+  inet_ntoa: 0x19168   （JNI 方法体内，IPv4 整数转字符串）
+  inet_ntop: 0xe65b4
+  connect / inet_addr / getsockname : **无 bl 调用点**，也无 adrp/add→ldr 取址
+
+## 4. lazy resolver 0x54568 —— 真实内容是 libc + __system_property_get
+
+  函数签名（实测）：`void *f(void *out, JNIEnv *env)`  —— x0 = 输出指针，x1 = env
+  入口先取 `__stack_chk_guard`（GOT 0x180d58）做金丝雀。
+
+  0x054590  ldr  x3, [x21, #0xd58]     ; x21=0x180000 → 0x180d58 = __stack_chk_guard
+  0x0545a0  ldr  x6, [x3]
+  0x0545a8  str  x6, [x29, #0x178]     ; 金丝雀入栈
+  0x0545b0..0x054638  逐条 strb 把 "KNED" + 3 字节密文写进 fp+0x58（x20）
+  0x054640..0x054688  逐条 strb 把 21 字节密文写进 fp+0x60（x19）
+  0x05468c  bl   #0x121cf8             ; fp+0x50 ← fp+0x60 的 std::string 构造（strlen+alloc+copy）
+  0x054690  ldr  x0, [x23]             ; x23 = env（第 2 个参数）
+  0x054694  ldur x0, [x0, #-0x18]      ; env->vtable[-0x18] = FindClass
+  0x054698  cbz  x0, #0x546e0          ; FindClass 为空 → 直接返回
+  0x0546a0  ldr  x26, [x25, #0x350]    ; x25=0x3ca000 → 0x3ca350（缓存槽）
+  0x0546a4  cbz  x26, #0x54710          ; 缓存空 → 走解析分支
+  0x0546b8  bl   #0xf990               ; memset(buf, 0, 0x100) —— 缓存命中时用来清 buf
+  0x0546c4  blr  x26                   ; 调用缓存的函数指针
+  0x0546cc  bl   #0xf7d0               ; strlen(buf)
+  0x0546dc  bl   #0x122dfc             ; out.assign(buf, len)  ← 输出
+
+  解析分支 0x54710：
+  0x054714  mov  w2, #0x27             ; 密钥 = 0x27
+  0x054724  eor  w8, w8, w2  …         ; 对 fp+0x58 的前 7 字节逐字节 XOR
+  0x05476c  strb w2, [x20, #6]
+  0x054770  bl   #0xf9a0               ; dlopen(fp+0x58, RTLD_NOW=2)
+  0x054778  cbz  x0, #0x547bc          ; 失败 → 跳去 dlclose(NULL) 后返回
+  0x05477c..0x0547a8  链式异或 b[i]^=b[i+1]，i 从 0x13 递减到 0
+  0x0547b4  bl   #0xf910               ; dlsym(handle, fp+0x60)
+  0x0547b8  str  x0, [x25, #0x350]     ; 缓存到 .bss 0x3ca350
+  0x0547c0  bl   #0xf930               ; dlclose(handle)
+  0x0547c4  ldr  x26, [x25, #0x350]    ; 重读缓存
+  0x0547dc  cbz  x26, #0x546e0         ; 仍空 → 返回
+  0x0547e0  b    #0x546bc              ; 否则走 "memset + blr" 的调用路径
+
+  栈缓冲实测（work/armdis.py ... 0x54568 --max 70，逐条 strb 常量传播）：
+    fp+0x58  7 字节  4b 4e 45 44 09 54 48   → ^0x27 → **"libc.so"**
+    fp+0x60  21字节  00 2c 0a 0a 07 11 08 32 2f 02 1d 1f 15 17 06 0d 26 38 02 11 74
+                     → 链式异或 → **"__system_property_get"**
+  （复算脚本见 §8；两次独立复算一致）
+
+  ⇒ **"二次加载"不是加载易盾自家模块，而是 dlopen("libc.so") + dlsym("__system_property_get")**。
+    拿到的是 `int __system_property_get(const char *name, char *value)`。
+
+  另外一个目标函数 0x122dfc 也不是赋值，而是 **std::string::insert/append 族**：
+  入口 `ldur x4,[x0,#-0x18]`（取 std::string 的 size 字段）→ `b.hi` 到 realloc 分支
+  → `bl 0x122a58`。0x121cf8 则是 **std::string 的"构造+拷贝"**：
+  `cbz x1` 后 `bl strlen(0xf7d0)` → `cmp x19,#0x3fffffffffffffff` 上界检查 → 分配。
+  （旧报告把这几个当成"memcpy/strcpy"是近似的，功能上等价，但类型是 std::string。）
+
+## 5. 谁在调 0x54568 / 0x4d6a0 —— 虚表 0x17ce30 + 静态对象 0x3ca318
+
+  全 .text 扫 bl/b 到 0x54568：**0 处**；adrp/add 解出 0x54568 的：**0 处**。
+  唯一的字面量在 .rela.dyn：
+    000000000017cf10  R_AARCH64_RELATIVE  54568
+  0x17cf10 属于 .data.rel.ro 的函数指针数组 0x17ce30：
+
+    readelf -rW … | awk '$1>="000000000017ce30" && $1<="000000000017cf30"'
+    17ce30 4dc90  17ce38 4d71c  17ce40 4d6a0  17ce48 4cf30  17ce50 4d6c4
+    17ce58 4d6f0  17ce60 4cf38  17ce68 4cf40  17ce70 4cf90
+    17ce90 51594  …  17cf08 5435c  17cf10 54568  17cf18 54db0  17cf20 54400
+
+  注册者 = .init_array[8] = **0x1059c**：
+
+    0x0105a4  mov  w0, #5
+    0x0105b4  str  x21, [sp, #0x20]
+    0x0105b8  add  x3, x20, #0x318        ; x3 = 0x3ca318（静态对象，.bss）
+    0x0105c0  add  x1, x21, #0xf1c        ; x1 = 0x4cf1c（handler = 计数器 +1）
+    0x0105c8  add  x1, x21, #0xf1c
+    0x0105cc  str  x2, [x3, #0x18]        ; obj[0x18] = 0x3ca558（另一静态）
+    0x0105d4  add  x2, x2, #0xe30          ; x2 = 0x17ce30
+    0x0105dc  str  x2, [x3, #8]            ; obj[8] = vtable
+    0x0105e4  bl   #0xf7c0 (w0=5)          ; signal(5 /*SIGTRAP*/, 0x4cf1c)
+    0x0105ec  b.eq #0x105f8                ; SIG_ERR → 跳过
+    0x0105f4  strb w0, [x19, #8]           ; obj+0x10 = 1（"SIGTRAP 已装"）
+    0x0105fc  bl   #0xf7c0 (w0=2)          ; signal(2 /*SIGINT*/, 0x4cf1c)
+    0x010608  b.eq #0x10618
+    0x010614  strb w0, [x20, #0x11]        ; obj+0x11 = 1（"SIGINT 已装"）
+
+  0x4cf1c（唯一被查到的 handler 体）：
+    0x04cf1c  adrp x1, #0x3ca000
+    0x04cf20  ldr  w0, [x1, #0x318]        ; 计数器
+    0x04cf24  add  w0, w0, #1
+    0x04cf28  str  w0, [x1, #0x318]
+    0x04cf2c  ret
+  ⇒ 命中信号只把计数器 +1，**不自杀、不改行为**。两类用途：
+    (a) 票数/探针检测（加载后检查 obj+0x10 / obj+0x11 是否为 1）；
+    (b) fexcept 之类的"是否收到过信号"标记。
+
+  调用侧是纯虚分派，例如同表 0x4d6c4：
+    0x04d6cc  ldrb w1, [x0, #8]     ; 开关
+    0x04d6d0  cbz  w1, #0x4d6e4
+    0x04d6d4  ldr  x1, [x0, #0x10]  ; 子对象 0x3ca558
+    0x04d6dc  ldr  x1, [x1]         ; 子对象->vtable[0]   ← 即 0x54568（resolver）
+    0x04d6e0  blr  x1
+  ⚠ 旧报告在这里写的是 `mov w0,#5`，实测 **0x4d6d8 的 `mov w0,#5` 在 blr 之前但
+    x0 不作为参数使用**（x0 已被 0x4d6cc 的 ldrb 覆盖为开关值，随后 x1 承载对象）。
+    这是编译器把常量 w0 复用作返回值的余量，不是参数。
+
+  结论强度：
+    resolver 0x54568 存在、在虚表 = **confirmed**
+    0x54568 无静态直接调用者 = **confirmed**
+    运行期是否被调到 = **unconfirmed**（需 hook dlopen / ptrace，或对 0x3ca318 下断）
+    0x3ca350 的全库读点 = **只有 0x546a0 / 0x547c4（都在 0x54568 内）**
+      （全 .text 扫 `ldr …,#0x350]` 共 5 处：0x546a0、0x547c4 命中 0x3ca350；
+        0xe5840 是 `[x29,#0x350]` 栈槽，0x134d1c / 0x1362f8 是别的基础寄存器，
+        0x134d1c 的 x19 在 0x13492c 附近分配，需动态确认——但静态看不是 0x3ca350）
+    ⚠ 旧报告 §4.1 说"0x3ca350 被 .init_array 的 0x10628 消费"是**错的**：
+      0x10628 只读 0x3ca350 当作**目标缓冲**（x0 = &value，x1 = &name），
+      与 0x54568 的"函数指针缓存"是同一个地址上的**两种用途** —— 反过来说，
+      0x10628 在 0x54568 之前跑（slot 9 > slot 8？不，8 < 9，0x1059c 先于 0x10628）
+      所以 0x10628 跑的时候 0x3ca350 里还没有函数指针，它是把 0x3ca350 当 char[256] 用。
+      **两者对同一地址的解释不同，这是这版报告纠正的第二个错误。**
+
+  0x10628（.init_array[9]）实际做的事：
+    0x01063c  add  x19, x19, #0x350       ; x19 = 0x3ca350
+    0x010654  add  x20, x19, #8           ; x20 = 0x3ca358
+    0x010664  mov  x0, x20 ; mov x1, x22  ; 0x121cf8: x20 ← std::string(0x1492f8 的 5 字节)
+    0x010678  bl   #0x121cf8
+    0x010690  ldr  x20, [x20, #0xc98]     ; x20 = 0x180c98 → [0x121f3c] 静态数据
+    0x01069c  bl   #0xfa00               ; __cxa_atexit(fn, x20.x0, &__dso_handle@0x181000)
+    0x0106a0  mov  x0, x25 ; mov x1, x22  ; x25 = 0x3ca360  ← 同样 5 字节
+    0x0106ac  bl   #0x121cf8
+    0x0106bc  bl   #0xfa00               ; __cxa_atexit
+    0x0106c0  mov  x0, x23 ; mov x1, x22  ; x23 = 0x3ca368
+    0x0106cc  bl   #0x121cf8
+    0x0106dc  bl   #0xfa00               ; __cxa_atexit
+  ⇒ .init_array[9] 是 **3 段 5 字节局域名的 std::string 构造 + __cxa_atexit 注册**，
+    与 __system_property_get 无关。旧报告把 `bl 0xfa00` 当成"memcpy"是**错的**，
+    0xfa00 = __cxa_atexit（见 §1 桩表）。0x180c98 的 GOT 槽 = R_AARCH64_RELATIVE
+    → 0x121f3c（一个静态函数指针，不是 stack_guard）。
+
+## 6. ptrace 包装器 0x4d6a0 —— 存在但无直接调用者
+  work/armdis.py ... 0x4d6a0 --max 18
+  0x04d6a4  mov w1, #0
+  0x04d6a8  mov x2, #0
+  0x04d6b0  mov w3, #0
+  0x04d6b4  mov w0, #0
+  0x04d6b8  bl  #0xfa50      ; ptrace@plt
+  0x04d6c0  ret
+  ptrace(request=0, pid=0, addr=0, data=0) = PTRACE_TRACEME。
+  静态：全 .text 扫 bl/b 到 0x4d6a0 = **0 处**；函数体只有一条路径，无条件分支。
+  它并非死代码：**0x17ce30 虚表第 3 项（0x17ce40 → 0x4d6a0）**，注册者同上 0x1059c。
+  相邻项 0x4d6c4 会 `ldr x1,[x0,#0x10]; ldr x1,[x1]; blr x1` 间接调子对象 vtable[0]，
+  所以"间接调到 0x4d6a0"静态无法排除。
+  结论: 存在且在虚表 = confirmed；无直接调用者 = confirmed；
+        运行期是否被间接调到 = unconfirmed。
+
+## 7. syscall 只用 gettid
+  0x0fdb80  mov x0, #0x62  ; __NR_gettid (arm64)
+  0x0fdb90  bl  #0xf980
+  其余两个调用点同函数，x0 同为 0x62。无 openat/mprotect/ptrace 直调。
+
+## 8. 复现命令
+  readelf -dW   lib/arm64-v8a/libnetseckit-4.2.4.so | grep NEEDED
+  readelf --dyn-syms -W lib/arm64-v8a/libnetseckit-4.2.4.so | grep UND
+  readelf -rW   lib/arm64-v8a/libnetseckit-4.2.4.so | grep -E 'dlopen|dlsym|dlclose|ptrace|syscall|signal|connect'
+  readelf -SW   lib/arm64-v8a/libnetseckit-4.2.4.so | grep -E 'init_array|fini_array'
+  readelf -rW   lib/arm64-v8a/libnetseckit-4.2.4.so | awk '$1>="000000000017cb20" && $1<"000000000017cbd8"'
+  readelf -rW   lib/arm64-v8a/libnetseckit-4.2.4.so | awk '$1>="000000000017ce30" && $1<="000000000017cf30"'
+  work/venv/bin/python work/armdis.py lib/arm64-v8a/libnetseckit-4.2.4.so 0x54568 --max 70
+  work/venv/bin/python work/armdis.py lib/arm64-v8a/libnetseckit-4.2.4.so 0x1059c --max 40
+  work/venv/bin/python work/armdis.py lib/arm64-v8a/libnetseckit-4.2.4.so 0x10628 --max 60
+  work/venv/bin/python work/armdis.py lib/arm64-v8a/libnetseckit-4.2.4.so 0x4d6a0 --max 18
+  work/venv/bin/python work/armdis.py lib/arm64-v8a/libnetseckit-4.2.4.so 0x4cf1c --max 8
+  work/venv/bin/python work/armdis.py lib/arm64-v8a/libnetseckit-4.2.4.so 0x4d6c4 --max 12
+  work/venv/bin/python work/armdis.py lib/arm64-v8a/libnetseckit-4.2.4.so 0xfdb7c --max 10
+
+  解码脚本（§4 的两个缓冲）：
+    b=[0x00,0x2c,0x0a,0x0a,0x07,0x11,0x08,0x32,0x2f,0x02,0x1d,0x1f,0x15,0x17,0x06,0x0d,0x26,0x38,0x02,0x11,0x74]
+    b[0x14]^=b[0]
+    for i in range(0x13,-1,-1): b[i]^=b[i+1]
+    bytes(b).split(b'\0')[0]        # b'__system_property_get'
+    bytes(x^0x27 for x in [0x4b,0x4e,0x45,0x44,0x09,0x54,0x48])   # b'libc.so'

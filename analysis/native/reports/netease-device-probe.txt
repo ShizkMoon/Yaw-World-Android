@@ -1,0 +1,46 @@
+# 设备实测（小米平板 25032RP42C, Android 17 / SDK 37, arm64-v8a, 非 root）
+# 采集时间: 2026-10-30T03:50:02+08:00
+# 探针: tools/secprobe (com.campusrun.secprobe, 本次为加 INTERNET 权限后重编译)
+# 命令: adb -s 0586D49041A00540 shell am start -n com.campusrun.secprobe/.MainActivity
+#        adb -s 0586D49041A00540 logcat -v brief | grep SECPROBE
+# 许可证: /sdcard/Android/data/com.campusrun.secprobe/files/official.apk (677261 B, tools/make-license.sh 产物)
+
+SECPROBE(29090): SDK_NOT_IN_APK, falling back to in-memory dex
+SECPROBE_CTX(29090): getDir -> lib
+SECPROBE_CTX(29090): getApplicationInfo -> SPOOFED src=/storage/emulated/0/Android/data/com.campusrun.secprobe/files/official.apk size=677261
+SECPROBE_CTX(29090): getApplicationInfo -> SPOOFED src=/storage/emulated/0/Android/data/com.campusrun.secprobe/files/official.apk size=677261
+SECPROBE(29090): IO_BEFORE=1210386 IO_AFTER=2148388 DELTA=938002
+SECPROBE(29090): ENC={"d":"GNsR9pycBpwrarJvoxDt5rVJIRvUqYk/VzfxETGemJQVY1m6b6o7CjnUwWSj7GcWw3w6WjRHZ+KiDXL7bCdEfjbnfo5MWnNWlzDly8oqYHWIio2bpx7XNIRMY+OCYtEL3m0LQ25PR8AAgCIHg1FonrylQ0rEa3tsXudYPxwNkIKQKGtDl3j3KdMHIT8nQJmW/qRMWUVEYa8rzsOl8wDPgWzKH4Y4KyhWUs84qVpFDJQ=","h":"c3f3526f08f8c9595bf2f67f5a204ea6","k":"RcpG9xY8W81qRuMlLWyuccTd5ozWbZz0Ab8hWI1YF41S+0QwufCXd3MPBZX2OQdRwSyJGdxWJ7efBmTcfIATo92m5IO7EZvqawQsbiEfsEDjoPPrZ8vySbEy8ulF4UVfFodl+lNWPwWMOeAeKXSrAoqKbDmWGd6N4ggWSXYUJW8=","p":"101","t":"0"}
+SECPROBE(29090): ENC_AGAIN={"d":"GNsR9pycBpwrarJvoxDt5rVJIRvUqYk/VzfxETGemJQVY1m6b6o7CjnUwWSj7GcWw3w6WjRHZ+KiDXL7bCdEfjbnfo5MWnNWlzDly8oqYHWIio2bpx7XNIRMY+OCYtEL3m0LQ25PR8AAgCIHg1FonrylQ0rEa3tsXudYPxwNkIKQKGtDl3j3KdMHIT8nQJmW/qRMWUVEYa8rzsOl8wDPgWzKH4Y4KyhWUs84qVpFDJQ=","h":"c3f3526f08f8c9595bf2f67f5a204ea6","k":"NBpeTog4z4bZGAaz8qINZHJZ2DO1v0kVw+p+i8yCI3Q0KCfbuNHmhUZMODWpCppDun0LFo2K22tEO/FFACPkUd/FNZlgOnoGxWHGL2/ShqrjUwKZLGwTqodHvb8UWqiA7vp1T69hR9IR1w30fTmJbW5LcgwPRY7ZT4b+xfVaqfY=","p":"101","t":"0"}
+SECPROBE(29090): DEC=
+SECPROBE_LEN(29090): n=0 ch=0 total=460 d_b64=216 d_raw=162
+SECPROBE_LEN(29090): n=0 ch=1 total=472 d_b64=216 d_raw=162
+SECPROBE_LEN(29090): n=1 ch=0 total=460 d_b64=216 d_raw=162
+SECPROBE_LEN(29090): n=1 ch=1 total=472 d_b64=216 d_raw=162
+SECPROBE_LEN(29090): n=7 ch=0 total=480 d_b64=236 d_raw=177
+SECPROBE_LEN(29090): n=7 ch=1 total=492 d_b64=236 d_raw=177
+SECPROBE_LEN(29090): n=16 ch=0 total=500 d_b64=256 d_raw=192
+SECPROBE_LEN(29090): n=16 ch=1 total=512 d_b64=256 d_raw=192
+SECPROBE_LEN(29090): n=32 ch=0 total=524 d_b64=280 d_raw=210
+SECPROBE_LEN(29090): n=32 ch=1 total=536 d_b64=280 d_raw=210
+SECPROBE_LEN(29090): n=44 ch=0 total=544 d_b64=300 d_raw=225
+SECPROBE_LEN(29090): n=44 ch=1 total=556 d_b64=300 d_raw=225
+SECPROBE_LEN(29090): n=60 ch=0 total=564 d_b64=320 d_raw=240
+SECPROBE_LEN(29090): n=60 ch=1 total=576 d_b64=320 d_raw=240
+SECPROBE_LEN(29090): n=100 ch=0 total=652 d_b64=408 d_raw=306
+SECPROBE_LEN(29090): n=100 ch=1 total=664 d_b64=408 d_raw=306
+SECPROBE_LEN(29090): n=200 ch=0 total=820 d_b64=576 d_raw=432
+SECPROBE_LEN(29090): n=200 ch=1 total=832 d_b64=576 d_raw=432
+SECPROBE_LEN(29090): n=400 ch=0 total=1184 d_b64=940 d_raw=705
+SECPROBE_LEN(29090): n=400 ch=1 total=1196 d_b64=940 d_raw=705
+SECPROBE_LEN(29090): n=600 ch=0 total=1548 d_b64=1304 d_raw=978
+SECPROBE_LEN(29090): n=600 ch=1 total=1560 d_b64=1304 d_raw=978
+SECPROBE_LEN(29090): n=1000 ch=0 total=2292 d_b64=2048 d_raw=1536
+SECPROBE_LEN(29090): n=1000 ch=1 total=2304 d_b64=2048 d_raw=1536
+SECPROBE(29090): B=com.netease.NetSecKit.a.a.a@60c4f83
+SECPROBE(29090): ENC1={"d":"UkGZh0kCFRThWHh2bFdK1fEhr+ocBsXdouUmJgv95lqVNmUhtyFhU7nu7Yz3/idLQpVR3r/uSKgfxFQa1S5HSI3fWXKfVGjitqOLbgcaCcakNHA9bISNbAb9xuWLYP/G9zCYIEDsq0ZZPW/aw8Tl7WCNGj3vySdEDedgGKRTlH7IjWLTH6B8RXKyfS0D4jogWHuE0Yml76nJaWZUqe6yrInH4qDZDKVmpC0mH3B3vz4=","h":"db3f5e69e621521dc438f580e704f52f523621944a207b78b84d5e78ee2bca29","k":"BO55ILRzY4Gw8sTCIpLbNqbalZjsegoLm4vlsrgbnICr6zmQPC5E9onVoTjA+Dk7hdMwiLsgjKTARxH/+BOmf+JQxW5YCT3iYSqUna3H5oKez8FQXe/zEpRM/iTaFvIzlRbsmK3GcF7eViaXL2nhh9M=","p":"101","t":"1"}
+SECPROBE(29090): WB=D9BAD9376AEF9B1D5B2F5CF299F7B6F2
+SECPROBE(29090): SIG=590428673CBEA18254D6596DFA7B8ED4FA0FC5C0
+SECPROBE(29090): WBS=8774D3EED4025F96A138E59055F7F31ACEC3E594
+SECPROBE_CTX(29090): getPackageManager -> ApplicationPackageManager
+SECPROBE_CTX(29090): getPackageName -> com.zjwh.android_wh_physicalfitness

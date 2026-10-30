@@ -1,0 +1,25 @@
+# endpoint-catalog.json × hybrid 网关明文闸门 判定表
+# 生成: analysis/native/work/catalog_isnormal.py（只读 catalog，不写回）
+# catalog endpoints = 86；NORMAL_URL = 19 条；PLAIN_EXACT = ['/api/v4/upload/image/2', '/api/v70300/dynamic/exposure']
+
+## A. 命中 NORMAL_URL 的端点（isNormal=true → headerSign/body 明文、响应不解密）
+    0 / 86 个端点命中。
+    说明：catalog 里 69 个端点全部走加密通道（headerSign 为易盾密文、body 为密文、
+    响应解密）；datacollection/verify、geetest、encryptData、alipay/auth、unionlogin
+    这些明文接口不在 Dart AOT 内（与 absent_flows / login_boundary 一致 —— 登录与
+    验证码链路由原生 Java/Kotlin + 独立 OkHttp 客户端承担）。
+
+## B. 命中 plainBodyRelativePaths 的端点（body 不加密，但 headerSign 仍按 isNormal 处理）
+    user.api_v4_upload_image_2
+
+## C. path 含 api/obs/temporary 的端点（body 先 trim 再加密）
+    upload.obs_temporary_url
+
+## 相邻结论（供 catalog 的 transport 复用）
+  - body 加密闸门: compose() 里为 `needEncryptBody && method==POST && normalizedBody.len>0`；
+    Dart 侧传入的 needEncryptBody 恒为 false（见 docs/09 的 gatewayNeedEncryptBody 反演，
+    `!skipBodyEncryption && !shouldEncryptBody(...) && !plainBodyPathMatches(...)` 恒为 false 分支），
+    所以 hybrid 请求体本身以明文 JSON 发出，加密的只有 headerSign。
+  - Dart→native 的 bodyText 先经 NativeNetworkGatewayBodyNormalizer：只有 C 组做 trim。
+  - Content-Length 参与 headerSign 的 JSON，但签名后从 finalHeaders 删除。
+

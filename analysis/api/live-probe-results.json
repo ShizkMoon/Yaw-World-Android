@@ -1,0 +1,1452 @@
+{
+  "generated_at": "2026-10-29T22:08:28Z",
+  "device": "0586D49041A00540 (Xiaomi 25032RP42C / jinghu, Android 17 sdk 37)",
+  "app_version": "com.campusrun.client.debug 0.2.0-live-debug (versionCode 1)",
+  "apk_sha256": "23f2db8b4ce3ed61e59bad346946bb66c0c46c85b1010e3deedbd1d8c1882c82",
+  "base_url": "https://run.gxapp.iydsj.com/",
+  "session": {
+    "uid_len": 8,
+    "server": "https://run.gxapp.iydsj.com",
+    "token_len": 36,
+    "whitebox_ready": true
+  },
+  "runs": [
+    "20261030-055551",
+    "20261030-055732",
+    "20261030-055827",
+    "20261030-060008"
+  ],
+  "cases": [
+    {
+      "case": "p1-home-base-user",
+      "method": "GET",
+      "path": "/api/v76/user/homePageBaseUserInfo",
+      "domain": "run",
+      "request": {
+        "query": {
+          "uid": "<current uid>"
+        }
+      },
+      "http": 200,
+      "error": 10000,
+      "message": "成功",
+      "verdict": "confirmed",
+      "data_shape": {
+        "type": "object",
+        "fields": {
+          "gender": {
+            "type": "int",
+            "sample": 1
+          },
+          "name": {
+            "type": "string",
+            "sample": "肆意撒欢***531 (len=13)"
+          },
+          "perSign": {
+            "type": "string",
+            "sample": "***"
+          },
+          "campusName": {
+            "type": "string",
+            "sample": "广东***(len=6)"
+          },
+          "departmentName": {
+            "type": "string",
+            "sample": "医药***学院"
+          },
+          "enrollmentYear": {
+            "type": "int",
+            "sample": 2025
+          },
+          "icon": {
+            "type": "string",
+            "sample": ""
+          },
+          "uid": {
+            "type": "string",
+            "sample": "14***"
+          },
+          "bicon": {
+            "type": "string",
+            "sample": ""
+          }
+        }
+      },
+      "evidence": "probe-out/20261030-055551/01-p1-home-base-user.http.txt",
+      "notes": null
+    },
+    {
+      "case": "p2-user-info",
+      "method": "GET",
+      "path": "/api/v70390/user/info",
+      "domain": "run",
+      "request": {},
+      "http": 200,
+      "error": 10000,
+      "message": "成功",
+      "verdict": "confirmed",
+      "data_shape": {
+        "type": "object",
+        "fields": {
+          "uid": {
+            "type": "string",
+            "sample": "14***"
+          },
+          "username": {
+            "type": "string",
+            "sample": "15***"
+          },
+          "name": {
+            "type": "string",
+            "sample": "***"
+          },
+          "unid": {
+            "type": "int",
+            "sample": 18402
+          },
+          "campusName": {
+            "type": "string",
+            "sample": "广东***(len=11)"
+          },
+          "sex": {
+            "type": "int",
+            "sample": 1
+          },
+          "icon": {
+            "type": "string",
+            "sample": ""
+          },
+          "campusId": {
+            "type": "string",
+            "sample": "<campusId>"
+          },
+          "depart": {
+            "type": "string",
+            "sample": "医药***(len=8)"
+          },
+          "enrollmentYear": {
+            "type": "int",
+            "sample": 2025
+          },
+          "nickname": {
+            "type": "string",
+            "sample": "肆意撒欢***531 (len=13)"
+          },
+          "role": {
+            "type": "int",
+            "sample": 1
+          },
+          "nameSecret": {
+            "type": "int",
+            "sample": 0
+          },
+          "departmentSecret": {
+            "type": "int",
+            "sample": 0
+          },
+          "yearSecret": {
+            "type": "int",
+            "sample": 0
+          },
+          "registed": {
+            "type": "bool",
+            "sample": true
+          },
+          "token": {
+            "type": "null",
+            "sample": null
+          },
+          "alias": {
+            "type": "string",
+            "sample": "a4***(len=32)"
+          },
+          "userTag": {
+            "type": "string",
+            "sample": "广东***(len=17)"
+          },
+          "departmentId": {
+            "type": "int",
+            "sample": 86703
+          },
+          "infoComplete": {
+            "type": "bool",
+            "sample": true
+          },
+          "completeType": {
+            "type": "int",
+            "sample": 1
+          },
+          "hasEnum": {
+            "type": "bool",
+            "sample": true
+          },
+          "height": {
+            "type": "float",
+            "sample": 178.0
+          },
+          "weight": {
+            "type": "float",
+            "sample": 83.0
+          },
+          "gradeClass": {
+            "type": "string",
+            "sample": "数字***(len=11)"
+          },
+          "classId": {
+            "type": "int",
+            "sample": 377853
+          },
+          "showClassEnum": {
+            "type": "bool",
+            "sample": true
+          },
+          "specialUser": {
+            "type": "bool",
+            "sample": false
+          },
+          "birthday": {
+            "type": "null",
+            "sample": null
+          },
+          "talent": {
+            "type": "bool",
+            "sample": false
+          },
+          "canUploadVideo": {
+            "type": "bool",
+            "sample": false
+          },
+          "bindingWechat": {
+            "type": "bool",
+            "sample": false
+          },
+          "bindingQQ": {
+            "type": "bool",
+            "sample": false
+          },
+          "bindingApple": {
+            "type": "bool",
+            "sample": false
+          },
+          "activateEmail": {
+            "type": "bool",
+            "sample": false
+          },
+          "email": {
+            "type": "null",
+            "sample": null
+          },
+          "bindingHuaWei": {
+            "type": "bool",
+            "sample": false
+          },
+          "telephone": {
+            "type": "string",
+            "sample": "15***(len=11)"
+          },
+          "adVisible": {
+            "type": "bool",
+            "sample": false
+          },
+          "creationEnable": {
+            "type": "bool",
+            "sample": false
+          },
+          "roleName": {
+            "type": "null",
+            "sample": null
+          },
+          "accountBinding": {
+            "type": "null",
+            "sample": null
+          },
+          "homePicture": {
+            "type": "null",
+            "sample": null
+          },
+          "privilegeUser": {
+            "type": "bool",
+            "sample": false
+          },
+          "startTime": {
+            "type": "null",
+            "sample": null
+          },
+          "endTime": {
+            "type": "null",
+            "sample": null
+          },
+          "headPendantUrl": {
+            "type": "null",
+            "sample": null
+          },
+          "showCreditScore": {
+            "type": "bool",
+            "sample": true
+          },
+          "creditScore": {
+            "type": "int",
+            "sample": 330
+          },
+          "psign": {
+            "type": "string",
+            "sample": "***"
+          },
+          "bicon": {
+            "type": "string",
+            "sample": ""
+          }
+        }
+      },
+      "evidence": "probe-out/20261030-055551/02-p2-user-info.http.txt",
+      "notes": null
+    },
+    {
+      "case": "p3-student-class",
+      "method": "GET",
+      "path": "/api/v69/student/get/class",
+      "domain": "run",
+      "request": {},
+      "http": 200,
+      "error": 10000,
+      "message": "成功",
+      "verdict": "confirmed",
+      "data_shape": {
+        "type": "object",
+        "fields": {
+          "startTime": {
+            "type": "null",
+            "sample": null
+          },
+          "endTime": {
+            "type": "null",
+            "sample": null
+          },
+          "systemTime": {
+            "type": "null",
+            "sample": null
+          },
+          "semesterName": {
+            "type": "string",
+            "sample": "2026-2027-1"
+          },
+          "teacherResModels": {
+            "type": "array",
+            "len": 36,
+            "item": {
+              "type": "object",
+              "fields": {
+                "mid": {
+                  "type": "int",
+                  "sample": 17530
+                },
+                "teacherName": {
+                  "type": "string",
+                  "sample": "***"
+                },
+                "campusId": {
+                  "type": "string",
+                  "sample": "11942"
+                },
+                "myTeacher": {
+                  "type": "bool",
+                  "sample": false
+                },
+                "classResModels": {
+                  "type": "array",
+                  "len": 6,
+                  "item": {
+                    "type": "object",
+                    "fields": {
+                      "cid": {
+                        "type": "int",
+                        "sample": 1257037
+                      },
+                      "className": {
+                        "type": "string",
+                        "sample": "周三12节体适8班能中山"
+                      },
+                      "myClass": {
+                        "type": "bool",
+                        "sample": false
+                      },
+                      "maxStudent": {
+                        "type": "int",
+                        "sample": -1
+                      },
+                      "studentCount": {
+                        "type": "int",
+                        "sample": 6
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "quitClass": {
+            "type": "int",
+            "sample": 1
+          }
+        }
+      },
+      "evidence": "probe-out/20261030-055551/03-p3-student-class.http.txt",
+      "notes": null
+    },
+    {
+      "case": "p4-run-records",
+      "method": "POST",
+      "path": "/api/v70230/runnings/records",
+      "domain": "run",
+      "request": {
+        "body": {
+          "pageNum": 1,
+          "pageSize": 20,
+          "sid": 0,
+          "type": 1
+        }
+      },
+      "http": 200,
+      "error": 10000,
+      "message": "成功",
+      "verdict": "confirmed",
+      "data_shape": {
+        "type": "array",
+        "len": 9,
+        "item": {
+          "type": "object",
+          "fields": {
+            "rrid": {
+              "type": "int",
+              "sample": 1348067741
+            },
+            "uuid": {
+              "type": "string",
+              "sample": "b6da***3d6 (len=36)"
+            },
+            "sportType": {
+              "type": "int",
+              "sample": 1
+            },
+            "totalTime": {
+              "type": "int",
+              "sample": 2609
+            },
+            "totalDis": {
+              "type": "float",
+              "sample": 6168.0
+            },
+            "startTime": {
+              "type": "int",
+              "sample": 1793155108000
+            },
+            "stopTime": {
+              "type": "int",
+              "sample": 1793157723000
+            },
+            "complete": {
+              "type": "bool",
+              "sample": true
+            },
+            "recordUrl": {
+              "type": "null",
+              "sample": null
+            },
+            "prizeName": {
+              "type": "null",
+              "sample": null
+            },
+            "status": {
+              "type": "int",
+              "sample": 0
+            },
+            "avgStepFreq": {
+              "type": "int",
+              "sample": 117
+            },
+            "appealStatus": {
+              "type": "int",
+              "sample": 0
+            },
+            "stepFreqStatus": {
+              "type": "int",
+              "sample": 0
+            },
+            "validDis": {
+              "type": "float",
+              "sample": 6168.0
+            },
+            "validTime": {
+              "type": "int",
+              "sample": 2609
+            },
+            "themeImg": {
+              "type": "null",
+              "sample": null
+            },
+            "type": {
+              "type": "null",
+              "sample": null
+            },
+            "prize": {
+              "type": "null",
+              "sample": null
+            }
+          }
+        }
+      },
+      "evidence": "probe-out/20261030-055551/04-p4-run-records.http.txt",
+      "notes": null
+    },
+    {
+      "case": "p5-one-record",
+      "method": "POST",
+      "path": "/api/v70320/runnings/get_one_record",
+      "domain": "run",
+      "request": {
+        "body": {
+          "rrid": "<first rrid from p4>"
+        }
+      },
+      "http": 200,
+      "error": 10000,
+      "message": "成功",
+      "verdict": "confirmed",
+      "data_shape": {
+        "type": "object",
+        "fields": {
+          "rrid": {
+            "type": "int",
+            "sample": 1348067741
+          },
+          "allLocJson": {
+            "type": "null",
+            "sample": null
+          },
+          "sportType": {
+            "type": "int",
+            "sample": 1
+          },
+          "totalTime": {
+            "type": "float",
+            "sample": 2609.0
+          },
+          "totalDis": {
+            "type": "float",
+            "sample": 6168.0
+          },
+          "speed": {
+            "type": "float",
+            "sample": 7.050000190734863
+          },
+          "startTime": {
+            "type": "int",
+            "sample": 1793155108000
+          },
+          "stopTime": {
+            "type": "int",
+            "sample": 1793157723000
+          },
+          "fivePointJson": {
+            "type": "string",
+            "sample": ""
+          },
+          "complete": {
+            "type": "bool",
+            "sample": true
+          },
+          "selDistance": {
+            "type": "float",
+            "sample": 1.0
+          },
+          "unCompleteReason": {
+            "type": "int",
+            "sample": 0
+          },
+          "recordUrl": {
+            "type": "null",
+            "sample": null
+          },
+          "prizeName": {
+            "type": "null",
+            "sample": null
+          },
+          "status": {
+            "type": "int",
+            "sample": 0
+          },
+          "avgStepFreq": {
+            "type": "int",
+            "sample": 117
+          },
+          "appealStatus": {
+            "type": "int",
+            "sample": 1
+          },
+          "appealStatusInfo": {
+            "type": "string",
+            "sample": ""
+          },
+          "canAppeal": {
+            "type": "int",
+            "sample": 1
+          },
+          "stepFreqStatus": {
+            "type": "int",
+            "sample": 0
+          },
+          "statusInfo": {
+            "type": "string",
+            "sample": "太棒了，恭喜您完成了跑步，成功挑战了自己！"
+          },
+          "calorie": {
+            "type": "int",
+            "sample": 512
+          },
+          "isCheat": {
+            "type": "int",
+            "sample": 0
+          },
+          "segmentJson": {
+            "type": "null",
+            "sample": null
+          },
+          "policy": {
+            "type": "int",
+            "sample": 1
+          },
+          "validTime": {
+            "type": "int",
+            "sample": 2609
+          },
+          "validDis": {
+            "type": "float",
+            "sample": 6168.0
+          },
+          "reasonList": {
+            "type": "array",
+            "len": 5,
+            "item": {
+              "type": "object",
+              "fields": {
+                "complete": {
+                  "type": "bool",
+                  "sample": true
+                },
+                "reason": {
+                  "type": "string",
+                  "sample": "按顺序通过所有点位"
+                },
+                "iconUrl": {
+                  "type": "string",
+                  "sample": "<url len=75>"
+                },
+                "completeStatus": {
+                  "type": "int",
+                  "sample": 1
+                },
+                "type": {
+                  "type": "int",
+                  "sample": 9
+                }
+              }
+            }
+          },
+          "speedTop": {
+            "type": "float",
+            "sample": 2.17
+          },
+          "speedBottom": {
+            "type": "float",
+            "sample": 10.0
+          },
+          "stepTop": {
+            "type": "int",
+            "sample": 300
+          },
+          "stepBottom": {
+            "type": "int",
+            "sample": 60
+          },
+          "prizeList": {
+            "type": "array",
+            "len": 0
+          },
+          "jsonFromObs": {
+            "type": "int",
+            "sample": 1
+          },
+          "badgeId": {
+            "type": "null",
+            "sample": null
+          },
+          "badgeURL": {
+            "type": "null",
+            "sample": null
+          },
+          "homeAirdropImage": {
+            "type": "null",
+            "sample": null
+          },
+          "clickLinkNew": {
+            "type": "null",
+            "sample": null
+          },
+          "uuid": {
+            "type": "string",
+            "sample": "b6da***3d6 (len=36)"
+          },
+          "address": {
+            "type": "string",
+            "sample": "***"
+          },
+          "avgPower": {
+            "type": "int",
+            "sample": 215
+          },
+          "totalAscent": {
+            "type": "int",
+            "sample": 39
+          },
+          "totalDescent": {
+            "type": "int",
+            "sample": 0
+          },
+          "groundContactTime": {
+            "type": "int",
+            "sample": 0
+          },
+          "verticalOscillation": {
+            "type": "int",
+            "sample": 0
+          },
+          "avgHeartRate": {
+            "type": "int",
+            "sample": 0
+          },
+          "restHeartRate": {
+            "type": "int",
+            "sample": 0
+          },
+          "maxHeartRate": {
+            "type": "int",
+            "sample": 0
+          },
+          "vo2max": {
+            "type": "int",
+            "sample": 0
+          },
+          "totalSteps": {
+            "type": "int",
+            "sample": 5086
+          },
+          "goalType": {
+            "type": "null",
+            "sample": null
+          },
+          "goalValue": {
+            "type": "null",
+            "sample": null
+          },
+          "photoList": {
+            "type": "array",
+            "len": 0
+          }
+        }
+      },
+      "evidence": "probe-out/20261030-055732/01-p5-one-record-rrid1.http.txt",
+      "notes": null
+    },
+    {
+      "case": "p6b-record-summary-all",
+      "method": "POST",
+      "path": "/api/v55/runnings/recordssummary/semester",
+      "domain": "run",
+      "request": {
+        "body": {
+          "sid": 0
+        }
+      },
+      "http": 200,
+      "error": 10000,
+      "message": "成功",
+      "verdict": "confirmed",
+      "data_shape": {
+        "type": "object",
+        "fields": {
+          "semesterDis": {
+            "type": "int",
+            "sample": 0
+          },
+          "semesterValidDis": {
+            "type": "int",
+            "sample": 0
+          },
+          "sname": {
+            "type": "string",
+            "sample": "***"
+          },
+          "semesterCount": {
+            "type": "int",
+            "sample": 0
+          },
+          "semesterValidCount": {
+            "type": "int",
+            "sample": 0
+          }
+        }
+      },
+      "evidence": "probe-out/20261030-055551/05-p6-record-summary.http.txt",
+      "notes": null
+    },
+    {
+      "case": "p6c-record-summary-current",
+      "method": "POST",
+      "path": "/api/v55/runnings/recordssummary/semester",
+      "domain": "run",
+      "request": {
+        "body": {
+          "sid": "<current sid 9617>"
+        }
+      },
+      "http": 200,
+      "error": 10000,
+      "message": "成功",
+      "verdict": "confirmed",
+      "data_shape": {
+        "type": "object",
+        "fields": {
+          "semesterDis": {
+            "type": "int",
+            "sample": 6168
+          },
+          "semesterValidDis": {
+            "type": "int",
+            "sample": 6168
+          },
+          "sname": {
+            "type": "string",
+            "sample": "20***(len=11)"
+          },
+          "semesterCount": {
+            "type": "int",
+            "sample": 0
+          },
+          "semesterValidCount": {
+            "type": "int",
+            "sample": 0
+          }
+        }
+      },
+      "evidence": "probe-out/20261030-060008/01-p6b-record-summary-sid9617.http.txt",
+      "notes": "same endpoint, current semester id"
+    },
+    {
+      "case": "p7a-personal-semester-sid0",
+      "method": "POST",
+      "path": "/api/v41/running/getPersonalSemesterInfo",
+      "domain": "run",
+      "request": {
+        "body": {
+          "sid": 0
+        }
+      },
+      "http": 200,
+      "error": 10000,
+      "message": "成功",
+      "verdict": "confirmed",
+      "data_shape": {
+        "type": "object",
+        "fields": {
+          "sid": {
+            "type": "int",
+            "sample": 9617
+          },
+          "sname": {
+            "type": "string",
+            "sample": "20***(len=11)"
+          },
+          "startDate": {
+            "type": "int",
+            "sample": 1789401600000
+          },
+          "endDate": {
+            "type": "int",
+            "sample": 1798387199000
+          },
+          "semesterGoal": {
+            "type": "int",
+            "sample": 0
+          },
+          "semesterValid": {
+            "type": "int",
+            "sample": 6168
+          },
+          "goalMethod": {
+            "type": "int",
+            "sample": 2
+          }
+        }
+      },
+      "evidence": "probe-out/20261030-055551/06-p7-personal-semester-sid0.http.txt",
+      "notes": null
+    },
+    {
+      "case": "p7b-personal-semester-empty",
+      "method": "POST",
+      "path": "/api/v41/running/getPersonalSemesterInfo",
+      "domain": "run",
+      "request": {
+        "body": {}
+      },
+      "http": 200,
+      "error": 10000,
+      "message": "成功",
+      "verdict": "confirmed",
+      "data_shape": {
+        "type": "object",
+        "fields": {
+          "sid": {
+            "type": "int",
+            "sample": 9617
+          },
+          "sname": {
+            "type": "string",
+            "sample": "20***(len=11)"
+          },
+          "startDate": {
+            "type": "int",
+            "sample": 1789401600000
+          },
+          "endDate": {
+            "type": "int",
+            "sample": 1798387199000
+          },
+          "semesterGoal": {
+            "type": "int",
+            "sample": 0
+          },
+          "semesterValid": {
+            "type": "int",
+            "sample": 6168
+          },
+          "goalMethod": {
+            "type": "int",
+            "sample": 2
+          }
+        }
+      },
+      "evidence": "probe-out/20261030-055732/03-p7b-personal-semester-empty.http.txt",
+      "notes": "fallback variant requested by the brief"
+    },
+    {
+      "case": "p7c-personal-semester-current",
+      "method": "POST",
+      "path": "/api/v41/running/getPersonalSemesterInfo",
+      "domain": "run",
+      "request": {
+        "body": {
+          "sid": 9617
+        }
+      },
+      "http": 200,
+      "error": 10000,
+      "message": "成功",
+      "verdict": "confirmed",
+      "data_shape": {
+        "type": "object",
+        "fields": {
+          "sid": {
+            "type": "int",
+            "sample": 9617
+          },
+          "sname": {
+            "type": "string",
+            "sample": "20***(len=11)"
+          },
+          "startDate": {
+            "type": "int",
+            "sample": 1789401600000
+          },
+          "endDate": {
+            "type": "int",
+            "sample": 1798387199000
+          },
+          "semesterGoal": {
+            "type": "int",
+            "sample": 0
+          },
+          "semesterValid": {
+            "type": "int",
+            "sample": 6168
+          },
+          "goalMethod": {
+            "type": "int",
+            "sample": 2
+          }
+        }
+      },
+      "evidence": "probe-out/20261030-060008/02-p7c-personal-semester-sid9617.http.txt",
+      "notes": null
+    },
+    {
+      "case": "p8-campus-zonelist",
+      "method": "GET",
+      "path": "/api/v61101/campus/zonelist",
+      "domain": "run",
+      "request": {
+        "query": {
+          "unid": "<current unid>"
+        }
+      },
+      "http": 200,
+      "error": 10000,
+      "message": "成功",
+      "verdict": "confirmed",
+      "data_shape": {
+        "type": "array",
+        "len": 4,
+        "item": {
+          "type": "object",
+          "fields": {
+            "name": {
+              "type": "string",
+              "sample": "广东***"
+            },
+            "unid": {
+              "type": "int",
+              "sample": 18401
+            },
+            "allowChange": {
+              "type": "bool",
+              "sample": true
+            }
+          }
+        }
+      },
+      "evidence": "probe-out/20261030-055551/07-p8-campus-zonelist.http.txt",
+      "notes": null
+    },
+    {
+      "case": "p9-geofence-for-run",
+      "method": "POST",
+      "path": "/api/v1/getGeoFenceForRun",
+      "domain": "run",
+      "request": {
+        "body": {
+          "geoFenceUpdateTime": 0
+        }
+      },
+      "http": 200,
+      "error": 10000,
+      "message": "成功",
+      "verdict": "confirmed",
+      "data_shape": {
+        "type": "object",
+        "fields": {
+          "updateTime": {
+            "type": "int",
+            "sample": 1733276813000
+          },
+          "geoFences": {
+            "type": "array",
+            "len": 1,
+            "item": {
+              "type": "object",
+              "fields": {
+                "id": {
+                  "type": "int",
+                  "sample": 1421
+                },
+                "name": {
+                  "type": "string",
+                  "sample": "***"
+                },
+                "points": {
+                  "type": "array",
+                  "len": 37,
+                  "item": {
+                    "type": "object",
+                    "fields": {
+                      "lon": {
+                        "type": "float",
+                        "sample": 113.423275
+                      },
+                      "lat": {
+                        "type": "float",
+                        "sample": 22.485514
+                      },
+                      "glon": {
+                        "type": "float",
+                        "sample": 113.416801
+                      },
+                      "glat": {
+                        "type": "float",
+                        "sample": 22.479294
+                      },
+                      "pointsNumber": {
+                        "type": "int",
+                        "sample": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "evidence": "probe-out/20261030-055551/08-p9-geofence-run.http.txt",
+      "notes": "body recovered from CommonApiManager$getGeoFenceForRun$1"
+    },
+    {
+      "case": "p10-five-points-by-distance",
+      "method": "POST",
+      "path": "/api/v560/get/{key}/distance/{distance}",
+      "domain": "run",
+      "request": {
+        "path": {
+          "key": 1,
+          "distance": 2000
+        },
+        "body": {
+          "longitude": "<campos>",
+          "latitude": "<campos>",
+          "selectedUnid": "<unid>",
+          "uuid": "",
+          "runec": "",
+          "runAreaId": 0,
+          "sign": ""
+        }
+      },
+      "http": 200,
+      "error": 10137,
+      "message": "请求不合法",
+      "verdict": "business-error",
+      "data_shape": {
+        "type": "null",
+        "sample": null
+      },
+      "evidence": "probe-out/20261030-055551/09-p10-five-points.http.txt",
+      "notes": "route+auth reachable, business layer rejects (10137)"
+    },
+    {
+      "case": "p11-unread-num-on-run-host",
+      "method": "GET",
+      "path": "/api/v70300/message/allUnreadNum",
+      "domain": "run (probe is run-host only)",
+      "request": {},
+      "http": 200,
+      "error": 10000,
+      "message": "成功",
+      "verdict": "confirmed",
+      "data_shape": {
+        "type": "int",
+        "sample": 1
+      },
+      "evidence": "probe-out/20261030-055551/10-p11-unread-num.http.txt",
+      "notes": "WRONG HOST: EndpointProbe always uses the run base URL; production client calls this on discovery.gxapp.iydsj.com"
+    },
+    {
+      "case": "p13-unread-num-on-run-host(2nd)",
+      "method": "GET",
+      "path": "/api/v70300/message/allUnreadNum",
+      "domain": "run (probe is run-host only)",
+      "request": {},
+      "http": 200,
+      "error": 10000,
+      "message": "成功",
+      "verdict": "confirmed",
+      "data_shape": {
+        "type": "int",
+        "sample": 1
+      },
+      "evidence": "probe-out/20261030-055827/02-p13-unread-num-run-host.http.txt",
+      "notes": "repeat of p11 on the run host to confirm the run-side route answer"
+    },
+    {
+      "case": "p12-home-page",
+      "method": "POST",
+      "path": "/api/v77/home/page",
+      "domain": "run",
+      "request": {
+        "body": {}
+      },
+      "http": 200,
+      "error": 10000,
+      "message": "成功",
+      "verdict": "confirmed",
+      "data_shape": {
+        "type": "object",
+        "fields": {
+          "semesterInfoModel": {
+            "type": "object",
+            "fields": {
+              "sid": {
+                "type": "int",
+                "sample": 9617
+              },
+              "sname": {
+                "type": "string",
+                "sample": "20***(len=11)"
+              },
+              "startDate": {
+                "type": "int",
+                "sample": 1789401600000
+              },
+              "endDate": {
+                "type": "int",
+                "sample": 1798387199000
+              },
+              "semesterGoal": {
+                "type": "float",
+                "sample": 100000.0
+              },
+              "semesterGoalCount": {
+                "type": "int",
+                "sample": 0
+              },
+              "goalMethod": {
+                "type": "int",
+                "sample": 0
+              },
+              "morningSemesterGoal": {
+                "type": "float",
+                "sample": 0.0
+              },
+              "morningSemesterGoalCount": {
+                "type": "int",
+                "sample": 0
+              },
+              "morningGoalMethod": {
+                "type": "int",
+                "sample": -1
+              },
+              "daysGoal": {
+                "type": "int",
+                "sample": -1
+              },
+              "daysGoalStandardMeter": {
+                "type": "float",
+                "sample": 0.0
+              }
+            }
+          },
+          "schoolInfoModel": {
+            "type": "object",
+            "fields": {
+              "name": {
+                "type": "string",
+                "sample": "广东***"
+              },
+              "members": {
+                "type": "int",
+                "sample": 0
+              },
+              "schoolPicUrls": {
+                "type": "array",
+                "len": 0
+              },
+              "adPositionPlatform": {
+                "type": "string",
+                "sample": ""
+              }
+            }
+          },
+          "runModeModel": {
+            "type": "object",
+            "fields": {
+              "freedomRunCalculate": {
+                "type": "bool",
+                "sample": false
+              }
+            }
+          },
+          "morningRunModeModel": {
+            "type": "object",
+            "fields": {
+              "freedomRunCalculate": {
+                "type": "bool",
+                "sample": false
+              }
+            }
+          },
+          "runModel": {
+            "type": "object",
+            "fields": {
+              "totalDis": {
+                "type": "float",
+                "sample": 6.168
+              },
+              "validTotalDis": {
+                "type": "float",
+                "sample": 6.168
+              },
+              "validTotalCount": {
+                "type": "int",
+                "sample": 0
+              },
+              "totalCount": {
+                "type": "int",
+                "sample": 0
+              },
+              "morningTotalDis": {
+                "type": "float",
+                "sample": 0.0
+              },
+              "morningTotalCount": {
+                "type": "int",
+                "sample": 0
+              },
+              "morningValidTotalDis": {
+                "type": "float",
+                "sample": 0.0
+              },
+              "morningValidTotalCount": {
+                "type": "int",
+                "sample": 0
+              },
+              "reachStandardDays": {
+                "type": "int",
+                "sample": 0
+              }
+            }
+          },
+          "semesterInfo": {
+            "type": "array",
+            "len": 20,
+            "item": {
+              "type": "object",
+              "fields": {
+                "sid": {
+                  "type": "int",
+                  "sample": 9617
+                },
+                "sname": {
+                  "type": "string",
+                  "sample": "20***(len=11)"
+                },
+                "startDate": {
+                  "type": "int",
+                  "sample": 1789401600000
+                },
+                "endDate": {
+                  "type": "int",
+                  "sample": 1798387199000
+                }
+              }
+            }
+          },
+          "shouldSign": {
+            "type": "bool",
+            "sample": false
+          },
+          "configModel": {
+            "type": "object",
+            "fields": {
+              "welfareUrl": {
+                "type": "null",
+                "sample": null
+              },
+              "welfareImgUrl": {
+                "type": "null",
+                "sample": null
+              },
+              "promoteImgUrl": {
+                "type": "null",
+                "sample": null
+              },
+              "promoteJumpUrl": {
+                "type": "null",
+                "sample": null
+              },
+              "sportStartIcon": {
+                "type": "string",
+                "sample": ""
+              },
+              "sportStartIconId": {
+                "type": "int",
+                "sample": 0
+              },
+              "floatingId": {
+                "type": "int",
+                "sample": 22
+              },
+              "floatingImgUrl": {
+                "type": "string",
+                "sample": "<url len=96>"
+              },
+              "floatingRetractImgUrl": {
+                "type": "string",
+                "sample": "<url len=96>"
+              },
+              "floatingJumpUrl": {
+                "type": "string",
+                "sample": "<url len=48>"
+              },
+              "topEntranceId": {
+                "type": "int",
+                "sample": 0
+              },
+              "topEntranceImgUrl": {
+                "type": "string",
+                "sample": ""
+              },
+              "topEntranceJumpUrl": {
+                "type": "string",
+                "sample": ""
+              },
+              "topicEntranceId": {
+                "type": "int",
+                "sample": 0
+              },
+              "topicEntranceImgUrl": {
+                "type": "string",
+                "sample": ""
+              },
+              "topicDescription": {
+                "type": "string",
+                "sample": ""
+              },
+              "topicEntranceJumpUrl": {
+                "type": "string",
+                "sample": ""
+              }
+            }
+          },
+          "todayRunner": {
+            "type": "object",
+            "fields": {
+              "number": {
+                "type": "int",
+                "sample": 1517
+              },
+              "avatarUrls": {
+                "type": "array",
+                "len": 18,
+                "item": {
+                  "type": "string",
+                  "sample": "<url len=89>"
+                }
+              }
+            }
+          },
+          "openDiana": {
+            "type": "bool",
+            "sample": false
+          },
+          "showFreeRunEnableSwitch": {
+            "type": "bool",
+            "sample": false
+          },
+          "isSigned": {
+            "type": "int",
+            "sample": 1
+          }
+        }
+      },
+      "evidence": "probe-out/20261030-055827/01-p12-home-page.http.txt",
+      "notes": "needs an explicit empty JSON body; a body-less POST throws inside OkHttp"
+    }
+  ]
+}

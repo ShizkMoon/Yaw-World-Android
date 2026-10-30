@@ -1,0 +1,41 @@
+# libnetseckit-4.2.4.so 的 JNI 注册表（Unicorn 跑 JNI_OnLoad 后读回）
+# cmd: ./work/venv/bin/python work/emu_netsec.py lib/arm64-v8a/libnetseckit-4.2.4.so
+# 表位置: .data+0x181120（file 0x171120，磁盘上全 0），构建指令 0x227ac 在运行时写入
+
+=== JNINativeMethod array @0x181120 (runtime-filled) ===
+  [0] fn=0x0204b0  'w1228bcedf6204eeb'  '(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;'
+  [1] fn=0x020058  'w3270a03dafee4a0a'  '(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;'
+  [2] fn=0x020284  'wee0ce70608106cfb'  '(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;'
+  [3] fn=0x01fe2c  'w30f61757150c7426'  '(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;'
+  [4] fn=0x01fc10  'w101e1ab92f282335'  '(Ljava/lang/Object;Ljava/lang/String;[B)I'
+  [5] fn=0x020ba4  'w5dbd0f6bd72afff7'  '(Ljava/lang/Object;Ljava/lang/String;)[B'
+  [6] fn=0x01fd00  'w97c82a1471981172'  '(Ljava/lang/Object;Ljava/lang/String;)I'
+  [7] fn=0x021534  'w7aa090cda25562b5'  '(Ljava/lang/Object;)Ljava/lang/String;'
+  [8] fn=0x0206dc  'w183a9e5310205b79'  '(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;'
+  [9] fn=0x020940  'w92bbe0960670a111'  '(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;'
+  [10] fn=0x02106c  'w534b93edf14c9e3b'  '(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;'
+  [11] fn=0x0212d0  'we3f5598dde26215d'  '(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;'
+  [12] fn=0x021e70  'w01c166e77807dbf0'  '(Ljava/lang/Object;)Ljava/lang/String;'
+  [13] fn=0x020e08  'w734672804aee66ac'  '(Ljava/lang/Object;)Ljava/lang/String;'
+
+## 与 Java 侧声明的一一对应（analysis/jadx-netease/sources/com/netease/NetSecKit/factory/JNIFactory.java）
+JNIFactory 声明总数: 14 ['w01c166e77807dbf0', 'w101e1ab92f282335', 'w1228bcedf6204eeb', 'w183a9e5310205b79', 'w30f61757150c7426', 'w3270a03dafee4a0a', 'w534b93edf14c9e3b', 'w5dbd0f6bd72afff7', 'w734672804aee66ac', 'w7aa090cda25562b5', 'w92bbe0960670a111', 'w97c82a1471981172', 'we3f5598dde26215d', 'wee0ce70608106cfb']
+
+## x1 传入的签名（builder 内 adrp x2,#0x13c000 / +0xae8，元素 4 字节小端）
+13cae8 6f 00 00 00 00 00 00 00 49 00 00 00 00 00 00 00  >o.......I.......<
+13caf8 70 00 00 00 00 00 00 00                          >p.......<
+13cb00
+
+## 闸门
+  注册调用的唯一入口 0x28628 由 0x26668 的 'cmp w26,#1; b.ls 0x28628' 控制；
+  Unicorn 下 0x26668 从未执行（JNI_OnLoad 在第 3 次外层遍历后于 0x268a0 收尾），
+  因此【注册这一步在这个环境里没有发生】，但表内存已被填好，内容如下所示。
+  详见 docs/21 §2.1。“谁会真的触发注册”= unconfirmed（需真机 Frida 观察 RegisterNatives）。
+
+## 手段限制说明（补）
+  * 本次 emu_netsec.py 未映射 heap，malloc/calloc 走桩返回固定指针；表内容通过
+    0x181120 起始的 14×24 字节读回，签名指针指向 0x13cae8 的 4 字节小端值
+    (0x6f / 0x49 / 0x70)，即字符串 "(...)Ljava/lang/String;" 等签名的首字符片段被
+    运行时拼装。
+  * 表在磁盘上全 0（file 0x171120 起 0x150 字节），说明构建发生在 JNI_OnLoad 内，
+    不在 .data 预置；因此"静态看不出方法名"是设计使然，不是解包失败。

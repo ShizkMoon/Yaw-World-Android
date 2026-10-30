@@ -1,0 +1,1327 @@
+package com.campusrun.client.ui.run
+
+import com.campusrun.client.MainDispatcherRule
+import com.campusrun.client.data.location.CampusZone
+import com.campusrun.client.data.location.CheckpointRepository
+import com.campusrun.client.data.location.CoordinateSystem
+import com.campusrun.client.data.location.CoordinateTransforms
+import com.campusrun.client.data.location.DefaultLocationProvider
+import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.location.LocationFix
+import com.campusrun.client.data.location.LocationPermission
+import com.campusrun.client.data.location.LocationState
+import com.campusrun.client.data.location.RunChainStage
+import com.campusrun.client.data.location.RunChainUnavailable
+import com.campusrun.client.data.location.RunCheckpoint
+import com.campusrun.client.data.location.RunFence
+import com.campusrun.client.data.location.RunZoneData
+import com.campusrun.client.data.model.RunStatus
+import com.campusrun.client.data.model.Teacher
+import com.campusrun.client.data.model.TeacherBindingStatus
+import com.campusrun.client.data.run.track.RunTrackStore
+import com.campusrun.client.data.run.track.SavedRun
+import com.campusrun.client.data.teacher.SelectedTeacherStore
+import com.campusrun.client.data.teacher.TeacherRepository
+import com.campusrun.client.ui.location.FakeLocationSource
+import com.campusrun.client.ui.location.FakePermissionGate
+import com.campusrun.client.ui.location.TestGeo
+import java.time.LocalDateTime
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class RunViewModelTest {
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val fixedStart = LocalDateTime.of(2026, 10, 29, 7, 30)
+    private val teacher = Teacher(
+        id = "t1",
+        name = "林知夏",
+        title = "副教授",
+        department = "体育学院",
+        campus = "东湖校区",
+        rating = 4.9,
+        sessionCount = 10,
+        tags = listOf("夜跑"),
+    )
+
+    @Test
+    fun runTracksGpsDistanceCheckpointsAndSavesLocally() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            var now = 0L
+            val source = FakeLocationSource()
+            val store = FakeTrackStore()
+            val viewModel = newViewModel(now = { now }, source = source, store = store)
+            advanceUntilIdle()
+
+            val events = mutableListOf<String>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.collect(events::add) }
+            runCurrent()
+
+            viewModel.startRun()
+            assertEquals(RunStatus.RUNNING, viewModel.uiState.value.status)
+            assertEquals(1, source.started)
+
+            // Two fixes ~11 m apart inside the demo zone square, both well inside accuracy.
+            now = 5_000
+            source.emit(fixAt(GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+            now = 10_000
+            source.emit(fixAt(GeoPoint(30.0001, 120.0000, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+
+            val running = viewModel.uiState.value
+            assertTrue("distance should accumulate", running.distanceMeters in 9.0..13.0)
+            assertEquals(2, running.samples.size)
+            assertTrue(running.checkpointsTotal >= 2)
+
+            // The zone's first checkpoint sits on (30.0000, 120.0100): walk onto it.
+            now = 20_000
+            source.emit(fixAt(GeoPoint(30.0000, 120.0100, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+            assertEquals(1, viewModel.uiState.value.checkpointsPassed)
+            assertTrue(events.any { it.startsWith("已通过打卡点") })
+
+            now = 30_000
+            viewModel.finishRun()
+            advanceUntilIdle()
+
+            val finished = viewModel.uiState.value
+            assertEquals(RunStatus.FINISHED, finished.status)
+            assertEquals(30_000, finished.elapsedMillis)
+            assertEquals(1, store.runs.size)
+            assertEquals("林知夏", store.runs.single().coachName)
+            assertEquals(1, store.runs.single().checkpointsPassed)
+            assertEquals(3, store.runs.single().samples.size)
+            assertEquals(1, finished.savedRuns.size)
+            assertTrue(events.contains("本次记录只保存在本机"))
+
+            viewModel.resetToIdle()
+            assertEquals(RunStatus.IDLE, viewModel.uiState.value.status)
+            assertEquals(0L, viewModel.uiState.value.elapsedMillis)
+            assertEquals(0.0, viewModel.uiState.value.distanceMeters, 0.0)
+        }
+
+    /**
+     * Run-gate fix (2026-10-30): teacher binding used to be a hard precondition of `startRun`
+     * (it refused with "先在「老师」页绑定一位老师"), so an account whose `student/get/class` had
+     * `quitClass=1` and 36 rows with `myTeacher == false` could never start at all. Binding now
+     * decides crediting, not running: unbound starts normally and the UI carries a note.
+     */
+    @Test
+    fun runStartsWithoutTeacherAndOnlyCarriesANote() = runTest(mainDispatcherRule.dispatcher.scheduler) {
+        val source = FakeLocationSource()
+        val viewModel = newViewModel(
+            now = { 0L },
+            source = source,
+            selectedTeacher = null,
+        )
+        advanceUntilIdle()
+
+        viewModel.onPermissionResult(LocationPermission.GRANTED)
+        viewModel.ensureLocationUpdates()
+        source.emit(fixAt(GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02), atMillis = 0L))
+        runCurrent()
+
+        val state = viewModel.uiState.value
+        assertTrue("unbound must not block the start", RunViewModel.canStart(state))
+        assertNull("unbound is not a block reason", RunViewModel.blockReason(state))
+        assertEquals(RunViewModel.UNBOUND_NOTE, RunViewModel.bindingNote(state, teacher = null))
+
+        val events = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.collect(events::add) }
+        runCurrent()
+        viewModel.startRun()
+        runCurrent()
+
+        assertEquals(RunStatus.RUNNING, viewModel.uiState.value.status)
+        assertEquals(0, events.count { it.contains("老师") })
+        viewModel.pauseRun()
+    }
+
+    /**
+     * `quitClass=1` is a note, not a gate: the question is parsed out of the class list (it sat
+     * decoded-but-unread in `entity.TeaClassResModel`), reaches the UI state, and still lets the
+     * runner start.
+     */
+    @Test
+    fun quitClassIsANoteAndNeverABlockReason() = runTest(mainDispatcherRule.dispatcher.scheduler) {
+        val source = FakeLocationSource()
+        val viewModel = newViewModel(
+            now = { 0L },
+            source = source,
+            selectedTeacher = null,
+            bindingStatus = TeacherBindingStatus(quitClass = true, semesterName = "2026-2027-1"),
+        )
+        advanceUntilIdle()
+
+        viewModel.onPermissionResult(LocationPermission.GRANTED)
+        viewModel.ensureLocationUpdates()
+        source.emit(fixAt(GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02), atMillis = 0L))
+        runCurrent()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.teacherBinding.quitClass)
+        assertTrue(RunViewModel.canStart(state))
+        assertNull(RunViewModel.blockReason(state))
+        assertEquals(
+            "本学期课程已退出（2026-2027-1），成绩不会记录",
+            RunViewModel.bindingNote(state, teacher = null),
+        )
+
+        viewModel.startRun()
+        runCurrent()
+        assertEquals(RunStatus.RUNNING, viewModel.uiState.value.status)
+        viewModel.pauseRun()
+    }
+
+    /** Once a teacher is bound the note disappears; the start stays available either way. */
+    @Test
+    fun bindingATeacherClearsTheNoteWithoutChangingCanStart() = runTest(mainDispatcherRule.dispatcher.scheduler) {
+        val source = FakeLocationSource()
+        val viewModel = newViewModel(
+            now = { 0L },
+            source = source,
+            selectedTeacher = null,
+            bindingStatus = TeacherBindingStatus(quitClass = true, semesterName = "2026-2027-1"),
+        )
+        advanceUntilIdle()
+        viewModel.onPermissionResult(LocationPermission.GRANTED)
+        viewModel.ensureLocationUpdates()
+        source.emit(fixAt(GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02), atMillis = 0L))
+        runCurrent()
+
+        assertNotNull(RunViewModel.bindingNote(viewModel.uiState.value, teacher = null))
+        assertNull(RunViewModel.bindingNote(viewModel.uiState.value, teacher = teacher))
+        assertTrue(RunViewModel.canStart(viewModel.uiState.value))
+    }
+
+    @Test
+    fun mockFixesAreFlaggedAndNeverCounted() = runTest(mainDispatcherRule.dispatcher.scheduler) {
+        var now = 0L
+        val source = FakeLocationSource()
+        val store = FakeTrackStore()
+        val viewModel = newViewModel(now = { now }, source = source, store = store)
+        advanceUntilIdle()
+
+        now = 4_000
+        viewModel.startRun()
+        source.emit(fixAt(GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02), atMillis = now, mock = true))
+        runCurrent()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.mockFix)
+        assertTrue(state.usedMockFix)
+        assertEquals(0, state.samples.size)
+        assertEquals(0.0, state.distanceMeters, 0.0)
+
+        viewModel.finishRun()
+        advanceUntilIdle()
+
+        // A run of only mock fixes is still saved, but with an empty track and zero distance.
+        assertEquals(1, store.runs.size)
+        assertEquals(0, store.runs.single().distanceMeters)
+        assertFalse(store.runs.single().samples.isNotEmpty())
+    }
+
+    /**
+     * A failed run chain is not "the campus has no points": the tracker stays empty, the text is
+     * the sentence the chain produced, and starting is refused instead of running an invented
+     * route (the old repository answered every error with the bundled asset points).
+     */
+    @Test
+    fun zoneFailureIsSurfacedAndBlocksTheStart() = runTest(mainDispatcherRule.dispatcher.scheduler) {
+        val source = FakeLocationSource()
+        val viewModel = newViewModel(
+            now = { 0L },
+            source = source,
+            zoneFailure = "测试校园区失败",
+        )
+        advanceUntilIdle()
+
+        assertEquals("测试校园区失败", viewModel.uiState.value.zoneError)
+        assertEquals(0, viewModel.checkpoints.total)
+
+        viewModel.onPermissionResult(LocationPermission.GRANTED)
+        viewModel.ensureLocationUpdates()
+        source.emit(fixAt(GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02), atMillis = 0L))
+        runCurrent()
+
+        val events = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.collect(events::add) }
+        runCurrent()
+        viewModel.startRun()
+        runCurrent()
+
+        assertEquals(RunStatus.IDLE, viewModel.uiState.value.status)
+        assertEquals(listOf(RunViewModel.NO_POINTS_MESSAGE), events)
+    }
+
+    /**
+     * P2 (run-start e2e, 2026-10-30): `getGeoFenceForRun` answered 200 with one 37-vertex ring, the
+     * point request then failed, and the view model replaced the whole zone with `EMPTY` — the map
+     * drew nothing even though the fence had arrived. The fence now survives the point failure;
+     * the start button still does not appear, because `canStart` needs real points.
+     */
+    @Test
+    fun aPointFailureKeepsTheFenceSoTheMapCanDrawTheRunArea() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val source = FakeLocationSource()
+            // The captured ring: id 1421, 37 vertices, which the live server did deliver.
+            val ring = (0 until 37).map { i ->
+                GeoPoint(30.0000 + i * 0.0002, 120.0000 + i * 0.0001, CoordinateSystem.GCJ02)
+            }
+            val fenceOnly = RunZoneData(
+                zone = CampusZone(id = 1421, name = "东区", boundary = ring, checkpoints = emptyList()),
+                checkpoints = emptyList(),
+                isDemo = false,
+                fence = RunFence(id = 1421, name = "东区", boundary = ring),
+            )
+            val viewModel = newViewModel(
+                now = { 0L },
+                source = source,
+                zoneFailure = "服务端没有返回可用点位",
+                zonePartial = fenceOnly,
+            )
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertNotNull("the fence must survive a point failure", state.zone.fence)
+            assertEquals(1421, state.zone.fence?.id)
+            assertEquals(37, state.zone.zone?.boundary?.size)
+            assertEquals(0, state.checkpointsTotal)
+            // Fence or not, without server points there is nothing to run against.
+            assertFalse(RunViewModel.canStart(state))
+            assertEquals("跑区已拿到，服务端没有返回可用点位", state.zoneError)
+        }
+
+    @Test
+    fun savedRunFailureIsReported() = runTest(mainDispatcherRule.dispatcher.scheduler) {
+        val source = FakeLocationSource()
+        val store = FakeTrackStore(failure = "测试存储损坏")
+        val viewModel = newViewModel(now = { 0L }, source = source, store = store)
+        advanceUntilIdle()
+
+        viewModel.onPermissionResult(LocationPermission.GRANTED)
+        viewModel.ensureLocationUpdates()
+        source.emit(fixAt(GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02), atMillis = 0L))
+        runCurrent()
+
+        val events = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.collect(events::add) }
+        runCurrent()
+        viewModel.startRun()
+        viewModel.finishRun()
+        advanceUntilIdle()
+
+        assertEquals("测试存储损坏", viewModel.uiState.value.recordsError)
+        assertTrue(events.contains("测试存储损坏"))
+    }
+
+    @Test
+    fun startRunIsRefusedWithoutLocationPermissionAndSaysSo() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val source = FakeLocationSource()
+            val viewModel = viewModelWith(
+                source = source,
+                permission = LocationPermission.DENIED,
+            )
+            advanceUntilIdle()
+
+            val events = mutableListOf<String>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.collect(events::add) }
+            runCurrent()
+
+            viewModel.startRun()
+            runCurrent()
+
+            // Refused before the provider is even touched: nothing to time, nothing to save.
+            assertEquals(RunStatus.IDLE, viewModel.uiState.value.status)
+            assertEquals(0, source.started)
+            assertEquals(listOf("还没有定位权限，先允许定位再开始"), events)
+        }
+
+    @Test
+    fun startRunIsRefusedWhileTheSystemLocationToggleIsOff() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val source = FakeLocationSource(enabled = false)
+            val viewModel = viewModelWith(source = source, permission = LocationPermission.GRANTED)
+            advanceUntilIdle()
+
+            // What the screen does on resume: re-read the permission, then let the provider look at
+            // the system toggle again. This is also the path that brings the gate card back.
+            viewModel.onPermissionResult(LocationPermission.GRANTED)
+            viewModel.ensureLocationUpdates()
+            runCurrent()
+            assertEquals(LocationState.ServiceDisabled, viewModel.uiState.value.locationState)
+
+            val events = mutableListOf<String>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.collect(events::add) }
+            runCurrent()
+
+            viewModel.startRun()
+            runCurrent()
+
+            assertEquals(RunStatus.IDLE, viewModel.uiState.value.status)
+            assertEquals(listOf("系统定位是关的，先打开系统定位再开始"), events)
+        }
+
+    @Test
+    fun startRunWhileStillAcquiringIsAllowedButWaitsForTheFirstFix() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            var now = 0L
+            val source = FakeLocationSource()
+            val store = FakeTrackStore()
+            val viewModel = newViewModel(now = { now }, source = source, store = store)
+            advanceUntilIdle()
+
+            // Permission granted, provider listening, no fix yet: this is the "outside the gate,
+            // waiting for GPS" case the smoke run described. Starting is fine; the compact gate
+            // card says waiting, and the result explains the empty track.
+            viewModel.onPermissionResult(LocationPermission.GRANTED)
+            viewModel.ensureLocationUpdates()
+            runCurrent()
+            assertEquals(LocationState.Acquiring, viewModel.uiState.value.locationState)
+
+            val events = mutableListOf<String>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.collect(events::add) }
+            runCurrent()
+
+            viewModel.startRun()
+            runCurrent()
+            assertEquals(RunStatus.RUNNING, viewModel.uiState.value.status)
+
+            now = 20_000
+            viewModel.finishRun()
+            advanceUntilIdle()
+
+            assertEquals(0, store.runs.single().samples.size)
+            assertTrue(events.contains("本次没有定位，记录 0.00 km 已保存在本机"))
+            assertEquals(null, viewModel.uiState.value.accuracyMeters)
+        }
+
+    @Test
+    fun startRunProceedsOnceAFixHasArrived() = runTest(mainDispatcherRule.dispatcher.scheduler) {
+        var now = 0L
+        val source = FakeLocationSource()
+        val viewModel = newViewModel(now = { now }, source = source)
+        advanceUntilIdle()
+
+        viewModel.onPermissionResult(LocationPermission.GRANTED)
+        viewModel.ensureLocationUpdates()
+        source.emit(fixAt(GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02), atMillis = 0L))
+        runCurrent()
+
+        viewModel.startRun()
+        runCurrent()
+
+        assertEquals(RunStatus.RUNNING, viewModel.uiState.value.status)
+        // The ticker never stops on its own; leave it running and runTest drains it forever.
+        viewModel.pauseRun()
+    }
+
+    @Test
+    fun grantingPermissionOnTheFlyStartsListeningWithoutAResume() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val source = FakeLocationSource()
+            val viewModel = newViewModel(now = { 0L }, source = source)
+            advanceUntilIdle()
+            assertEquals(0, source.started)
+
+            viewModel.onPermissionResult(LocationPermission.GRANTED)
+            runCurrent()
+
+            // Otherwise the gate card would keep saying "需要定位权限" until the next resume.
+            assertEquals(1, source.started)
+            assertEquals(LocationState.Acquiring, viewModel.uiState.value.locationState)
+        }
+
+    @Test
+    fun resetToIdleDropsTheAccuracyOfTheRunThatJustEnded() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            var now = 0L
+            val source = FakeLocationSource()
+            val viewModel = newViewModel(now = { now }, source = source)
+            advanceUntilIdle()
+
+            // The screen's resume path, then a run with a real fix in it.
+            viewModel.onPermissionResult(LocationPermission.GRANTED)
+            viewModel.ensureLocationUpdates()
+            viewModel.startRun()
+            runCurrent()
+            now = 5_000
+            source.emit(fixAt(GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+            assertEquals(8f, viewModel.uiState.value.accuracyMeters)
+
+            now = 30_000
+            viewModel.finishRun()
+            advanceUntilIdle()
+            viewModel.resetToIdle()
+            runCurrent()
+
+            // The idle screen must not keep advertising the last fix: "+/-5 m" next to a disabled
+            // location toggle is what made the smoke run think positioning was fine.
+            assertEquals(RunStatus.IDLE, viewModel.uiState.value.status)
+            assertNull(viewModel.uiState.value.accuracyMeters)
+        }
+
+    @Test
+    fun losingLocationMidRunClearsAccuracyAndWarnsOnce() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            var now = 0L
+            val source = FakeLocationSource()
+            val viewModel = newViewModel(now = { now }, source = source)
+            advanceUntilIdle()
+
+            viewModel.onPermissionResult(LocationPermission.GRANTED)
+            viewModel.ensureLocationUpdates()
+            viewModel.startRun()
+            runCurrent()
+            now = 5_000
+            source.emit(fixAt(GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+            assertEquals(8f, viewModel.uiState.value.accuracyMeters)
+
+            val events = mutableListOf<String>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.collect(events::add) }
+            runCurrent()
+
+            source.enabled = false
+            viewModel.ensureLocationUpdates()
+            runCurrent()
+
+            assertEquals(LocationState.ServiceDisabled, viewModel.uiState.value.locationState)
+            assertNull(viewModel.uiState.value.accuracyMeters)
+            assertEquals(listOf("系统定位被关闭，这段没有记录轨迹"), events)
+
+            viewModel.pauseRun()
+        }
+
+    /** The saved-run notice must not let 0.00 km through without an explanation. */
+    @Test
+    fun savedMessageExplainsAnEmptyTrack() = runTest(mainDispatcherRule.dispatcher.scheduler) {
+        val viewModel = newViewModel(now = { 0L }, source = FakeLocationSource())
+        advanceUntilIdle()
+
+        assertEquals(
+            "本次没有定位，记录 0.00 km 已保存在本机",
+            viewModel.savedMessage(trackEmpty = true, onlyMock = false),
+        )
+        assertEquals(
+            "本次没有有效定位（只有模拟位置），记录已保存在本机",
+            viewModel.savedMessage(trackEmpty = true, onlyMock = true),
+        )
+        assertEquals(
+            "本次记录只保存在本机",
+            viewModel.savedMessage(trackEmpty = false, onlyMock = false),
+        )
+    }
+
+    /**
+     * N1 (smoke round 2): after `pm revoke` the provider sits on PermissionMissing; the system
+     * dialog grants the permission, the callback fires, and the gate card used to keep saying
+     * "需要定位权限" until the next resume. The callback alone has to clear the stale state.
+     */
+    @Test
+    fun grantingLocationPermissionInTheDialogRefreshesTheGateCardImmediately() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val source = FakeLocationSource()
+            // After `pm revoke` the platform reports nothing granted: this is the cold start that
+            // renders the gate card.
+            val permissions = FakePermissionGate(LocationPermission.NOT_REQUESTED)
+            val provider = DefaultLocationProvider(source = source, permissions = permissions)
+            val viewModel = viewModelWithProvider(provider)
+            advanceUntilIdle()
+
+            viewModel.onPermissionResult(LocationPermission.NOT_REQUESTED)
+            viewModel.ensureLocationUpdates()
+            runCurrent()
+            assertEquals(LocationState.PermissionMissing, viewModel.uiState.value.locationState)
+            assertEquals(
+                LocationGateKind.PERMISSION,
+                locationGateKind(viewModel.uiState.value),
+            )
+
+            // The runner picks "While using the app": the system grants it, then the launcher
+            // callback reports the grant. The provider has not been re-read since the revoke.
+            permissions.permission = LocationPermission.GRANTED
+            viewModel.onPermissionResult(LocationPermission.GRANTED)
+            runCurrent()
+
+            val state = viewModel.uiState.value
+            assertEquals(LocationPermission.GRANTED, state.permission)
+            assertEquals(1, source.started)
+            // Acquiring is the honest state now: permission is there, the first fix is not.
+            assertEquals(LocationState.Acquiring, state.locationState)
+            assertNotEquals(
+                "no permission gate once the grant is real",
+                LocationGateKind.PERMISSION,
+                locationGateKind(state),
+            )
+        }
+
+    /**
+     * The other half of N1: the gate used to OR in `locationState == PermissionMissing`, so a stale
+     * provider verdict alone kept the "允许定位" card up even with the permission granted.
+     */
+    @Test
+    fun theGateDoesNotWaitForAStalePermissionMissingVerdictOnceGranted() {
+        val granted = RunUiState(
+            permission = LocationPermission.GRANTED,
+            locationState = LocationState.PermissionMissing,
+        )
+
+        assertNotEquals(LocationGateKind.PERMISSION, locationGateKind(granted))
+        // A run that lost the permission mid-way still gets the card, on the permission axis.
+        assertEquals(
+            LocationGateKind.PERMISSION,
+            locationGateKind(granted.copy(permission = LocationPermission.DENIED)),
+        )
+    }
+
+    /**
+     * `policy=2` is not an error dialog: the card says the campus has no fixed-destination run and
+     * the start button stays off. The text is the chain's, so it never becomes "HTTP 404: …".
+     */
+    @Test
+    fun aDestinationOnlyCampusShowsItsReasonInsteadOfStarting() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val viewModel = newViewModel(
+                now = { 0L },
+                source = FakeLocationSource(),
+                zoneFailure = "该校未开定点跑",
+                zoneStage = RunChainStage.MODE_UNAVAILABLE,
+            )
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals("该校未开定点跑", state.zoneError)
+            assertEquals(RunChainStage.MODE_UNAVAILABLE, state.zoneStage)
+            assertFalse(RunViewModel.canStart(state))
+            assertEquals(RunViewModel.NO_POINTS_MESSAGE, RunViewModel.noStartMessage(state))
+        }
+
+    @Test
+    fun aLoadedChainNamesTheServerRunModeAndEnablesTheStart() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val source = FakeLocationSource()
+            val viewModel = newViewModel(now = { 0L }, source = source)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(com.campusrun.client.data.run.RunMode.SEQUENCE, state.policyMode)
+            assertEquals("顺序跑", RunViewModel.modeLabel(state.policyMode))
+            assertNull(state.zoneError)
+
+            viewModel.onPermissionResult(LocationPermission.GRANTED)
+            viewModel.ensureLocationUpdates()
+            source.emit(fixAt(GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02), atMillis = 0L))
+            runCurrent()
+
+            assertTrue(RunViewModel.canStart(viewModel.uiState.value))
+            viewModel.startRun()
+            runCurrent()
+            assertEquals(RunStatus.RUNNING, viewModel.uiState.value.status)
+            viewModel.pauseRun()
+        }
+
+    /**
+     * P1 (run-start e2e round 3, 2026-10-30): a mis-tapped start had no exit that did not write a
+     * record — `finishRun` always appends, and `resetToIdle` only accepts FINISHED. Abandoning a
+     * paused run now returns the page to a clean IDLE without ever touching the store.
+     */
+    @Test
+    fun abandonRunFromPausedReturnsToIdleWithoutSavingAnything() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            var now = 0L
+            val source = FakeLocationSource()
+            val earlier = savedRun(id = "local-earlier")
+            val store = FakeTrackStore(initial = listOf(earlier))
+            val viewModel = newViewModel(now = { now }, source = source, store = store)
+            advanceUntilIdle()
+            // One pre-existing record: the whole claim is that a discard leaves it alone.
+            assertEquals(1, viewModel.uiState.value.savedRuns.size)
+            viewModel.onPermissionResult(LocationPermission.GRANTED)
+            viewModel.ensureLocationUpdates()
+            viewModel.startRun()
+            runCurrent()
+            // Two fixes ~11 m apart, which is the spacing `TrackMath` accepts; they land on the
+            // demo zone's own corner (30.0000, 120.0100) so the run also has a checkpoint passed.
+            // Nothing here may `advanceUntilIdle()` while RUNNING: the 200 ms ticker never ends.
+            now = 5_000
+            source.emit(fixAt(GeoPoint(30.0000, 120.0100, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+            now = 10_000
+            source.emit(fixAt(GeoPoint(30.0000, 120.0101, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+
+            val running = viewModel.uiState.value
+            assertTrue("the run must have recorded something first", running.distanceMeters > 0.0)
+            assertEquals(2, running.samples.size)
+            assertEquals(1, running.checkpointsPassed)
+
+            viewModel.pauseRun()
+            now = 40_000
+            viewModel.abandonRun()
+            advanceUntilIdle()
+
+            val idle = viewModel.uiState.value
+            assertEquals(RunStatus.IDLE, idle.status)
+            assertEquals(0L, idle.elapsedMillis)
+            assertEquals(0.0, idle.distanceMeters, 0.0)
+            assertEquals(0.0, idle.averagePaceSecondsPerKm, 0.0)
+            assertEquals(0.0, idle.currentPaceSecondsPerKm, 0.0)
+            assertEquals(0, idle.checkpointsPassed)
+            assertTrue(idle.samples.isEmpty())
+            assertNull(idle.nextCheckpoint)
+            assertNull(idle.accuracyMeters)
+            assertNull(idle.lastRun)
+
+            // The whole point: nothing was written, and the existing record is untouched.
+            assertEquals(0, store.appendCalls)
+            assertEquals(listOf("local-earlier"), store.runs.map { it.id })
+            assertEquals(listOf("local-earlier"), idle.savedRuns.map { it.id })
+
+            // The zone's points survive, un-passed, so a fresh run can still reach them.
+            assertEquals(2, viewModel.checkpoints.total)
+            assertEquals(0, viewModel.checkpoints.passedCount)
+        }
+
+    /**
+     * RUNNING is not an abandon state on purpose: the button would sit next to "暂停" and a
+     * mis-tap would silently drop a live run. The view model refuses it, not just the screen.
+     */
+    @Test
+    fun abandonRunIsRefusedWhileRunningSoAMisTapCannotDiscardALiveRun() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            var now = 0L
+            val source = FakeLocationSource()
+            val store = FakeTrackStore()
+            val viewModel = newViewModel(now = { now }, source = source, store = store)
+            advanceUntilIdle()
+
+            viewModel.onPermissionResult(LocationPermission.GRANTED)
+            viewModel.ensureLocationUpdates()
+            viewModel.startRun()
+            runCurrent()
+            now = 8_000
+            source.emit(fixAt(GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+
+            viewModel.abandonRun()
+            runCurrent()
+
+            val stillRunning = viewModel.uiState.value
+            assertEquals(RunStatus.RUNNING, stillRunning.status)
+            assertTrue("the run keeps its track", stillRunning.samples.isNotEmpty())
+            assertEquals(0, store.appendCalls)
+
+            // Pausing is the deliberate step that unlocks the discard.
+            viewModel.pauseRun()
+            viewModel.abandonRun()
+            advanceUntilIdle()
+            assertEquals(RunStatus.IDLE, viewModel.uiState.value.status)
+            assertEquals(0, store.appendCalls)
+
+            // And an IDLE screen is not something to abandon either.
+            viewModel.abandonRun()
+            runCurrent()
+            assertEquals(RunStatus.IDLE, viewModel.uiState.value.status)
+            assertEquals(0, store.appendCalls)
+        }
+
+    /** After a discard the page must be startable again, from zero. */
+    @Test
+    fun aRunStartedAfterAnAbandonBeginsFromZero() = runTest(mainDispatcherRule.dispatcher.scheduler) {
+        var now = 0L
+        val source = FakeLocationSource()
+        val store = FakeTrackStore()
+        val viewModel = newViewModel(now = { now }, source = source, store = store)
+        advanceUntilIdle()
+
+        viewModel.onPermissionResult(LocationPermission.GRANTED)
+        viewModel.ensureLocationUpdates()
+        viewModel.startRun()
+        runCurrent()
+        // One fix on the zone's own corner: a checkpoint is passed and the run has a track.
+        now = 5_000
+        source.emit(fixAt(GeoPoint(30.0000, 120.0100, CoordinateSystem.GCJ02), atMillis = now))
+        runCurrent()
+        assertEquals(1, viewModel.uiState.value.checkpointsPassed)
+
+        viewModel.pauseRun()
+        viewModel.abandonRun()
+        advanceUntilIdle()
+        assertEquals(RunStatus.IDLE, viewModel.uiState.value.status)
+
+        now = 60_000
+        viewModel.startRun()
+        runCurrent()
+
+        val restarted = viewModel.uiState.value
+        assertEquals(RunStatus.RUNNING, restarted.status)
+        assertEquals(0L, restarted.elapsedMillis)
+        assertEquals(0.0, restarted.distanceMeters, 0.0)
+        assertEquals(0, restarted.checkpointsPassed)
+        assertEquals(0, restarted.samples.size)
+        assertEquals(2, restarted.checkpointsTotal)
+        viewModel.pauseRun()
+    }
+
+    /**
+     * `policy=1` reaches the tracker: standing on the second point first passes nothing, because
+     * `RunSequencePImpl` only judges the first unpassed point.
+     */
+    @Test
+    fun aSequentialPolicyMakesTheRunRefuseOutOfOrderCheckpoints() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            var now = 0L
+            val source = FakeLocationSource()
+            val viewModel = newViewModel(
+                now = { now },
+                source = source,
+                policyMode = com.campusrun.client.data.run.RunMode.SEQUENCE,
+            )
+            advanceUntilIdle()
+            assertTrue("the tracker must know policy=1", viewModel.checkpoints.sequential)
+
+            viewModel.onPermissionResult(LocationPermission.GRANTED)
+            viewModel.ensureLocationUpdates()
+            viewModel.startRun()
+            runCurrent()
+
+            // Point 2 first: 南操场, the second element of the zone's array.
+            now = 5_000
+            source.emit(fixAt(GeoPoint(30.0100, 120.0000, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+            val skipped = viewModel.uiState.value
+            // Paused before asserting: a failed assert throws out of the test body with the run
+            // ticker still armed, and runTest's teardown then spins on its 200 ms loop forever.
+            viewModel.pauseRun()
+            assertEquals(0, skipped.checkpointsPassed)
+            assertEquals(11, skipped.nextCheckpoint?.id)
+            assertEquals(1, skipped.nextCheckpoint?.order)
+
+            // Pausing stopped the provider; resume before the next fix or emit() has no listener.
+            viewModel.resumeRun()
+            runCurrent()
+
+            // Point 1 now passes; only then is point 2 reachable.
+            now = 10_000
+            source.emit(fixAt(GeoPoint(30.0000, 120.0100, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+            val advanced = viewModel.uiState.value
+            viewModel.pauseRun()
+            assertEquals(1, advanced.checkpointsPassed)
+            assertEquals(12, advanced.nextCheckpoint?.id)
+            assertEquals(2, advanced.nextCheckpoint?.order)
+        }
+
+    /** `policy=0`: the same second point passes without visiting the first. */
+    @Test
+    fun aRandomPolicyPassesAnyCheckpointInAnyOrder() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            var now = 0L
+            val source = FakeLocationSource()
+            val viewModel = newViewModel(
+                now = { now },
+                source = source,
+                policyMode = com.campusrun.client.data.run.RunMode.RANDOM,
+            )
+            advanceUntilIdle()
+            assertFalse("policy=0 must not enforce order", viewModel.checkpoints.sequential)
+
+            viewModel.onPermissionResult(LocationPermission.GRANTED)
+            viewModel.ensureLocationUpdates()
+            viewModel.startRun()
+            runCurrent()
+
+            now = 5_000
+            source.emit(fixAt(GeoPoint(30.0100, 120.0000, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+            val state = viewModel.uiState.value
+            viewModel.pauseRun()
+            assertEquals(1, state.checkpointsPassed)
+            // Point 2 is done; the only point left is 东门, whichever the server listed first.
+            assertEquals(11, state.nextCheckpoint?.id)
+            assertEquals(listOf(false, true), state.checkpointStates.map { it.passed })
+        }
+
+    /**
+     * A resume reloads the zone; a live run must not lose what the runner already reached.
+     *
+     * Round 4 showed the server answers an identical request with a different point set, so the
+     * reload is now refused outright while a run is live (`refreshZone`'s status gate). This test
+     * pins the user-visible promise; the by-id rebuild is no longer what carries it.
+     */
+    @Test
+    fun refreshingTheZoneMidRunKeepsThePointsAlreadyPassed() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            var now = 0L
+            val source = FakeLocationSource()
+            val viewModel = newViewModel(now = { now }, source = source)
+            advanceUntilIdle()
+
+            viewModel.onPermissionResult(LocationPermission.GRANTED)
+            viewModel.ensureLocationUpdates()
+            viewModel.startRun()
+            runCurrent()
+            now = 5_000
+            source.emit(fixAt(GeoPoint(30.0000, 120.0100, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+            assertEquals(1, viewModel.uiState.value.checkpointsPassed)
+
+            // Not advanceUntilIdle(): the run ticker re-arms itself every 200 ms, so virtual time
+            // never drains while a run is live. The gate answers without launching anything.
+            viewModel.refreshZone()
+            runCurrent()
+
+            val refreshed = viewModel.uiState.value
+            viewModel.pauseRun()
+            assertEquals(1, refreshed.checkpointsPassed)
+            assertEquals(1, refreshed.checkpointStates.count { it.passed })
+            assertEquals(12, refreshed.nextCheckpoint?.id)
+        }
+
+    /**
+     * P1-2: three identical probe requests returned three different point sets, so a resume in
+     * RUNNING must not even send one — no request leaves the device and the tracker is untouched.
+     */
+    @Test
+    fun refreshingTheZoneWhileRunningDoesNotReloadPoints() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            var now = 0L
+            val source = FakeLocationSource()
+            val harness = newHarness(now = { now }, source = source)
+            val viewModel = harness.viewModel
+            advanceUntilIdle()
+
+            viewModel.onPermissionResult(LocationPermission.GRANTED)
+            viewModel.ensureLocationUpdates()
+            viewModel.startRun()
+            runCurrent()
+            now = 5_000
+            source.emit(fixAt(GeoPoint(30.0000, 120.0100, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+
+            // Snapshot once the tracker has something to lose.
+            val running = viewModel.uiState.value
+            assertEquals(RunStatus.RUNNING, running.status)
+            assertEquals(1, running.checkpointsPassed)
+            assertEquals(2, running.checkpointsTotal)
+            assertEquals(12, running.nextCheckpoint?.id)
+            val loadsMidRun = harness.repository.loadCalls
+            assertEquals(1, loadsMidRun)
+
+            viewModel.refreshZone()
+            runCurrent()
+
+            val afterRefresh = viewModel.uiState.value
+            viewModel.pauseRun()
+            assertEquals(
+                "a resume mid-run must not ask the server for points",
+                loadsMidRun,
+                harness.repository.loadCalls,
+            )
+            assertFalse("no loading spinner may appear for a call that never happens", afterRefresh.zoneLoading)
+            assertEquals(running.checkpointsTotal, afterRefresh.checkpointsTotal)
+            assertEquals(running.checkpointsPassed, afterRefresh.checkpointsPassed)
+            assertEquals(running.checkpointStates, afterRefresh.checkpointStates)
+            assertEquals(running.nextCheckpoint, afterRefresh.nextCheckpoint)
+        }
+
+    /** PAUSED is still a live run: the set is frozen until the runner finishes or abandons. */
+    @Test
+    fun refreshingTheZoneWhilePausedDoesNotReloadPoints() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            var now = 0L
+            val source = FakeLocationSource()
+            val harness = newHarness(now = { now }, source = source)
+            val viewModel = harness.viewModel
+            advanceUntilIdle()
+
+            viewModel.onPermissionResult(LocationPermission.GRANTED)
+            viewModel.ensureLocationUpdates()
+            viewModel.startRun()
+            runCurrent()
+            now = 5_000
+            source.emit(fixAt(GeoPoint(30.0000, 120.0100, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+            viewModel.pauseRun()
+            runCurrent()
+
+            val paused = viewModel.uiState.value
+            assertEquals(RunStatus.PAUSED, paused.status)
+            assertEquals(1, paused.checkpointsPassed)
+            assertEquals(12, paused.nextCheckpoint?.id)
+            val loadsWhilePaused = harness.repository.loadCalls
+
+            viewModel.refreshZone()
+            runCurrent()
+
+            val afterRefresh = viewModel.uiState.value
+            assertEquals(
+                "a resume while paused must not ask the server for points",
+                loadsWhilePaused,
+                harness.repository.loadCalls,
+            )
+            assertFalse(afterRefresh.zoneLoading)
+            assertEquals(paused.checkpointsTotal, afterRefresh.checkpointsTotal)
+            assertEquals(paused.checkpointStates, afterRefresh.checkpointStates)
+            assertEquals(1, afterRefresh.checkpointsPassed)
+            assertEquals(12, afterRefresh.nextCheckpoint?.id)
+        }
+
+    /**
+     * The gate is RUNNING/PAUSED only. Before a run the points *are* the start precondition, so an
+     * idle resume still reloads — otherwise the start button could never pick up a changed set.
+     */
+    @Test
+    fun refreshingTheZoneWhileIdleStillReloadsPoints() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val expanded = TestGeo.zone.checkpoints + RunCheckpoint(
+                13,
+                "图书馆",
+                GeoPoint(30.0050, 120.0050, CoordinateSystem.GCJ02),
+                40.0,
+            )
+            val harness = newHarness(
+                now = { 0L },
+                source = FakeLocationSource(),
+                pointSets = listOf(TestGeo.zone.checkpoints, expanded),
+            )
+            val viewModel = harness.viewModel
+            advanceUntilIdle()
+
+            assertEquals(RunStatus.IDLE, viewModel.uiState.value.status)
+            assertEquals(1, harness.repository.loadCalls)
+            assertEquals(2, viewModel.uiState.value.checkpointsTotal)
+
+            viewModel.refreshZone()
+            advanceUntilIdle()
+
+            val reloaded = viewModel.uiState.value
+            assertEquals("an idle resume must still load the points", 2, harness.repository.loadCalls)
+            assertEquals(3, reloaded.checkpointsTotal)
+            assertEquals(3, reloaded.checkpointStates.size)
+            assertTrue(reloaded.checkpointStates.any { it.id == 13 })
+            assertFalse(reloaded.zoneLoading)
+            assertNull(reloaded.zoneError)
+        }
+
+    /**
+     * P1-2 regression barrier: mid-run the server swaps in a set that no longer contains the point
+     * the runner already reached. The gate keeps that set away from `rebuilt()`, so the passed flag
+     * survives and the total does not change under the runner.
+     *
+     * `rebuilt()` itself still drops a point the server stops sending (its own contract, kept on
+     * purpose this round); what this test pins is that the swap never reaches it during a run.
+     */
+    @Test
+    fun aSecondPointSetThatDropsAPassedPointCannotUnPassItMidRun() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            var now = 0L
+            val source = FakeLocationSource()
+            // 东门 (id 11) is gone from the second answer; two points the runner never saw appear.
+            val swapped = listOf(
+                RunCheckpoint(12, "南操场", GeoPoint(30.0100, 120.0000, CoordinateSystem.GCJ02), 50.0),
+                RunCheckpoint(21, "体育馆旁", GeoPoint(30.0200, 120.0000, CoordinateSystem.GCJ02), 30.0),
+                RunCheckpoint(22, "教师公寓旁", GeoPoint(30.0200, 120.0100, CoordinateSystem.GCJ02), 30.0),
+            )
+            val harness = newHarness(
+                now = { now },
+                source = source,
+                pointSets = listOf(TestGeo.zone.checkpoints, swapped),
+            )
+            val viewModel = harness.viewModel
+            advanceUntilIdle()
+
+            viewModel.onPermissionResult(LocationPermission.GRANTED)
+            viewModel.ensureLocationUpdates()
+            viewModel.startRun()
+            runCurrent()
+            now = 5_000
+            source.emit(fixAt(GeoPoint(30.0000, 120.0100, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+            assertEquals(1, viewModel.uiState.value.checkpointsPassed)
+
+            // What RunScreen.kt:137 does on every resume.
+            viewModel.refreshZone()
+            runCurrent()
+
+            val midRun = viewModel.uiState.value
+            viewModel.pauseRun()
+            assertEquals("the passed point must not be lost", 1, midRun.checkpointsPassed)
+            assertEquals(1, midRun.checkpointStates.count { it.passed })
+            assertEquals(2, midRun.checkpointsTotal)
+            assertEquals(listOf(11, 12), midRun.checkpointStates.map { it.id })
+            assertEquals(12, midRun.nextCheckpoint?.id)
+            assertEquals(1, harness.repository.loadCalls)
+        }
+
+    /** Regression: the finish-and-save path is not affected by the new discard exit. */
+    @Test
+    fun finishingFromPausedStillSavesExactlyOneRun() = runTest(mainDispatcherRule.dispatcher.scheduler) {
+        var now = 0L
+        val source = FakeLocationSource()
+        val store = FakeTrackStore()
+        val viewModel = newViewModel(now = { now }, source = source, store = store)
+        advanceUntilIdle()
+
+        viewModel.onPermissionResult(LocationPermission.GRANTED)
+        viewModel.ensureLocationUpdates()
+        viewModel.startRun()
+        runCurrent()
+        now = 5_000
+        source.emit(fixAt(GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02), atMillis = now))
+        runCurrent()
+        viewModel.pauseRun()
+
+        now = 12_000
+        viewModel.finishRun()
+        advanceUntilIdle()
+
+        val finished = viewModel.uiState.value
+        assertEquals(RunStatus.FINISHED, finished.status)
+        assertEquals(1, store.appendCalls)
+        assertEquals(1, store.runs.size)
+        assertEquals(1, finished.savedRuns.size)
+        // Paused at 5 s: the timer froze there, and a pause is not part of the run.
+        assertEquals(5_000L, finished.savedRuns.single().durationMillis)
+
+        viewModel.resetToIdle()
+        runCurrent()
+        assertEquals(RunStatus.IDLE, viewModel.uiState.value.status)
+        assertEquals(1, store.runs.size)
+    }
+
+    private fun savedRun(id: String): SavedRun = SavedRun(
+        id = id,
+        startedAt = fixedStart,
+        endedAt = fixedStart.plusMinutes(20),
+        durationMillis = 1_200_000L,
+        distanceMeters = 2_500,
+        checkpointsPassed = 2,
+        checkpointsTotal = 2,
+        coachName = "林知夏",
+        zoneName = "江城大学 · 东湖校区",
+        samples = emptyList(),
+    )
+
+    private fun viewModelWithProvider(provider: DefaultLocationProvider): RunViewModel = RunViewModel(
+        trackStore = FakeTrackStore(),
+        checkpointRepository = FakeCheckpointRepository(),
+        locationProvider = provider,
+        selectedTeacherStore = SelectedTeacherStore().apply { select(teacher) },
+        nowMillis = { 0L },
+        nowDateTime = { fixedStart },
+    )
+
+    private fun viewModelWith(
+        source: FakeLocationSource,
+        permission: LocationPermission,
+    ): RunViewModel = RunViewModel(
+        trackStore = FakeTrackStore(),
+        checkpointRepository = FakeCheckpointRepository(),
+        locationProvider = DefaultLocationProvider(
+            source = source,
+            permissions = FakePermissionGate(permission),
+        ),
+        selectedTeacherStore = SelectedTeacherStore().apply { select(teacher) },
+        nowMillis = { 0L },
+        nowDateTime = { fixedStart },
+    )
+
+    /**
+     * The view model plus the repository it was built on, so a test can count `load` calls. The
+     * plain [newViewModel] below stays the common case.
+     */
+    private class Harness(val viewModel: RunViewModel, val repository: FakeCheckpointRepository)
+
+    private fun newViewModel(
+        now: () -> Long,
+        source: FakeLocationSource,
+        store: FakeTrackStore = FakeTrackStore(),
+        selectedTeacher: Teacher? = teacher,
+        zoneFailure: String? = null,
+        zoneStage: RunChainStage = RunChainStage.POINTS,
+        zonePartial: RunZoneData? = null,
+        bindingStatus: TeacherBindingStatus = TeacherBindingStatus.NONE,
+        policyMode: com.campusrun.client.data.run.RunMode = com.campusrun.client.data.run.RunMode.SEQUENCE,
+        pointSets: List<List<RunCheckpoint>> =
+            listOf(TestGeo.zone.checkpoints),
+    ): RunViewModel = newHarness(
+        now = now,
+        source = source,
+        store = store,
+        selectedTeacher = selectedTeacher,
+        zoneFailure = zoneFailure,
+        zoneStage = zoneStage,
+        zonePartial = zonePartial,
+        bindingStatus = bindingStatus,
+        policyMode = policyMode,
+        pointSets = pointSets,
+    ).viewModel
+
+    private fun newHarness(
+        now: () -> Long,
+        source: FakeLocationSource,
+        store: FakeTrackStore = FakeTrackStore(),
+        selectedTeacher: Teacher? = teacher,
+        zoneFailure: String? = null,
+        zoneStage: RunChainStage = RunChainStage.POINTS,
+        zonePartial: RunZoneData? = null,
+        bindingStatus: TeacherBindingStatus = TeacherBindingStatus.NONE,
+        policyMode: com.campusrun.client.data.run.RunMode = com.campusrun.client.data.run.RunMode.SEQUENCE,
+        pointSets: List<List<RunCheckpoint>> =
+            listOf(TestGeo.zone.checkpoints),
+    ): Harness {
+        val teacherStore = SelectedTeacherStore().apply { selectedTeacher?.let(::select) }
+        val repository = FakeCheckpointRepository(
+            failure = zoneFailure,
+            stage = zoneStage,
+            partial = zonePartial,
+            policyMode = policyMode,
+            pointSets = pointSets,
+        )
+        val viewModel = RunViewModel(
+            teacherRepository = FakeBindingStatusRepository(bindingStatus),
+            trackStore = store,
+            checkpointRepository = repository,
+            locationProvider = DefaultLocationProvider(
+                source = source,
+                permissions = FakePermissionGate(),
+            ),
+            selectedTeacherStore = teacherStore,
+            nowMillis = now,
+            nowDateTime = { fixedStart },
+        )
+        return Harness(viewModel, repository)
+    }
+
+    private fun fixAt(gcj: GeoPoint, atMillis: Long, mock: Boolean = false): LocationFix {
+        val wgs = CoordinateTransforms.gcj02ToWgs84(gcj)
+        return LocationFix(
+            point = wgs,
+            accuracyMeters = 8f,
+            provider = "gps",
+            timestampMillis = atMillis,
+            isMock = mock,
+            satellites = 12,
+        )
+    }
+
+    private class FakeCheckpointRepository(
+        private val failure: String? = null,
+        private val stage: RunChainStage = RunChainStage.POINTS,
+        private val partial: RunZoneData? = null,
+        private val policyMode: com.campusrun.client.data.run.RunMode =
+            com.campusrun.client.data.run.RunMode.SEQUENCE,
+        /**
+         * What each successive `load` answers with, so a test can hand the client a *different*
+         * point set on the second call — the server does exactly that for an identical request
+         * (`analysis/findings/2026-10-30-run-abandon-and-order-e2e.md` §7 P1-2). The last entry
+         * repeats; the default is the demo zone's own two points.
+         */
+        pointSets: List<List<RunCheckpoint>> =
+            listOf(TestGeo.zone.checkpoints),
+    ) : CheckpointRepository {
+        override val policy: com.campusrun.client.data.run.RunPolicy? = null
+
+        /** How many times the run screen has asked the server for points. */
+        var loadCalls: Int = 0
+            private set
+
+        private val sets = if (pointSets.isEmpty()) listOf(TestGeo.zone.checkpoints) else pointSets
+
+        override suspend fun load(anchor: GeoPoint?): Result<RunZoneData> {
+            val checkpoints = sets[minOf(loadCalls, sets.lastIndex)]
+            loadCalls++
+            return failure?.let { Result.failure(RunChainUnavailable(it, stage, partial = partial)) }
+                ?: Result.success(
+                    RunZoneData(
+                        zone = TestGeo.zone,
+                        checkpoints = checkpoints,
+                        isDemo = true,
+                        policy = com.campusrun.client.data.run.RunPolicy(
+                            policy = policyMode.policyValue,
+                            mode = policyMode,
+                            minDistanceMeters = 2_000,
+                            areas = emptyList(),
+                        ),
+                    ),
+                )
+        }
+    }
+
+    /**
+     * Only the semester flags matter to the run screen. The rest of the interface is unsupported on
+     * purpose: the run page must never bind or search, and a test that reaches for it is a bug.
+     */
+    private class FakeBindingStatusRepository(
+        private val status: TeacherBindingStatus,
+    ) : TeacherRepository {
+        override suspend fun currentBinding(): Result<Teacher?> =
+            Result.success(null)
+
+        override suspend fun bindingStatus(): Result<TeacherBindingStatus> =
+            Result.success(status)
+
+        override suspend fun search(query: String): Result<List<Teacher>> =
+            error("run screen must not search teachers")
+
+        override suspend fun bind(teacher: Teacher): Result<Unit> =
+            error("run screen must not write a binding")
+
+        override suspend fun unbind(): Result<Unit> =
+            error("run screen must not write a binding")
+    }
+
+    private class FakeTrackStore(
+        var failure: String? = null,
+        initial: List<SavedRun> = emptyList(),
+    ) : RunTrackStore {
+        private val signal = MutableStateFlow(0)
+        override val changes: StateFlow<Int> = signal.asStateFlow()
+        val runs = initial.toMutableList()
+
+        /** Appends since construction; [runs] alone cannot tell "saved once" from "saved twice". */
+        var appendCalls = 0
+            private set
+
+        override fun read(): List<SavedRun> {
+            failure?.let { throw IllegalStateException(it) }
+            return runs.toList()
+        }
+
+        override fun append(run: SavedRun): List<SavedRun> {
+            appendCalls++
+            failure?.let { throw IllegalStateException(it) }
+            runs += run
+            signal.value += 1
+            return runs.toList()
+        }
+
+        override fun clear() {
+            runs.clear()
+            signal.value += 1
+        }
+    }
+}

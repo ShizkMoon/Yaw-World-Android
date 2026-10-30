@@ -1,5 +1,7 @@
 # API 面与第三方客户端
 
+> 本清单来自字符串池 / AOT，**未做路由探测**；现行权威清单是 `analysis/api/endpoint-catalog.json` + `docs/24`。
+
 ## 可见主机
 
 来自 `libapp.so` 与 dex 字符串表：
@@ -70,17 +72,17 @@ Flutter 侧字符串给出了较完整的业务面：
 /api/comment/v70300/delete
 /api/comment/v70300/like
 /api/comment/v70320/list
-/api/comment/v70320/publish
+/api/comment/v70320/publish   # 来源未经复核，视为 unconfirmed
 /api/comment/v70320/sub/list
-/api/comment/v70370/publish
+/api/comment/v70370/publish   # 来源未经复核，视为 unconfirmed
 /api/comment/v70370/quickComment/list
 /api/comment/v70370/quickComment/track
 /api/topic/v70300/choose/list
 /api/topic/v70320/random/list
 /api/topic/v70380/home/hot/board
 /api/topic/v70380/list
-/api/topic/v70380/details
-/api/topic/v70380/status
+/api/v70380/topic/details
+/api/v70380/topic/status
 ```
 
 ### 赛事与支付
@@ -110,7 +112,7 @@ Flutter 侧字符串给出了较完整的业务面：
 /api/v70300/message/likeList
 /api/v70300/message/systemList
 /api/v70300/message/unreadSummary
-/api/v70310/message/competitionListP
+/api/v70310/message/competitionList
 /api/v70370/message/sportMeetList
 ```
 

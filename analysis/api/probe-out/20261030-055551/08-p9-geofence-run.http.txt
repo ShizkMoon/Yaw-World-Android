@@ -1,0 +1,38 @@
+== REQUEST ==
+POST https://run.gxapp.iydsj.com/api/v1/getGeoFenceForRun
+
+-- plaintext JSON body (this is what the interceptors consume) --
+{"geoFenceUpdateTime":0}
+
+-- headers as signed (values masked) --
+Accept: application/json
+Content-Type: application/json
+CustomDeviceId: 
+DeviceId: 1470***ac0 (len=32)
+IMEI: 
+androidId: 
+appInstallTime: 1793309382095
+appUpdateTime: 1793310250632
+appVersion: 7.3.93
+blMac: 
+cpuModel: arm64-v8a
+deviceName: Xi***(len=17)
+headerSign: <len=1568>
+isRoot: 0
+logicPixel: 420x750
+nonce: 0c75***ca0 (len=36)
+osType: 0
+osVersion: 17
+physicPixel: 3200x2136
+timeStamp: 1793310952951
+token: ***
+tokenSign: ***
+uid: 14***
+wifiMac: 
+
+== RESPONSE ==
+http=200 OK elapsedMs=142
+content-type=application/json;charset=UTF-8
+bodyLen=3351
+
+{"error": 10000, "message": "成功", "data": {"updateTime": 1733276813000, "geoFences": [{"id": 1421, "name": "***", "points": [{"lon": 113.423275, "lat": 22.485514, "glon": 113.416801, "glat": 22.479294, "pointsNumber": 1}, {"lon": 113.422691, "lat": 22.485622, "glon": 113.416218, "glat": 22.479394, "pointsNumber": 2}, {"lon": 113.422493, "lat": 22.48548, "glon": 113.416021, "glat": 22.479249, "pointsNumber": 3}, {"lon": 113.422206, "lat": 22.485476, "glon": 113.415734, "glat": 22.479241, "pointsNumber": 4}, {"lon": 113.421765, "lat": 22.485839, "glon": 113.415295, "glat": 22.479599, "pointsNumber": 5}, {"lon": 113.418487, "lat": 22.485852, "glon": 113.412024, "glat": 22.479574, "pointsNumber": 6}, {"lon": 113.418437, "lat": 22.484261, "glon": 113.411974, "glat": 22.477982, "pointsNumber": 7}, {"lon": 113.418478, "lat": 22.483397, "glon": 113.412014, "glat": 22.477118, "pointsNumber": 8}, {"lon": 113.418446, "lat": 22.48131, "glon": 113.411982, "glat": 22.475031, "pointsNumber": 9}, {"lon": 113.418446, "lat": 22.479336, "glon": 113.411981, "glat": 22.473057, "pointsNumber": 10}, {"lon": 113.418491, "lat": 22.478655, "glon": 113.412026, "glat": 22.472376, "pointsNumber": 11}, {"lon": 113.419241, "lat": 22.47863, "glon": 113.412774, "glat": 22.472359, "pointsNumber": 12}, {"lon": 113.419551, "lat": 22.478158, "glon": 113.413084, "glat": 22.471891, "pointsNumber": 13}, {"lon": 113.419897, "lat": 22.477887, "glon": 113.413429, "glat": 22.471624, "pointsNumber": 14}, {"lon": 113.418797, "lat": 22.476363, "glon": 113.412331, "glat": 22.470087, "pointsNumber": 15}, {"lon": 113.419354, "lat": 22.476075, "glon": 113.412887, "glat": 22.469805, "pointsNumber": 16}, {"lon": 113.420553, "lat": 22.477603, "glon": 113.414083, "glat": 22.471347, "pointsNumber": 17}, {"lon": 113.421038, "lat": 22.478234, "glon": 113.414567, "glat": 22.471984, "pointsNumber": 18}, {"lon": 113.421527, "lat": 22.478567, "glon": 113.415055, "glat": 22.472323, "pointsNumber": 19}, {"lon": 113.42226, "lat": 22.478651, "glon": 113.415786, "glat": 22.472417, "pointsNumber": 20}, {"lon": 113.422825, "lat": 22.478872, "glon": 113.41635, "glat": 22.472645, "pointsNumber": 21}, {"lon": 113.423113, "lat": 22.479227, "glon": 113.416637, "glat": 22.473004, "pointsNumber": 22}, {"lon": 113.423315, "lat": 22.479657, "glon": 113.416839, "glat": 22.473437, "pointsNumber": 23}, {"lon": 113.423216, "lat": 22.48017, "glon": 113.41674, "glat": 22.473948, "pointsNumber": 24}, {"lon": 113.423041, "lat": 22.480454, "glon": 113.416565, "glat": 22.47423, "pointsNumber": 25}, {"lon": 113.42323, "lat": 22.480834, "glon": 113.416754, "glat": 22.474613, "pointsNumber": 26}, {"lon": 113.423257, "lat": 22.481089, "glon": 113.416781, "glat": 22.474868, "pointsNumber": 27}, {"lon": 113.422956, "lat": 22.481444, "glon": 113.416481, "glat": 22.475219, "pointsNumber": 28}, {"lon": 113.422992, "lat": 22.482491, "glon": 113.416517, "glat": 22.476267, "pointsNumber": 29}, {"lon": 113.423001, "lat": 22.483476, "glon": 113.416527, "glat": 22.477252, "pointsNumber": 30}, {"lon": 113.42393, "lat": 22.483489, "glon": 113.417453, "glat": 22.477278, "pointsNumber": 31}, {"lon": 113.423944, "lat": 22.483593, "glon": 113.417467, "glat": 22.477382, "pointsNumber": 32}, {"lon": 113.423944, "lat": 22.484779, "glon": 113.417467, "glat": 22.478568, "pointsNumber": 33}, {"lon": 113.422839, "lat": 22.484741, "glon": 113.416365, "glat": 22.478515, "pointsNumber": 34}, {"lon": 113.42283, "lat": 22.485038, "glon": 113.416357, "glat": 22.478812, "pointsNumber": 35}, {"lon": 113.423342, "lat": 22.485046, "glon": 113.416867, "glat": 22.478827, "pointsNumber": 36}, {"lon": 113.423293, "lat": 22.485514, "glon": 113.416819, "glat": 22.479294, "pointsNumber": 37}]}]}}

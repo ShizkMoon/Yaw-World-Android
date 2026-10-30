@@ -1,0 +1,38 @@
+== REQUEST ==
+GET https://run.gxapp.iydsj.com/api/v76/user/homePageBaseUserInfo?uid=<masked>
+
+-- plaintext JSON body (this is what the interceptors consume) --
+"<empty>"
+
+-- headers as signed (values masked) --
+Accept: application/json
+Content-Type: application/json
+CustomDeviceId: 
+DeviceId: 1470***ac0 (len=32)
+IMEI: 
+androidId: 
+appInstallTime: 1793309382095
+appUpdateTime: 1793310250632
+appVersion: 7.3.93
+blMac: 
+cpuModel: arm64-v8a
+deviceName: Xi***(len=17)
+headerSign: <len=1568>
+isRoot: 0
+logicPixel: 420x750
+nonce: 3638***9e6 (len=36)
+osType: 0
+osVersion: 17
+physicPixel: 3200x2136
+timeStamp: 1793310951750
+token: ***
+tokenSign: ***
+uid: 14***
+wifiMac: 
+
+== RESPONSE ==
+http=200 OK elapsedMs=208
+content-type=application/json;charset=UTF-8
+bodyLen=194
+
+{"error": 10000, "message": "成功", "data": {"gender": 1, "name": "肆意撒欢***531 (len=13)", "perSign": "***", "campusName": "广东***(len=6)", "departmentName": "医药***学院", "enrollmentYear": 2025, "icon": "", "uid": "14***", "bicon": ""}}

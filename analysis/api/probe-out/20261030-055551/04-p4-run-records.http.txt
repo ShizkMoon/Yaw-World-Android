@@ -1,0 +1,38 @@
+== REQUEST ==
+POST https://run.gxapp.iydsj.com/api/v70230/runnings/records
+
+-- plaintext JSON body (this is what the interceptors consume) --
+{"pageNum":1,"pageSize":20,"sid":0,"type":1}
+
+-- headers as signed (values masked) --
+Accept: application/json
+Content-Type: application/json
+CustomDeviceId: 
+DeviceId: 1470***ac0 (len=32)
+IMEI: 
+androidId: 
+appInstallTime: 1793309382095
+appUpdateTime: 1793310250632
+appVersion: 7.3.93
+blMac: 
+cpuModel: arm64-v8a
+deviceName: Xi***(len=17)
+headerSign: <len=1568>
+isRoot: 0
+logicPixel: 420x750
+nonce: 86fc***c16 (len=36)
+osType: 0
+osVersion: 17
+physicPixel: 3200x2136
+timeStamp: 1793310952348
+token: ***
+tokenSign: ***
+uid: 14***
+wifiMac: 
+
+== RESPONSE ==
+http=200 OK elapsedMs=131
+content-type=application/json;charset=UTF-8
+bodyLen=3238
+
+{"error": 10000, "message": "成功", "data": [{"rrid": 1348067741, "uuid": "b6da***3d6 (len=36)", "sportType": 1, "totalTime": 2609, "totalDis": 6168.0, "startTime": 1793155108000, "stopTime": 1793157723000, "complete": true, "recordUrl": null, "prizeName": null, "status": 0, "avgStepFreq": 117, "appealStatus": 0, "stepFreqStatus": 0, "validDis": 6168.0, "validTime": 2609, "themeImg": null, "type": null, "prize": null}, {"rrid": 1312394412, "uuid": "1884***3be (len=36)", "sportType": 1, "totalTime": 2967, "totalDis": 8867.0, "startTime": 1781006429000, "stopTime": 1781009398000, "complete": true, "recordUrl": null, "prizeName": null, "status": 0, "avgStepFreq": 121, "appealStatus": 0, "stepFreqStatus": 0, "validDis": 8867.0, "validTime": 2967, "themeImg": null, "type": null, "prize": null}, {"rrid": 1311029149, "uuid": "7dc1***582 (len=36)", "sportType": 1, "totalTime": 2386, "totalDis": 8383.0, "startTime": 1780828591000, "stopTime": 1780831135000, "complete": true, "recordUrl": null, "prizeName": null, "status": 0, "avgStepFreq": 98, "appealStatus": 0, "stepFreqStatus": 0, "validDis": 8383.0, "validTime": 2386, "themeImg": null, "type": null, "prize": null}, {"rrid": 1310982334, "uuid": "67d2***2d7 (len=36)", "sportType": 1, "totalTime": 40, "totalDis": 4.0, "startTime": 1780828527000, "stopTime": 1780828574000, "complete": false, "recordUrl": null, "prizeName": null, "status": 1, "avgStepFreq": 6, "appealStatus": 0, "stepFreqStatus": 0, "validDis": 4.0, "validTime": 40, "themeImg": null, "type": null, "prize": null}, {"rrid": 1310057252, "uuid": "222f***394 (len=36)", "sportType": 1, "totalTime": 2070, "totalDis": 8148.0, "startTime": 1780657291000, "stopTime": 1780659688000, "complete": true, "recordUrl": null, "prizeName": null, "status": 0, "avgStepFreq": 110, "appealStatus": 0, "stepFreqStatus": 0, "validDis": 8148.0, "validTime": 2070, "themeImg": null, "type": null, "prize": null}, {"rrid": 1309384093, "uuid": "7f60***a3f (len=36)", "sportType": 1, "totalTime": 2948, "totalDis": 8773.0, "startTime": 1780573080000, "stopTime": 1780576036000, "complete": true, "recordUrl": null, "prizeName": null, "status": 0, "avgStepFreq": 93, "appealStatus": 0, "stepFreqStatus": 0, "validDis": 8773.0, "validTime": 2948, "themeImg": null, "type": null, "prize": null}, {"rrid": 1307621556, "uuid": "ad4d***5d0 (len=36)", "sportType": 1, "totalTime": 2763, "totalDis": 5708.0, "startTime": 1780394501000, "stopTime": 1780397741000, "complete": true, "recordUrl": null, "prizeName": null, "status": 0, "avgStepFreq": 84, "appealStatus": 0, "stepFreqStatus": 0, "validDis": 5708.0, "validTime": 2763, "themeImg": null, "type": null, "prize": null}, {"rrid": 1303211015, "uuid": "b476***f18 (len=36)", "sportType": 1, "totalTime": 3127, "totalDis": 9240.0, "startTime": 1779878596000, "stopTime": 1779881725000, "complete": true, "recordUrl": null, "prizeName": null, "status": 0, "avgStepFreq": 101, "appealStatus": 0, "stepFreqStatus": 0, "validDis": 9240.0, "validTime": 3127, "themeImg": null, "type": null, "prize": null}, {"rrid": 1302342824, "uuid": "6d40***2c3 (len=36)", "sportType": 1, "totalTime": 2437, "totalDis": 9200.0, "startTime": 1779793862000, "stopTime": 1779796359000, "complete": true, "recordUrl": null, "prizeName": null, "status": 0, "avgStepFreq": 121, "appealStatus": 0, "stepFreqStatus": 0, "validDis": 9200.0, "validTime": 2437, "themeImg": null, "type": null, "prize": null}]}

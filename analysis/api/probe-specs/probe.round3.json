@@ -1,0 +1,7 @@
+{
+  "dryRun": false,
+  "cases": [
+    {"id": "p12-home-page", "method": "POST", "path": "api/v77/home/page", "body": {}},
+    {"id": "p13-unread-num-run-host", "method": "GET", "path": "api/v70300/message/allUnreadNum"}
+  ]
+}

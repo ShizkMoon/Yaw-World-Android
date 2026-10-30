@@ -1,0 +1,214 @@
+package com.campusrun.client.data
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import com.campusrun.client.BuildConfig
+import com.campusrun.client.data.api.ApiClientFactory
+import com.campusrun.client.data.api.DeviceIdentity
+import com.campusrun.client.data.api.DebugOverrides
+import com.campusrun.client.data.api.EndpointProbe
+import com.campusrun.client.data.api.NeteaseCipher
+import com.campusrun.client.data.api.SportsWorldApi
+import com.campusrun.client.data.auth.AuthRepository
+import com.campusrun.client.data.auth.DemoAuthRepository
+import com.campusrun.client.data.auth.RemoteAuthRepository
+import com.campusrun.client.data.location.AndroidLocationSource
+import com.campusrun.client.data.location.AssetCampusZoneRepository
+import com.campusrun.client.data.location.CampusZoneRepository
+import com.campusrun.client.data.location.CheckpointRepository
+import com.campusrun.client.data.location.DefaultLocationProvider
+import com.campusrun.client.data.location.DemoCheckpointRepository
+import com.campusrun.client.data.location.DemoRunFenceRepository
+import com.campusrun.client.data.location.RemoteCampusZoneRepository
+import com.campusrun.client.data.location.RemoteCheckpointRepository
+import com.campusrun.client.data.location.RemoteRunFenceRepository
+import com.campusrun.client.data.location.RunFenceRepository
+import com.campusrun.client.data.location.RuntimePermissionGate
+import com.campusrun.client.data.profile.DemoProfileRepository
+import com.campusrun.client.data.profile.ProfileRepository
+import com.campusrun.client.data.profile.ProfileSnapshot
+import com.campusrun.client.data.profile.ProfileUser
+import com.campusrun.client.data.profile.RemoteProfileRepository
+import com.campusrun.client.data.profile.TeacherCount
+import com.campusrun.client.data.run.DemoRunPolicyRepository
+import com.campusrun.client.data.run.RemoteRunPolicyRepository
+import com.campusrun.client.data.run.RunPolicyRepository
+import com.campusrun.client.data.run.track.TrackStore
+import com.campusrun.client.data.session.SessionStore
+import com.campusrun.client.data.teacher.DemoTeacherRepository
+import com.campusrun.client.data.teacher.PreferencesTeacherBindingStorage
+import com.campusrun.client.data.teacher.RemoteTeacherRepository
+import com.campusrun.client.data.teacher.SelectedTeacherStore
+import com.campusrun.client.data.teacher.TeacherRepository
+
+/**
+ * Live mode is selected only by an explicitly supplied Base URL. With no URL the app stays in
+ * local demo mode; a configured URL never silently falls back to demo on network failure.
+ */
+class AppContainer(context: Context) {
+    private val appContext = context.applicationContext
+    val isLive: Boolean = BuildConfig.SPORTS_WORLD_API_BASE_URL.isNotBlank()
+
+    val sessionStore = SessionStore(appContext)
+    val deviceIdentity = DeviceIdentity(appContext)
+
+    /** Loaded eagerly: the cost is one 700 KB copy on first run and it keeps Live mode snappy. */
+    private val neteaseCipher = NeteaseCipher.get(appContext)
+
+    /** Debug builds can swap header/body values through overrides.json without a rebuild. */
+    private val overrides: DebugOverrides? =
+        if (BuildConfig.DEBUG) DebugOverrides(appContext) else null
+
+    private val api: SportsWorldApi? = if (isLive) {
+        android.util.Log.i(
+            "AppContainer",
+            if (neteaseCipher != null) "headerSign enabled (whitebox SDK ready)" else "headerSign unavailable",
+        )
+        runCatching {
+            EndpointProbe.maybeLaunch(appContext, sessionStore, deviceIdentity, neteaseCipher)
+        }.onFailure { android.util.Log.w("AppContainer", "endpoint probe failed", it) }
+        ApiClientFactory.create(
+            baseUrl = BuildConfig.SPORTS_WORLD_API_BASE_URL,
+            sessionStore = sessionStore,
+            deviceIdentity = deviceIdentity,
+            cipher = neteaseCipher,
+            overrides = overrides,
+        )
+    } else {
+        null
+    }
+
+    val authRepository: AuthRepository = api?.let {
+        RemoteAuthRepository(
+            api = it,
+            sessionStore = sessionStore,
+            deviceIdentity = deviceIdentity,
+            server = BuildConfig.SPORTS_WORLD_API_BASE_URL,
+            overrides = overrides,
+        )
+    } ?: DemoAuthRepository()
+
+    val teacherRepository: TeacherRepository = api?.let(::RemoteTeacherRepository)
+        ?: DemoTeacherRepository()
+
+    /** Local-only tracks: every finished run is written here and never uploaded. */
+    val trackStore = TrackStore(appContext)
+
+    /**
+     * Campus id used by the run chain as `selectedUnid` / `selectUnid`.
+     *
+     * Mirrors `Utils.Oooo000()`: the run's chosen campus, else the account's own unid; `-1` when
+     * neither is known. This client has no separate run-campus preference yet.
+     */
+    private val selectedUnid: () -> Int = {
+        sessionStore.session.value?.unid?.toIntOrNull() ?: -1
+    }
+
+    /**
+     * Run-area polygons (`POST api/v1/getGeoFenceForRun`). Live mode asks the server; demo mode
+     * reuses the bundled fictional rings so the map still has a shape.
+     */
+    val runFenceRepository: RunFenceRepository = api?.let(::RemoteRunFenceRepository)
+        ?: DemoRunFenceRepository(AssetCampusZoneRepository(appContext))
+
+    /**
+     * Run-mode policy (`POST api/v70103/runModePolicy`) — the only source of `policy` and
+     * `minDistance`; there is no local default.
+     */
+    val runPolicyRepository: RunPolicyRepository = api?.let(::RemoteRunPolicyRepository)
+        ?: DemoRunPolicyRepository()
+
+    /**
+     * Campus zones. Live mode draws them from the geofences above — `campus/zonelist` carries no
+     * polygon and parsing it as one is what produced 0 zones before. Demo mode reads the bundled
+     * fictional polygons.
+     */
+    val campusZoneRepository: CampusZoneRepository = if (isLive) {
+        RemoteCampusZoneRepository(runFenceRepository)
+    } else {
+        AssetCampusZoneRepository(appContext)
+    }
+
+    /**
+     * Checkpoints for the run area. Live mode walks the real chain: policy → fence → points.
+     * There is no bundled fallback: a failed chain is an error the screen states, because fake
+     * points made a run look recorded when it never left the device.
+     */
+    val checkpointRepository: CheckpointRepository = api?.let { live ->
+        RemoteCheckpointRepository(
+            api = live,
+            policyRepository = runPolicyRepository,
+            fenceRepository = runFenceRepository,
+            selectedUnid = selectedUnid,
+        )
+    } ?: DemoCheckpointRepository(appContext)
+
+    /** Persisted: the binding has to survive a restart, the run records quote it as a snapshot. */
+    val selectedTeacherStore = SelectedTeacherStore(PreferencesTeacherBindingStorage(appContext))
+
+    /**
+     * Profile source. Needs the signed-in user's display fields, which only the login screen has,
+     * so it is built on demand instead of at container construction.
+     */
+    fun profileRepository(
+        fallbackDisplayName: String,
+        fallbackSchool: String,
+        fallbackStudentNo: String,
+    ): ProfileRepository {
+        val fallback = ProfileSnapshot(
+            user = ProfileUser(
+                displayName = fallbackDisplayName,
+                school = fallbackSchool,
+                studentNo = fallbackStudentNo,
+            ),
+        )
+        return api?.let { live ->
+            RemoteProfileRepository(
+                api = live,
+                uid = { sessionStore.session.value?.uid?.toString() },
+                fallback = fallback,
+                // The same cached `student/get/class` read the 老师 page shows: the 我的 tab quotes
+                // that list instead of issuing a second, possibly divergent one.
+                teacherCount = {
+                    val teachers = teacherRepository.search("").getOrThrow()
+                    Result.success(
+                        TeacherCount(
+                            total = teachers.size,
+                            bound = teachers.count { it.isBound },
+                        ),
+                    )
+                },
+            )
+        } ?: DemoProfileRepository(
+            user = fallback.user,
+            localStats = {
+                val runs = trackStore.read()
+                runs.sumOf { it.distanceMeters } / 1000.0 to runs.size
+            },
+        )
+    }
+
+    /**
+     * Single long-lived location subscription. Created lazily so the run screen's permission click
+     * is what actually registers a provider — never app start.
+     */
+    val locationProvider: DefaultLocationProvider by lazy {
+        val policy = AndroidLocationSource(appContext)
+        DefaultLocationProvider(
+            source = policy,
+            permissions = RuntimePermissionGate {
+                val fine = ContextCompat.checkSelfPermission(
+                    appContext,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                ) == PackageManager.PERMISSION_GRANTED
+                val coarse = ContextCompat.checkSelfPermission(
+                    appContext,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ) == PackageManager.PERMISSION_GRANTED
+                fine to coarse
+            },
+        )
+    }
+}

@@ -4,6 +4,9 @@ apk/*.sha256
 
 analysis/apktool/
 analysis/jadx/
+analysis/jadx-business/
+analysis/jadx-netease/
+analysis/jadx-entity/
 analysis/libs/
 analysis/dump/
 analysis/dynamic/
@@ -26,4 +29,23 @@ build/
 .idea/
 .gradle/
 local.properties
+
+tools/secprobe/.gradle/
+tools/secprobe/app/build/
+tools/secprobe/app/src/main/jniLibs/
+tools/secprobe/app/src/main/assets/nedig.properties
+tools/secprobe/app/src/main/assets/lsazln.dat
+
+# scratch: probe payloads, saved APKs, disassembly dumps (never commit)
+.probe/
+
+# 反编译产物：不随源码入库。
+# - analysis/native/{lib,work}：从 APK 抽出的 .so（含第三方版权库）与 Ghidra 工程，约 200 MB，
+#   重新解包 APK 即可复现，不是源码。客户端自己的 jniLibs 只有 3 MB 且构建必需，照常入库。
+analysis/native/lib/
+analysis/native/work/
+
+# 编译出来的工具二进制（源码 .go 在同目录，go build 即可复现）
+tools/memdump/memdump
+tools/dexdump/scanner
 

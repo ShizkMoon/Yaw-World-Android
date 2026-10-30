@@ -1,0 +1,9 @@
+{
+  "dryRun": false,
+  "cases": [
+    {"id": "p5-one-record-rrid1", "method": "POST", "path": "api/v70320/runnings/get_one_record", "body": {"rrid": 1348067741}},
+    {"id": "p5b-one-record-rrid2", "method": "POST", "path": "api/v70320/runnings/get_one_record", "body": {"rrid": 1312394412}},
+    {"id": "p7b-personal-semester-empty", "method": "POST", "path": "api/v41/running/getPersonalSemesterInfo", "body": {}},
+    {"id": "p12-home-page", "method": "POST", "path": "api/v77/home/page"}
+  ]
+}

@@ -1,0 +1,10 @@
+time=20261030-185519
+device=Xiaomi 25032RP42C
+android=17 (sdk 37)
+package=com.campusrun.client.debug version=0.2.0-live-debug
+apkSha256=ed73084d6c696ba9c106b1ee0828a1bef42c7597411455385e4faad74bf68c10
+baseUrl=https://run.gxapp.iydsj.com/
+dryRun=false
+session=uid=14*** account=15*** school=广东*** <校区> server=https://run.gxapp.iydsj.com tokenLen=36
+whiteboxReady=true
+cases=3

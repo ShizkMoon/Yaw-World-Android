@@ -1,0 +1,38 @@
+== REQUEST ==
+POST https://run.gxapp.iydsj.com/api/v1/getGeoFenceForRun
+
+-- plaintext JSON body (this is what the interceptors consume) --
+{"geoFenceUpdateTime":0}
+
+-- headers as signed (values masked) --
+Accept: application/json
+Content-Type: application/json
+CustomDeviceId: 
+DeviceId: f186***94b (len=32)
+IMEI: 
+androidId: 
+appInstallTime: 1793316387215
+appUpdateTime: 1793316364971
+appVersion: 7.3.93
+blMac: 
+cpuModel: arm64-v8a
+deviceName: Xiaomi 25032RP42C
+headerSign: <len=1420>
+isRoot: 0
+logicPixel: 420x750
+nonce: fbac***9dc (len=36)
+osType: 0
+osVersion: 17
+physicPixel: 3200x2136
+timeStamp: 1793316665548
+token: 
+tokenSign: 
+uid: ***
+wifiMac: 
+
+== RESPONSE ==
+http=401 Authorization Required elapsedMs=141
+content-type=application/json;charset=UTF-8
+bodyLen=192
+
+{"timestamp":1793316664815,"status":401,"error":"Unauthorized","exception":"com.iydsj.server.campusapi.exception.ClientParameterException","message":"头信息不全","path":"/api/v1/getGeoFenceForRun"}

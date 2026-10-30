@@ -1,0 +1,38 @@
+== REQUEST ==
+POST https://run.gxapp.iydsj.com/api/v55/runnings/recordssummary/semester
+
+-- plaintext JSON body (this is what the interceptors consume) --
+{"sid":0}
+
+-- headers as signed (values masked) --
+Accept: application/json
+Content-Type: application/json
+CustomDeviceId: 
+DeviceId: 1470***ac0 (len=32)
+IMEI: 
+androidId: 
+appInstallTime: 1793309382095
+appUpdateTime: 1793310250632
+appVersion: 7.3.93
+blMac: 
+cpuModel: arm64-v8a
+deviceName: Xi***(len=17)
+headerSign: <len=1568>
+isRoot: 0
+logicPixel: 420x750
+nonce: 83cc***dd8 (len=36)
+osType: 0
+osVersion: 17
+physicPixel: 3200x2136
+timeStamp: 1793310952489
+token: ***
+tokenSign: ***
+uid: 14***
+wifiMac: 
+
+== RESPONSE ==
+http=200 OK elapsedMs=154
+content-type=application/json;charset=UTF-8
+bodyLen=128
+
+{"error": 10000, "message": "成功", "data": {"semesterDis": 0, "semesterValidDis": 0, "sname": "***", "semesterCount": 0, "semesterValidCount": 0}}

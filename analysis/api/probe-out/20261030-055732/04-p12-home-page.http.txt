@@ -1,0 +1,10 @@
+请求异常: IllegalArgumentException: method POST must have a request body.
+
+java.lang.IllegalArgumentException: method POST must have a request body.
+	at okhttp3.Request$Builder.method(Request.kt:254)
+	at com.campusrun.client.data.api.EndpointProbe.executeCase(EndpointProbe.kt:207)
+	at com.campusrun.client.data.api.EndpointProbe.run(EndpointProbe.kt:149)
+	at com.campusrun.client.data.api.EndpointProbe.maybeLaunch$lambda$0(EndpointProbe.kt:70)
+	at com.campusrun.client.data.api.EndpointProbe.$r8$lambda$EZFReypBKIYNfZzpSVIilZ2nZsI(EndpointProbe.kt:0)
+	at com.campusrun.client.data.api.EndpointProbe$$ExternalSyntheticLambda1.run(D8$$SyntheticClass:0)
+	at java.lang.Thread.run(Thread.java:1572)

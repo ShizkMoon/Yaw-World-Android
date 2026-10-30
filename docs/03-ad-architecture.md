@@ -1,5 +1,7 @@
 # 广告聚合层结构
 
+> **历史产物（去广告研究，已归档）**：去广告已不在交付范围，本文仅存证，不再维护。
+
 ## 调用链推断
 
 ```text
@@ -98,6 +100,8 @@ getAdvOnOff
 
 ## 推荐顺序
 
+（**以下为历史计划，不执行**）
+
 1. 先 hook `AdvertiseControl.requestAdConfig` 和 `XYZAdConfigBean.getAdvOnOff`，这是最干净的「官方开关」路径。
 2. 如果配置对象构造复杂，退一步 hook `AdManager` 的加载入口。
 3. 再退一步按 provider 禁用。
@@ -111,5 +115,5 @@ getAdvOnOff
 - 每个类的声明方法；
 - 每个类的字段。
 
-先跑它，拿到真实方法签名，再改 `tools/frida/block-ads.js` 里的目标列表。
+（**以下为历史计划，不执行**）先跑它，拿到真实方法签名，再改 `tools/frida/block-ads.js` 里的目标列表。
 

@@ -1,0 +1,36 @@
+# libswsport.so 导出 JNI 符号与动态导入（工具: readelf）
+# cmd: readelf --dyn-syms -W lib/arm64-v8a/libswsport.so | grep -E 'Java_|JNI_OnLoad'
+    99: 0000000000011008   824 FUNC    GLOBAL DEFAULT   10 Java_com_zjwh_sw_sport_SportJniUtils_encodeByAES
+   178: 00000000000122a8  1076 FUNC    GLOBAL DEFAULT   10 Java_com_zjwh_sw_sport_SportJniUtils_md5
+   231: 0000000000011de8  1216 FUNC    GLOBAL DEFAULT   10 Java_com_zjwh_sw_sport_SportJniUtils_getBluetoothInfo
+   234: 0000000000011340  1612 FUNC    GLOBAL DEFAULT   10 Java_com_zjwh_sw_sport_SportJniUtils_decodeByAES
+   236: 0000000000010e84   388 FUNC    GLOBAL DEFAULT   10 Java_com_zjwh_sw_sport_SportJniUtils_isValidPoint
+   238: 000000000001198c  1116 FUNC    GLOBAL DEFAULT   10 Java_com_zjwh_sw_sport_SportJniUtils_getSecretKey
+
+# 是否存在 RegisterNatives 导入（静态注册 vs 动态注册）
+# cmd: readelf --dyn-syms -W ... | grep -i registernatives ; readelf -lW | grep -E 'BIND_NOW|RELRO'
+  (none)
+  GNU_STACK      0x000000 0x0000000000000000 0x0000000000000000 0x000000 0x000000 RW  0x10
+  GNU_RELRO      0x095ec8 0x00000000000a5ec8 0x00000000000a5ec8 0x005138 0x005138 R   0x1
+ 0x0000000000000001 (NEEDED)             共享库：[libcrypto.so]
+ 0x0000000000000001 (NEEDED)             共享库：[libssl.so]
+ 0x0000000000000001 (NEEDED)             共享库：[liblog.so]
+ 0x0000000000000001 (NEEDED)             共享库：[libm.so]
+ 0x0000000000000001 (NEEDED)             共享库：[libstdc++.so]
+ 0x0000000000000001 (NEEDED)             共享库：[libdl.so]
+ 0x0000000000000001 (NEEDED)             共享库：[libc.so]
+ 0x0000000000000019 (INIT_ARRAY)         0xa5ec8
+ 0x000000000000001b (INIT_ARRAYSZ)       72 (bytes)
+ 0x000000000000001e (FLAGS)              BIND_NOW
+ 0x000000006ffffffb (FLAGS_1)            标志： NOW
+
+# init_array 条目（.init_array 解码 .data 的构造函数）
+# cmd: readelf -x .init_array lib/arm64-v8a/libswsport.so
+
+“.init_array”节的十六进制输出：
+  0x000a5ec8 00000000 00000000 00000000 00000000 ................
+  0x000a5ed8 00000000 00000000 00000000 00000000 ................
+  0x000a5ee8 00000000 00000000 00000000 00000000 ................
+  0x000a5ef8 00000000 00000000 00000000 00000000 ................
+  0x000a5f08 00000000 00000000                   ........
+

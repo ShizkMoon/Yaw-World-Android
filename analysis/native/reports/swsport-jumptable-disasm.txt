@@ -1,0 +1,44 @@
+# 跳转表原始字节与解析  —— libswsport.so (arm64-v8a)
+# 前提：本 ELF 有两个 PT_LOAD：
+#   LOAD 0x000000 vaddr 0x0      -> file == vaddr（.text/.rodata/跳转表都在此段）
+#   LOAD 0x095ec8 vaddr 0xa5ec8  -> file = vaddr - 0x10000（.data/.bss）
+
+## 原始字节  (cmd: od -A x -t x1z -j 0x737b8 -N 28 lib/arm64-v8a/libswsport.so)
+0737b8 30 e2 f9 ff c8 e3 f9 ff 9c e3 f9 ff bc e3 f9 ff  >0...............<
+0737c8 00 e3 f9 ff d4 e3 f9 ff 18 e5 f9 ff              >............<
+0737d4
+
+## int32 小端 + 目标地址（基址 0x737b8；`add x8,x8,x9` 用的是表基址而非表项地址）
+  idx 0: raw= -400848  (0xfff9e230)  target=0x119e8
+  idx 1: raw= -400440  (0xfff9e3c8)  target=0x11b80
+  idx 2: raw= -400484  (0xfff9e39c)  target=0x11b54
+  idx 3: raw= -400452  (0xfff9e3bc)  target=0x11b74
+  idx 4: raw= -400640  (0xfff9e300)  target=0x11ab8
+  idx 5: raw= -400428  (0xfff9e3d4)  target=0x11b8c
+  idx 6: raw= -400104  (0xfff9e518)  target=0x11cd0
+
+## b.hi 空串兜底  (cmd: od -A x -t x1z -j 0x737d4 -N 8)
+0737d4 00 00 00 00 00 00 00 00                          >........<
+0737dc
+
+## 反汇编 0x119b8 起 14 条  (cmd: work/armdis.py lib/arm64-v8a/libswsport.so 0x119b8 --max 14)
+0x0119b8  f30300aa  mov      x19, x0
+0x0119bc  5f180071  cmp      w2, #6
+0x0119c0  e80f00f9  str      x8, [sp, #0x18]
+0x0119c4  c9620091  add      x9, x22, #0x18
+0x0119c8  e90700f9  str      x9, [sp, #8]
+0x0119cc  a80c0054  b.hi     #0x11b60
+0x0119d0  090300d0  adrp     x9, #0x73000
+0x0119d4  e803022a  mov      w8, w2
+0x0119d8  29e11e91  add      x9, x9, #0x7b8  ; -> 0x737b8  [0.......................]
+0x0119dc  2879a8b8  ldrsw    x8, [x9, x8, lsl #2]  ; -> 0x737b8  [30 e2 f9 ff c8 e3 f9 ff 9c e3 f9 ff bc e3 f9 ff]
+0x0119e0  0801098b  add      x8, x8, x9
+0x0119e4  00011fd6  br       x8
+0x0119e8  770500d0  adrp     x23, #0xbf000
+0x0119ec  780500d0  adrp     x24, #0xbf000
+
+## 不透明谓词读取的 .bss
+# vaddr 0xbf848 / 0xbf84c 落在 .bss 内，NOBITS，运行期零填充 → 谓词恒假、不参与取值
+
+  [20] .data             PROGBITS        00000000000ab000 09b000 000348 00  WA  0   0 16
+  [21] .bss              NOBITS          00000000000ab350 09b348 014500 00  WA  0   0 16

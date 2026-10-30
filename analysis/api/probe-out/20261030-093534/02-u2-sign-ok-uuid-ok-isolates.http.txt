@@ -1,0 +1,38 @@
+== REQUEST ==
+POST https://run.gxapp.iydsj.com/api/v560/get/1/distance/2000
+
+-- plaintext JSON body (this is what the interceptors consume) --
+{"longitude":113.415164,"latitude":22.475403,"selectedUnid":18402,"uuid":"5f0c***777 (len=36)","runec":"","runAreaId":-1,"sign":"45732c140c185c94e096316a297a6065"}
+
+-- headers as signed (values masked) --
+Accept: application/json
+Content-Type: application/json
+CustomDeviceId: 
+DeviceId: f186***94b (len=32)
+IMEI: 
+androidId: 
+appInstallTime: 1793316387215
+appUpdateTime: 1793316364971
+appVersion: 7.3.93
+blMac: 
+cpuModel: arm64-v8a
+deviceName: Xiaomi 25032RP42C
+headerSign: <len=1568>
+isRoot: 0
+logicPixel: 420x750
+nonce: dbc8***1c0 (len=36)
+osType: 0
+osVersion: 17
+physicPixel: 3200x2136
+timeStamp: 1793324134622
+token: 03ba***e89 (len=36)
+tokenSign: c133***0a3 (len=32)
+uid: 14***
+wifiMac: 
+
+== RESPONSE ==
+http=200 OK elapsedMs=76
+content-type=application/json;charset=UTF-8
+bodyLen=90
+
+{"error":10603,"message":"您在前5分钟内获取点位已达到3次，在5分钟内无法再次获取点位，请稍后点击刷新或重启APP后再进行跑步","data":null}
