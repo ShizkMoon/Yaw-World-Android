@@ -270,7 +270,9 @@ class RunViewModelTest {
         runCurrent()
 
         assertEquals(RunStatus.IDLE, viewModel.uiState.value.status)
-        assertEquals(listOf(RunViewModel.NO_POINTS_MESSAGE), events)
+        // Same sentence as the gate card: the toast must not claim the route is merely unreachable
+        // when the chain already said why it is unavailable.
+        assertEquals(listOf("测试校园区失败"), events)
     }
 
     /**
@@ -615,7 +617,9 @@ class RunViewModelTest {
             assertEquals("该校未开定点跑", state.zoneError)
             assertEquals(RunChainStage.MODE_UNAVAILABLE, state.zoneStage)
             assertFalse(RunViewModel.canStart(state))
-            assertEquals(RunViewModel.NO_POINTS_MESSAGE, RunViewModel.noStartMessage(state))
+            // The card shows the chain's sentence, not the generic "拿不到点位" hint: this campus
+            // has no fixed-destination run at all, which is a different problem from a dead network.
+            assertEquals("该校未开定点跑", RunViewModel.noStartMessage(state))
         }
 
     @Test
