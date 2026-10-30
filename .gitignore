@@ -40,10 +40,14 @@ tools/secprobe/app/src/main/assets/lsazln.dat
 .probe/
 
 # 反编译产物：不随源码入库。
-# - analysis/native/{lib,work}：从 APK 抽出的 .so（含第三方版权库）与 Ghidra 工程，约 200 MB，
-#   重新解包 APK 即可复现，不是源码。客户端自己的 jniLibs 只有 3 MB 且构建必需，照常入库。
+# - analysis/native/lib/：从 APK 抽出的 54 个第三方 .so（高德导航 39 MB、libapp.so、libflutter.so…），
+#   共 108 MB，含厂商版权，重新解包 APK 即可复现，不是源码。
+# - analysis/native/work/ 里的 venv / ghidra 工程 / __pycache__ 是工具现场（约 100 MB）。
+#   客户端自己的 jniLibs 只有 3 MB 且构建必需，照常入库。
 analysis/native/lib/
-analysis/native/work/
+analysis/native/work/venv/
+analysis/native/work/ghidra/
+analysis/native/work/__pycache__/
 
 # 编译出来的工具二进制（源码 .go 在同目录，go build 即可复现）
 tools/memdump/memdump
