@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.run.upload.RunFivePoint
 import com.google.gson.GsonBuilder
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -15,9 +16,9 @@ import kotlinx.coroutines.flow.update
 /**
  * A finished run, as the phone remembers it.
  *
- * Tracks stay on the device by design: uploading them would require `UploadFormatEntity`,
- * `signRunRecord2` and the OBS `run_data` path, none of which this client implements. Nothing in
- * this class talks to the network, and no field here is ever presented as "synced".
+ * The trajectory and the derived numbers are what `save/record` needs; [upload] is the record of
+ * what happened when the run was sent, and it is the only thing that makes a row "已上传". A run
+ * without an [upload] snapshot has never been tried and is shown as 待上传, never as synced.
  */
 data class SavedRun(
     val id: String,
@@ -30,6 +31,18 @@ data class SavedRun(
     val coachName: String,
     val zoneName: String,
     val samples: List<TrackSample>,
+    /** Steps the platform counted during the run; 0 when the run predates step counting. */
+    val totalSteps: Int = 0,
+    /** Campus (`selectedUnid`) the run belongs to; -1 when unknown. */
+    val unid: Int = -1,
+    /** Checkpoint rows as the server sent them, for the `fixed_point_json` of a retried upload. */
+    val fivePoints: List<RunFivePoint> = emptyList(),
+    /** `geoFencesJson` the run's area was drawn from; "" when the chain never reached a fence. */
+    val geoFencesJson: String = "",
+    val runAreaId: Int = -1,
+    val freedomElectronicFence: Boolean = false,
+    /** Null for runs recorded before uploads existed: they were never sent. */
+    val upload: RunUploadSnapshot? = null,
 ) {
     /** Seconds per kilometre; 0 when the run is too short to have a pace. */
     val paceSecondsPerKm: Double
@@ -39,6 +52,39 @@ data class SavedRun(
             durationMillis / 1000.0 / (distanceMeters / 1000.0)
         }
 }
+
+/** How far a run got with the server. */
+enum class UploadState {
+    /** Built but not sent yet, or sent and the send failed — safe to retry with the same uuid. */
+    PENDING,
+
+    /** `save/record` accepted it (or answered 10304: already there). */
+    UPLOADED,
+
+    /** The server answered and said no. Retrying would be the same request. */
+    REFUSED,
+}
+
+/**
+ * Everything about one upload attempt that must outlive the process.
+ *
+ * [uuid] is the server's key for the record: reusing it on a retry is what turns a lost response
+ * into a duplicate instead of a second record. The two epoch fields are the request's clock, and
+ * [selDistance]/[policy] are the rule values in force when the run was made — neither may be
+ * re-read from the server later, because the rule may have changed since.
+ */
+data class RunUploadSnapshot(
+    val uuid: String,
+    val state: UploadState,
+    val startedAtEpochMillis: Long,
+    val stoppedAtEpochMillis: Long,
+    val selDistance: Int,
+    val policy: Int,
+    /** Server sentence for a refusal, or the transport message for a pending retry. */
+    val message: String? = null,
+    /** The bound teacher's name at record time (the server stores the snapshot too). */
+    val teacherName: String? = null,
+)
 
 /** The slice of local storage the run screen needs; faked in JVM tests. */
 interface RunTrackStore {
@@ -108,6 +154,27 @@ internal object TrackCodec {
 
     private data class StoredPoint(val lat: Double, val lng: Double, val t: Long, val acc: Float)
 
+    private data class StoredFivePoint(
+        val id: Int,
+        val name: String,
+        val lat: Double,
+        val lng: Double,
+        val isFixed: Boolean,
+        val passed: Boolean,
+        val position: Int,
+    )
+
+    private data class StoredUpload(
+        val uuid: String,
+        val state: String,
+        val startedAt: Long,
+        val stoppedAt: Long,
+        val selDistance: Int,
+        val policy: Int,
+        val message: String? = null,
+        val teacherName: String? = null,
+    )
+
     private data class StoredRun(
         val id: String,
         val startedAt: String,
@@ -119,6 +186,14 @@ internal object TrackCodec {
         val coachName: String,
         val zoneName: String,
         val points: List<StoredPoint>? = null,
+        /** Everything below was added after the first release; absent in older blobs. */
+        val totalSteps: Int? = null,
+        val unid: Int? = null,
+        val fivePoints: List<StoredFivePoint>? = null,
+        val geoFencesJson: String? = null,
+        val runAreaId: Int? = null,
+        val freedomElectronicFence: Boolean? = null,
+        val upload: StoredUpload? = null,
     ) {
         fun toModel(): SavedRun? = runCatching {
             SavedRun(
@@ -138,6 +213,22 @@ internal object TrackCodec {
                         accuracyMeters = point.acc,
                     )
                 },
+                totalSteps = totalSteps ?: 0,
+                unid = unid ?: -1,
+                fivePoints = fivePoints.orEmpty().map { point ->
+                    RunFivePoint(
+                        id = point.id,
+                        name = point.name,
+                        gcj02 = GeoPoint(point.lat, point.lng, CoordinateSystem.GCJ02),
+                        isFixed = point.isFixed,
+                        passed = point.passed,
+                        position = point.position,
+                    )
+                },
+                geoFencesJson = geoFencesJson.orEmpty(),
+                runAreaId = runAreaId ?: -1,
+                freedomElectronicFence = freedomElectronicFence ?: false,
+                upload = upload?.toModel(),
             )
         }.getOrNull()
 
@@ -153,7 +244,50 @@ internal object TrackCodec {
                 coachName = run.coachName,
                 zoneName = run.zoneName,
                 points = run.samples.map { StoredPoint(it.point.latitude, it.point.longitude, it.timestampMillis, it.accuracyMeters) },
+                totalSteps = run.totalSteps,
+                unid = run.unid,
+                fivePoints = run.fivePoints.map { point ->
+                    StoredFivePoint(
+                        id = point.id,
+                        name = point.name,
+                        lat = point.gcj02.latitude,
+                        lng = point.gcj02.longitude,
+                        isFixed = point.isFixed,
+                        passed = point.passed,
+                        position = point.position,
+                    )
+                },
+                geoFencesJson = run.geoFencesJson,
+                runAreaId = run.runAreaId,
+                freedomElectronicFence = run.freedomElectronicFence,
+                upload = run.upload?.let { snapshot ->
+                    StoredUpload(
+                        uuid = snapshot.uuid,
+                        state = snapshot.state.name,
+                        startedAt = snapshot.startedAtEpochMillis,
+                        stoppedAt = snapshot.stoppedAtEpochMillis,
+                        selDistance = snapshot.selDistance,
+                        policy = snapshot.policy,
+                        message = snapshot.message,
+                        teacherName = snapshot.teacherName,
+                    )
+                },
             )
         }
     }
+
+    /**
+     * An unknown state string is read as [UploadState.PENDING]: a row we cannot account for is one
+     * to retry, never one to call uploaded.
+     */
+    private fun StoredUpload.toModel() = RunUploadSnapshot(
+        uuid = uuid,
+        state = UploadState.entries.firstOrNull { it.name == state } ?: UploadState.PENDING,
+        startedAtEpochMillis = startedAt,
+        stoppedAtEpochMillis = stoppedAt,
+        selDistance = selDistance,
+        policy = policy,
+        message = message,
+        teacherName = teacherName,
+    )
 }

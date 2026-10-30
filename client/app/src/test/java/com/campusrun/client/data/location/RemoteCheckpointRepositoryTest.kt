@@ -172,6 +172,28 @@ class RemoteCheckpointRepositoryTest {
         assertNotNull(data.fence)
     }
 
+    /**
+     * `SportRecord.geoFencesJson` is `toJson(List<GeoFencesBean>)` of the **selected** ring(s),
+     * written in the entity's declaration order (`distance, id, name, points[{glat, glng, lat,
+     * lng}]`). The app posts it back inside `PointJsonEntity`; the client must hand the upload the
+     * same object it drew the map from, not an empty string.
+     */
+    @Test
+    fun theZoneCarriesTheSelectedRingInTheShapeTheRunRecordPostsBack() = runTest {
+        val api = FakeApi(policyBody = policyOne, pointBody = POINTS_BODY)
+
+        val data = repository(api).load(anchor).getOrThrow()
+
+        assertEquals(
+            """[{"distance":0.0,"id":1421,"name":"东区","points":[""" +
+                """{"glat":22.47,"glng":113.41,"lat":22.55,"lng":113.49},""" +
+                """{"glat":22.47,"glng":113.43,"lat":22.55,"lng":113.51},""" +
+                """{"glat":22.49,"glng":113.43,"lat":22.57,"lng":113.51},""" +
+                """{"glat":22.49,"glng":113.41,"lat":22.57,"lng":113.49}]}]""",
+            data.geoFencesJson,
+        )
+    }
+
     @Test
     fun theFenceIsTheAreaPolygonAndNotAZonelistIdentity() = runTest {
         val api = FakeApi(policyBody = policyOne, pointBody = POINTS_BODY)
@@ -271,6 +293,8 @@ class RemoteCheckpointRepositoryTest {
         override suspend fun semesterInfo(body: RequestBody): Response<ResponseBody> = unsupported()
         override suspend fun homePage(body: RequestBody): Response<ResponseBody> = unsupported()
         override suspend fun obsTemporaryUrl(body: RequestBody): Response<ResponseBody> = unsupported()
+        override suspend fun serverTime(): Response<ResponseBody> = unsupported()
+        override suspend fun uploadOriginalSign(body: RequestBody): Response<ResponseBody> = unsupported()
 
         private fun unsupported(): Nothing = error("not used by the run-chain tests; the dead call would be a bug")
     }

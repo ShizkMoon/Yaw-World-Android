@@ -1,5 +1,8 @@
 package com.campusrun.client.data
 
+import com.campusrun.client.data.location.CampusBasemapRepository
+import com.campusrun.client.data.location.FileCampusBasemapCache
+import com.campusrun.client.data.location.RemoteCampusBasemapRepository
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -144,6 +147,16 @@ class AppContainer(context: Context) {
             selectedUnid = selectedUnid,
         )
     } ?: DemoCheckpointRepository(appContext)
+
+    /**
+     * On-device basemap builder (OSM → GCJ-02), keyed by the fence the server serves.
+     *
+     * This is what makes the map follow the account's campus instead of the one the APK was built
+     * for. It is allowed to fail: the map then shows the run area alone.
+     */
+    val campusBasemapRepository: CampusBasemapRepository = RemoteCampusBasemapRepository(
+        cache = FileCampusBasemapCache(java.io.File(appContext.filesDir, "basemaps")),
+    )
 
     /** Persisted: the binding has to survive a restart, the run records quote it as a snapshot. */
     val selectedTeacherStore = SelectedTeacherStore(PreferencesTeacherBindingStorage(appContext))

@@ -1,7 +1,11 @@
 package com.campusrun.client.ui.run
 
 import com.campusrun.client.MainDispatcherRule
+import com.campusrun.client.data.location.CampusBasemapRepository
+import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.location.CampusZone
+import com.campusrun.client.data.location.RunFenceRepository
+import com.campusrun.client.data.location.RunFenceSet
 import com.campusrun.client.data.location.CheckpointRepository
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.CoordinateTransforms
@@ -602,6 +606,144 @@ class RunViewModelTest {
      * `policy=2` is not an error dialog: the card says the campus has no fixed-destination run and
      * the start button stays off. The text is the chain's, so it never becomes "HTTP 404: …".
      */
+    /**
+     * The basemap is built for **this** account's fence, not for the campus the APK shipped with.
+     *
+     * A student at another school signs in, the chain delivers their fence, and the map gets a
+     * basemap generated from that box — no per-school build step. This is the whole point of the
+     * on-device builder, so it is pinned here rather than only in the builder's own unit test.
+     */
+    @Test
+    fun theBasemapIsBuiltForTheFenceTheServerServes() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repository = RecordingBasemapRepository()
+            val viewModel = newViewModel(now = { 0L }, source = FakeLocationSource(), basemap = repository)
+            advanceUntilIdle()
+
+            val asked = repository.frames.single()
+            // The demo zone square, as a box: south,west then north,east.
+            assertEquals(30.0000, asked.south, 1e-9)
+            assertEquals(120.0000, asked.west, 1e-9)
+            assertTrue("basemap was never delivered to the map", viewModel.uiState.value.basemap != null)
+        }
+
+    @Test
+    fun aSecondRefreshDoesNotRebuildTheSameCampus() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repository = RecordingBasemapRepository()
+            val viewModel = newViewModel(now = { 0L }, source = FakeLocationSource(), basemap = repository)
+            advanceUntilIdle()
+
+            viewModel.refreshZone()
+            advanceUntilIdle()
+
+            // The fence moves by metres between requests; rebuilding would be a network call per
+            // tab switch. One campus, one basemap.
+            assertEquals(1, repository.frames.size)
+        }
+
+    @Test
+    fun aFailedBasemapIsNotAnErrorState() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repository = RecordingBasemapRepository(fail = true)
+            val viewModel = newViewModel(now = { 0L }, source = FakeLocationSource(), basemap = repository)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertNull("a missing basemap must not become a run error", state.zoneError)
+            assertNull(state.basemap)
+            // The run itself is unaffected: the chain loaded points, so starting is allowed.
+            assertTrue(RunViewModel.canStart(state) || state.checkpointsTotal > 0)
+        }
+
+    @Test
+    fun aFenceLessChainDoesNotAskForABasemap() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repository = RecordingBasemapRepository()
+            val viewModel = newViewModel(
+                now = { 0L },
+                source = FakeLocationSource(),
+                zoneFailure = "该校未开定点跑",
+                zoneStage = RunChainStage.MODE_UNAVAILABLE,
+                basemap = repository,
+            )
+            advanceUntilIdle()
+
+            // Nothing to fence off: asking OSM for a box derived from no geometry would be a
+            // request aimed nowhere.
+            assertTrue(repository.frames.isEmpty())
+        }
+
+    /**
+     * A closed run window stops the chain at `policy`, but the campus still has a fence.
+     *
+     * The map must keep drawing the campus: `getGeoFenceForRun` does not depend on the run window,
+     * so the basemap falls back to it instead of leaving the card empty until 06:00.
+     */
+    @Test
+    fun aClosedRunWindowStillGetsABasemapFromTheFence() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repository = RecordingBasemapRepository()
+            val viewModel = newViewModel(
+                now = { 0L },
+                source = FakeLocationSource(),
+                zoneFailure = "不在有效跑步时间内，无法使用计分跑，详情查看跑步指标",
+                zoneStage = RunChainStage.POLICY,
+                basemap = repository,
+                fences = FakeFenceRepository(),
+            )
+            advanceUntilIdle()
+
+            assertEquals(1, repository.frames.size)
+            assertEquals(30.0000, repository.frames.single().south, 1e-9)
+            assertNotNull("map should still have a basemap", viewModel.uiState.value.basemap)
+            // The chain still refuses to start, and the reason is still the server's sentence.
+            assertEquals(
+                "不在有效跑步时间内，无法使用计分跑，详情查看跑步指标",
+                viewModel.uiState.value.zoneError,
+            )
+        }
+
+    private class FakeFenceRepository : RunFenceRepository {
+        override suspend fun load(): Result<RunFenceSet> = Result.success(
+            RunFenceSet(
+                updateTime = 0L,
+                fences = listOf(
+                    RunFence(
+                        id = 1,
+                        name = "测试校园区",
+                        boundary = TestGeo.zone.boundary,
+                    ),
+                ),
+            ),
+        )
+    }
+
+    private class RecordingBasemapRepository(private val fail: Boolean = false) : CampusBasemapRepository {
+        val frames = mutableListOf<CampusRoads.Frame>()
+
+        override suspend fun forFrame(frame: CampusRoads.Frame): Result<CampusRoads> {
+            frames += frame
+            if (fail) return Result.failure(IllegalStateException("OSM 返回 HTTP 502"))
+            return Result.success(
+                CampusRoads(
+                    roads = listOf(
+                        CampusRoads.Road(
+                            kind = "residential",
+                            name = "",
+                            points = listOf(
+                                GeoPoint(frame.south, frame.west, CoordinateSystem.GCJ02),
+                                GeoPoint(frame.north, frame.east, CoordinateSystem.GCJ02),
+                            ),
+                        ),
+                    ),
+                    frame = frame,
+                    name = "测试校区",
+                ),
+            )
+        }
+    }
+
     @Test
     fun aDestinationOnlyCampusShowsItsReasonInsteadOfStarting() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
@@ -1171,6 +1313,8 @@ class RunViewModelTest {
         policyMode: com.campusrun.client.data.run.RunMode = com.campusrun.client.data.run.RunMode.SEQUENCE,
         pointSets: List<List<RunCheckpoint>> =
             listOf(TestGeo.zone.checkpoints),
+        basemap: CampusBasemapRepository? = null,
+        fences: RunFenceRepository? = null,
     ): RunViewModel = newHarness(
         now = now,
         source = source,
@@ -1182,6 +1326,8 @@ class RunViewModelTest {
         bindingStatus = bindingStatus,
         policyMode = policyMode,
         pointSets = pointSets,
+        basemap = basemap,
+        fences = fences,
     ).viewModel
 
     private fun newHarness(
@@ -1196,6 +1342,8 @@ class RunViewModelTest {
         policyMode: com.campusrun.client.data.run.RunMode = com.campusrun.client.data.run.RunMode.SEQUENCE,
         pointSets: List<List<RunCheckpoint>> =
             listOf(TestGeo.zone.checkpoints),
+        basemap: CampusBasemapRepository? = null,
+        fences: RunFenceRepository? = null,
     ): Harness {
         val teacherStore = SelectedTeacherStore().apply { selectedTeacher?.let(::select) }
         val repository = FakeCheckpointRepository(
@@ -1216,6 +1364,8 @@ class RunViewModelTest {
             selectedTeacherStore = teacherStore,
             nowMillis = now,
             nowDateTime = { fixedStart },
+            basemapRepository = basemap,
+            fenceRepository = fences,
         )
         return Harness(viewModel, repository)
     }

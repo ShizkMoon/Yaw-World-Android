@@ -53,3 +53,6 @@ analysis/native/work/__pycache__/
 tools/memdump/memdump
 tools/dexdump/scanner
 
+# Python 工具（tools/osm 等）的字节码缓存
+__pycache__/
+

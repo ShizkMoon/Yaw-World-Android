@@ -38,6 +38,8 @@ data class RunZoneData(
     val isDemo: Boolean,
     val policy: RunPolicy = RunPolicy.EMPTY,
     val fence: RunFence? = null,
+    /** `SportRecord.geoFencesJson` of this area: the rings the server sent, as the record posts them. */
+    val geoFencesJson: String = "",
 ) {
     companion object {
         val EMPTY = RunZoneData(zone = null, checkpoints = emptyList(), isDemo = false)
@@ -248,6 +250,7 @@ class RemoteCheckpointRepository(
         isDemo = false,
         policy = policy,
         fence = fence,
+        geoFencesJson = RunGeoFences.json(listOf(fence)),
     )
 
     /**

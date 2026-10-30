@@ -23,6 +23,12 @@ data class RunFence(
     val id: Int,
     val name: String,
     val boundary: List<GeoPoint>,
+    /**
+     * The server's bare `lat/lng` pair for each vertex, index-aligned with [boundary]; `null` when
+     * no vertex carried one. It is the BD-09 copy the server itself sent, kept so the uploaded
+     * `geoFencesJson` can quote the server's numbers instead of a conversion of them.
+     */
+    val bareBoundary: List<GeoPoint>? = null,
 ) {
     init {
         require(boundary.all { it.system == CoordinateSystem.GCJ02 }) {
@@ -106,7 +112,7 @@ object RunFenceParser {
     private val gcjLonKeys = listOf("glon", "gLng")
     private val gcjLatKeys = listOf("glat", "gLat")
 
-    /** The bare pair is BD-09 magnitude, not WGS-84 (see [parsePoint]). */
+    /** The bare pair is BD-09 magnitude, not WGS-84 (see [parseVertex]). */
     private val bdLonKeys = listOf("lon", "lng", "longitude", "glng")
     private val bdLatKeys = listOf("lat", "latitude")
 
@@ -132,24 +138,33 @@ object RunFenceParser {
             val id = fence.get("id")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() }
                 ?: return@mapNotNull null
             val name = fence.get("name")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
-            val boundary = fence.get("points")?.takeIf { it.isJsonArray }?.asJsonArray
-                ?.mapNotNull(::parsePoint)
+            val vertices = fence.get("points")?.takeIf { it.isJsonArray }?.asJsonArray
+                ?.mapNotNull(::parseVertex)
                 .orEmpty()
             // A ring that repeats its first vertex at the end is accepted; the geometry helpers
             // assume an open ring, so drop the duplicate before handing it on.
-            val open = if (boundary.size > 1 && boundary.first() == boundary.last()) {
-                boundary.dropLast(1)
+            val open = if (vertices.size > 1 && vertices.first().gcj02 == vertices.last().gcj02) {
+                vertices.dropLast(1)
             } else {
-                boundary
+                vertices
             }
             if (open.size < 3) return@mapNotNull null
-            RunFence(id = id, name = name, boundary = open)
+            RunFence(
+                id = id,
+                name = name,
+                boundary = open.map { it.gcj02 },
+                bareBoundary = open.map { it.bare }.takeIf { bare -> bare.any { it != null } }
+                    ?.map { it ?: GeoPoint(-1.0, -1.0, CoordinateSystem.BD09) },
+            )
         }
         val updateTime = obj.get("updateTime")?.takeIf { it.isJsonPrimitive }
             ?.let { runCatching { it.asLong }.getOrNull() }
             ?: 0L
         return RunFenceSet(updateTime = updateTime, fences = fences)
     }
+
+    /** The GCJ-02 ring (judged with) and, separately, the bare pair the server sent, if any. */
+    private data class Vertex(val gcj02: GeoPoint, val bare: GeoPoint?)
 
     /**
      * `glon/glat` is the GCJ-02 pair and wins. A vertex carrying only the bare `lon/lat` is **not**
@@ -158,18 +173,21 @@ object RunFenceParser {
      * (analysis/findings/2026-10-30-coordinate-pair-glon-lat.md). So it goes through the BD-09
      * inverse. The ring keeps whatever system its own field says.
      */
-    private fun parsePoint(element: com.google.gson.JsonElement): GeoPoint? {
+    private fun parseVertex(element: com.google.gson.JsonElement): Vertex? {
         val obj = element as? JsonObject ?: return null
+        val bdLon = obj.doubleOrNull(bdLonKeys)
+        val bdLat = obj.doubleOrNull(bdLatKeys)
+        if (bdLon != null && bdLat != null && !GeoMath.isPlausible(bdLat, bdLon)) return null
+        val bare = bdLat?.let { lat -> bdLon?.let { lon -> GeoPoint(lat, lon, CoordinateSystem.BD09) } }
+
         val gcjLon = obj.doubleOrNull(gcjLonKeys)
         val gcjLat = obj.doubleOrNull(gcjLatKeys)
         if (gcjLon != null && gcjLat != null) {
             if (!GeoMath.isPlausible(gcjLat, gcjLon)) return null
-            return GeoPoint(gcjLat, gcjLon, CoordinateSystem.GCJ02)
+            return Vertex(GeoPoint(gcjLat, gcjLon, CoordinateSystem.GCJ02), bare)
         }
-        val bdLon = obj.doubleOrNull(bdLonKeys) ?: return null
-        val bdLat = obj.doubleOrNull(bdLatKeys) ?: return null
-        if (!GeoMath.isPlausible(bdLat, bdLon)) return null
-        return CoordinateTransforms.bd09ToGcj02(GeoPoint(bdLat, bdLon, CoordinateSystem.BD09))
+        if (bare == null) return null
+        return Vertex(CoordinateTransforms.bd09ToGcj02(bare), bare)
     }
 
     private fun JsonObject.doubleOrNull(keys: List<String>): Double? = keys.firstNotNullOfOrNull { key ->

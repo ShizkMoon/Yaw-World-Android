@@ -6,11 +6,14 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.campusrun.client.data.AppContainer
+import com.campusrun.client.data.location.CampusBasemapRepository
+import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.location.CheckpointRepository
 import com.campusrun.client.data.location.DefaultLocationProvider
 import com.campusrun.client.data.location.GeoMath
 import com.campusrun.client.data.location.LocationPermission
 import com.campusrun.client.data.location.LocationState
+import com.campusrun.client.data.location.RunFenceRepository
 import com.campusrun.client.data.location.RunChainStage
 import com.campusrun.client.data.location.RunChainUnavailable
 import com.campusrun.client.data.location.RunZoneData
@@ -77,6 +80,16 @@ data class RunUiState(
      * only — binding is how a result is credited, not a precondition for running.
      */
     val teacherBinding: TeacherBindingStatus = TeacherBindingStatus.NONE,
+    /**
+     * Basemap built on device for the campus the server is serving (OSM → GCJ-02, cached).
+     * Null while it is being built, or when OSM has nothing there — the map then falls back to
+     * the bundled extract if that belongs to the same campus.
+     */
+    val basemap: CampusRoads? = null,
+    /**
+     * AMap raster underneath the overlay (GCJ-02, no POI labels). Null until it is fetched, and
+     * stays null when the tile endpoint fails — the OSM extract above is then the basemap.
+     */
 )
 
 /**
@@ -95,6 +108,14 @@ class RunViewModel(
     private val nowMillis: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     private val nowDateTime: () -> LocalDateTime = { LocalDateTime.now() },
     private val checkpointRadiusMeters: Double = CHECKPOINT_RADIUS_METERS,
+    /** Builds this campus's basemap from OSM after the fence arrives; null disables the feature. */
+    private val basemapRepository: CampusBasemapRepository? = null,
+    /**
+     * Fallback frame source for the basemap: when the run chain stops before the fence (tonight's
+     * closed run window stops it at `policy`), the fence endpoint is still reachable, and the map
+     * should not stay blank just because a run cannot start.
+     */
+    private val fenceRepository: RunFenceRepository? = null,
 ) : ViewModel() {
 
     val selectedTeacher = selectedTeacherStore.selected
@@ -111,6 +132,7 @@ class RunViewModel(
     private var ticker: Job? = null
     private var locationJob: Job? = null
     private var zoneJob: Job? = null
+    private var basemapJob: Job? = null
 
     private var track = RunTrack()
     private var checkpointTracker = CheckpointTracker.empty()
@@ -213,6 +235,7 @@ class RunViewModel(
                                 nextCheckpoint = checkpointTracker.nextCheckpoint(),
                             )
                         }
+                        ensureBasemap(data)
                     }
                     .onFailure { error ->
                         // No points means no start: the tracker stays empty and the button stays
@@ -235,6 +258,8 @@ class RunViewModel(
                                 nextCheckpoint = null,
                             )
                         }
+                        // Even a points failure carries the fence: the map can still be drawn.
+                        ensureBasemap(partial)
                     }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -249,6 +274,52 @@ class RunViewModel(
             }
         }
     }
+
+    /**
+     * Builds (or reads from cache) the basemap for the fence the chain just delivered.
+     *
+     * The frame is the server's own fence, so the basemap follows the account to whatever campus it
+     * is at — no per-school build step, no bundled geometry for the wrong school. Failure is not
+     * an error state: the map draws the run area alone, and the bundled extract is still used when
+     * it happens to cover this campus (see `CampusMap`).
+     */
+    private fun ensureBasemap(data: RunZoneData) {
+        if (basemapRepository == null) return
+        // Same campus already built or being built: the fence shifts by metres between requests,
+        // and rebuilding on every refresh would be a network call per tab switch.
+        if (basemapJob?.isActive == true) return
+        val known = CampusRoads.Frame.of(data.zone?.boundary.orEmpty())
+        if (known != null && _uiState.value.basemap?.belongsTo(known) == true) return
+        basemapJob = viewModelScope.launch {
+            val frame = known ?: fenceFrame() ?: return@launch
+            ensureRoads(frame)
+        }
+    }
+
+    /**
+     * OSM vectors for [frame] — the fallback when the AMap tiles cannot be had, and the layer that
+     * gives buildings and water a label-free fill.
+     */
+    private suspend fun ensureRoads(frame: CampusRoads.Frame) {
+        val repository = basemapRepository ?: return
+        if (_uiState.value.basemap?.belongsTo(frame) == true) return
+        repository.forFrame(frame)
+            .onSuccess { roads -> _uiState.update { it.copy(basemap = roads) } }
+        // A failure leaves `basemap` as it was: the bundled extract (if it is this campus) or
+        // nothing. It is a basemap, never a reason to block a run.
+    }
+
+    /**
+     * The fence the server holds for this account, used when the chain never got past `policy`.
+     *
+     * `getGeoFenceForRun` is independent of the run window: the window gates starting a run, not
+     * printing the campus. The largest ring is the one the run happens in — the server sends one
+     * per run area.
+     */
+    private suspend fun fenceFrame(): CampusRoads.Frame? =
+        fenceRepository?.load()?.getOrNull()?.fences
+            ?.maxByOrNull { it.boundary.size }
+            ?.let { CampusRoads.Frame.of(it.boundary) }
 
     // ---- run lifecycle ----------------------------------------------------
 
@@ -720,6 +791,8 @@ class RunViewModel(
                     locationProvider = container.locationProvider,
                     selectedTeacherStore = container.selectedTeacherStore,
                     teacherRepository = container.teacherRepository,
+                    basemapRepository = container.campusBasemapRepository,
+                    fenceRepository = container.runFenceRepository,
                 )
             }
         }

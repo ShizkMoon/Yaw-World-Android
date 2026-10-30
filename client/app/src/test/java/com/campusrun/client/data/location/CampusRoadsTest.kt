@@ -80,7 +80,9 @@ class CampusRoadsTest {
 
         assertTrue("no buildings/water/grounds in the basemap", roads.areas.size >= 10)
         assertTrue("no building polygons", roads.areas.any { it.kind == "building" })
-        assertTrue("no named areas — labels would be blank", roads.labelledAreas.size >= 5)
+        assertTrue("no named areas", roads.namedAreas.size >= 5)
+        assertTrue("no vegetation layer", roads.greenAreas.isNotEmpty())
+        assertTrue("no off-limits layer", roads.restricted.isNotEmpty())
         // A ring must be closed and plausible; an open way parsed as an area would draw a wedge.
         roads.areas.forEach { area ->
             assertEquals("${area.name} ring is not closed", area.points.first().latitude, area.points.last().latitude, 1e-9)

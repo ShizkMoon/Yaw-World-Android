@@ -202,6 +202,8 @@ class ProfileSemesterRepositoryTest {
         ): Response<ResponseBody> = unsupported()
         override suspend fun runGeoFences(body: RequestBody): Response<ResponseBody> = unsupported()
         override suspend fun obsTemporaryUrl(body: RequestBody): Response<ResponseBody> = unsupported()
+        override suspend fun serverTime(): Response<ResponseBody> = unsupported()
+        override suspend fun uploadOriginalSign(body: RequestBody): Response<ResponseBody> = unsupported()
 
         private fun unsupported(): Nothing = error("not used by the profile tests")
     }

@@ -26,7 +26,10 @@ import com.google.gson.JsonParser
  */
 class CampusRoads(
     val roads: List<Road>,
-    /** Buildings / water / grounds, drawn under the roads. Same datum and frame as [roads]. */
+    /**
+     * Polygons drawn under the roads, each tagged with one of:
+     * `building`, `water`, `green` (vegetation), `ground` (pitch, parking, sand), `campus`.
+     */
     val areas: List<Area> = emptyList(),
     /**
      * The campus itself, as the server's fence (GCJ-02). Roads are drawn only within it: the
@@ -40,6 +43,12 @@ class CampusRoads(
     val campus: Area? = null,
     /** The campus name as OSM (or the fence) spells it; empty when neither had one. */
     val name: String = "",
+    /**
+     * Areas the run is not allowed in — `access=no|private`, military land, construction sites,
+     * cemeteries, prisons. Drawn hatched over everything else: a runner needs to see "not here"
+     * before they are inside it, and these are the only polygons OSM states as off-limits.
+     */
+    val restricted: List<Area> = emptyList(),
 ) {
     /** Bounding box of the runnable campus, (south, west, north, east). */
     data class Frame(val south: Double, val west: Double, val north: Double, val east: Double) {
@@ -88,6 +97,11 @@ class CampusRoads(
         val name: String,
         /** Closed ring in GCJ-02; first and last point are the same. */
         val points: List<GeoPoint>,
+        /**
+         * Inner rings (a lake with an island, a building with a courtyard). Drawn as holes with
+         * an even-odd fill, so the island is ground again instead of painted water.
+         */
+        val holes: List<List<GeoPoint>> = emptyList(),
     ) {
         fun bounds(): DoubleArray {
             var s = Double.MAX_VALUE
@@ -104,10 +118,14 @@ class CampusRoads(
         }
     }
 
-    val isEmpty: Boolean get() = roads.isEmpty() && areas.isEmpty() && streams.isEmpty()
+    val isEmpty: Boolean get() =
+        roads.isEmpty() && areas.isEmpty() && streams.isEmpty() && restricted.isEmpty()
 
-    /** Areas worth labelling: named, and big enough that a label does not become noise. */
-    val labelledAreas: List<Area> get() = areas.filter { it.name.isNotBlank() && it.points.size >= 4 }
+    /** Green enough to read as vegetation: parks, woods, grass, scrub. */
+    val greenAreas: List<Area> get() = areas.filter { it.kind == "green" }
+
+    /** Named areas, e.g. the campus polygon's own name. Not drawn on the map (see `CampusMap`). */
+    val namedAreas: List<Area> get() = areas.filter { it.name.isNotBlank() && it.points.size >= 4 }
 
     val allPoints: List<GeoPoint> get() = roads.flatMap { it.points }
 
@@ -175,14 +193,21 @@ class CampusRoads(
             if (text.isNullOrBlank()) return CampusRoads(emptyList())
             return runCatching {
                 val root = JsonParser.parseString(text).asJsonObject
-                fun line(element: JsonElement, minimum: Int): List<GeoPoint>? =
-                    element.asJsonObject.getAsJsonArray("p")?.mapNotNull { pair ->
+                fun points(array: com.google.gson.JsonArray, minimum: Int): List<GeoPoint>? =
+                    array.mapNotNull { pair ->
                         val coords = pair.asJsonArray
                         val lat = coords[0].asDouble
                         val lon = coords[1].asDouble
                         if (!GeoMath.isPlausible(lat, lon)) null
                         else GeoPoint(lat, lon, CoordinateSystem.GCJ02)
-                    }?.takeIf { it.size >= minimum }
+                    }.takeIf { it.size >= minimum }
+
+                // A shape is `{"p":[[lat,lon],…],"h":[…]}`; a hole (or a loose ring) is the bare
+                // `[[lat,lon],…]` inside it. Reading holes with the object form threw, and parse's
+                // `runCatching` turned that into an empty basemap — every layer gone, silently.
+                fun line(element: JsonElement, minimum: Int): List<GeoPoint>? =
+                    if (element.isJsonArray) points(element.asJsonArray, minimum)
+                    else points(element.asJsonObject.getAsJsonArray("p") ?: return null, minimum)
 
                 val roads = root.getAsJsonArray("roads")?.mapNotNull { element ->
                     val points = line(element, 2) ?: return@mapNotNull null
@@ -194,12 +219,23 @@ class CampusRoads(
                     val obj = element.asJsonObject
                     Road(obj.get("k")?.asString.orEmpty(), obj.get("n")?.asString.orEmpty(), points)
                 }.orEmpty()
-                val areas = root.getAsJsonArray("areas")?.mapNotNull { element ->
-                    val ring = line(element, 4) ?: return@mapNotNull null
+                fun areaOf(element: JsonElement): Area? {
+                    val ring = line(element, 4) ?: return null
                     val obj = element.asJsonObject
-                    Area(obj.get("k")?.asString.orEmpty(), obj.get("n")?.asString.orEmpty(), ring)
-                }.orEmpty()
-                val campus = root.getAsJsonObject("campus")?.let { obj ->
+                    val holes = obj.getAsJsonArray("h")?.mapNotNull { hole -> line(hole, 4) }.orEmpty()
+                    return Area(
+                        kind = obj.get("k")?.asString.orEmpty(),
+                        name = obj.get("n")?.asString.orEmpty(),
+                        points = ring,
+                        holes = holes,
+                    )
+                }
+                val areas = root.getAsJsonArray("areas")?.mapNotNull(::areaOf).orEmpty()
+                val restricted = root.getAsJsonArray("restricted")?.mapNotNull(::areaOf).orEmpty()
+                // `"campus": null` is written for a school with no `amenity=university` polygon.
+                // `getAsJsonObject` on that null throws, and the catch below would blank every
+                // layer of a map that was otherwise complete.
+                val campus = root.get("campus")?.takeIf { it.isJsonObject }?.asJsonObject?.let { obj ->
                     val ring = line(obj, 3) ?: return@let null
                     Area("campus", obj.get("n")?.asString.orEmpty(), ring)
                 }
@@ -219,6 +255,7 @@ class CampusRoads(
                     streams = streams,
                     campus = campus,
                     name = root.get("name")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(),
+                    restricted = restricted,
                 )
             }.getOrDefault(CampusRoads(emptyList()))
         }
