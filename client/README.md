@@ -203,7 +203,8 @@ tokenSign = md5(preSign).lowercaseHex
   只读 `points[].glon/glat`（GCJ-02）；**`campus/zonelist` 只有 `name/unid/allowChange`，没有多边形**。
 - 打卡点：`POST api/v560/get/1/distance/{minDistance}`，**已实测可用**（`sign` 正确即 200/10000）：
   `data = {pointsResModels[{lon,lat,isFixed,pointName,glon,glat}], prizeResModel, sportStartTime}`，
-  3 次样本每次 5 个点；`glon/glat` 是 GCJ-02（优先读），`lon/lat` 是 WGS-84；
+  3 次样本每次 5 个点；`glon/glat` 是 GCJ-02（优先读），`lon/lat` **不是 WGS-84**
+  （比 `glon/glat` 稳定偏约 962 m，BD-09 量级但常数不一致，见 `docs/24` §3.4.7）；
   半径字段给就用、没给用 25 m（= 官方客户端判定常量，服务端今天不下发这个字段）。
   **同一账号 5 分钟内最多取 3 次点**（第 4 次 `10603`）。
 - `policy==2`（定点跑）**不发取点请求**：`api/v560/get/destinationRun/points` 带鉴权仍 404（`absent`），
@@ -253,7 +254,8 @@ tokenSign = md5(preSign).lowercaseHex
   两者都**没有抓包确认**；缺少 `cid`/`mid` 时直接报 TODO，不提交空对象。
 - `api/v560/get/1/distance/{minDistance}` 的**响应形状已由服务端真值确定**（2026-10-30 09:30 真实会话，
   `sign` 正确即 200/10000）：`data = {pointsResModels[{lon,lat,isFixed,pointName,glon,glat}], prizeResModel, sportStartTime}`，
-  `glon/glat` 是 GCJ-02、`lon/lat` 是 WGS-84，每次 5 个点（3 次样本），`isFixed=1` 恰好 1 个但位置随机。
+  `glon/glat` 是 GCJ-02、`lon/lat` 不是 WGS-84（约 962 m 偏移，BD-09 量级，见 `docs/24` §3.4.7），
+  每次 5 个点（3 次样本），`isFixed=1` 恰好 1 个但位置随机。
   见 `docs/25` §2.5。`CheckpointParser` 的多候选容错**保留**（成本为零，且服务端字段未来可能变），
   但已不再是"形状未知"。请求体七字段与 `sign` 算法同时被证有效。注意**同一账号 5 分钟内最多取 3 次点**，
   第 4 次回 `10603` —— 联调时别连点。

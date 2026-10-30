@@ -1019,7 +1019,7 @@ OooO0Oo(url) = md5( ("https://run.gxapp.iydsj.com" + url).replace("https","http"
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `pointsResModels` | `List<FivePoint>` | 打卡点数组；**3 次实测样本每次都是 5 个**（不能断言恒为 5），`glon/glat` 是 GCJ-02、`lon/lat` 是 WGS-84（字段名与「五个点」的语义不符，注意） |
+| `pointsResModels` | `List<FivePoint>` | 打卡点数组；**3 次实测样本每次都是 5 个**（不能断言恒为 5）。`glon/glat` 是 GCJ-02（客户端只用这一对）；`lon/lat` **不是 WGS-84**，比 `glon/glat` 稳定偏 `+0.0065°` 经 / `+0.00625°` 纬（约 962 m，方位角 169–171°），是 BD-09 **量级**的偏移，但比标准 BD-09 常数差约 35–40 m，来源未确认（见本节 3.4.7 末尾「坐标系」） |
 | `sportStartTime` | long | 跑步开始时间 |
 
 **实测结论（2026-10-30，findings §10）**：路径 `key=1`、`distance=2000`，
@@ -1034,8 +1034,26 @@ body 七字段（`uuid`/`runec`/`sign` 为空串，`runAreaId=0`）→
 > 可离线算；`sign` 与 path 绑定）。2026-10-30 09:30 带真 token + 真 `sign` 复测：**200/10000，返回 5 个点**。
 > 同时被证否的旧结论：`runAreaId=0`/`-1` 都行、`uuid=""` 也 200、`runec=""` 不影响 —— **不需要活的跑步会话**。
 > 响应结构已由服务端真值确定：`{pointsResModels[{lon,lat,isFixed,pointName,glon,glat}], prizeResModel, sportStartTime}`，
-> `glon/glat` 是 GCJ-02（优先）、`lon/lat` 是 WGS-84（3 次样本每次 5 个点，`isFixed=1` 恰好 1 个但位置随机；
+> `glon/glat` 是 GCJ-02（优先）、`lon/lat` 的坐标系见下（3 次样本每次 5 个点，`isFixed=1` 恰好 1 个但位置随机；
 > 5 分钟内第 4 次取点回 `10603`）。依据 `analysis/findings/2026-10-30-run-points-probe-authed.md` §B.2/§C.1/§E。
+
+**坐标系（2026-10-30 复测，`analysis/findings/2026-10-30-coordinate-pair-glon-lat.md`）**：
+`glon/glat` 与 `lon/lat` 描述的是**同一个位置**（点间相对关系逐点一致），但两对坐标相差约 **962 m**。
+旧文档写的「`lon/lat` 是 WGS-84」**是错的**：把 `lon/lat` 当 WGS-84 转成 GCJ-02，离 `glon/glat` 还有
+**1289 m**，比不做转换还远 326 m。
+
+实测两对的常数差在 **257 个点**（打卡点 + 围栏顶点）上高度稳定：
+
+| | 均值 | σ | 标准 BD-09 常数 | 与标准的偏差 |
+| --- | --- | --- | --- | --- |
+| `lon − glon` | `+0.006471` | 0.4 m | `+0.006500` | −3 m |
+| `lat − glat` | `+0.006246` | 2.5 m | `+0.006000` | +27 m |
+
+即 `lon/lat` 落在 **BD-09 量级**的偏移上（方位角 169–171°、正南偏东），但比教科书 BD-09
+常数再差 35–40 m，而加上标准 BD-09 的旋转项反而更差（38.6 m vs 28.5 m）。
+**结论：`glon/glat` 就是 GCJ-02（围栏 37 个顶点同系、打卡点在围栏 bbox 内），`lon/lat` 是
+一个「BD-09 那一套格式、常数略有出入」的另一套坐标，具体来源（哪个 SDK 产出的）静态不可确认。**
+实践上不要用 `lon/lat` 做任何几何计算。
 
 #### 3.4.8 `POST api/v1/getGeoFenceForRun`
 

@@ -148,7 +148,8 @@ Live 模式的可跑链是**四步、串行、任一步失败即失败**（`Remo
 **第 4 步已实测可用**（2026-10-30 09:30 真实会话）：`sign` 正确时 `200 / 10000`，
 `data = {pointsResModels[{lon,lat,isFixed,pointName,glon,glat}], prizeResModel, sportStartTime}` ——
 **键名就是这几个，没有嵌套**（服务端真值，`bodyLen=685`）：`glon/glat` 是 **GCJ-02**（地图用这一对），
-`lon/lat` 是 WGS-84；3 次样本每次 5 个点、`isFixed=1` 恰好 1 个但位置随机。
+`lon/lat` **不是 WGS-84**（比 `glon/glat` 稳定偏约 962 m，BD-09 量级但常数不一致，见 `docs/24` §3.4.7）；
+3 次样本每次 5 个点、`isFixed=1` 恰好 1 个但位置随机。
 `sign` 是唯一变量（空 `sign`、拿别条 path 的 `sign` 都 10137；`runAreaId=0`、`uuid=""` 均 200）。
 **同一账号 5 分钟内最多取 3 次点**，第 4 次回 `10603`。详见 `docs/25` §2.5。
 
@@ -159,9 +160,9 @@ Live 模式的可跑链是**四步、串行、任一步失败即失败**（`Remo
 - **线上当前不会走到第 2 步**：`runMode 0–9` 全扫只回 `policy ∈ {0,1}`、`runAreaModels` 恒 `null`。
   第 2 步的停止分支是**防御性**的（服务端若哪天开始下发 2 也不至于假跑），不是常规路径。
 - **围栏几何的字段是 `points[].lon/lat/glon/glat`，不是 `lng/glng`**。优先读 `glon/glat`
-  （GCJ-02 那一份，官方 `RunSequencePImpl:200` 用的就是它）；解析器按
-  `glon→lon→lng→longitude→glng` 依次取第一个存在的键，正常响应里命中的是 `glon/glat`
-  （`data/location/RunFence.kt:105-107`）。若误用另一基准的 `lon/lat`，轨迹会整体偏 600–700 m。
+  （GCJ-02 那一份，官方 `RunSequencePImpl:200` 用的就是它）；只有裸 `lon/lat` 的顶点走
+  BD-09 逆变换（不是 WGS-84，见 `docs/24` §3.4.7）。
+  若误把另一基准的 `lon/lat` 当 GCJ-02，轨迹会整体偏约 962 m。
 - `minDistance` 必须来自第 1 步：客户端本地 `mDistance` 初值为 0，先发请求会变成 `distance/0`。
   拿不到 `minDistance` 时不发请求，直接报「服务端没有下发最小距离」。
   本账号真实下发值是 **1500**（不是 2000），所以更不能写死。
