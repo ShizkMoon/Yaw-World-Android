@@ -30,6 +30,10 @@ android {
             "SPORTS_WORLD_API_BASE_URL",
             "\"${apiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
+        // The basemap is drawn from OSM geometry (see `CampusRoads`), not fetched as tiles, so
+        // there is no provider style to configure. AMap's tiles were tried and removed: their
+        // style-7 vector layer hides this campus's lake under a park polygon, the satellite layer
+        // carries no labels a runner can use mid-run, and neither is a stable contract to depend on.
     }
 
     buildTypes {

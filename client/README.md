@@ -94,11 +94,23 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
 - 指标：已用时长、距离（km）、当前配速、已通过点位 n/N、定位精度。
 - **自绘地图**：等距圆柱投影（`MapProjection`，经度乘 `cos(lat)`），绘制校园区轮廓、
   打卡点圆（未通过描边 / 已通过实心打勾）、当前位置蓝点 + 精度环、轨迹折线、1-2-5 比例尺。
-- **底图来自 OpenStreetMap**（`assets/campus-roads.json`，44 条 way / 422 点 / 20 KB，已转 GCJ-02）：
-  道路（`highway=*`，机动车道粗、步道细）+ 建筑/水体/绿地多边形（`areas`，带名字的可标注）+
-  水系线（`streams`，明渠/溪流；`tunnel=culvert` 的地下段不画）+ 学校轮廓（`campus`，虚线，跑区
-  围栏已覆盖 ≥85% 时不重复画）。数据 © OpenStreetMap contributors，ODbL-1.0，**每张底图左下角都印
-  校名 + © OpenStreetMap**（ODbL 的署名要求）；只在跑区 `frame` 内绘制，运行时**不联网**。
+- **底图自绘，数据来自 OpenStreetMap**（`assets/campus-roads.json`，约 21 KB / 45 条 way / 433 点，
+  随 OSM 数据更新略有出入，已转 GCJ-02）。图上只有五层，按顺序叠：
+  1. **路网** `roads`（`highway=*`，机动车道粗、步道细，忠于 OSM 走向）；
+  2. **建筑** `areas[k=building]`（真实轮廓）；
+  3. **水体** `areas[k=water]`（湖泊/水库，relation 多边形的内环是岛，按 even-odd 挖空）；
+  4. **绿地** `areas[k=green]`（树林/草地/公园/保护区）；比校区大得多的绿地在最底层、透明度打折，
+     它只是"周围有森林"的背景，不是整片校园都是草坪；
+  5. **禁跑区** `restricted`（`access=no|private`、军事、施工、墓地、监狱；红色斜线阴影）。
+  外加水系线 `streams`（明渠/溪流，`tunnel=culvert` 的地下段不画）和学校轮廓 `campus`（虚线）。
+  **图上没有任何地名标签**，只有打卡点的数字——跑动中看一眼就够，标签只会糊在建筑上。
+  数据 © OpenStreetMap contributors，ODbL-1.0，左下角印校名 + © OpenStreetMap；只在跑区 `frame`
+  内绘制，运行时**不联网**。
+  - **relation 必须读**：大湖、森林、保护区在 OSM 里是 multipolygon，环由多段 **open way** 拼成。
+    只读 `way` 元素会整块丢失（本校区的人工湖就是这么丢的），只接受已闭合的成员会丢得更多。
+    查询带 `way(r)` 把成员 way 选进来，`out body geom` 才带成员几何；拼环、挖洞、按 frame 外扩
+    500 m 裁剪（Sutherland–Hodgman）都在 `CampusBasemapBuilder` 里做，单测覆盖
+    （`aMultipolygonRingIsStitchedFromItsOpenWays` / `aPolygonFarLargerThanTheFrameIsCutDownToWhatTheMapCanShow`）。
   - **换学校**：`../tools/osm/campus-roads.py --fence <getGeoFenceForRun 原始响应>`，frame 直接取
     服务端围栏的 `glat/glon` 包围盒，不用改脚本里的常量。
   - **兼容**：资产里存了生成时的 `frame`；运行时若服务端围栏和它重叠不足 25%（换了校区/学校），
@@ -297,7 +309,7 @@ ANDROID_SERIAL=emulator-5560 ./gradlew :app:connectedDebugAndroidTest
 结果：
 
 - `assembleDebug` 通过。
-- 136 个 JVM 单元测试通过，0 失败。与「小而美」改动直接相关的：
+- 356 个 JVM 单元测试（45 个类）通过，0 失败。与「小而美」改动直接相关的：
   haversine（`GeoMath`）、打卡判定（`CheckpointTracker`：25 m 默认半径、越界不通过、
   服务端半径覆盖、累计通过、最近未通过点）、轨迹累计（`RunTrack`：模拟位置/低精度拒绝、
   跳点只画不计）、本机存储（`TrackStore`：含 `NaN` 精度往返、损坏 JSON 容错）、
@@ -362,7 +374,7 @@ client/app/src/main/java/com/campusrun/client/
     profile/      我的（信息、学期、老师、退出）
     components/   通用卡片、空/错误/加载态
     theme/        Material 3 色板与字体（跟随系统深浅色）
-app/src/test/                JVM 单元测试（136）
+app/src/test/                JVM 单元测试（356）
 app/src/androidTest/         Compose 主流程测试（4）
 screenshots/                 旧版截图（已过时，仅保留作历史记录）
 ```

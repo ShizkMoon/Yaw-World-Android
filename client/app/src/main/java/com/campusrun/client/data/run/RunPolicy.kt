@@ -67,6 +67,12 @@ data class RunPolicy(
     val minDistanceMeters: Int,
     val areas: List<RunArea>,
     val geoFenceUpdateTime: Long = 0L,
+    /**
+     * `RunRuleModel.freedomElectronicFence`: whether this campus lets the runner leave the fence.
+     * The official app stores it on the run (`SportRecord.setFreedomElectronicFence`) and posts it
+     * back with `save/record`, so a run made under a permissive rule must not be reported as strict.
+     */
+    val freedomElectronicFence: Boolean = false,
     /** Server wording for a refusal ("该校暂未开放…"), shown verbatim. */
     val message: String? = null,
 ) {
@@ -188,6 +194,7 @@ object RunPolicyParser {
             minDistanceMeters = rules?.intOrNull("minDistance") ?: 0,
             areas = areas,
             geoFenceUpdateTime = geoFence?.longOrNull("updateTime") ?: 0L,
+            freedomElectronicFence = rules?.intOrNull("freedomElectronicFence") == 1,
             message = obj.stringOrNull("message"),
         )
     }

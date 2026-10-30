@@ -376,7 +376,9 @@ fun RunScreen(
 
 @Composable
 private fun CampusMapCard(uiState: RunUiState, onRetry: () -> Unit) {
-    val context = LocalContext.current
+    // Read once at the card level, not inside the Canvas: `CampusRoads.load` is process-cached, but
+    // calling it per draw pass would still re-enter the synchronized block on every frame.
+    val bundled = remembersBundled(LocalContext.current)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.small,
@@ -411,8 +413,10 @@ private fun CampusMapCard(uiState: RunUiState, onRetry: () -> Unit) {
                 // The ordinals on the map are the server's array order; they only mean "visit them
                 // in this order" when the server said `policy=1`.
                 sequential = uiState.policyMode == RunMode.SEQUENCE,
-                // OSM basemap, bundled as GCJ-02 vector geometry (© OpenStreetMap contributors).
-                roads = remember(context) { CampusRoads.load(context) },
+                // OSM basemap in GCJ-02 (© OpenStreetMap contributors). The one built on device
+                // for this account's fence wins; the bundled extract is the offline fallback, and
+                // `CampusMap` drops it when it belongs to a different campus.
+                roads = uiState.basemap ?: bundled,
                 modifier = Modifier.padding(top = if (uiState.zoneLoading || uiState.zoneError != null) 8.dp else 0.dp),
             )
         }
@@ -1024,3 +1028,13 @@ private fun statusColor(status: RunStatus): Color = when (status) {
 
 private fun accuracyText(meters: Float?): String =
     if (meters == null || meters.isNaN()) "—" else String.format(java.util.Locale.ROOT, "±%.0f m", meters)
+
+/**
+ * The basemap shipped in the APK, parsed once per process.
+ *
+ * Only used when the map has not (yet) built one for this account's fence, and only drawn if it
+ * actually covers that fence — `CampusMap` checks. A missing asset is not fatal.
+ */
+@Composable
+private fun remembersBundled(context: android.content.Context): CampusRoads =
+    remember(context) { CampusRoads.load(context) }

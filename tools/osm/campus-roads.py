@@ -13,7 +13,7 @@ and uses the ring's `glat/glon` bounds as the frame, so the map is generated for
 the account actually runs on. Without it the script falls back to the box below (广东药科大学中山
 校区, where this client was developed).
 
-Three details that matter:
+Four details that matter:
 
 * **Datum.** OSM is WGS-84; the fence, the checkpoints and the device fix are GCJ-02. Everything is
   converted here, once, so no transform runs on the draw path.
@@ -22,9 +22,16 @@ Three details that matter:
   to a dot — that is what the first attempt looked like on device.
 * **Areas, not just lines.** The extract carries what makes the map read as a campus: the campus
   polygon (`amenity=university`), buildings (`building=*`, incl. `amenity=hospital|restaurant|school`
-  mapped as ways), water (`natural=water`), grounds (`natural=wood|scrub|grass`, `leisure=*`,
-  `landuse=*`), and water lines (`waterway=stream|drain`, open polylines — culverts are skipped
-  because they are underground). Without these the basemap is a scattering of streets.
+  mapped as ways), water (`natural=water`), vegetation (`natural=wood|scrub|grass`,
+  `leisure=park|garden|nature_reserve`, `landuse=grass|forest|meadow`), bare ground, off-limits land,
+  and water lines (`waterway=stream|drain`, open polylines — culverts are skipped because they are
+  underground). Without these the basemap is a scattering of streets.
+* **Relations, not just ways.** Large polygons — the reservoir, the forest, the nature reserve around
+  campus — are OSM multipolygons, and their rings are usually **several open ways** that only become
+  a ring when stitched end to end. Reading `way` elements alone loses them silently (this campus's
+  lake was missing for exactly that reason), so the fetch is Overpass with `out body geom` — the mode
+  matters, `out tags geom` returns relations with `members: []` and the rings vanish — and the
+  rings are stitched here. The inners (islands, courtyards) become holes.
 
 Source data: © OpenStreetMap contributors, ODbL-1.0. Attribution ships in the JSON and in the
 map's about line.
@@ -38,10 +45,16 @@ import json
 import math
 import pathlib
 import re
+import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
 
-OSM_API = "https://api.openstreetmap.org/api/0.6/map?bbox={w},{s},{e},{n}"
+# Two mirrors, same order as the client's `CampusBasemapBuilder`. overpass-api.de rate-limits hard
+# and answers 502 "all query workers are busy" in bursts; the second host is the fallback.
+OVERPASS = (
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+)
+USER_AGENT = "campus-run-client/1.0 (basemap extract)"
 OUT = pathlib.Path(__file__).resolve().parents[2] / "client/app/src/main/assets/campus-roads.json"
 
 # Fallback frame in GCJ-02: the live `getGeoFenceForRun` ring's bounds, rounded outwards to the
@@ -86,12 +99,57 @@ def wgs84_to_gcj02(lon: float, lat: float) -> tuple[float, float]:
     return lon + dlon, lat + dlat
 
 
-def fetch(bbox: tuple[float, float, float, float]) -> bytes:
+def overpass_query(bbox: tuple[float, float, float, float]) -> str:
+    """The same feature set `CampusBasemapBuilder.overpassQuery` requests on the device.
+
+    `out body geom` (not `out tags geom`): geometry mode on a *relation* only works with the
+    non-default modes, and `body geom` gives every element its tags, its bounds and its members'
+    full coordinates in one reply.
+    """
     s, w, n, e = bbox
-    url = OSM_API.format(s=s, w=w, n=n, e=e)
-    request = urllib.request.Request(url, headers={"User-Agent": "campus-run-client/1.0 (basemap extract)"})
-    with urllib.request.urlopen(request, timeout=90) as response:
-        return response.read()
+    box = f"{s:.7f},{w:.7f},{n:.7f},{e:.7f}"
+    return f"""
+[out:json][timeout:120];
+(
+  way["highway"]({box});
+  way["building"]({box});
+  rel["building"]({box});
+  way["natural"]({box});
+  rel["natural"]({box});
+  way["water"]({box});
+  rel["water"]({box});
+  way["leisure"]({box});
+  rel["leisure"]({box});
+  way["landuse"]({box});
+  rel["landuse"]({box});
+  way["waterway"]({box});
+  way["amenity"]({box});
+  way["name"]["amenity"="university"]({box});
+  rel["name"]["amenity"="university"]({box});
+  way["access"~"^(no|private)$"]({box});
+  rel["access"~"^(no|private)$"]({box});
+  way(r);
+);
+out body geom;
+""".strip()
+
+
+def fetch(bbox: tuple[float, float, float, float]) -> bytes:
+    """Overpass interpreter reply, first mirror that answers. Retries are the caller's business."""
+    data = urllib.parse.urlencode({"data": overpass_query(bbox)}).encode()
+    error: Exception | None = None
+    for host in OVERPASS:
+        request = urllib.request.Request(host, data=data, headers={"User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(request, timeout=180) as response:
+                payload = response.read()
+            # A busy mirror still answers HTTP 200 with an HTML error page, so parse before trusting.
+            json.loads(payload)
+            return payload
+        except (OSError, ValueError) as exc:  # HTTPError is an OSError
+            error = exc
+            print(f"  {host}: {exc}")
+    raise SystemExit(f"both Overpass mirrors failed: {error}")
 
 
 def _margin_degrees(bbox: tuple[float, float, float, float], metres: float) -> tuple[float, float]:
@@ -166,8 +224,11 @@ AMENITY_AREAS = {
     "parking": "ground",
 }
 
-# `natural` values that are a surface rather than water.
-GROUND_NATURAL = {"wood", "scrub", "grass", "grassland", "heath", "bare_rock", "sand"}
+# `natural` values that are vegetation, drawn in the map's green.
+GREEN_NATURAL = {"wood", "scrub", "grass", "grassland", "heath", "forest"}
+
+# `natural` values that are bare surface rather than vegetation or water.
+GROUND_NATURAL = {"bare_rock", "sand", "scree"}
 
 
 def _area_kind(tags: dict[str, str]) -> str | None:
@@ -176,15 +237,32 @@ def _area_kind(tags: dict[str, str]) -> str | None:
     amenity = tags.get("amenity")
     if amenity in AMENITY_AREAS:
         return AMENITY_AREAS[amenity]
-    if tags.get("natural") == "water" or "water" in tags:
+    if tags.get("natural") == "water" or "water" in tags or tags.get("landuse") == "reservoir":
         return "water"
+    if tags.get("natural") in GREEN_NATURAL:
+        return "green"
+    if tags.get("leisure") in ("park", "garden", "nature_reserve", "golf_course"):
+        return "green"
+    if tags.get("landuse") in ("grass", "forest", "meadow", "village_green", "recreation_ground"):
+        return "green"
     if tags.get("natural") in GROUND_NATURAL:
         return "ground"
     if "leisure" in tags:
         return "ground"
-    if tags.get("landuse") in ("grass", "forest", "recreation_ground", "school", "residential", "meadow"):
+    if tags.get("landuse") in ("school", "residential", "industrial", "commercial", "retail"):
         return "ground"
     return None
+
+
+def _is_restricted(tags: dict[str, str]) -> bool:
+    """OSM says this area is off-limits: `access=no|private`, military, construction, cemetery."""
+    if tags.get("access") in ("no", "private"):
+        return True
+    if tags.get("landuse") in ("military", "construction", "cemetery"):
+        return True
+    if tags.get("amenity") in ("prison", "grave_yard"):
+        return True
+    return bool(tags.get("military"))
 
 
 def _as_ring(tags: dict[str, str], kind: str) -> bool:
@@ -193,37 +271,178 @@ def _as_ring(tags: dict[str, str], kind: str) -> bool:
                                  or "leisure" in tags or "landuse" in tags or "water" in tags)
 
 
+# Douglas-Peucker tolerance in degrees for polygon rings. The map shows ~1 km across a 1000 px
+# canvas, so one pixel is about a metre; anything finer is invisible and only inflates the asset
+# (a nature-reserve boundary is 2400 vertices on its own).
+SIMPLIFY_DEGREES = 0.000008  # ≈ 0.9 m
+
+
+def _simplify_ring(ring: list[list[float]], tolerance: float = SIMPLIFY_DEGREES) -> list[list[float]]:
+    """Douglas-Peucker on a closed ring, keeping it closed and never below four vertices."""
+    if len(ring) < 5:
+        return ring
+    points = ring[:-1] if ring[0] == ring[-1] else ring[:]
+    keep = [False] * len(points)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(points) - 1)]
+    while stack:
+        first, last = stack.pop()
+        ax, ay = points[first]
+        bx, by = points[last]
+        dx, dy = bx - ax, by - ay
+        norm = math.hypot(dx, dy)
+        far, index = -1.0, -1
+        for i in range(first + 1, last):
+            px, py = points[i]
+            if norm == 0:
+                distance = math.hypot(px - ax, py - ay)
+            else:
+                distance = abs(dy * px - dx * py + bx * ay - by * ax) / norm
+            if distance > far:
+                far, index = distance, i
+        if far > tolerance and index > 0:
+            keep[index] = True
+            stack.append((first, index))
+            stack.append((index, last))
+    simplified = [point for point, kept in zip(points, keep) if kept]
+    if len(simplified) < 3:
+        return ring
+    simplified.append(simplified[0])
+    return simplified
+
+
+# Sutherland–Hodgman box clip in (lat, lon) space.
+def _clip_ring(ring: list[list[float]], box: tuple[float, float, float, float]) -> list[list[float]]:
+    """The part of a closed ring inside `box` = (south, west, north, east), as a closed ring.
+
+    A nature reserve around the campus spans 15 km; keeping its whole outline bloats the asset and
+    builds a 2400-vertex path every frame for geometry that is clipped away by the canvas anyway.
+    The box is the fetch box, so nothing the map can show is lost.
+    """
+    s, w, n, e = box
+
+    def clip(points, inside, intersect):
+        out = []
+        for i, current in enumerate(points):
+            previous = points[i - 1]
+            if inside(current):
+                if not inside(previous):
+                    out.append(intersect(previous, current))
+                out.append(current)
+            elif inside(previous):
+                out.append(intersect(previous, current))
+        return out
+
+    def vertical(a, b, lon):
+        t = (lon - a[1]) / (b[1] - a[1]) if b[1] != a[1] else 0.0
+        return [a[0] + t * (b[0] - a[0]), lon]
+
+    def horizontal(a, b, lat):
+        t = (lat - a[0]) / (b[0] - a[0]) if b[0] != a[0] else 0.0
+        return [lat, a[1] + t * (b[1] - a[1])]
+
+    if not ring:
+        return []
+    ring = ring[:-1] if ring[0] == ring[-1] else list(ring)
+    for inside, intersect in (
+        (lambda p: p[1] >= w, lambda a, b: vertical(a, b, w)),
+        (lambda p: p[1] <= e, lambda a, b: vertical(a, b, e)),
+        (lambda p: p[0] >= s, lambda a, b: horizontal(a, b, s)),
+        (lambda p: p[0] <= n, lambda a, b: horizontal(a, b, n)),
+    ):
+        ring = clip(ring, inside, intersect)
+        if not ring:
+            return []
+    return ring + [ring[0]]
+
+
+def _stitch_one(segments: list[list[tuple[float, float]]]) -> tuple[list[tuple[float, float]], list[int]] | None:
+    """Grow one closed ring out of [segments], returning it and the indices it consumed.
+
+    A multipolygon ring is usually several open ways joined end to end, in either direction and in
+    either order. A segment that does not meet the growing ring leaves a gap — the ring is not a
+    polygon then, and half a forest outline would be drawn as a triangle across campus.
+    """
+    ring = list(segments[0])
+    used = [0]
+    while ring[0] != ring[-1]:
+        for index, segment in enumerate(segments):
+            if index in used:
+                continue
+            if segment[0] == ring[-1]:
+                ring.extend(segment[1:])
+            elif segment[-1] == ring[-1]:
+                ring.extend(reversed(segment[:-1]))
+            elif segment[-1] == ring[0]:
+                ring[:0] = segment[:-1]
+            elif segment[0] == ring[0]:
+                ring[:0] = list(reversed(segment[1:]))
+            else:
+                continue
+            used.append(index)
+            break
+        else:
+            return None
+    return (ring, used) if len(ring) >= 4 else None
+
+
+def _stitch_all(segments: list[list[tuple[float, float]]]) -> list[list[tuple[float, float]]]:
+    pending = list(segments)
+    rings = []
+    while pending:
+        stitched = _stitch_one(pending)
+        if stitched is None:
+            break
+        ring, used = stitched
+        rings.append(ring)
+        pending = [seg for index, seg in enumerate(pending) if index not in used]
+    return rings
+
+
+def _relation_polygon(relation: dict) -> tuple[list, list] | None:
+    """`(outer ring, [inner rings])` from a relation's `out body geom` members, WGS-84."""
+    outer, inner = [], []
+    for member in relation.get("members", []):
+        if member.get("type") != "way":
+            continue
+        points = [(float(p["lat"]), float(p["lon"])) for p in (member.get("geometry") or []) if p]
+        if len(points) < 2:
+            continue
+        (inner if member.get("role") == "inner" else outer).append(points)
+    outers = _stitch_all(outer)
+    if not outers:
+        return None
+    return max(outers, key=len), _stitch_all(inner)
+
+
 def build(
-    xml_bytes: bytes,
+    payload: bytes | str,
     bbox: tuple[float, float, float, float],
     frame: tuple[float, float, float, float],
     margin: float = 250.0,
     campus_name: str = "",
+    stats: dict | None = None,
 ) -> dict:
-    root = ET.fromstring(xml_bytes)
-    nodes = {
-        node.get("id"): (float(node.get("lat")), float(node.get("lon")))
-        for node in root.findall("node")
-    }
+    root = json.loads(payload)
+    if "elements" not in root:
+        raise SystemExit("not an Overpass reply (no elements[])")
     s, w, n, e = bbox
     dlat, dlon = _margin_degrees(bbox, margin)
     inside_box = lambda p: (s - dlat) <= p[0] <= (n + dlat) and (w - dlon) <= p[1] <= (e + dlon)
 
-    roads = []
-    areas = []
-    streams = []
+    roads: list[dict] = []
+    areas: list[dict] = []
+    streams: list[dict] = []
+    restricted: list[dict] = []
     campus: dict | None = None
     dropped_ways = 0
     split_ways = 0
     dropped_areas = 0
 
-    def gcj(nodes_):
+    def gcj(wgs_points):
         out = []
-        for nd in nodes_:
-            node = nodes.get(nd.get("ref"))
-            if node is None:
-                continue
-            glon, glat = wgs84_to_gcj02(node[1], node[0])
+        for lat, lon in wgs_points:
+            glon, glat = wgs84_to_gcj02(lon, lat)
             out.append([round(glat, 6), round(glon, 6)])
         return out
 
@@ -233,9 +452,57 @@ def build(
         return (max(lats) >= frame[0] - dlat and min(lats) <= frame[2] + dlat
                 and max(lons) >= frame[1] - dlon and min(lons) <= frame[3] + dlon)
 
-    for way in root.findall("way"):
-        tags = {tag.get("k"): tag.get("v") for tag in way.findall("tag")}
+    def add_area(kind: str, name: str, ring: list[list[float]], holes: list[list[list[float]]] | None = None):
+        nonlocal campus
+        if kind == "campus":
+            # The outermost university polygon: kept as the campus outline. The frame, not this
+            # polygon, decides what is drawn — a campus often includes hills and lakes the run area
+            # does not cover.
+            if campus is None or len(ring) > len(campus["p"]):
+                campus = {"n": name, "p": ring}
+            return
+        area = {"k": kind, "n": name, "p": ring}
+        if holes:
+            area["h"] = holes
+        (restricted if kind == "restricted" else areas).append(area)
+
+    def area_kind_of(tags: dict[str, str]) -> str | None:
+        if _is_restricted(tags):
+            return "restricted"
+        if not any(key in tags for key in AREA_TAGS):
+            return None
+        kind = _area_kind(tags)
+        return kind if kind is not None and _as_ring(tags, kind) else None
+
+    for element in root["elements"]:
+        tags = {key: str(value) for key, value in (element.get("tags") or {}).items()}
         name = tags.get("name", "")
+
+        if element.get("type") == "relation":
+            # Large polygons live in relations, and their rings are stitched from open ways.
+            polygon = _relation_polygon(element)
+            if polygon is None:
+                continue
+            outer, inners = polygon
+            ring = gcj(outer)
+            if not near_frame(ring):
+                continue
+            kind = area_kind_of(tags)
+            if kind is None:
+                continue
+            # The fetch box, not the frame: this is exactly how much the client can ever draw.
+            ring = _simplify_ring(_clip_ring(ring, bbox))
+            if len(ring) < 4:
+                continue
+            holes = [_simplify_ring(_clip_ring(gcj(inner), bbox)) for inner in inners]
+            add_area(kind, name, ring, [hole for hole in holes if len(hole) >= 4])
+            continue
+
+        if element.get("type") != "way":
+            continue
+        points = [(float(p["lat"]), float(p["lon"])) for p in (element.get("geometry") or []) if p]
+        if not points:
+            continue
 
         # Line water: a stream or a drain runs across the campus but is not a road.
         waterway = tags.get("waterway")
@@ -243,38 +510,31 @@ def build(
             # `layer=-1` / `tunnel=culvert` means it is piped: drawing it would invent a surface.
             if tags.get("tunnel") == "culvert" or tags.get("layer", "0").startswith("-"):
                 continue
-            points = gcj(way.findall("nd"))
-            if len(points) >= 2 and near_frame(points):
-                streams.append({"k": waterway, "n": name, "p": points})
+            line = gcj(points)
+            if len(line) >= 2 and near_frame(line):
+                streams.append({"k": waterway, "n": name, "p": line})
             continue
 
         kind = tags.get("highway")
         if not kind:
-            area_kind = _area_kind(tags) if any(k in tags for k in AREA_TAGS) else None
-            if area_kind is not None and _as_ring(tags, area_kind):
-                ring = gcj(way.findall("nd"))
+            area_kind = area_kind_of(tags)
+            if area_kind is not None:
+                ring = gcj(points)
                 # Only closed rings are polygons; an open building way is data damage.
                 if len(ring) >= 4 and ring[0] == ring[-1] and near_frame(ring):
-                    if area_kind == "campus":
-                        # The outermost university polygon: kept as the campus outline. The frame,
-                        # not this polygon, decides what is drawn — a campus often includes hills
-                        # and lakes the run area does not cover.
-                        if campus is None or len(ring) > len(campus["p"]):
-                            campus = {"n": name, "p": ring}
-                        continue
-                    areas.append({"k": area_kind, "n": name, "p": ring})
+                    add_area(area_kind, name, ring)
                     continue
                 dropped_areas += 1
             continue
 
-        points = gcj(way.findall("nd"))
-        if len(points) < 2:
+        line = gcj(points)
+        if len(line) < 2:
             continue
         # Split into maximal runs of in-box vertices: a way that leaves the campus is cut where it
         # leaves, instead of dragging 1.5 km of hillside into the fitted frame.
         runs: list[list[list[float]]] = []
         current: list[list[float]] = []
-        for point in points:
+        for point in line:
             if inside_box(point):
                 current.append(point)
             else:
@@ -316,8 +576,19 @@ def build(
         "areas": areas,
         "streams": streams,
     }
+    if restricted:
+        out["restricted"] = restricted
     if campus_name:
         out["name"] = campus_name
+    if stats is not None:
+        stats.update(
+            elements=len(root["elements"]),
+            relations=sum(1 for el in root["elements"] if el.get("type") == "relation"),
+            holes=sum(len(area.get("h") or []) for area in areas + restricted),
+            dropped_roads=dropped_ways,
+            split_roads=split_ways,
+            dropped_areas=dropped_areas,
+        )
     return out
 
 
@@ -326,7 +597,7 @@ def main() -> None:
     parser.add_argument("--bbox", help="frame as south,west,north,east in GCJ-02")
     parser.add_argument("--fence", help="raw `getGeoFenceForRun` reply to take the frame from")
     parser.add_argument("--margin", type=float, default=250.0, help="keep geometry within N metres of the frame")
-    parser.add_argument("--xml", help="use a saved OSM XML instead of fetching")
+    parser.add_argument("--json", help="use a saved Overpass reply instead of fetching")
     parser.add_argument("--out", default=str(OUT))
     args = parser.parse_args()
 
@@ -341,8 +612,9 @@ def main() -> None:
     # The fetch box is the frame plus a margin; `build` clips back down to the frame.
     bbox = _expand(frame, args.margin * 2)
 
-    xml_bytes = pathlib.Path(args.xml).read_bytes() if args.xml else fetch(bbox)
-    data = build(xml_bytes, bbox, frame, 0.0, campus_name)
+    payload = pathlib.Path(args.json).read_bytes() if args.json else fetch(bbox)
+    stats: dict = {}
+    data = build(payload, bbox, frame, 0.0, campus_name, stats)
 
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     pathlib.Path(args.out).write_text(text, encoding="utf-8")
@@ -356,8 +628,10 @@ def main() -> None:
     print(f"{len(data['roads'])} ways, {sum(len(r['p']) for r in data['roads'])} points, "
           f"{len(text.encode())} bytes -> {args.out}")
     print(f"  kinds: {kinds}")
-    print(f"  areas: {len(data['areas'])} {area_kinds}")
+    print(f"  areas: {len(data['areas'])} {area_kinds}  holes: {stats.get('holes', 0)}")
+    print(f"  restricted: {len(data.get('restricted', []))}")
     print(f"  streams: {len(data['streams'])}")
+    print(f"  from {stats.get('elements', 0)} elements, {stats.get('relations', 0)} relations")
 
 
 if __name__ == "__main__":

@@ -77,4 +77,22 @@ object ConfirmedEndpoints {
     const val HOME_PAGE = "api/v77/home/page"
 
     const val OBS_TEMPORARY_URL = "api/obs/temporary/url"
+
+    /**
+     * `GET api/v3/getserver/gmttime`, no parameters → `BasicBean<Long>`. Read before every upload:
+     * `RunUploadHelper$OooO00o.onSuccess` refuses the run when the device clock is within five
+     * minutes of this value (see `RunUploadRepository`), and lets it through when the read fails.
+     */
+    const val GMT_TIME = "api/v3/getserver/gmttime"
+
+    /**
+     * `POST api/runnings/upload/originalSign` with `{uuid, originalSign}`. The only retry the
+     * client makes after `save/record`: sent when the server answers exactly `验证签名失败`.
+     */
+    const val UPLOAD_ORIGINAL_SIGN = "api/runnings/upload/originalSign"
+
+    /**
+     * `POST api/v1/obs/error`. Declared for contract parity; the run chain does not call it.
+     */
+    const val OBS_ERROR = "api/v1/obs/error"
 }
