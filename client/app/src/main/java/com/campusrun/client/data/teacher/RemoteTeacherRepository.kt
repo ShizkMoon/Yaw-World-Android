@@ -9,7 +9,6 @@ import com.campusrun.client.data.api.SportsWorldApi
 import com.campusrun.client.data.model.Teacher
 import com.campusrun.client.data.model.TeacherBindingStatus
 import com.campusrun.client.data.model.entity.TeaClassResModel
-import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -22,20 +21,22 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * Evidence (business dex, `net/CommonServer.java`):
  *  - `GET  api/v69/student/get/class`     → `BasicBean<TeaClassResModel>`  (response shape known)
  *  - `POST api/v67/student/choose/class`  → `BasicBean<String>`            (body NOT known)
- *  - `POST api/v43/student/cancel/class`  → `BasicBean<String>`            (no body)
+ *  - `POST api/v43/student/cancel/class`  → `BasicBean<String>`            (no parameters at all)
  *
- * The response now decodes straight into `entity.TeaClassResModel` (docs/16 §9): the class lists
- * `teacherResModels` → `TeacherResModel{mid, teacherName, myTeacher, classResModels[]}` and each
- * class carries `cid`/`className`/`myClass`. No key probing is left over from the dex-stripped era.
+ * The read decodes straight into `entity.TeaClassResModel` (docs/16 §9): `teacherResModels` →
+ * `TeacherResModel{mid, teacherName, myTeacher, classResModels[]}`, each class carrying
+ * `cid`/`className`/`myClass`.
  *
- * The choose/class body is inferred from `ChooseCourseEvt(cid, className, mid, teacherName)`.
- * It is sent with both the inferred `{cid, mid}` fields and a TODO marker so a captured request
- * can replace it; a wrong body must produce a visible server error, never a silent success.
+ * **How a write is allowed to be wrong.** The bind body has never been captured (docs/26 §0.1:
+ * `likely` at best, and the dex method that builds it is native). Rather than send one guess and
+ * let a `200` read as success, [bind] walks [ChooseClassContract.variants] and after each attempt
+ * re-reads `student/get/class`. The write is reported as done only when that independent read
+ * shows the teacher flagged `myTeacher`. A refusal from the server (enrolment window, already
+ * bound) stops the walk and keeps its sentence; a transport failure stops it too, because a
+ * second guess on a link that is down tells nobody anything.
  *
- * **Writes are disabled.** The operator ruled the teacher binding read-only for now, so [bind] and
- * [unbind] return [BINDING_UNAVAILABLE] *before* any request is built and never reach the right
- * API. The payload is kept so a future capture can re-enable it without rediscovering the shape;
- * nothing calls `chooseStudentClass` / `cancelStudentClass` (see [chooseClassBody] / [cancelClassRequest]).
+ * [unbind] is a no-body POST, so its shape is the one thing about the pair that is fully known;
+ * it is verified the same way, by re-reading.
  */
 class RemoteTeacherRepository(
     private val api: SportsWorldApi,
@@ -100,47 +101,143 @@ class RemoteTeacherRepository(
         Result.failure(ApiException("老师列表加载失败：${error.message ?: error.javaClass.simpleName}", cause = error))
     }
 
-    override val writesEnabled: Boolean = false
+    override val writesEnabled: Boolean = true
 
-    override val writesDisabledReason: String = BINDING_UNAVAILABLE.message.orEmpty()
+    override val writesDisabledReason: String? = null
 
     /**
-     * Disabled on purpose: the write contract is unconfirmed and the operator keeps this read-only.
+     * Bind [teacher], proving it rather than assuming it.
      *
-     * The early return is the whole guarantee — no `cid`/`mid` check, no body construction, no
-     * `chooseStudentClass` call. [chooseClassBody] is the awaiting-verification payload.
+     * Returns success only when the post-write read shows this teacher's row with
+     * `myTeacher == true`. Every other ending is a failure carrying what the server said and how
+     * many body shapes were tried — never a silent success on a `200`.
      */
-    override suspend fun bind(teacher: Teacher): Result<Unit> = Result.failure(BINDING_UNAVAILABLE)
-
-    /**
-     * Disabled on purpose, same as [bind]: `api/v43/student/cancel/class` has no captured request
-     * and the operator keeps the binding read-only, so this never calls [SportsWorldApi.cancelStudentClass].
-     */
-    override suspend fun unbind(): Result<Unit> = Result.failure(BINDING_UNAVAILABLE)
-
-    /**
-     * `api/v67/student/choose/class` body, awaiting a real capture.
-     *
-     * Inferred from `ChooseCourseEvt(cid, className, mid, teacherName)`. Kept (and unit-tested for
-     * shape only) so re-enabling [bind] is a matter of deleting the early return instead of
-     * rediscovering the fields. **Not called** while binding is read-only.
-     */
-    internal fun chooseClassBody(teacher: Teacher): JsonObject? {
-        val classId = teacher.classId ?: return null
-        val mid = teacher.teacherMid ?: return null
-        return JsonObject().apply {
-            addProperty("cid", classId)
-            addProperty("mid", mid)
-            addProperty("className", teacher.department)
-            addProperty("teacherName", teacher.name)
+    override suspend fun bind(teacher: Teacher): Result<Unit> = mutex.withLock {
+        try {
+            val variants = ChooseClassContract.variants(teacher)
+            if (variants.isEmpty()) {
+                return Result.failure(
+                    ApiException("「${teacher.name}」这一行没有班级 id 或老师 id，无法提交绑定。先点「刷新」重读列表。"),
+                )
+            }
+            val body = variants.mapNotNull { it.body }
+            val mid = teacher.teacherMid
+            var lastMessage: String? = null
+            var accepted = 0
+            for (variant in body) {
+                val outcome = try {
+                    ApiEnvelopes.outcome(
+                        api.chooseStudentClass(
+                            variant.toString().toRequestBody(JSON_MEDIA_TYPE),
+                        ),
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    // The link is down: another body shape would fail identically.
+                    return Result.failure(
+                        ApiException(
+                            "绑定请求没有发出去：${error.message ?: error.javaClass.simpleName}。网络恢复后再试。",
+                            cause = error,
+                        ),
+                    )
+                }
+                when (outcome) {
+                    is ApiEnvelopes.Outcome.Failed -> {
+                        lastMessage = outcome.message
+                        break
+                    }
+                    is ApiEnvelopes.Outcome.Refused -> {
+                        // The server answered the write and said why. More shapes won't change it.
+                        return Result.failure(
+                            ApiException(
+                                "绑定被服务端拒绝：${outcome.message}（${ChooseClassContract.ENDPOINT}，error=${outcome.code}）",
+                            ),
+                        )
+                    }
+                    is ApiEnvelopes.Outcome.Accepted -> accepted++
+                }
+                val bound = reRead()?.teachers?.firstOrNull { it.isBound }
+                if (bound != null) {
+                    if (mid != null && bound.teacherMid == mid) return Result.success(Unit)
+                    // Something bound — but not the teacher that was asked for. Firing more shapes
+                    // now means overwriting a real binding, so stop and let the operator look.
+                    return Result.failure(
+                        ApiException(
+                            "服务端接受了绑定请求，但绑定到的是「${bound.name}」而不是「${teacher.name}」。没再发第二次，先在页面上确认。",
+                        ),
+                    )
+                }
+            }
+            Result.failure(ApiException(ChooseClassContract.exhausted(accepted, lastMessage)))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: ApiException) {
+            Result.failure(error)
+        } catch (error: Exception) {
+            Result.failure(ApiException("绑定没有完成：${error.message ?: error.javaClass.simpleName}", cause = error))
         }
     }
 
     /**
-     * The `student/get/class` read behind every accessor, cached until a write (none exist).
+     * Unbind through `api/v43/student/cancel/class`, then prove it the same way [bind] does.
      *
-     * A failed read is not cached, so a retry from the page issues a fresh request instead of
-     * replaying the failure forever.
+     * The endpoint takes no parameters at all (docs/26 §1.2), so there is no body to guess; the
+     * only unknown is whether the server also demands one, which is what the outcome reports.
+     */
+    override suspend fun unbind(): Result<Unit> = mutex.withLock {
+        try {
+            when (
+                val outcome = ApiEnvelopes.outcome(
+                    api.cancelStudentClass(),
+                )
+            ) {
+                is ApiEnvelopes.Outcome.Failed ->
+                    return Result.failure(ApiException("解绑请求失败：${outcome.message}"))
+                is ApiEnvelopes.Outcome.Refused ->
+                    return Result.failure(
+                        ApiException("解绑被服务端拒绝：${outcome.message}（error=${outcome.code}）"),
+                    )
+                is ApiEnvelopes.Outcome.Accepted -> Unit
+            }
+            val after = reRead()
+            if (after?.teachers?.none { it.isBound } != false) {
+                Result.success(Unit)
+            } else {
+                val still = after.teachers.firstOrNull { it.isBound }
+                Result.failure(
+                    ApiException(
+                        "解绑请求被接受了，但回读仍显示绑定着「${still?.name ?: "某位老师"}」。服务端可能忽略了这次请求。",
+                    ),
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: ApiException) {
+            Result.failure(error)
+        } catch (error: Exception) {
+            Result.failure(ApiException("解绑没有完成：${error.message ?: error.javaClass.simpleName}", cause = error))
+        }
+    }
+
+    /**
+     * A `student/get/class` read that bypasses the cache and replaces it.
+     *
+     * Null on failure: it is only ever used to *prove* a write, and "could not read" must never be
+     * mistaken for "did not bind" (that would make a successful write look failed) nor for
+     * "did bind".
+     */
+    private suspend fun reRead(): TeacherBinding? = try {
+        loadBinding().also { cached = it }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * The `student/get/class` read behind every accessor. A failed read is not cached, so a retry
+     * from the page issues a fresh request instead of replaying the failure forever.
      */
     private suspend fun load(): TeacherBinding = mutex.withLock {
         cached ?: loadBinding().also { cached = it }
@@ -181,6 +278,8 @@ class RemoteTeacherRepository(
     internal companion object {
         const val STUDENT_CLASS_ENDPOINT = "v69/student/get/class"
 
+        private val JSON_MEDIA_TYPE = "application/json;charset=utf-8".toMediaType()
+
         /**
          * One sentence naming the read that failed and what to do.
          *
@@ -200,13 +299,5 @@ class RemoteTeacherRepository(
             }
             return "老师列表没有读到：$detail。点「重试」再试一次。"
         }
-
-        /**
-         * The single sentence for a disabled write. The UI renders it next to a disabled button;
-         * no code path may turn it into a success.
-         */
-        val BINDING_UNAVAILABLE = ApiException(
-            "绑定/解绑暂未开放：服务端写接口（v67/student/choose/class、v43/student/cancel/class）的请求体尚未验证，客户端保持只读；老师列表仍可查看。",
-        )
     }
 }

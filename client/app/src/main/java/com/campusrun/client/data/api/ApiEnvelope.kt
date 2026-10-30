@@ -88,6 +88,34 @@ object ApiEnvelopes {
         }
         return ApiEnvelope(code = code, message = message, data = data)
     }
+
+    /**
+     * How a write answered — three distinct outcomes, because the caller must not merge them.
+     *
+     * A write is only "accepted" when the envelope says so. A business refusal (enrolment window
+     * closed, already bound, …) is the server answering a real question and its own sentence is
+     * worth showing. Everything else — HTTP failure, encrypted or non-JSON body — is a failure
+     * that says nothing about whether the binding happened.
+     */
+    sealed interface Outcome {
+        data class Accepted(val envelope: ApiEnvelope) : Outcome
+        data class Refused(val code: Int, val message: String) : Outcome
+        data class Failed(val message: String) : Outcome
+    }
+
+    fun outcome(response: Response<ResponseBody>): Outcome = try {
+        Outcome.Accepted(read(response))
+    } catch (error: ApiException) {
+        val message = error.message.orEmpty()
+        // `read` raises HTTP failures with a `HTTP <status>:` prefix and business refusals with
+        // the server's own sentence; the prefix is the only thing that separates them.
+        if (error.needsDecryption) Outcome.Failed(message)
+        else if (message.startsWith("HTTP ")) Outcome.Failed(message)
+        else if (error.code != null) Outcome.Refused(error.code, message)
+        else Outcome.Failed(message)
+    } catch (error: Exception) {
+        Outcome.Failed(error.message ?: error.javaClass.simpleName)
+    }
 }
 
 fun JsonObject.string(vararg keys: String): String? = keys.firstNotNullOfOrNull { key ->

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.campusrun.client.data.AppContainer
 import com.campusrun.client.data.model.Teacher
 import com.campusrun.client.data.model.TeacherBindingStatus
+import com.campusrun.client.data.model.entity.ClassResModel
 import com.campusrun.client.data.teacher.SelectedTeacherStore
 import com.campusrun.client.data.teacher.TeacherRepository
 import kotlinx.coroutines.CancellationException
@@ -32,6 +33,14 @@ data class TeacherUiState(
      * page says "尚未绑定老师" instead of guessing from the first candidate.
      */
     val boundTeacher: Teacher? = null,
+    /**
+     * The single class the page will actually submit: the row being bound, or — when that row
+     * carries several classes and nothing is bound yet — null until one is picked. A teacher row
+     * is not a binding target on its own, `choose/class` takes a `cid`.
+     */
+    val pendingClassId: Int? = null,
+    /** Classes of [pendingTeacher]; empty for demo rows, which have no class list from the server. */
+    val pendingClasses: List<ClassResModel> = emptyList(),
     /** Semester-level state of the class list (`quitClass` + semester name), shown as a note. */
     val binding: TeacherBindingStatus = TeacherBindingStatus.NONE,
     val isLoading: Boolean = true,
@@ -91,6 +100,8 @@ class TeacherViewModel(
                                 isLoading = false,
                                 boundTeacher = bound,
                                 pendingTeacher = bound ?: it.pendingTeacher,
+                                pendingClasses = bound?.classes ?: it.pendingClasses,
+                                pendingClassId = bound?.classId ?: it.pendingClassId,
                                 binding = status,
                             )
                         }
@@ -121,31 +132,50 @@ class TeacherViewModel(
     }
 
     fun selectPending(teacher: Teacher) {
-        _uiState.update { it.copy(pendingTeacher = teacher) }
+        _uiState.update {
+            it.copy(
+                pendingTeacher = teacher,
+                pendingClasses = teacher.classes,
+                pendingClassId = teacher.classId,
+            )
+        }
+    }
+
+    fun selectClass(classId: Int) {
+        _uiState.update { state -> state.copy(pendingClassId = classId) }
     }
 
     fun bindSelected() {
-        val pending = _uiState.value.pendingTeacher ?: return
-        if (_uiState.value.isBinding) return
+        val state = _uiState.value
+        val pending = state.pendingTeacher ?: return
+        if (state.isBinding) return
+        // The write takes a class id, not a teacher: when the row offers several classes and the
+        // student has not picked one, there is nothing to submit yet. Sending the first class
+        // silently would bind a timetable slot nobody chose.
+        if (state.pendingClasses.size > 1 && state.pendingClassId == null) {
+            viewModelScope.launch { _events.emit("先选一个班级，再提交绑定") }
+            return
+        }
+        val target = pending.copy(classId = state.pendingClassId ?: pending.classId)
         // Guarded here as well as in the repository: with writes disabled the tap reports the
         // reason instead of starting a request that cannot be honoured.
-        if (!_uiState.value.writesEnabled) {
+        if (!state.writesEnabled) {
             viewModelScope.launch {
-                _events.emit(_uiState.value.writesDisabledReason ?: "绑定暂未开放")
+                _events.emit(state.writesDisabledReason ?: "绑定暂未开放")
             }
             return
         }
         _uiState.update { it.copy(isBinding = true) }
         viewModelScope.launch {
             try {
-                repository.bind(pending)
+                repository.bind(target)
                     .onSuccess {
-                        val bound = pending.copy(isBound = true)
+                        val bound = target.copy(isBound = true)
                         selectedTeacherStore.select(bound)
                         _uiState.update {
                             it.copy(isBinding = false, boundTeacher = bound, pendingTeacher = bound)
                         }
-                        _events.emit("已绑定 ${pending.name} 老师")
+                        _events.emit("已绑定 ${target.name} 老师")
                     }
                     .onFailure { error ->
                         _uiState.update { it.copy(isBinding = false) }
