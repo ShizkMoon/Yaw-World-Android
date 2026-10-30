@@ -180,7 +180,7 @@ RunCreditFragment（计分跑/校园跑）
 | 字段 | 说明 |
 | --- | --- |
 | `pointsResModels` | 打卡点数组；**这 3 次成功取点每次都是 5 个**（不能断言恒为 5，样本只有 3 次） |
-| `pointsResModels[].lon` / `lat` | **WGS-84**（与 `glon/glat` 差约 0.0065°） |
+| `pointsResModels[].lon` / `lat` | **不是 WGS-84**（旧文档此处写错过）。比 `glon/glat` 稳定偏 `+0.0065°` 经 / `+0.00625°` 纬，约 962 m、方位 169–171°；按 WGS-84 转换反而更远（1289 m）。量级同 BD-09 但常数不一致，来源未确认。**不要用它做几何计算**，详见 `docs/24` §3.4.7 |
 | `pointsResModels[].glon` / `glat` | **GCJ-02**，与围栏 `points[].glon/glat` 同系，地图上用这一对 |
 | `pointsResModels[].isFixed` | `1` = 固定点、`0` = 随机点；**每次恰好 1 个 `isFixed=1`，但位置随机** |
 | `pointsResModels[].pointName` | 中文点位名（「西南门旁」「主干道2」「学生宿舍6」…） |

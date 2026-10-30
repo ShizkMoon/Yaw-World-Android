@@ -310,10 +310,10 @@ class DemoCheckpointRepository(
  * zero points out of a perfectly good 200 — which silently disabled the start button. The live
  * key now comes first; the older spellings stay for the destination-run endpoint and fixtures.
  *
- * Coordinates: every element carries `lon/lat` (WGS-84) **and** `glon/glat` (GCJ-02). The fence,
- * the device fixes and the map are GCJ-02, so `glon/glat` is read first. A point with only
- * `lon/lat` is converted from WGS-84 instead of being mislabelled — copying it as GCJ-02 would put
- * it ~700 m off, outside the very fence it sits in.
+ * Coordinates: every element carries a bare `lon/lat` **and** `glon/glat` (GCJ-02). The fence,
+ * the device fixes and the map are GCJ-02, so `glon/glat` is read first. The bare pair is not
+ * WGS-84 — it sits ~962 m from the GCJ pair in BD-09 magnitude — so a point carrying only it goes
+ * through the BD-09 inverse rather than being copied as GCJ-02 (see [CheckpointParser.gcj02]).
  *
  * An empty result is *not* filled in from anywhere: the caller reports it.
  */
@@ -372,18 +372,22 @@ object CheckpointParser {
     }
 
     /**
-     * `glon/glat` first (GCJ-02, the live pair); `lon/lat`, `lng/latitude`, … are WGS-84 and go
-     * through the transform. Mixed or missing halves fall through to the next pair, not to a guess.
+     * `glon/glat` first (GCJ-02, the live pair). A point carrying only `lon/lat` is **not** WGS-84:
+     * measured over 109 live points the bare pair sits a steady `+0.00647°` lon / `+0.00625°` lat
+     * from `glon/glat` (~962 m, bearing 169–171°), which is BD-09 magnitude — running it through
+     * the WGS-84 transform would land 1289 m off, worse than copying it untouched
+     * (analysis/findings/2026-10-30-coordinate-pair-glon-lat.md). Mixed or missing halves fall
+     * through to the next pair, not to a guess.
      */
     private fun gcj02(obj: JsonObject): GeoPoint? {
         val gcjLat = obj.double("glat", "gLat")
         val gcjLon = obj.double("glon", "gLng")
         if (gcjLat != null && gcjLon != null) return GeoPoint(gcjLat, gcjLon, CoordinateSystem.GCJ02)
 
-        val wgsLat = obj.double("lat", "latitude", "latituDe")
-        val wgsLon = obj.double("lon", "lng", "longitude", "longituDe")
-        if (wgsLat == null || wgsLon == null) return null
-        return CoordinateTransforms.wgs84ToGcj02(GeoPoint(wgsLat, wgsLon, CoordinateSystem.WGS84))
+        val bdLat = obj.double("lat", "latitude", "latituDe")
+        val bdLon = obj.double("lon", "lng", "longitude", "longituDe")
+        if (bdLat == null || bdLon == null) return null
+        return CoordinateTransforms.bd09ToGcj02(GeoPoint(bdLat, bdLon, CoordinateSystem.BD09))
     }
 
     private fun JsonObject.string(vararg keys: String): String? = keys.firstNotNullOfOrNull { key ->
