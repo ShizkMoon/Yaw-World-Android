@@ -1,0 +1,505 @@
+package com.campusrun.client.data.profile
+
+import com.campusrun.client.data.api.ApiEnvelopes
+import com.campusrun.client.data.api.ApiErrorText
+import com.campusrun.client.data.api.ApiException
+import com.campusrun.client.data.api.ConfirmedEndpoints
+import com.campusrun.client.data.api.EntityCodec
+import com.campusrun.client.data.api.SportsWorldApi
+import com.campusrun.client.data.model.entity.BaseUserInfoEntity
+import com.campusrun.client.data.model.entity.HomePageInfo
+import com.campusrun.client.data.model.entity.SingleSemesterRunInfo
+import com.campusrun.client.data.model.entity.UserInfo
+import com.google.gson.JsonObject
+import kotlinx.coroutines.CancellationException
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/**
+ * What the 我的 tab shows.
+ *
+ * [semester] is null until `api/v55/runnings/recordssummary/semester` answers, and [semesterError]
+ * carries the reason when it does not — the profile never invents a mileage number. [userError]
+ * is set when both user endpoints failed and [user] is the signed-in identity from this launch.
+ * [teacherCount] / [teacherError] are the `student/get/class` read that the tab quotes; the two
+ * are mutually exclusive (a count with no error, or an error with no count).
+ */
+data class ProfileSnapshot(
+    val user: ProfileUser,
+    val semester: SemesterSummary? = null,
+    val semesterError: String? = null,
+    val userError: String? = null,
+    val teacherCount: TeacherCount? = null,
+    val teacherError: String? = null,
+)
+
+/**
+ * The identity the 我的 tab renders.
+ *
+ * [displayName] is the nickname (`UserInfo.nickname` → `nick` → `name`); [realName] is
+ * `UserInfo.name` and is listed separately because the live acceptance (§4) found the real name
+ * nowhere on the page once a nickname existed. [uid] is the account id, string on the wire; the
+ * UI masks it and it never reaches a log line.
+ */
+data class ProfileUser(
+    val displayName: String,
+    val school: String,
+    val studentNo: String,
+    val department: String? = null,
+    val campus: String? = null,
+    val enrollmentYear: String? = null,
+    val realName: String? = null,
+    val uid: String? = null,
+)
+
+/** `teacherResModels` as the tab quotes it: how many teachers offer classes, how many are bound. */
+data class TeacherCount(
+    val total: Int,
+    val bound: Int,
+)
+
+data class SemesterSummary(
+    /** Kilometres run this semester, as the server reports them. */
+    val distanceKm: Double,
+    /** Target kilometres, null when the server did not send a goal. */
+    val goalKm: Double?,
+    val runCount: Int?,
+    val validCount: Int?,
+    /** Percent 0–100, computed locally when a goal exists. */
+    val progressPercent: Int?,
+    /** Valid kilometres this semester, when the server reports them separately. */
+    val validKm: Double? = null,
+    /** The semester's name as the server sends it (`SingleSemesterRunInfo.sname` / `SemesterInfo.sname`). */
+    val semesterName: String? = null,
+) {
+    companion object {
+        fun of(distanceKm: Double, goalKm: Double?, runCount: Int?, validCount: Int?): SemesterSummary =
+            SemesterSummary(
+                distanceKm = distanceKm,
+                goalKm = goalKm,
+                runCount = runCount,
+                validCount = validCount,
+                progressPercent = goalKm
+                    ?.takeIf { it > 0.0 }
+                    ?.let { goal -> ((distanceKm / goal) * 100).toInt().coerceIn(0, 100) },
+            )
+    }
+}
+
+/**
+ * Mapping from the recovered entity classes to the tab's view model. Pure functions on purpose:
+ * the unit tests pin the mapping without a server, and the repository only does I/O.
+ *
+ * Field provenance (docs/16 §9, `entity.database.UserInfo` / `entity.mine.BaseUserInfoEntity`):
+ *  - display name: `nickname` → `nick` → `name` (UserInfo), `name` (BaseUserInfoEntity);
+ *  - real name: `name` (UserInfo only);
+ *  - school/campus: `campusName` in both;
+ *  - department: `depart` (UserInfo), `departmentName` (BaseUserInfoEntity);
+ *  - student number: `username` (UserInfo only — the base entity has no student number);
+ *  - enrolment year: `enrollmentYear` is an `int` in both, 0 means "not set";
+ *  - account id: `uid`, a **string** on the wire (live acceptance §6.1).
+ */
+object ProfileMapping {
+    fun fromUserInfo(user: UserInfo, fallback: ProfileUser): ProfileUser = ProfileUser(
+        displayName = firstNonBlank(user.nickname, user.nick, user.name)
+            ?: fallback.displayName,
+        school = user.campusName?.takeIf(String::isNotBlank) ?: fallback.school,
+        studentNo = user.username?.takeIf(String::isNotBlank) ?: fallback.studentNo,
+        department = user.depart?.takeIf(String::isNotBlank),
+        campus = user.campusName?.takeIf(String::isNotBlank),
+        enrollmentYear = user.enrollmentYear.takeIf { it > 0 }?.toString(),
+        realName = user.name?.takeIf(String::isNotBlank),
+        uid = user.uid?.takeIf(String::isNotBlank) ?: fallback.uid,
+    )
+
+    fun fromBaseUserInfo(entity: BaseUserInfoEntity, fallback: ProfileUser): ProfileUser = ProfileUser(
+        displayName = entity.name?.takeIf(String::isNotBlank) ?: fallback.displayName,
+        school = entity.campusName?.takeIf(String::isNotBlank) ?: fallback.school,
+        // The base model has no student number; keep the one from this launch's session.
+        studentNo = fallback.studentNo,
+        department = entity.departmentName?.takeIf(String::isNotBlank),
+        campus = entity.campusName?.takeIf(String::isNotBlank),
+        enrollmentYear = entity.enrollmentYear.takeIf { it > 0 }?.toString(),
+        realName = entity.name?.takeIf(String::isNotBlank),
+        uid = entity.uid?.takeIf(String::isNotBlank) ?: fallback.uid,
+    )
+
+    /**
+     * `SingleSemesterRunInfo` holds four ints; the two distances are metres.
+     *
+     * Unit caveat: docs/16 §3.2 records the field names as static-only, so "metres" rests on the
+     * sibling fields (`semesterValidDis` ≤ `semesterDis`, same convention as `RunHistoryBean.totalDis`
+     * which the adapter renders as a distance). A km-scale value would render 60 000 km instead of
+     * 60 km — visible, not silent, and listed as unconfirmed in docs/22.
+     */
+    fun semester(
+        info: SingleSemesterRunInfo,
+        goalKm: Double? = null,
+        semesterName: String? = null,
+    ): SemesterSummary = SemesterSummary(
+        distanceKm = info.semesterDis / 1000.0,
+        goalKm = goalKm,
+        runCount = info.semesterCount,
+        validCount = info.semesterValidCount,
+        progressPercent = goalKm
+            ?.takeIf { it > 0.0 }
+            ?.let { goal -> ((info.semesterDis / 1000.0 / goal) * 100).toInt().coerceIn(0, 100) },
+        validKm = info.semesterValidDis / 1000.0,
+        semesterName = info.sname?.takeIf(String::isNotBlank)
+            ?: semesterName?.takeIf(String::isNotBlank),
+    )
+
+    /**
+     * The "no data for this semester" object: every counter 0 and no semester name. The live
+     * server returns exactly this for `{"sid":0}`, and it says nothing about the contract — the
+     * caller must have sent the wrong `sid` (or the semester is genuinely empty).
+     */
+    fun isAllZero(info: SingleSemesterRunInfo): Boolean =
+        info.semesterDis <= 0 &&
+            info.semesterCount <= 0 &&
+            info.semesterValidDis <= 0 &&
+            info.semesterValidCount <= 0 &&
+            info.sname.isNullOrBlank()
+
+    private fun firstNonBlank(vararg values: String?): String? =
+        values.firstOrNull { !it.isNullOrBlank() }
+}
+
+private fun SingleSemesterRunInfo.isAllZero(): Boolean = ProfileMapping.isAllZero(this)
+
+/**
+ * One-line, user-facing reasons for the semester card. Kept as an object so the wording that the
+ * live acceptance asked for — "哪个接口失败、可重试" — is unit-tested rather than buried in
+ * string literals at the call site.
+ */
+object SemesterMessages {
+    const val HOME_PAGE = "v77/home/page"
+    const val SEMESTER_INFO = "v41/running/getPersonalSemesterInfo"
+    const val RUN_SUMMARY = "v55/runnings/recordssummary/semester"
+
+    fun noSemesterId(detail: String): String =
+        "没有查到当前学期的 sid：$detail。本学期里程无法查询，点「刷新」重试。"
+
+    fun noRecords(label: String): String =
+        "本学期（$label）还没有跑步记录：$RUN_SUMMARY 返回的是空数据，没有里程可显示。"
+
+    fun summaryFailed(label: String, detail: String): String =
+        "本学期（$label）的里程没有读到：$detail。点「刷新」重试。"
+
+    /**
+     * The per-endpoint wording lives in `ApiErrorText.forEndpoint` so the train/run pages and this
+     * one name a failure the same way.
+     */
+    fun describeFailure(endpoint: String, error: Throwable): String =
+        ApiErrorText.forEndpoint(endpoint, error)
+}
+
+interface ProfileRepository {
+    suspend fun load(): Result<ProfileSnapshot>
+}
+
+/**
+ * Live profile, decoded through the recovered entity classes instead of guessed key names.
+ *
+ * User:
+ *  - `GET api/v70390/user/info` → `entity.database.UserInfo` (`CommonServer.getSplashUserInfo`),
+ *    57 fields, the richest source; `username` there is the 5-digit student number;
+ *  - fallback `GET api/v76/user/homePageBaseUserInfo?uid=` → `entity.mine.BaseUserInfoEntity`
+ *    (no student number, hence the fallback chain).
+ *
+ * Semester, in this order:
+ *  1. `POST api/v77/home/page {}` → `semesterInfoModel`, the one place the live account gives a
+ *     non-zero goal (metres) *and* the current `sid`;
+ *  2. `POST api/v41/running/getPersonalSemesterInfo {"sid":0}` → `sid` when home/page failed (its
+ *     `semesterGoal` is 0 on the live account and is deliberately not read);
+ *  3. `POST api/v55/runnings/recordssummary/semester {"sid":<sid>}` → the mileage. `sid = 0` is
+ *     not a "whole school" view: the live server answers it with an all-zero object, so a missing
+ *     `sid` is reported as such instead of being sent as 0.
+ *
+ * Teachers: the `student/get/class` read is delegated to [teacherCount] (the container's cached
+ * `TeacherRepository`) so the tab quotes the same 36 rows the 老师 page shows instead of issuing a
+ * second, divergent call.
+ */
+class RemoteProfileRepository(
+    private val api: SportsWorldApi,
+    private val uid: () -> String?,
+    private val fallback: ProfileSnapshot,
+    private val teacherCount: (suspend () -> Result<TeacherCount>)? = null,
+) : ProfileRepository {
+    override suspend fun load(): Result<ProfileSnapshot> = runCatching {
+        val userResult = fetchUser()
+        val semesterResult = fetchSemester()
+        val teacherResult = fetchTeacherCount()
+        // The session's account id is a valid fallback: the tab only ever shows it masked, and
+        // "uid 无处展示" was one of the acceptance's complaints even when user/info failed.
+        val user = (userResult.getOrNull() ?: fallback.user)
+            .let { resolved -> resolved.uid?.let { resolved } ?: resolved.copy(uid = uid()) }
+        ProfileSnapshot(
+            user = user,
+            semester = semesterResult.getOrNull(),
+            semesterError = semesterResult.exceptionOrNull()?.message,
+            userError = userResult.exceptionOrNull()?.message,
+            teacherCount = teacherResult?.getOrNull(),
+            // The "which endpoint failed" part is added here rather than at the throw site: the
+            // tab renders `message`, and the cause is the real error (HTTP status / text).
+            teacherError = teacherResult?.exceptionOrNull()?.let { error ->
+                SemesterMessages.describeFailure(
+                    TEACHER_CLASS_ENDPOINT,
+                    error.cause ?: error,
+                ) + "。老师门数暂时读不到，点「刷新」重试。"
+            },
+        )
+    }.recoverCatching { error ->
+        if (error is CancellationException) throw error
+        throw ApiException(
+            "个人信息加载失败：${SemesterMessages.describeFailure(USER_INFO_ENDPOINT, error)}。点「刷新」重试。",
+            cause = error,
+        )
+    }
+
+    private suspend fun fetchUser(): Result<ProfileUser> {
+        val full = runCatching {
+            val envelope = ApiEnvelopes.read(api.userInfo())
+            val info = EntityCodec.decodeObject(envelope.data, UserInfo::class.java, ConfirmedEndpoints.USER_INFO)
+            ProfileMapping.fromUserInfo(info, fallback.user)
+        }.getOrElse { fullError ->
+            if (fullError is CancellationException) throw fullError
+            return fetchBaseUser(fullError)
+        }
+        return Result.success(full)
+    }
+
+    private suspend fun fetchBaseUser(firstError: Throwable): Result<ProfileUser> {
+        val first = ApiErrorText.forEndpoint(USER_INFO_ENDPOINT, firstError)
+        val userId = uid()?.takeIf(String::isNotBlank) ?: return Result.failure(
+            ApiException(
+                "用户信息读取失败：$first；本机没有 uid，无法调用 v76/user/homePageBaseUserInfo。",
+                cause = firstError,
+            ),
+        )
+        return try {
+            val envelope = ApiEnvelopes.read(api.homePageBaseUserInfo(userId))
+            val entity = EntityCodec.decodeObject(
+                envelope.data,
+                BaseUserInfoEntity::class.java,
+                ConfirmedEndpoints.USER_HOME_PAGE,
+            )
+            Result.success(ProfileMapping.fromBaseUserInfo(entity, fallback.user))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(
+                ApiException(
+                    "用户信息读取失败：$first；回退 $BASE_USER_ENDPOINT 也失败：" +
+                        "${ApiErrorText.forEndpoint(BASE_USER_ENDPOINT, error)}。点「刷新」重试。",
+                    cause = error,
+                ),
+            )
+        }
+    }
+
+    /**
+     * `student/get/class` through the container's cached teacher repository.
+     *
+     * A missing lambda means "this build has no teacher source" (a composition without one) and
+     * yields `null` here — the tab then omits the row entirely rather than printing "0 位".
+     */
+    private suspend fun fetchTeacherCount(): Result<TeacherCount>? {
+        val counter = teacherCount ?: return null
+        return try {
+            counter()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(ApiException(TEACHER_FAILED, cause = error))
+        }
+    }
+
+    /** The current semester as `home/page` (or, failing that, `v41`) reports it. */
+    internal data class SemesterContext(
+        val sid: Int,
+        val goalKm: Double?,
+        val semesterName: String?,
+    ) {
+        val label: String get() = semesterName?.takeIf(String::isNotBlank) ?: "sid=$sid"
+    }
+
+    private suspend fun fetchSemester(): Result<SemesterSummary> = try {
+        val context = fetchSemesterContext()
+        val info = fetchRunSummary(context.sid, context.label)
+            ?: throw ApiException(SemesterMessages.noRecords(context.label))
+        Result.success(ProfileMapping.semester(info, context.goalKm, context.semesterName))
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: ApiException) {
+        Result.failure(error)
+    } catch (error: Exception) {
+        Result.failure(ApiException(error.message ?: "学期里程读取失败", cause = error))
+    }
+
+    /**
+     * `POST api/v55/runnings/recordssummary/semester {"sid":<current>}`.
+     *
+     * Returns `null` when the server answered with the all-zero object — that is what it does
+     * for a semester it has no data for, and the caller turns it into "this semester has no
+     * mileage", not "the contract changed".
+     */
+    private suspend fun fetchRunSummary(sid: Int, label: String): SingleSemesterRunInfo? {
+        val envelope = try {
+            ApiEnvelopes.read(api.semesterRunSummary(sidBody(sid)))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            throw ApiException(
+                SemesterMessages.summaryFailed(
+                    label,
+                    SemesterMessages.describeFailure(SemesterMessages.RUN_SUMMARY, error),
+                ),
+                cause = error,
+            )
+        }
+        val info = EntityCodec.decodeObject(
+            envelope.data,
+            SingleSemesterRunInfo::class.java,
+            ConfirmedEndpoints.SEMESTER_RUN_SUMMARY,
+        )
+        return info.takeUnless { it.isAllZero() }
+    }
+
+    /**
+     * Current semester id, plus the goal when it came from `home/page`.
+     *
+     * `home/page.semesterInfoModel` is authoritative: it carries the semester the goal belongs to
+     * and a non-zero goal (metres). `v41` is only asked when `home/page` yielded no `sid`; its
+     * `semesterGoal` is ignored because the live account sends 0 there.
+     *
+     * Every failure is recorded in [notes] so the thrown message names the endpoint that failed —
+     * the live acceptance's complaint was a card that said nothing usable at all.
+     */
+    private suspend fun fetchSemesterContext(): SemesterContext {
+        val notes = mutableListOf<String>()
+        val fromHomePage = fetchHomeSemester(notes)
+        if (fromHomePage?.sid?.let { it > 0 } == true) return fromHomePage
+
+        // home/page did not name a semester: ask v41 for the id, but keep any goal home/page did
+        // send so the progress bar does not disappear for want of an id.
+        val fromPersonal = fetchPersonalSemester(notes)
+        if (fromPersonal != null) {
+            return SemesterContext(
+                sid = fromPersonal.sid,
+                goalKm = fromHomePage?.goalKm,
+                semesterName = fromHomePage?.semesterName ?: fromPersonal.semesterName,
+            )
+        }
+        throw ApiException(
+            SemesterMessages.noSemesterId(
+                notes.joinToString("；").ifBlank {
+                    "${SemesterMessages.HOME_PAGE} 与 ${SemesterMessages.SEMESTER_INFO} 都没有返回学期号"
+                },
+            ),
+        )
+    }
+
+    /** `POST api/v77/home/page {}` → `semesterInfoModel`. Any failure is "no context" + a note. */
+    private suspend fun fetchHomeSemester(notes: MutableList<String>): SemesterContext? = try {
+        val envelope = ApiEnvelopes.read(api.homePage(emptyBody()))
+        val page = EntityCodec.decodeObject(
+            envelope.data,
+            HomePageInfo::class.java,
+            ConfirmedEndpoints.HOME_PAGE,
+        )
+        val model = page.semesterInfoModel
+        if (model == null) {
+            notes += "${SemesterMessages.HOME_PAGE} 的响应里没有 semesterInfoModel"
+            null
+        } else {
+            val goalMetres = model.semesterGoal.takeIf { it > 0.0 }
+            val hasAnyUsefulField = model.sid > 0 || goalMetres != null || !model.sname.isNullOrBlank()
+            if (!hasAnyUsefulField) {
+                notes += "${SemesterMessages.HOME_PAGE} 的 semesterInfoModel 没有 sid（也没有目标或学期名）"
+                null
+            } else {
+                if (model.sid <= 0) {
+                    notes += "${SemesterMessages.HOME_PAGE} 的 semesterInfoModel 没有 sid"
+                }
+                SemesterContext(
+                    sid = model.sid,
+                    goalKm = goalMetres?.let { it / 1000.0 },
+                    semesterName = model.sname?.takeIf(String::isNotBlank),
+                )
+            }
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        notes += SemesterMessages.describeFailure(SemesterMessages.HOME_PAGE, error)
+        null
+    }
+
+    /**
+     * Second-choice `sid` source: `POST api/v41/running/getPersonalSemesterInfo {"sid":0}`.
+     * Body `{}`/`{"sid":0}` are byte-identical on the live server (live probe §7).
+     */
+    private suspend fun fetchPersonalSemester(notes: MutableList<String>): SemesterContext? = try {
+        val envelope = ApiEnvelopes.read(api.semesterInfo(sidBody(0)))
+        val obj = envelope.data as? JsonObject
+        if (obj == null) {
+            notes += "${SemesterMessages.SEMESTER_INFO} 的 data 不是对象"
+            null
+        } else {
+            val sid = obj.get("sid")
+                ?.takeIf { it.isJsonPrimitive }
+                ?.let { runCatching { it.asInt }.getOrNull() }
+            if (sid == null || sid <= 0) {
+                notes += "${SemesterMessages.SEMESTER_INFO} 没有给出 sid"
+                null
+            } else {
+                SemesterContext(
+                    sid = sid,
+                    // `semesterGoal` here is 0 on the live account; not read on purpose.
+                    goalKm = null,
+                    semesterName = obj.get("sname")
+                        ?.takeIf { it.isJsonPrimitive }
+                        ?.asString
+                        ?.takeIf(String::isNotBlank),
+                )
+            }
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        notes += SemesterMessages.describeFailure(SemesterMessages.SEMESTER_INFO, error)
+        null
+    }
+
+    private fun sidBody(sid: Int): RequestBody =
+        JsonObject().apply { addProperty("sid", sid) }.toString().toRequestBody(JSON_MEDIA_TYPE)
+
+    private fun emptyBody(): RequestBody = "{}".toRequestBody(JSON_MEDIA_TYPE)
+
+    private companion object {
+        const val USER_INFO_ENDPOINT = "v70390/user/info"
+        const val TEACHER_CLASS_ENDPOINT = "v69/student/get/class"
+        const val TEACHER_FAILED = "老师数据读取失败"
+        const val BASE_USER_ENDPOINT = "v76/user/homePageBaseUserInfo"
+        val JSON_MEDIA_TYPE = "application/json;charset=utf-8".toMediaType()
+    }
+}
+
+/** Demo profile: fixed fictional student, semester numbers derived from the local track store. */
+class DemoProfileRepository(
+    private val user: ProfileUser,
+    private val localStats: () -> Pair<Double, Int>,
+) : ProfileRepository {
+    override suspend fun load(): Result<ProfileSnapshot> {
+        val (km, runs) = localStats()
+        val summary = SemesterSummary.of(
+            distanceKm = km,
+            goalKm = 60.0,
+            runCount = runs,
+            validCount = null,
+        ).copy(validKm = km, semesterName = "演示学期")
+        return Result.success(ProfileSnapshot(user = user, semester = summary))
+    }
+}
