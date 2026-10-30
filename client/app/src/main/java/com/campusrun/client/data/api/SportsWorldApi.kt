@@ -127,4 +127,21 @@ interface SportsWorldApi {
     suspend fun obsTemporaryUrl(
         @Body body: RequestBody,
     ): Response<ResponseBody>
+
+    /**
+     * `GET api/v3/getserver/gmttime` → `BasicBean<Long>`. No body and no query: the server's UTC
+     * milliseconds, used only to refuse an upload from a device whose clock is wrong.
+     */
+    @GET(ConfirmedEndpoints.GMT_TIME)
+    suspend fun serverTime(): Response<ResponseBody>
+
+    /**
+     * `POST api/runnings/upload/originalSign` with `{uuid, originalSign}`. Sent once after
+     * `save/record` answers exactly `验证签名失败`; the payload is the superscript the record was
+     * signed with (`RunUploadSigner.signature`), not the unsalted `originalSign` field.
+     */
+    @POST(ConfirmedEndpoints.UPLOAD_ORIGINAL_SIGN)
+    suspend fun uploadOriginalSign(
+        @Body body: RequestBody,
+    ): Response<ResponseBody>
 }

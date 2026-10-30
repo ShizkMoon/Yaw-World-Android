@@ -1,0 +1,134 @@
+{
+  "version": 0.6,
+  "generator": "hand-written fixture: a multipolygon lake the way OSM actually stores one",
+  "elements": [
+    {
+      "type": "relation",
+      "id": 900001,
+      "tags": { "type": "multipolygon", "natural": "water", "water": "lake", "name": "测试湖" },
+      "members": [
+        { "type": "node", "ref": 1, "role": "label", "lat": 22.4733, "lon": 113.4143 },
+        {
+          "type": "way",
+          "ref": 11,
+          "role": "outer",
+          "geometry": [
+            { "lat": 22.4730, "lon": 113.4140 },
+            { "lat": 22.4740, "lon": 113.4140 },
+            { "lat": 22.4740, "lon": 113.4150 }
+          ]
+        },
+        {
+          "type": "way",
+          "ref": 12,
+          "role": "outer",
+          "geometry": [
+            { "lat": 22.4730, "lon": 113.4150 },
+            { "lat": 22.4740, "lon": 113.4150 }
+          ]
+        },
+        {
+          "type": "way",
+          "ref": 13,
+          "role": "outer",
+          "geometry": [
+            { "lat": 22.4730, "lon": 113.4150 },
+            { "lat": 22.4730, "lon": 113.4140 }
+          ]
+        },
+        {
+          "type": "way",
+          "ref": 14,
+          "role": "inner",
+          "geometry": [
+            { "lat": 22.4733, "lon": 113.4143 },
+            { "lat": 22.4736, "lon": 113.4143 },
+            { "lat": 22.4736, "lon": 113.4146 },
+            { "lat": 22.4733, "lon": 113.4146 },
+            { "lat": 22.4733, "lon": 113.4143 }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "relation",
+      "id": 900002,
+      "tags": { "type": "multipolygon", "natural": "water", "water": "lake", "name": "断环湖" },
+      "members": [
+        {
+          "type": "way",
+          "ref": 21,
+          "role": "outer",
+          "geometry": [
+            { "lat": 22.4750, "lon": 113.4140 },
+            { "lat": 22.4760, "lon": 113.4140 },
+            { "lat": 22.4760, "lon": 113.4150 }
+          ]
+        },
+        {
+          "type": "way",
+          "ref": 22,
+          "role": "outer",
+          "geometry": [
+            { "lat": 22.4750, "lon": 113.4150 },
+            { "lat": 22.4752, "lon": 113.4150 }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "relation",
+      "id": 900004,
+      "tags": { "type": "multipolygon", "leisure": "nature_reserve", "name": "大保护区" },
+      "members": [
+        {
+          "type": "way",
+          "ref": 41,
+          "role": "outer",
+          "geometry": [
+            { "lat": 22.370000, "lon": 113.400000 },
+            { "lat": 22.510000, "lon": 113.400000 },
+            { "lat": 22.510000, "lon": 113.480000 },
+            { "lat": 22.370000, "lon": 113.480000 },
+            { "lat": 22.370000, "lon": 113.400000 }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "relation",
+      "id": 900003,
+      "tags": { "type": "multipolygon", "landuse": "military", "name": "禁区" },
+      "members": [
+        {
+          "type": "way",
+          "ref": 31,
+          "role": "outer",
+          "geometry": [
+            { "lat": 22.4770, "lon": 113.4140 },
+            { "lat": 22.4775, "lon": 113.4140 },
+            { "lat": 22.4775, "lon": 113.4145 }
+          ]
+        },
+        {
+          "type": "way",
+          "ref": 32,
+          "role": "outer",
+          "geometry": [
+            { "lat": 22.4775, "lon": 113.4145 },
+            { "lat": 22.4770, "lon": 113.4145 }
+          ]
+        },
+        {
+          "type": "way",
+          "ref": 33,
+          "role": "outer",
+          "geometry": [
+            { "lat": 22.4770, "lon": 113.4145 },
+            { "lat": 22.4770, "lon": 113.4140 }
+          ]
+        }
+      ]
+    }
+  ]
+}

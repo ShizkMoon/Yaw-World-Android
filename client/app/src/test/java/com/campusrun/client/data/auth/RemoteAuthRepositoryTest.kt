@@ -296,6 +296,8 @@ class RemoteAuthRepositoryTest {
         override suspend fun semesterInfo(body: RequestBody): Response<ResponseBody> = unsupported()
         override suspend fun homePage(body: RequestBody): Response<ResponseBody> = unsupported()
         override suspend fun obsTemporaryUrl(body: RequestBody): Response<ResponseBody> = unsupported()
+        override suspend fun serverTime(): Response<ResponseBody> = unsupported()
+        override suspend fun uploadOriginalSign(body: RequestBody): Response<ResponseBody> = unsupported()
 
         private fun unsupported(): Nothing = error("not used by auth tests")
     }
