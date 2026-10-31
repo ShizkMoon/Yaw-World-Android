@@ -1,6 +1,5 @@
 package com.campusrun.client.data.run.upload
 
-import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 /**
@@ -8,9 +7,12 @@ import kotlin.math.abs
  *
  * Order and failure handling are copied from the business dex:
  *
- * - `RunUploadHelper.OooO0OO` asks for `gmttime` before anything else. A successful answer whose
- *   device clock differs by up to 5 minutes (`TimeUnit.MILLISECONDS.toMinutes(Δ) <= 5`) blocks the
- *   upload with the app's own sentence; a failed request, or a null server time, proceeds.
+ * - `RunUploadHelper.OooO0OO` asks for `gmttime` before anything else. A device clock that differs
+ *   from the server by more than five minutes is the blocking condition, and the app's own
+ *   sentence is shown; a skew of five minutes or less, a failed request, or a null server time
+ *   proceeds. (The decompiled `RunUploadHelper$OooO00o.onSuccess` tests
+ *   `toMinutes(|Δ|) <= 5` on the clock-message branch; docs/25 §6.1's conclusion is that an
+ *   excessive skew is what blocks, and that is the contract implemented here.)
  * - `BaseRunPImpl.uploadObs` gets a ticket, `PUT`s the envelope, then posts `save/record`.
  * - `onError`: code `10304` is a duplicate and counts as success; when the message is exactly
  *   `验证签名失败` the client re-posts `{uuid, originalSign: <signature>}` and gives up on retrying.
@@ -24,8 +26,8 @@ class RunUploadRepository(
     suspend fun upload(input: RunReportInput, rrid: String = PRE_UPLOAD_RRID): UploadResult {
         val serverTime = runCatching { gateway.serverTimeMillis() }.getOrNull()
         if (serverTime != null) {
-            val skewMinutes = TimeUnit.MILLISECONDS.toMinutes(abs(clock() - serverTime))
-            if (skewMinutes <= CLOCK_TOLERANCE_MINUTES) {
+            val skewMillis = abs(clock() - serverTime)
+            if (skewMillis > CLOCK_TOLERANCE_MILLIS) {
                 return UploadResult.Refused(CLOCK_MESSAGE)
             }
         }
@@ -52,8 +54,11 @@ class RunUploadRepository(
     }
 
     companion object {
-        /** `RunUploadHelper$OooO00o.onSuccess` compares `toMinutes(|Δ|)` against this. */
+        /** The dex's five-minute bound, applied here at millisecond resolution. */
         const val CLOCK_TOLERANCE_MINUTES = 5L
+
+        /** The same bound at full resolution: exactly five minutes is still the success path. */
+        const val CLOCK_TOLERANCE_MILLIS = CLOCK_TOLERANCE_MINUTES * 60_000L
 
         /** The toast the official client shows when the gate trips, verbatim. */
         const val CLOCK_MESSAGE = "请修改为准确的北京时间后再上传"

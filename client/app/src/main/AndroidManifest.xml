@@ -8,6 +8,18 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
+    <!-- 跑步会话：前台服务在锁屏/切后台时继续记录定位与计时。
+         仍然不申请 ACCESS_BACKGROUND_LOCATION：定位只由这个 location 类型的前台服务持有。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- Android 13+ 的通知权限。被拒绝时前台服务照常运行，只是通知不出现在通知栏。 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- 跑步计步：Android 10+ 起 TYPE_STEP_COUNTER 属于活动识别权限；签名记录要写 totalSteps。 -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <!-- 跑步心率：TYPE_HEART_RATE 需要身体传感器权限；无心率传感器的设备不会弹窗申请。 -->
+    <uses-permission android:name="android.permission.BODY_SENSORS" />
+
     <uses-feature
         android:name="android.hardware.location.gps"
         android:required="false" />
@@ -24,6 +36,7 @@
         android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|fontScale"
             android:exported="true"
             android:theme="@style/Theme.CampusRun">
             <intent-filter>
@@ -36,6 +49,11 @@
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="false"
             android:theme="@style/Theme.CampusRun" />
+        <service
+            android:name=".data.run.session.RunSessionService"
+            android:exported="false"
+            android:foregroundServiceType="location"
+            android:stopWithTask="false" />
     </application>
 
 </manifest>

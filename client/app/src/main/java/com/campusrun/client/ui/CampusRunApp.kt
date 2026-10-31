@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -30,11 +29,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -44,6 +40,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
 import com.campusrun.client.BuildConfig
 import com.campusrun.client.data.AppContainer
 import com.campusrun.client.data.model.AuthState
@@ -54,6 +55,7 @@ import com.campusrun.client.ui.auth.LoginScreen
 import com.campusrun.client.ui.auth.rememberGeeTestSolver
 import com.campusrun.client.ui.components.Hairline
 import com.campusrun.client.ui.components.StatusPill
+import com.campusrun.client.ui.profile.HistoryScreen
 import com.campusrun.client.ui.profile.ProfileScreen
 import com.campusrun.client.ui.run.RunScreen
 import com.campusrun.client.ui.run.RunViewModel
@@ -135,28 +137,53 @@ private fun SignedInApp(
     val selectedTeacher by container.selectedTeacherStore.selected.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
-    val tabs = MainTab.entries
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    val selectedTab = if (currentRoute?.startsWith(Routes.PROFILE) == true) {
+        MainTab.PROFILE
+    } else {
+        MainTab.RUN
+    }
+    val showTopBar = currentRoute == null ||
+        currentRoute == Routes.RUN ||
+        currentRoute == Routes.PROFILE
 
     val notify: (String) -> Unit = { message ->
         scope.launch { snackbarHostState.showSnackbar(message) }
     }
-    val openTeacherTab: () -> Unit = { selectedTabIndex = MainTab.TEACHER.ordinal }
+
+    fun navigateToTab(tab: MainTab) {
+        navController.navigate(tab.route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+        // Restoring a tab can also restore the second-level page it was left on. A bottom-bar tap
+        // is an explicit request for the tab root, so collapse any restored child page.
+        navController.popBackStack(tab.route, inclusive = false)
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = { CampusTopBar(isLive = isLive) },
+        topBar = {
+            if (showTopBar) {
+                CampusTopBar(isLive = isLive)
+            }
+        },
         bottomBar = {
             NavigationBar(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 tonalElevation = 2.dp,
             ) {
-                tabs.forEachIndexed { index, tab ->
+                MainTab.entries.forEach { tab ->
                     NavigationBarItem(
-                        selected = selectedTabIndex == index,
-                        onClick = { selectedTabIndex = index },
+                        selected = selectedTab == tab,
+                        onClick = { navigateToTab(tab) },
                         icon = {
                             Icon(
                                 imageVector = tab.icon,
@@ -166,8 +193,16 @@ private fun SignedInApp(
                         },
                         label = { Text(tab.label) },
                         modifier = Modifier.testTag(tab.testTag),
+                        // P2-3: the selected pair is onPrimaryContainer on primaryContainer
+                        // (light #002018 on #B9F0D9 ≈ 12:1; dark #A0F3D3 on #00513F ≈ 7:1).
+                        // Before, the label inherited the secondary orange (#A74817) at 4.61:1 —
+                        // a different hue family from the green indicator behind it.
                         colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                     )
                 }
@@ -187,30 +222,76 @@ private fun SignedInApp(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            when (tabs[selectedTabIndex]) {
-                MainTab.RUN -> RunScreen(
-                    viewModel = runViewModel,
-                    displayName = user.displayName,
-                    onBindTeacher = openTeacherTab,
-                    onMessage = notify,
-                )
+            NavHost(
+                navController = navController,
+                startDestination = Routes.RUN,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                composable(Routes.RUN) {
+                    RunScreen(
+                        viewModel = runViewModel,
+                        displayName = user.displayName,
+                        // TODO(run-screen worker): keep this callback routed to profile/teacher;
+                        // it is pushed through profile so system back lands on 我的.
+                        onBindTeacher = {
+                            navController.navigate(Routes.PROFILE) {
+                                launchSingleTop = true
+                            }
+                            navController.navigate(Routes.TEACHER) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onMessage = notify,
+                    )
+                }
 
-                MainTab.TEACHER -> TeacherScreen(
-                    viewModel = teacherViewModel,
-                    onMessage = notify,
-                )
+                composable(Routes.PROFILE) {
+                    val runState by runViewModel.uiState.collectAsStateWithLifecycle()
+                    ProfileScreen(
+                        user = user,
+                        isLive = isLive,
+                        profileViewModel = profileViewModel,
+                        selectedTeacher = selectedTeacher,
+                        savedRunCount = runState.savedRuns.size,
+                        onChooseTeacher = {
+                            navController.navigate(Routes.TEACHER) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenHistory = {
+                            navController.navigate(Routes.HISTORY) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onSignOut = onSignOut,
+                    )
+                }
 
-                MainTab.PROFILE -> ProfileScreen(
-                    user = user,
-                    isLive = isLive,
-                    profileViewModel = profileViewModel,
-                    selectedTeacher = selectedTeacher,
-                    onChooseTeacher = openTeacherTab,
-                    onSignOut = onSignOut,
-                )
+                composable(Routes.TEACHER) {
+                    TeacherScreen(
+                        viewModel = teacherViewModel,
+                        onMessage = notify,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(Routes.HISTORY) {
+                    HistoryScreen(
+                        viewModel = runViewModel,
+                        onMessage = notify,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
             }
         }
     }
+}
+
+private object Routes {
+    const val RUN = "run"
+    const val PROFILE = "profile"
+    const val TEACHER = "profile/teacher"
+    const val HISTORY = "profile/history"
 }
 
 /**
@@ -279,11 +360,11 @@ private fun CampusTopBar(isLive: Boolean) {
 }
 
 private enum class MainTab(
+    val route: String,
     val label: String,
     val icon: ImageVector,
     val testTag: String,
 ) {
-    RUN("跑步", Icons.Rounded.DirectionsRun, "tab_run"),
-    TEACHER("老师", Icons.Rounded.School, "tab_teacher"),
-    PROFILE("我的", Icons.Rounded.Person, "tab_profile"),
+    RUN(Routes.RUN, "跑步", Icons.Rounded.DirectionsRun, "tab_run"),
+    PROFILE(Routes.PROFILE, "我的", Icons.Rounded.Person, "tab_profile"),
 }

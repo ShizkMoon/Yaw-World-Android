@@ -1,0 +1,213 @@
+package com.campusrun.client.data.run.upload
+
+import com.campusrun.client.data.run.track.RunUploadStateStore
+import com.campusrun.client.data.run.track.RunUploadSnapshot
+import com.campusrun.client.data.run.track.SavedRun
+import com.campusrun.client.data.run.track.UploadState
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * One attempt at sending a built packet.
+ *
+ * [RunUploadRepository] is the production implementation (wired through this lambda so the queue
+ * can be tested without a gateway and so its only dependency is the upload contract).
+ */
+fun interface RunUploader {
+    suspend fun upload(input: RunReportInput): UploadResult
+}
+
+/** What the queue is doing with one run, as the UI would show it. */
+data class RunUploadTask(
+    val runId: String,
+    val uuid: String,
+    val state: UploadState,
+    /** 1-based attempt number this task describes. */
+    val attempt: Int,
+    val message: String? = null,
+    /** Wall-clock time of the next automatic attempt, or null when none is scheduled. */
+    val nextAttemptAtMillis: Long? = null,
+    /** True when the backoff schedule ran out and the row was left `PENDING` for a manual retry. */
+    val exhausted: Boolean = false,
+)
+
+/**
+ * App-scoped retry queue for `save/record`.
+ *
+ * A finished run is enqueued once; the snapshot (and therefore the server's `uuid`) is written to
+ * the store *before* the first request, and every retry reuses it. Only
+ * [UploadResult.Failed] is retried: [UploadResult.Uploaded] and [UploadResult.Refused] are
+ * terminal, because a refusal would produce the same request again.
+ *
+ * The queue owns no ViewModel and no Android context. [scope] is the app's lifetime scope;
+ * [pause] is injectable so tests can run the whole backoff schedule without sleeping.
+ */
+class RunUploadQueue(
+    private val uploader: RunUploader,
+    private val store: RunUploadStateStore,
+    private val scope: CoroutineScope,
+    /** Resolves the account facts for a stored run, used by [retry] after a restart. */
+    private val contextFor: (SavedRun) -> UploadContext? = { null },
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val uuid: () -> String = { UUID.randomUUID().toString() },
+    private val backoffMillis: List<Long> = DEFAULT_BACKOFF_MILLIS,
+    private val pause: suspend (Long) -> Unit = { delay(it) },
+) {
+    private val lock = Any()
+    private val jobs = mutableMapOf<String, Job>()
+    private val contexts = mutableMapOf<String, UploadContext>()
+    private val _tasks = MutableStateFlow<Map<String, RunUploadTask>>(emptyMap())
+
+    /** Per-run progress for the run screen; absent until [enqueue] or [retry] is called. */
+    val tasks: StateFlow<Map<String, RunUploadTask>> = _tasks.asStateFlow()
+
+    fun taskOf(runId: String): RunUploadTask? = _tasks.value[runId]
+
+    /**
+     * Persist the run's upload key and start sending it.
+     *
+     * Deduplicated by run id: a second enqueue while the first is in flight is ignored. A run
+     * with no samples is not queued at all — there is nothing to send and a packet built from it
+     * would be invented data. A run already `UPLOADED` or `REFUSED` is likewise left alone.
+     */
+    fun enqueue(run: SavedRun, context: UploadContext) {
+        var job: Job? = null
+        synchronized(lock) {
+            if (jobs[run.id]?.isActive == true) return
+            // The stored row wins over the caller's copy: a stale `SavedRun` must not re-open a
+            // record the server already accepted or refused.
+            val current = store.readRun(run.id) ?: run
+            if (current.upload?.state == UploadState.UPLOADED ||
+                current.upload?.state == UploadState.REFUSED
+            ) {
+                return
+            }
+            val snapshot = RunUploadPacket.snapshotOf(current, context, uuid = uuid, now = clock())
+                ?: return
+            val ready = current.copy(upload = snapshot)
+            contexts[run.id] = context
+            // The key must be on disk before the network sees it, or a crash loses the uuid.
+            store.replace(ready)
+            // Register the lazy job under the same lock so two racing enqueues cannot both start.
+            val created = scope.launch(start = CoroutineStart.LAZY) {
+                runAttempts(ready, context)
+            }
+            jobs[run.id] = created
+            created.invokeOnCompletion {
+                synchronized(lock) { if (jobs[run.id] === created) jobs.remove(run.id) }
+            }
+            job = created
+        }
+        job?.start()
+    }
+
+    /**
+     * Retry a stored row by id.
+     *
+     * The context comes from [contextFor] (the app's session), so this survives a process
+     * restart. Terminal rows are ignored, and a row with no snapshot is given one here.
+     */
+    fun retry(runId: String, force: Boolean = false) {
+        val stored = store.readRun(runId) ?: return
+        val snapshot = stored.upload
+        if (snapshot != null && snapshot.state != UploadState.PENDING) {
+            // An upload the server already accepted can never be improved by sending it again.
+            // A refusal or an exhausted transport failure can: the runner explicitly asked for
+            // another attempt from the run screen, so clear the terminal snapshot and enqueue it.
+            if (!force || snapshot.state == UploadState.UPLOADED) return
+            val reset = stored.copy(
+                upload = snapshot.copy(state = UploadState.PENDING, message = null),
+            )
+            store.replace(reset)
+            val context = synchronized(lock) { contexts[runId] } ?: contextFor(reset) ?: return
+            enqueue(reset, context)
+            return
+        }
+        val context = synchronized(lock) { contexts[runId] } ?: contextFor(stored) ?: return
+        enqueue(stored, context)
+    }
+
+    private suspend fun runAttempts(initial: SavedRun, context: UploadContext) {
+        var run = initial
+        var attempt = 0
+        while (true) {
+            attempt++
+            val snapshot = run.upload ?: return
+            publish(taskOf(run, snapshot, attempt = attempt))
+
+            val result = try {
+                uploader.upload(RunUploadPacket.inputOf(run, snapshot, uid = context.uid))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                UploadResult.Failed(error.message ?: error.javaClass.simpleName)
+            }
+
+            run = RunUploadPacket.apply(run, result)
+            store.replace(run)
+            val updated = run.upload ?: return
+
+            when (result) {
+                is UploadResult.Uploaded, is UploadResult.Refused -> {
+                    publish(taskOf(run, updated, attempt = attempt))
+                    return
+                }
+                is UploadResult.Failed -> {
+                    if (attempt > backoffMillis.size) {
+                        // Out of attempts: keep PENDING and the last message so the UI can retry.
+                        publish(taskOf(run, updated, attempt = attempt, exhausted = true))
+                        return
+                    }
+                    val waitMillis = backoffMillis[attempt - 1]
+                    publish(
+                        taskOf(
+                            run = run,
+                            snapshot = updated,
+                            attempt = attempt,
+                            nextAttemptAtMillis = clock() + waitMillis,
+                        ),
+                    )
+                    pause(waitMillis)
+                }
+            }
+        }
+    }
+
+    private fun taskOf(
+        run: SavedRun,
+        snapshot: RunUploadSnapshot,
+        attempt: Int,
+        nextAttemptAtMillis: Long? = null,
+        exhausted: Boolean = false,
+    ) = RunUploadTask(
+        runId = run.id,
+        uuid = snapshot.uuid,
+        state = snapshot.state,
+        attempt = attempt,
+        message = snapshot.message,
+        nextAttemptAtMillis = nextAttemptAtMillis,
+        exhausted = exhausted,
+    )
+
+    private fun publish(task: RunUploadTask) {
+        _tasks.update { it + (task.runId to task) }
+    }
+
+    companion object {
+        /**
+         * Capped backoff for transport failures. With five waits there are six attempts: the
+         * immediate one plus one after each delay.
+         */
+        val DEFAULT_BACKOFF_MILLIS: List<Long> =
+            listOf(5_000L, 15_000L, 45_000L, 120_000L, 300_000L)
+    }
+}
