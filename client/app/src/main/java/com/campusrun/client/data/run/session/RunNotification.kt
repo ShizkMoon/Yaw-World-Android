@@ -17,8 +17,8 @@ import java.util.Locale
  * The ongoing notification for a live run: `跑步中 · mm:ss · 0.00 km`, with 暂停/继续 and 结束.
  *
  * Low importance and silent on purpose — a run lasts half an hour and must never buzz or peek.
- * 结束 posts the same service action the in-app button ends with, so both paths write one record
- * through one function.
+ * 结束… does not finish anything: it opens the app and asks the console for its confirmation
+ * dialog, so the notification cannot end a run in one tap (see [askToFinish]).
  */
 object RunNotification {
     const val CHANNEL_ID = "run_session"
@@ -76,11 +76,10 @@ object RunNotification {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .addAction(0, toggleLabel, serviceAction(context, toggleAction, REQUEST_TOGGLE))
-            .addAction(
-                0,
-                "结束",
-                serviceAction(context, RunSessionCommands.ACTION_FINISH, REQUEST_FINISH),
-            )
+            // 「结束…」 opens the app's confirmation instead of writing the record. One tap on a
+            // lock-screen notification used to be the whole gesture, which is exactly what the
+            // in-app two-step (hold → confirm) exists to prevent.
+            .addAction(0, "结束…", askToFinish(context))
             .build()
     }
 
@@ -89,6 +88,25 @@ object RunNotification {
             context,
             requestCode,
             Intent(context, RunSessionService::class.java).setAction(action),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    /**
+     * Brings the console forward and asks it to open the finish dialog.
+     *
+     * The intent is delivered through `onNewIntent`, so the activity must be single-top and must
+     * not be recreated for a tap that only means "show me the dialog".
+     */
+    private fun askToFinish(context: Context): PendingIntent =
+        PendingIntent.getActivity(
+            context,
+            REQUEST_FINISH,
+            Intent(context, MainActivity::class.java).apply {
+                action = MainActivity.ACTION_REQUEST_FINISH
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 

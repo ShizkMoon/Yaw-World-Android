@@ -1,6 +1,14 @@
 package com.campusrun.client.ui.map
 
+import android.content.ContentResolver
 import android.content.Context
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -13,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -37,9 +47,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.campusrun.client.BuildConfig
 import com.campusrun.client.data.location.GeoMath
 import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.map.OfflineMapStyle
+import com.campusrun.client.ui.theme.MotionBudget
+import com.campusrun.client.ui.theme.cameraDurationMs
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -73,14 +87,30 @@ fun RunMapView(
     val template = remember(context) { readStyleTemplate(context) }
 
     // The MapView lives for the whole screen: it is created once and restyled in place when the
-    // palette changes. Recreating it on a theme flip puts a fresh SurfaceView into the AndroidView
-    // slot, and the replacement paints over the Compose checkpoint-ordinal canvas.
+    // palette changes. Recreating it on a theme flip puts a fresh view into the AndroidView slot,
+    // and the replacement paints over the Compose checkpoint-ordinal canvas.
+    //
+    // textureMode, not SurfaceView. A SurfaceView is its own compositing layer (its own surface,
+    // its own window): no ancestor `graphicsLayer` alpha/translation/scale reaches it, so during a
+    // tab fade-through or a shared-axis push the text and buttons dissolve while the map stays at
+    // full opacity until the last frame, and during a camera follow the ordinals drawn by Compose
+    // and the map drawn by the SurfaceView move on two different layers. A TextureView is part of
+    // the view hierarchy and fades/slides with the page. It costs one texture copy per frame; on
+    // the AOSP emulator's SwiftShader stack it also survives camera clamping (the blank edge in
+    // docs/2026-10-31-task14-basemap.md §3 was the data boundary, not this renderer).
+    // The A/B switch is `BuildConfig.MAP_TEXTURE_MODE` (app/build.gradle.kts): flip it to false and
+    // rebuild to compare the renderers on a device. A system property cannot do this — `setprop`
+    // writes `android.os.SystemProperties`, while `System.getProperty` reads the ART/JVM property
+    // table, and Android offers no way to inject a `-D` into a running app's process.
+    val forceTexture = BuildConfig.MAP_TEXTURE_MODE
     val mapView = remember(context) {
         MapLibre.getInstance(context.applicationContext)
+        @Suppress("DEPRECATION") // createFromAttributes needs an AttributeSet; the builder is the plain path.
         val options = MapLibreMapOptions()
             .compassEnabled(false)
             .logoEnabled(false)
             .attributionEnabled(false)
+            .textureMode(forceTexture)
         MapView(context, options).apply { onCreate(null) }
     }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -90,7 +120,35 @@ fun RunMapView(
     var cameraReady by remember { mutableStateOf(false) }
     var lastCamera by remember { mutableStateOf<Pair<LatLng, Double>?>(null) }
     var cameraTick by remember { mutableIntStateOf(0) }
+    // The first follow after a start is the one orchestrated camera move (900 ms); every follow
+    // after it is the quiet 600 ms. `followedOnce` lives with the map view, so walking away and
+    // back to the tab does not replay the slow move.
+    var followedOnce by remember { mutableStateOf(false) }
+    // The ordinals are Compose text projected through `mapLibre.projection`, while the map paints
+    // on its own window layer. A free drag moves the two on different schedules, so a number would
+    // slide off its point. They are therefore hidden while a finger is moving the map and faded
+    // back in over 120 ms once `onCameraIdle` arrives — the idle callback fires after the renderer
+    // has finished the move. Programmatic moves (the run's follow-ease) do not hide them: the
+    // runner watches the ring during those, and one camera value drives both per frame.
+    var cameraMoving by remember { mutableStateOf(false) }
+    var cameraIdleToken by remember { mutableIntStateOf(0) }
+    val labelAlpha = remember { Animatable(1f) }
     val latestState by rememberUpdatedState(state)
+
+    // Keyed on the generation, not on the boolean: `cameraMoving` is already false when the idle
+    // callback runs, so a `LaunchedEffect(cameraMoving)` would never fade back in.
+    LaunchedEffect(cameraMoving, cameraIdleToken) {
+        if (cameraMoving) {
+            labelAlpha.snapTo(0f)
+        } else {
+            labelAlpha.animateTo(1f, tween(durationMillis = LABEL_FADE_MS, easing = LinearEasing))
+        }
+    }
+
+    // MapLibre's easing is native and does not respect the Compose duration scale, so "remove
+    // animations" is read here by hand and turned into an instant jump. The value is re-read when
+    // the system setting changes, not just at composition.
+    val animatorScale = rememberAnimatorScale(context)
 
     DisposableEffect(lifecycleOwner, mapView) {
         var started = false
@@ -139,12 +197,48 @@ fun RunMapView(
                 isZoomGesturesEnabled = true
                 isScrollGesturesEnabled = true
             }
-            mapLibre.addOnCameraMoveListener { cameraTick++ }
+            // Only a hand-driven move hides the ordinals: a run's follow-ease is a move too, and
+            // hiding the numbers once a second during a run would remove exactly the label the
+            // runner is looking for. Programmatic moves and the labels share one camera value per
+            // frame, so they cannot drift apart the way a free drag can.
+            mapLibre.addOnCameraMoveStartedListener { reason ->
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                    cameraMoving = true
+                }
+            }
             mapLibre.addOnCameraIdleListener {
                 cameraTick++
+                cameraMoving = false
+                cameraIdleToken++
                 mapLibre.cameraPosition.target?.let { lastCamera = it to mapLibre.cameraPosition.zoom }
             }
         }
+    }
+
+    // Keep the camera over ground that is actually drawn. The basemap has no tile fallback, so a
+    // long pan would park the camera on bare background and read as "the map disappeared"
+    // (docs/2026-10-31-task14-basemap.md). The bound is the bounds of the geometry on screen, so a
+    // pan stops at the edge of the data; the whole campus stays reachable both ways.
+    //
+    // It is re-applied whenever the screen comes back to the user, because MapLibre keeps the
+    // bound in the `Style`: the restyle below (and any style reload) drops it, and the camera is
+    // then free to drift onto bare background again.
+    var reapplyTick by remember { mutableIntStateOf(0) }
+    val bounds = cameraBounds(state)
+    LaunchedEffect(map, bounds, style, reapplyTick) {
+        val mapLibre = map ?: return@LaunchedEffect
+        mapLibre.setLatLngBoundsForCameraTarget(bounds)
+        if (bounds != null) mapLibre.cameraPosition.target?.let { target ->
+            mapLibre.moveCamera(CameraUpdateFactory.newLatLngZoom(target, mapLibre.cameraPosition.zoom))
+        }
+    }
+    val lifecycleForBounds = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleForBounds) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) reapplyTick++
+        }
+        lifecycleForBounds.lifecycle.addObserver(observer)
+        onDispose { lifecycleForBounds.lifecycle.removeObserver(observer) }
     }
 
     // Restyle in place when the palette changes. The style callback re-opens the layer effects and
@@ -176,7 +270,7 @@ fun RunMapView(
         val basemap = OfflineMapStyle.basemapFor(state.roads, state.fences)
         val features = OfflineMapStyle.sourceFeatures(basemap, OfflineMapStyle.RunLayers())
         OfflineMapStyle.BASEMAP_SOURCE_IDS.forEach { id ->
-            loaded.getSourceAs<GeoJsonSource>(id)?.setGeoJson(features.getValue(id))
+            loaded.sourceOrNull(id)?.setGeoJson(features.getValue(id))
         }
     }
 
@@ -185,6 +279,7 @@ fun RunMapView(
         state.runner,
         state.accuracyMeters,
         state.checkpoints,
+        state.nextCheckpoint,
         state.track,
         state.fences,
     ) {
@@ -195,10 +290,11 @@ fun RunMapView(
             checkpoints = state.checkpoints,
             track = state.track,
             fences = state.fences,
+            nextCheckpoint = state.nextCheckpoint,
         )
         val features = OfflineMapStyle.sourceFeatures(null, run)
         OfflineMapStyle.RUN_SOURCE_IDS.forEach { id ->
-            loaded.getSourceAs<GeoJsonSource>(id)?.setGeoJson(features.getValue(id))
+            loaded.sourceOrNull(id)?.setGeoJson(features.getValue(id))
         }
     }
 
@@ -228,12 +324,28 @@ fun RunMapView(
         cameraReady = true
     }
 
-    LaunchedEffect(style, cameraReady, state.runner) {
+    LaunchedEffect(style, cameraReady, state.runner, animatorScale) {
         val mapLibre = map ?: return@LaunchedEffect
         val runner = state.runner ?: return@LaunchedEffect
         if (style == null || !cameraReady) return@LaunchedEffect
         if (!followsCamera(runner, state.fences)) return@LaunchedEffect
-        mapLibre.easeCamera(CameraUpdateFactory.newLatLng(runner.toLatLng()), 600)
+        val requested = if (followedOnce) {
+            MotionBudget.MAP_FOLLOW_MS
+        } else {
+            MotionBudget.MAP_FIRST_FOLLOW_MS
+        }
+        val duration = cameraDurationMs(animatorScale, requested)
+        if (duration <= 0) {
+            // Reduce motion: the SDK rejects easeCamera(…, 0), and 20 ms is not "instant" enough
+            // to call instant. A plain moveCamera is the same end state with no tween at all.
+            mapLibre.moveCamera(CameraUpdateFactory.newLatLng(runner.toLatLng()))
+        } else {
+            mapLibre.easeCamera(
+                CameraUpdateFactory.newLatLng(runner.toLatLng()),
+                duration,
+            )
+        }
+        followedOnce = true
     }
 
     val textMeasurer = rememberTextMeasurer()
@@ -269,38 +381,62 @@ fun RunMapView(
 
         // Checkpoint ordinals are Compose text: the style carries no `text-field`, so MapLibre never
         // needs a glyph cache or a font download.
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            labels.forEach { label ->
-                if (label.passed) {
-                    drawTick(label.offset, tickColor, radius = 9.dp.toPx() * 0.45f)
-                } else if (label.ordinal > 0) {
-                    val layout = textMeasurer.measure(
-                        text = label.ordinal.toString(),
-                        style = TextStyle(fontSize = 11.sp, color = ordinalColor),
-                    )
-                    drawText(
-                        textLayoutResult = layout,
-                        topLeft = Offset(
-                            label.offset.x - layout.size.width / 2f,
-                            label.offset.y - layout.size.height / 2f,
-                        ),
-                    )
+        //
+        // The draw lambda is remembered on the things that change when the camera or the point set
+        // changes. The run screen recomposes once a second for the timer, and a fresh lambda every
+        // second would invalidate this layer every second; `labelAlpha.value` is read inside the
+        // draw phase, so the pan fade still repaints without a recomposition.
+        val onDraw: DrawScope.() -> Unit = remember(labels, tickColor, ordinalColor, textMeasurer) {
+            {
+                val alpha = labelAlpha.value
+                if (alpha > 0f) {
+                    labels.forEach { label ->
+                        if (label.passed) {
+                            drawTick(
+                                label.offset,
+                                tickColor.copy(alpha = alpha),
+                                radius = 9.dp.toPx() * 0.45f,
+                            )
+                        } else if (label.ordinal > 0) {
+                            val layout = textMeasurer.measure(
+                                text = label.ordinal.toString(),
+                                style = TextStyle(
+                                    fontSize = 11.sp,
+                                    color = ordinalColor.copy(alpha = alpha),
+                                ),
+                            )
+                            drawText(
+                                textLayoutResult = layout,
+                                topLeft = Offset(
+                                    label.offset.x - layout.size.width / 2f,
+                                    label.offset.y - layout.size.height / 2f,
+                                ),
+                            )
+                        }
+                    }
                 }
             }
         }
+        Canvas(modifier = Modifier.fillMaxSize(), onDraw = onDraw)
 
+        // OSM's ODbL requires the credit, so it stays — but as a 2 dp-padded pill in the corner,
+        // not a 12 dp grey bar lying across the bottom of the route.
         Text(
             text = OfflineMapStyle.ATTRIBUTION,
-            style = MaterialTheme.typography.labelSmall,
+            // 12 sp, not 11: the run page's main path allows nothing below the app's smallest
+            // label. It is still the smallest text on the map, which is all attribution needs.
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(8.dp)
+                .align(Alignment.BottomEnd)
+                .padding(6.dp)
                 .background(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                    shape = RoundedCornerShape(4.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(6.dp),
                 )
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(horizontal = 6.dp, vertical = 1.dp)
+                .testTag("map_attribution"),
         )
     }
 }
@@ -311,11 +447,75 @@ private data class CheckpointLabel(
     val passed: Boolean,
 )
 
+/**
+ * `Settings.Global.ANIMATOR_DURATION_SCALE`, kept current.
+ *
+ * The default is 1f (the system default) whenever the setting is missing or unreadable, so a
+ * device that never exposed it still glides. A `ContentObserver` on the same URI means flipping
+ * "Remove animations" while the app is open takes effect on the next camera move.
+ */
+@Composable
+private fun rememberAnimatorScale(context: Context): Float {
+    var scale by remember { mutableFloatStateOf(readAnimatorScale(context.contentResolver)) }
+    DisposableEffect(context) {
+        val resolver = context.contentResolver
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                scale = readAnimatorScale(resolver)
+            }
+        }
+        resolver.registerContentObserver(
+            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
+            false,
+            observer,
+        )
+        onDispose { resolver.unregisterContentObserver(observer) }
+    }
+    return scale
+}
+
+private fun readAnimatorScale(resolver: ContentResolver): Float = runCatching {
+    Settings.Global.getFloat(
+        resolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE,
+        1f,
+    )
+}.getOrDefault(1f)
+
+/**
+ * A source on a *loaded* style, or null while a newer style is still loading or the document has
+ * none under that id.
+ *
+ * MapLibre 11.13 throws `IllegalStateException("Calling getSourceAs when a newer style is
+ * loading/has loaded.")` when a `Style` handle from a previous palette outlives its replacement.
+ * The restyle effect hands out a fresh handle, but a source-update effect that was already running
+ * can still hold the old one, so every source write goes through this guard instead of trusting
+ * the reference to be current.
+ */
+private fun Style.sourceOrNull(id: String): GeoJsonSource? =
+    runCatching { getSourceAs<GeoJsonSource>(id) }.getOrNull()
+
 private fun readStyleTemplate(context: Context): String = runCatching {
     context.assets.open(OfflineMapStyle.TEMPLATE_ASSET).bufferedReader().use { it.readText() }
 }.getOrDefault("")
 
 private fun GeoPoint.toLatLng(): LatLng = LatLng(latitude, longitude)
+
+/**
+ * The campus the camera may stay centred on: the fence's bounds, else the basemap's own frame.
+ *
+ * Not the full geometry bounds: a footpath clipped 500 m out reaches further than the campus, and
+ * bounding the camera by that would still let a pan leave the drawn core on screen.
+ */
+private fun cameraBounds(state: RunMapState): LatLngBounds? {
+    val fence = state.fences.flatten().filter { it.isValid }
+    val frame = if (fence.isNotEmpty()) {
+        CampusRoads.Frame.of(fence)
+    } else {
+        state.roads?.frame
+    } ?: return null
+    return LatLngBounds.from(frame.north, frame.east, frame.south, frame.west)
+}
 
 private fun fitPoints(state: RunMapState): List<GeoPoint> = buildList {
     val fencePoints = state.fences.flatten().filter { it.isValid }
@@ -338,6 +538,9 @@ private fun followsCamera(point: GeoPoint, fences: List<List<GeoPoint>>): Boolea
 
 private fun String.parseColor(): Int = runCatching { android.graphics.Color.parseColor(this) }
     .getOrDefault(android.graphics.Color.WHITE)
+
+/** Fade-back time for the checkpoint ordinals after the camera settles; a hard cut reads as a blink. */
+private const val LABEL_FADE_MS = 120
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTick(
     center: Offset,

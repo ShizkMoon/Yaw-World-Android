@@ -58,10 +58,13 @@ class CampusRoadsTest {
 
         val roads = CampusRoads.parse(text)
         assertFalse("bundled basemap parsed to zero roads", roads.isEmpty)
-        assertTrue("basemap is unexpectedly large", roads.roads.size in 5..200)
-        // Every point must sit in the campus box, in GCJ-02, or it will be drawn off-frame.
+        assertTrue("basemap is unexpectedly small", roads.roads.size >= 100)
+        assertTrue("basemap is unexpectedly large", roads.roads.size <= 5_000)
+        // Every point must sit near the demo fence (frame ± 500 m), in GCJ-02, or it is off-frame.
+        // The box matches `assets/campus-zones.json`: the fallback must be the demo campus itself,
+        // not another school 900 km away, or demo mode draws nothing without a network.
         val offBox = roads.allPoints.count {
-            it.latitude !in 22.46..22.49 || it.longitude !in 113.40..113.43
+            it.latitude !in 30.24..30.27 || it.longitude !in 120.10..120.14
         }
         assertEquals("$offBox road points outside the campus box — wrong datum?", 0, offBox)
         assertEquals(CoordinateSystem.GCJ02, roads.allPoints.first().system)

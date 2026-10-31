@@ -1,5 +1,6 @@
 package com.campusrun.client.data.run.upload
 
+import com.campusrun.client.data.diagnostics.DiagnosticsStore
 import com.campusrun.client.data.run.track.RunUploadStateStore
 import com.campusrun.client.data.run.track.RunUploadSnapshot
 import com.campusrun.client.data.run.track.SavedRun
@@ -115,8 +116,13 @@ class RunUploadQueue(
      *
      * The context comes from [contextFor] (the app's session), so this survives a process
      * restart. Terminal rows are ignored, and a row with no snapshot is given one here.
+     *
+     * [context] is the explicit alternative for a caller that holds the values itself. The
+     * 跑步记录 row uses it: `contextFor` refuses a row whose snapshot is null, and a button tap
+     * has already decided the runner wants that record sent, so the caller passes the session's
+     * rule values instead of depending on a lookup that can silently return null.
      */
-    fun retry(runId: String, force: Boolean = false) {
+    fun retry(runId: String, force: Boolean = false, context: UploadContext? = null) {
         val stored = store.readRun(runId) ?: return
         val snapshot = stored.upload
         if (snapshot != null && snapshot.state != UploadState.PENDING) {
@@ -128,12 +134,12 @@ class RunUploadQueue(
                 upload = snapshot.copy(state = UploadState.PENDING, message = null),
             )
             store.replace(reset)
-            val context = synchronized(lock) { contexts[runId] } ?: contextFor(reset) ?: return
-            enqueue(reset, context)
+            val resolved = synchronized(lock) { contexts[runId] } ?: context ?: contextFor(reset) ?: return
+            enqueue(reset, resolved)
             return
         }
-        val context = synchronized(lock) { contexts[runId] } ?: contextFor(stored) ?: return
-        enqueue(stored, context)
+        val resolved = synchronized(lock) { contexts[runId] } ?: context ?: contextFor(stored) ?: return
+        enqueue(stored, resolved)
     }
 
     private suspend fun runAttempts(initial: SavedRun, context: UploadContext) {
@@ -155,6 +161,7 @@ class RunUploadQueue(
             run = RunUploadPacket.apply(run, result)
             store.replace(run)
             val updated = run.upload ?: return
+            note(attempt, result)
 
             when (result) {
                 is UploadResult.Uploaded, is UploadResult.Refused -> {
@@ -198,11 +205,36 @@ class RunUploadQueue(
         exhausted = exhausted,
     )
 
+    /**
+     * One ring line per attempt, in the words the runner will see plus the server's own sentence.
+     *
+     * The 2026-10-31 incident produced "获取上传凭证失败" and nothing else; the difference between a
+     * retry that eventually succeeded and one that never did lives only in this sequence.
+     */
+    private fun note(attempt: Int, result: UploadResult) {
+        val line = when (result) {
+            is UploadResult.Uploaded ->
+                if (result.duplicate) "重复提交（服务端视为已上传）" else "上传成功"
+            is UploadResult.Refused -> "服务端拒绝：${result.message}"
+            is UploadResult.Failed -> "上传失败：${result.reason}"
+        }
+        val level = when (result) {
+            is UploadResult.Uploaded -> DiagnosticsStore.LEVEL_INFO
+            is UploadResult.Refused -> DiagnosticsStore.LEVEL_WARN
+            is UploadResult.Failed ->
+                if (attempt > backoffMillis.size) DiagnosticsStore.LEVEL_ERROR else DiagnosticsStore.LEVEL_WARN
+        }
+        DiagnosticsStore.append(level, NOTE_TAG, "第 $attempt 次 · $line")
+    }
+
     private fun publish(task: RunUploadTask) {
         _tasks.update { it + (task.runId to task) }
     }
 
     companion object {
+        /** Matches `RunViewModel.RETRY_TAG`, so one filter in the export shows every attempt. */
+        const val NOTE_TAG = "RetryUpload"
+
         /**
          * Capped backoff for transport failures. With five waits there are six attempts: the
          * immediate one plus one after each delay.

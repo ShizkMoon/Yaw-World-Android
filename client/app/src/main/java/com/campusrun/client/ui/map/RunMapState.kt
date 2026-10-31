@@ -16,6 +16,8 @@ data class RunMapState(
     /** Reported accuracy in metres; null or non-positive means "do not draw a ring". */
     val accuracyMeters: Float? = null,
     val checkpoints: List<CheckpointState> = emptyList(),
+    /** The point the runner is heading for, ringed more strongly than the rest. */
+    val nextCheckpoint: CheckpointState? = null,
     val track: List<GeoPoint> = emptyList(),
     val fences: List<List<GeoPoint>> = emptyList(),
     val roads: CampusRoads? = null,

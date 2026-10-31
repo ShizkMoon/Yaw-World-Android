@@ -1,7 +1,7 @@
 package com.campusrun.client.data.api
 
+import com.campusrun.client.data.diagnostics.DiagnosticsLog
 import android.content.Context
-import android.util.Log
 import com.campusrun.client.BuildConfig
 import com.campusrun.client.data.session.SessionStore
 import com.google.gson.JsonElement
@@ -166,7 +166,7 @@ object EndpointProbe {
         write(outDir, "99-done", "所有用例执行完毕，产物目录: ${outDir.absolutePath}")
         // Remove the spec so the next cold start does not replay it.
         specFile.delete()
-        Log.i(TAG, "probe done -> ${outDir.absolutePath}")
+        DiagnosticsLog.i(TAG, "probe done -> ${outDir.absolutePath}")
     }
 
     private fun executeCase(
@@ -258,14 +258,14 @@ object EndpointProbe {
                     appendLine(responseArtifact(raw, obj))
                 },
             )
-            Log.i(TAG, "$name -> ${response.code} len=${raw.length} ${elapsed}ms")
+            DiagnosticsLog.i(TAG, "$name -> ${response.code} len=${raw.length} ${elapsed}ms")
         }
     }
 
     private fun write(dir: File, name: String, text: String) {
         runCatching {
             File(dir, "$name.http.txt").writeText(text)
-        }.onFailure { Log.w(TAG, "write $name failed", it) }
+        }.onFailure { DiagnosticsLog.w(TAG, "write $name failed", it) }
     }
 
     /**

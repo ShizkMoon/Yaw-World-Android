@@ -1,5 +1,6 @@
 package com.campusrun.client.data.location
 
+import com.campusrun.client.data.diagnostics.DiagnosticsLog
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.util.concurrent.TimeUnit
@@ -34,23 +35,42 @@ interface CampusBasemapRepository {
     /**
      * A basemap covering [frame] (GCJ-02), built from OSM the first time and cached after.
      *
-     * Returns an empty [CampusRoads] when OSM has nothing there, when the campus is outside China,
-     * or when the request failed — the map then draws the run area alone, exactly as it did before
-     * any basemap was bundled. It never returns another campus's geometry.
+     * Never returns another campus's geometry, and never returns a *partial* one: a reply that
+     * parsed into zero roads is not cached and is reported as a failure, so the next launch tries
+     * again instead of rendering an empty campus forever.
      */
     suspend fun forFrame(frame: CampusRoads.Frame): Result<CampusRoads>
+
+    /**
+     * Forgets the cached answer for [frame], so the next [forFrame] asks OSM again.
+     *
+     * Backs the 「重新下载底图」 action: a campus built while Overpass was rate-limiting deserves a
+     * retry that does not wait for the cache to age out.
+     */
+    fun invalidate(frame: CampusRoads.Frame)
 }
 
 /** Where a built basemap lives between launches. One file per campus, not one for the account. */
 interface CampusBasemapCache {
     fun read(key: String): String?
     fun write(key: String, json: String)
+    fun delete(key: String)
     fun keys(): List<String>
 
     companion object {
+        /**
+         * Bumped whenever [CampusBasemapBuilder] changes what it extracts or how it layers it.
+         * A blob written by an older builder is ignored and rebuilt — that is what recovers the
+         * campuses pinned as "empty" by the version that cached zero-road replies.
+         */
+        const val SCHEMA_VERSION = 2
+
         /** Cache is disposable (it is regenerated from OSM); bound it so it cannot grow forever. */
         const val MAX_CAMPUSES = 8
         const val MAX_BYTES = 400 * 1024
+
+        /** How long a "this campus really has no roads in OSM" answer is believed. */
+        const val EMPTY_RETRY_MILLIS = 7L * 24 * 60 * 60 * 1000
     }
 }
 
@@ -70,6 +90,10 @@ class FileCampusBasemapCache(private val directory: java.io.File) : CampusBasema
                 ?.dropLast(CampusBasemapCache.MAX_CAMPUSES)
                 ?.forEach { it.delete() }
         }
+    }
+
+    override fun delete(key: String) {
+        runCatching { fileFor(key)?.delete() }
     }
 
     override fun keys(): List<String> =
@@ -108,6 +132,8 @@ class RemoteCampusBasemapRepository(
     private val client: OkHttpClient = sharedClient,
     private val endpoints: List<String> = ENDPOINTS,
     private val marginMeters: Double = MARGIN_METERS,
+    /** Wall clock, injected so the "empty answer expires after a week" rule is testable. */
+    private val nowMillis: () -> Long = { System.currentTimeMillis() },
 ) : CampusBasemapRepository {
 
     // Request, parse and disk write all leave the main thread: `viewModelScope` runs on Main by
@@ -116,12 +142,27 @@ class RemoteCampusBasemapRepository(
     override suspend fun forFrame(frame: CampusRoads.Frame): Result<CampusRoads> =
         withContext(Dispatchers.IO) { build(frame) }
 
+    override fun invalidate(frame: CampusRoads.Frame) {
+        cache.delete(FileCampusBasemapCache.keyFor(frame))
+    }
+
     private fun build(frame: CampusRoads.Frame): Result<CampusRoads> {
         val key = FileCampusBasemapCache.keyFor(frame)
         cache.read(key)?.let { text ->
             val cached = CampusRoads.parse(text)
-            if (!cached.belongsTo(frame)) {
-                // Cached from a different datum or a broken run; rebuild rather than draw it.
+            val staleEmpty = cached.isEmpty && fetchedAtMillis(text)?.let {
+                nowMillis() - it >= CampusBasemapCache.EMPTY_RETRY_MILLIS
+            } ?: true
+            val usable = schemaVersionOf(text) == CampusBasemapCache.SCHEMA_VERSION &&
+                cached.frame != null && cached.belongsTo(frame) && !staleEmpty
+            if (!usable) {
+                // A builder change, a different datum, a broken run, or an "empty campus" old
+                // enough to re-ask. Either way the blob is not drawn and not kept.
+                DiagnosticsLog.i(
+                    "CampusBasemap",
+                    "ignoring cache for $key (${cached.roads.size} roads, ${cached.areas.size} areas)",
+                )
+                cache.delete(key)
                 return@let
             }
             return Result.success(cached)
@@ -133,6 +174,7 @@ class RemoteCampusBasemapRepository(
         }
         val query = CampusBasemapBuilder.overpassQuery(frame, marginMeters)
         var lastError: Exception? = null
+        var sawEmpty = false
         for (endpoint in endpoints) {
             val response = runCatching { fetch(endpoint, query) }
             val body = response.getOrElse {
@@ -141,21 +183,67 @@ class RemoteCampusBasemapRepository(
             }
             val built = runCatching { CampusBasemapBuilder.build(body, frame) }
             built.onSuccess { roads ->
-                // Cache even an empty result: "OSM has nothing here" is a fact worth remembering,
-                // otherwise every launch retries a campus that will never have data.
-                runCatching { cache.write(key, CampusBasemapBuilder.toJson(roads)) }
-                android.util.Log.i(
+                if (!isDrawable(roads)) {
+                    // A reply with no roads is almost never "this campus has none": it is Overpass
+                    // answering `element: []` under load, or a campus outside China the query box
+                    // missed. Caching it pinned the campus to a blank basemap forever — the exact
+                    // "second render has only a green patch left" report. Remember the attempt as
+                    // an *empty* answer (a week's grace) but keep trying the other mirror.
+                    sawEmpty = true
+                    lastError = IllegalStateException(
+                        "OSM 返回了 ${roads.areas.size} 个区域但没有道路",
+                    )
+                    DiagnosticsLog.w(
+                        "CampusBasemap",
+                        "unusable reply from $endpoint for $key: ${roads.roads.size} roads, " +
+                            "${roads.areas.size} areas",
+                    )
+                    return@onSuccess
+                }
+                runCatching {
+                    cache.write(key, CampusBasemapBuilder.toJson(roads, nowMillis()))
+                }
+                DiagnosticsLog.i(
                     "CampusBasemap",
                     "built $key: ${roads.roads.size} roads, ${roads.areas.size} areas, " +
                         "${roads.streams.size} streams, campus=${roads.campus?.points?.size ?: 0}",
                 )
                 return Result.success(roads)
             }
-            lastError = built.exceptionOrNull() as? Exception
+            built.exceptionOrNull()?.let { lastError = it as? Exception }
         }
-        android.util.Log.w("CampusBasemap", "basemap failed for $key: ${lastError?.message}")
-        return Result.failure(lastError ?: IllegalStateException("拿不到这个校区的底图"))
+        if (sawEmpty) {
+            // Last resort: remember that this campus answered empty, so the next launch within a
+            // week does not repeat the request, but the answer expires and is retried after that.
+            runCatching {
+                cache.write(key, CampusBasemapBuilder.toJson(CampusRoads(emptyList(), frame = frame), nowMillis()))
+            }
+        }
+        DiagnosticsLog.w("CampusBasemap", "basemap failed for $key: ${lastError?.message}")
+        return Result.failure(
+            lastError ?: IllegalStateException("拿不到这个校区的底图"),
+        )
     }
+
+    /**
+     * A basemap worth drawing *and keeping*: at least one road.
+     *
+     * Polygons alone are not enough. Overpass under load answers with a partial reply — the
+     * buildings come back and the ways do not — and caching that pinned the campus to a map with
+     * buildings and no streets, which is the "底图丢了" report. A campus with genuinely no roads
+     * pays for one request per week (see [CampusBasemapCache.EMPTY_RETRY_MILLIS]) instead.
+     */
+    private fun isDrawable(roads: CampusRoads): Boolean = roads.roads.isNotEmpty()
+
+    private fun schemaVersionOf(text: String): Int = runCatching {
+        com.google.gson.JsonParser.parseString(text).asJsonObject
+            .get("schemaVersion")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
+    }.getOrDefault(0)
+
+    private fun fetchedAtMillis(text: String): Long? = runCatching {
+        com.google.gson.JsonParser.parseString(text).asJsonObject
+            .get("fetchedAtMillis")?.takeIf { it.isJsonPrimitive }?.asLong
+    }.getOrNull()
 
     private fun fetch(endpoint: String, query: String): String {
         val request = Request.Builder()
@@ -181,8 +269,17 @@ class RemoteCampusBasemapRepository(
     }
 
     companion object {
-        /** Two mirrors: overpass-api.de rate-limits aggressively, kumi answers the same query. */
+        /**
+         * Mirrors, tried in order until one answers with roads.
+         *
+         * `overpass-api.de` is the canonical instance but its TLS handshake fails from mainland
+         * networks (and it rate-limits hard); `kumi` and `openstreetmap.fr` keep the same query
+         * working. Ordering a reachable mirror first matters more than canonicality: a failed
+         * first endpoint cost a 90 s call timeout before the next was tried, and the runner saw a
+         * blank map with 「timeout」 in the sheet.
+         */
         val ENDPOINTS = listOf(
+            "https://overpass.openstreetmap.fr/api/interpreter",
             "https://overpass-api.de/api/interpreter",
             "https://overpass.kumi.systems/api/interpreter",
         )
@@ -290,7 +387,7 @@ object CampusBasemapBuilder {
                 val kind = if (isRestricted(tags)) "restricted" else areaKind(tags) ?: return@forEach
                 val area = CampusRoads.Area(kind, name, polygon.outer, polygon.holes)
                 when (kind) {
-                    "campus" -> if (campus == null || area.points.size > campus!!.points.size) campus = area
+                    "campus" -> if (area.points.size > (campus?.points?.size ?: -1)) campus = area
                     "restricted" -> restricted += area
                     else -> areas += area
                 }
@@ -325,7 +422,7 @@ object CampusBasemapBuilder {
                 if (!closed || !nearFrame(geometry, frame)) return@forEach
                 val area = CampusRoads.Area(kind, name, geometry)
                 when (kind) {
-                    "campus" -> if (campus == null || area.points.size > campus!!.points.size) campus = area
+                    "campus" -> if (area.points.size > (campus?.points?.size ?: -1)) campus = area
                     "restricted" -> restricted += area
                     else -> areas += area
                 }
@@ -509,9 +606,16 @@ object CampusBasemapBuilder {
     }
 
 
-    /** Serialise in the same shape as the bundled asset, so [CampusRoads.parse] reads both. */
-    fun toJson(roads: CampusRoads): String {
+    /**
+     * Serialise in the same shape as the bundled asset, so [CampusRoads.parse] reads both.
+     *
+     * [nowMillis] stamps the blob: the cache uses it to tell a fresh "OSM has no roads here" answer
+     * from one old enough to ask about again, and to expire a whole schema.
+     */
+    fun toJson(roads: CampusRoads, nowMillis: Long = System.currentTimeMillis()): String {
         val root = JsonObject().apply {
+            addProperty("schemaVersion", CampusBasemapCache.SCHEMA_VERSION)
+            addProperty("fetchedAtMillis", nowMillis)
             addProperty("source", "OpenStreetMap")
             addProperty("license", "ODbL-1.0")
             addProperty("attribution", "© OpenStreetMap contributors")
@@ -595,7 +699,7 @@ object CampusBasemapBuilder {
      * road leaving the campus keeps its visible shape instead of stopping dead at the fence. The
      * frame still decides the map's extent — this only decides how much context is drawn around it.
      */
-    private fun clipDegrees(frame: CampusRoads.Frame, metres: Double): Pair<Double, Double> {
+    internal fun clipDegrees(frame: CampusRoads.Frame, metres: Double): Pair<Double, Double> {
         val lat = (frame.south + frame.north) / 2
         return metres / 110_540.0 to metres / (111_320.0 * cos(Math.toRadians(lat)))
     }

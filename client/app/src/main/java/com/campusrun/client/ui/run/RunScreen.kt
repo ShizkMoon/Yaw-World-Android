@@ -6,20 +6,24 @@ import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -30,28 +34,39 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.location.LocationPermission
+import com.campusrun.client.data.diagnostics.DiagnosticsStore
 import com.campusrun.client.data.location.LocationState
+import com.campusrun.client.data.model.RunStatus
 import com.campusrun.client.ui.map.RunMapState
 import com.campusrun.client.ui.map.RunMapView
 import com.campusrun.client.ui.run.components.AbandonRunDialog
 import com.campusrun.client.ui.run.components.FinishRunDialog
 import com.campusrun.client.ui.run.components.RunControls
-import com.campusrun.client.ui.run.components.RunHeader
 import com.campusrun.client.ui.run.components.RunMetrics
 import com.campusrun.client.ui.run.components.RunStatusSheet
+import com.campusrun.client.ui.run.components.RunStatePill
 import com.campusrun.client.ui.run.components.RunStatusStrip
+import com.campusrun.client.ui.run.components.RunTopBar
 import com.campusrun.client.ui.run.components.StripAction
-import com.campusrun.client.ui.run.components.campusOf
-import com.campusrun.client.ui.run.components.teacherHeadline
+import com.campusrun.client.ui.run.components.secondaryNotice
+import com.campusrun.client.ui.run.components.statusStripModel
+import com.campusrun.client.ui.run.components.stripIsVisible
+import com.campusrun.client.ui.theme.CampusMotion
+import com.campusrun.client.ui.theme.MotionBudget
 
 /**
- * The live run console. A fixed column: header, one-line status, flexible map, four metrics, one
- * primary control and a quiet secondary row. There is deliberately no scroll container here; if
+ * The live run console: an app bar with the campus, one card that is almost all map, and one bottom
+ * panel holding the numbers, the button and at most one sentence. There is no scroll container; if
  * something does not fit it belongs in the status sheet.
  *
- * [displayName] is the signed-in runner's name. It is no longer rendered here — the header shows
- * the coach and the campus, and the product name belongs to the app bar — but the parameter stays
- * so the shell's call site does not change with every header tweak.
+ * This is FitoTrack's RecordingScaffold arrangement — map takes the remaining height, the recording
+ * controls live in a sheet tucked under it — minus that project's code: FitoTrack is GPL-3.0, so
+ * only the structure and the interaction rules were taken (see docs/2026-10-31-motion-refactor.md).
+ * The problem line and the 进行中 pill float over the map rather than stacking above it, which is
+ * how the old header line, brand bar and red banner together left the map 29% of the screen.
+ *
+ * [displayName] is no longer rendered here — nothing on this page signs itself — but the parameter
+ * stays so the shell's call site does not change with every layout tweak.
  */
 @Composable
 @Suppress("UNUSED_PARAMETER")
@@ -67,12 +82,39 @@ fun RunScreen(
     var showStatusSheet by remember { mutableStateOf(false) }
     var showFinishDialog by remember { mutableStateOf(false) }
     var showAbandonDialog by remember { mutableStateOf(false) }
+    // True when opening the finish dialog paused a running run. Only then does dismissing the
+    // dialog resume it: a long press on an already-paused run must leave it paused.
+    var resumeAfterFinishDialog by remember { mutableStateOf(false) }
+
+    /**
+     * The one way into the finish dialog, shared by the button's hold and the notification.
+     *
+     * The clock stops first so the dialog opens over a paused console with a frozen time; if the
+     * runner backs out, [resumeAfterFinishDialog] says whether to restart it.
+     */
+    val openFinishDialog: () -> Unit = {
+        val wasRunning = viewModel.uiState.value.status == RunStatus.RUNNING
+        if (wasRunning) viewModel.pauseRun()
+        resumeAfterFinishDialog = wasRunning
+        showFinishDialog = true
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { result ->
         val fine = result[Manifest.permission.ACCESS_FINE_LOCATION] == true
         val coarse = result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        // The runner's answer, recorded once per dialog: the gate card's own state is derived and
+        // cannot say whether a denial was "not asked yet" or "asked and refused".
+        DiagnosticsStore.append(
+            if (fine || coarse) DiagnosticsStore.LEVEL_INFO else DiagnosticsStore.LEVEL_WARN,
+            "Permission",
+            "定位权限：" + when {
+                fine -> "精确已授予"
+                coarse -> "仅大致位置"
+                else -> "已拒绝"
+            },
+        )
         viewModel.onPermissionResult(
             when {
                 fine -> LocationPermission.GRANTED
@@ -101,6 +143,22 @@ fun RunScreen(
         viewModel.events.collect { onMessage(it) }
     }
 
+    // 结束 from the notification is the same two-step as the button's hold: the action only asks
+    // the screen to open this dialog. Arriving here also means the process is alive and the console
+    // is on screen, so the confirmation is always visible to the runner who asked for it.
+    val finishRequests = LocalFinishRequest.current
+    LaunchedEffect(finishRequests) {
+        // Only a live run has anything to finish; the bus holds nothing back, so a request that
+        // arrives while the console is idle (a stale notification tap) is dropped here.
+        finishRequests.requests.collect {
+            if (viewModel.uiState.value.status == RunStatus.RUNNING ||
+                viewModel.uiState.value.status == RunStatus.PAUSED
+            ) {
+                openFinishDialog()
+            }
+        }
+    }
+
     // Permission may have changed while the app was backgrounded, and the system toggle moves
     // independently of the in-app dialog. Both are re-read on every resume.
     LifecycleResumeEffect(viewModel) {
@@ -119,8 +177,11 @@ fun RunScreen(
                 else -> LocationPermission.NOT_REQUESTED
             },
         )
+        // Only the permission gate and the location stream are re-armed here. Points are *not*
+        // re-requested: the server allows three point requests per five minutes, and init + this
+        // effect + a screen-off return used to be exactly three — the third got throttled, the
+        // failure cleared the checkpoint list, and with it the fence the basemap is keyed by.
         viewModel.ensureLocationUpdates()
-        viewModel.refreshZone()
         onPauseOrDispose { }
     }
 
@@ -129,69 +190,125 @@ fun RunScreen(
         runner = (uiState.locationState as? LocationState.Active)?.fix?.gcj02,
         accuracyMeters = uiState.accuracyMeters,
         checkpoints = uiState.checkpointStates,
+        nextCheckpoint = uiState.nextCheckpoint,
         track = uiState.samples.map { it.point },
         fences = listOfNotNull(uiState.zone.fence?.boundary ?: uiState.zone.zone?.boundary)
             .filter { it.size >= 3 },
         roads = uiState.basemap ?: bundledRoads,
     )
 
+    val stripModel = statusStripModel(uiState)
+    // One rule, shared with the strip itself: a healthy run and a blocker already stated under the
+    // button both render 0 dp, so the map gets the height instead.
+    val showStrip = stripIsVisible(stripModel, secondaryNotice(uiState, teacher))
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp)
-            .padding(top = 2.dp, bottom = 4.dp)
             .testTag("run_screen"),
     ) {
-        RunHeader(
-            status = uiState.status,
-            teacherName = teacherHeadline(teacher?.name),
-            campusName = campusOf(uiState.zone.zone?.name),
-            modifier = Modifier.height(40.dp),
+        RunTopBar(
+            campusName = uiState.zone.zone?.name,
+            onOpenStatus = { showStatusSheet = true },
         )
-        Spacer(Modifier.height(6.dp))
-        RunStatusStrip(
-            state = uiState,
-            onOpenSheet = { showStatusSheet = true },
-            onRetry = { action ->
-                when (action) {
-                    StripAction.RETRY_ZONE -> viewModel.refreshZone()
-                    StripAction.REQUEST_PERMISSION -> requestPermission()
-                    StripAction.OPEN_SETTINGS -> openLocationSettings()
-                    StripAction.NONE -> Unit
-                }
-            },
-        )
-        Spacer(Modifier.height(6.dp))
-        Box(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
                 .weight(1f)
-                .clip(RoundedCornerShape(16.dp))
-                .testTag("campus_map"),
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
         ) {
-            RunMapView(
-                state = mapState,
-                modifier = Modifier.fillMaxSize(),
-            )
+            // 1. The map, full-bleed inside the 16 dp gutter, and everything that floats over it.
+            //    Its stack (the problem line, the pill) is inside the map's own Box, so the map's
+            //    height is what the column divides — a header above it would push the map down and
+            //    duplicate the app bar's right-hand MoreVert. Until the status sheet merges with
+            //    the anchored menu, the strip's chevron is the second way in.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(24.dp))
+                    .testTag("campus_map"),
+            ) {
+                RunMapView(
+                    state = mapState,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // A paused or finished run dims the map so its state is legible at a glance. This
+                // is the only thing ever painted over the map: no border, no shadow, no gradient.
+                MapVeil(status = uiState.status)
+                FloatingStatusStrip(
+                    state = uiState,
+                    visible = showStrip,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(8.dp),
+                    onOpenSheet = { showStatusSheet = true },
+                    onRetry = { action ->
+                        when (action) {
+                            StripAction.RETRY_ZONE -> viewModel.refreshZone()
+                            StripAction.SWITCH_AREA -> viewModel.switchRunArea()
+                            StripAction.REQUEST_PERMISSION -> requestPermission()
+                            StripAction.OPEN_SETTINGS -> openLocationSettings()
+                            StripAction.NONE -> Unit
+                        }
+                    },
+                )
+                // 进行中 / 已暂停, top-left. The attribution pill already owns bottom-end. The
+                // problem strip is a 320 dp card across the top center, so while it is up the
+                // state pill drops below it instead of sitting underneath its right edge.
+                RunStatePill(
+                    status = uiState.status,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 8.dp, top = if (showStrip) 60.dp else 8.dp),
+                )
+            }
+
+            // 2. The bottom panel: the numbers, the one button, and at most one line. It is a
+            //    Surface with a shadow and a 24 dp top radius so it reads as a sheet the map tucks
+            //    behind, not as three stacked blocks — FitoTrack's RecordingScaffold shape. The
+            //    tonal lift is 0 on purpose: over the rounded map corner an elevated surface
+            //    shows a lighter square of its own before the radius clips it.
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                shape = PanelShape,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 8.dp,
+            ) {
+                // No gesture inset here: `Scaffold` already reserves `navigationBars` in its
+                // bottom bar slot while a run hides the tabs (see CampusRunApp). Padding by the
+                // inset a second time would lift the panel by one gesture bar too much, and
+                // `consumeWindowInsets` cannot tell the two claims apart — this is the one place
+                // that knows whether the inset was already reserved, so it owns the decision.
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    RunMetrics(state = uiState)
+                    RunControls(
+                        state = uiState,
+                        teacher = teacher,
+                        onStart = viewModel::startRun,
+                        onPause = viewModel::pauseRun,
+                        onResume = viewModel::resumeRun,
+                        // The hold already committed to ending the run: stop the clock first so
+                        // the dialog opens over a paused console with a frozen time, then offer the
+                        // two ways out. If the runner says 继续跑 the clock restarts where it
+                        // stopped.
+                        onFinish = { openFinishDialog() },
+                        onReset = viewModel::resetToIdle,
+                        onBindTeacher = onBindTeacher,
+                        // The failed label says 点击重试 but has no room for the server's sentence;
+                        // the sheet has both the sentence and the real retry button.
+                        onOpenUploadSheet = { showStatusSheet = true },
+                        onRequestPermission = requestPermission,
+                        onOpenSettings = openLocationSettings,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                }
+            }
         }
-        Spacer(Modifier.height(6.dp))
-        RunMetrics(uiState)
-        Spacer(Modifier.height(8.dp))
-        RunControls(
-            state = uiState,
-            teacher = teacher,
-            onStart = viewModel::startRun,
-            onPause = viewModel::pauseRun,
-            onResume = viewModel::resumeRun,
-            onFinish = { showFinishDialog = true },
-            onAbandon = { showAbandonDialog = true },
-            onReset = viewModel::resetToIdle,
-            onBindTeacher = onBindTeacher,
-            onRetryUpload = viewModel::retryUpload,
-            // The failed label says 点击重试 but has no room for the server's sentence; the sheet
-            // has both the sentence and the real retry button.
-            onOpenUploadSheet = { showStatusSheet = true },
-        )
     }
 
     if (showStatusSheet) {
@@ -199,6 +316,8 @@ fun RunScreen(
             state = uiState,
             onDismiss = { showStatusSheet = false },
             onRetryZone = viewModel::refreshZone,
+            onReloadBasemap = viewModel::reloadBasemap,
+            onSwitchArea = viewModel::switchRunArea,
             onRequestPermission = requestPermission,
             onOpenSettings = openLocationSettings,
             onRetryUpload = viewModel::retryUpload,
@@ -209,13 +328,23 @@ fun RunScreen(
     if (showFinishDialog) {
         FinishRunDialog(
             state = uiState,
-            onDismiss = { showFinishDialog = false },
+            onDismiss = {
+                showFinishDialog = false
+                // Backing out of the finish dialog puts the runner back where the hold found
+                // them: running if they were running, stopped if they had already stopped.
+                if (resumeAfterFinishDialog) {
+                    resumeAfterFinishDialog = false
+                    viewModel.resumeRun()
+                }
+            },
             onConfirm = {
                 showFinishDialog = false
+                resumeAfterFinishDialog = false
                 viewModel.finishRun()
             },
             onAbandon = {
                 showFinishDialog = false
+                resumeAfterFinishDialog = false
                 showAbandonDialog = true
             },
         )
@@ -231,3 +360,76 @@ fun RunScreen(
         )
     }
 }
+
+/**
+ * The PAUSED / FINISHED veil over the map.
+ *
+ * `onSurface` ink at 5%/6%: dark ink over a light map, light ink over the dark one, which is the
+ * only single colour that visibly changes both. This is a state echo, not a scrim — the route must
+ * stay readable through it. The alpha rides `effects`, because a spring that overshoots alpha
+ * flashes the whole map.
+ */
+@Composable
+private fun MapVeil(status: RunStatus) {
+    val target = when (status) {
+        RunStatus.PAUSED -> MotionBudget.MAP_PAUSED_ALPHA
+        RunStatus.FINISHED -> MotionBudget.MAP_FINISHED_ALPHA
+        RunStatus.IDLE, RunStatus.RUNNING -> 0f
+    }
+    val alpha by animateFloatAsState(
+        targetValue = target,
+        animationSpec = CampusMotion.effects(),
+        label = "map_veil",
+    )
+    if (alpha > 0f) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+                .testTag("map_veil"),
+        )
+    }
+}
+
+/**
+ * The problem line as a card hanging over the top of the map.
+ *
+ * `BoxScope.AnimatedVisibility` rather than the `ColumnScope` overload: this composes inside the
+ * map's Box, where an expand/shrink would otherwise resize the Box itself. Here the enter/exit only
+ * affects the card's own height, and the map underneath does not move a pixel while a zone error
+ * appears or clears.
+ */
+@Composable
+private fun BoxScope.FloatingStatusStrip(
+    state: RunUiState,
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    onOpenSheet: () -> Unit,
+    onRetry: (StripAction) -> Unit,
+) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = androidx.compose.animation.expandVertically(CampusMotion.slowSpatial()) +
+            androidx.compose.animation.fadeIn(CampusMotion.effects()),
+        exit = androidx.compose.animation.shrinkVertically(CampusMotion.slowSpatial()) +
+            androidx.compose.animation.fadeOut(CampusMotion.fastEffects()),
+    ) {
+        RunStatusStrip(
+            state = state,
+            onOpenSheet = onOpenSheet,
+            // The strip floats over the map now, so it must be a bounded card rather than a
+            // full-width band with an opaque container.
+            floating = true,
+            onRetry = onRetry,
+        )
+    }
+}
+
+/**
+ * The bottom panel's shape: a sheet the map tucks behind.
+ *
+ * 24 dp top corners only, so the panel reads as part of the console rather than a card floating in
+ * the gutter; the map above ends in the same radius, which is why nothing else is rounded here.
+ */
+private val PanelShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)

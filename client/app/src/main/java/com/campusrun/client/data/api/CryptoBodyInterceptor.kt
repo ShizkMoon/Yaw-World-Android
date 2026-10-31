@@ -1,6 +1,6 @@
 package com.campusrun.client.data.api
 
-import android.util.Log
+import com.campusrun.client.data.diagnostics.DiagnosticsLog
 import okhttp3.Interceptor
 import okhttp3.MediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -35,9 +35,9 @@ class CryptoBodyInterceptor(
                 request = request.newBuilder()
                     .method(request.method, encrypted.toRequestBody(mediaType))
                     .build()
-                Log.i(TAG, "request body encrypted (${plain.length} -> ${encrypted.length})")
+                DiagnosticsLog.i(TAG, "request body encrypted (${plain.length} -> ${encrypted.length})")
             } else {
-                Log.w(TAG, "body encryption unavailable, sending plain text")
+                DiagnosticsLog.w(TAG, "body encryption unavailable, sending plain text")
             }
         }
 
@@ -48,7 +48,7 @@ class CryptoBodyInterceptor(
         val raw = response.peekBody(MAX_BODY).string()
         if (raw.isEmpty()) return response
         val plain = cipher.decryptBody(raw) ?: return response
-        Log.i(TAG, "response body decrypted (${raw.length} -> ${plain.length})")
+        DiagnosticsLog.i(TAG, "response body decrypted (${raw.length} -> ${plain.length})")
         return response.newBuilder()
             .body(plain.toResponseBody(original.contentType()))
             .build()

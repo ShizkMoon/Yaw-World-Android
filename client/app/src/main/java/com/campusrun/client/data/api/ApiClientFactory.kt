@@ -1,7 +1,6 @@
 package com.campusrun.client.data.api
 
 import com.campusrun.client.data.session.SessionStore
-import com.campusrun.client.BuildConfig
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -24,7 +23,10 @@ object ApiClientFactory {
         }
 
         val client = OkHttpClient.Builder()
-            .apply { if (BuildConfig.DEBUG) addInterceptor(WireLogInterceptor()) }
+            // Always attached: the interceptor decides how much each build gets. Logcat stays
+            // debug-only, but the response summary is also written to DiagnosticsStore in release,
+            // because a Live APK was otherwise blind when the 2026-10-31 upload failed in the field.
+            .addInterceptor(WireLogInterceptor())
             .addInterceptor(SecureHeadersInterceptor(sessionStore, deviceIdentity, cipher, overrides))
             .addInterceptor(CryptoBodyInterceptor(cipher, overrides))
             .connectTimeout(15, TimeUnit.SECONDS)

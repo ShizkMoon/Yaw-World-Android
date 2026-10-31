@@ -39,6 +39,18 @@ class ProfileIdentityTest {
         assertEquals("20231234", ProfileIdentity.line(null, "20231234"))
     }
 
+    /**
+     * The demo account's 学号 was once the string "2024 级 · 计算机学院", so the card read
+     * `江城大学 · 2024 级 · 计算机学院` on one line and `学号 2024 级 · 计算机学院` on the next.
+     * The data is a number now, but a server that puts 院系 in this field still must not make the
+     * line say the year twice.
+     */
+    @Test
+    fun theYearIsNotRepeatedWhenTheNumberAlreadyCarriesIt() {
+        assertEquals("2024 级 · 计算机学院", ProfileIdentity.line("2024", "2024 级 · 计算机学院"))
+        assertEquals("2025 · 20231234", ProfileIdentity.line("2025", "20231234"))
+    }
+
     // ---- 姓名 + uid ----------------------------------------------------------------------
 
     @Test

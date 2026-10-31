@@ -8,6 +8,9 @@ import com.campusrun.client.data.run.track.TrackSample
 import com.campusrun.client.data.run.track.UploadState
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -43,16 +46,19 @@ class HistorySummaryTest {
     )
 
     @Test
-    fun aLiveBuildCountsUploadedPendingAndTheRest() {
+    fun aLiveBuildSeparatesUploadedRetryableAndUntracked() {
         val runs = listOf(
             run("a", UploadState.UPLOADED),
             run("b", UploadState.PENDING),
+            // REFUSED is retryable by hand with the same uuid (the server dedupes via 10304), so it
+            // belongs with 待重试 — the old 未上传 bucket made the same row both "nothing to do"
+            // and "tap to retry".
             run("c", UploadState.REFUSED),
-            // A track the queue can never accept is 未上传, not 待上传.
+            // A track the queue can never accept has no retry in any build.
             run("d", UploadState.PENDING, samples = emptyList()),
             run("e", state = null),
         )
-        assertEquals("已上传 1 · 待上传 1 · 未上传 3", uploadBreakdown(runs, canUpload = true))
+        assertEquals("已上传 1 · 待重试 2 · 无轨迹 2", uploadBreakdown(runs, canUpload = true))
     }
 
     @Test
@@ -63,7 +69,36 @@ class HistorySummaryTest {
 
     @Test
     fun anEmptyListIsAnEmptyBreakdown() {
-        assertEquals("已上传 0 · 待上传 0 · 未上传 0", uploadBreakdown(emptyList(), canUpload = true))
+        assertEquals("已上传 0 · 待重试 0 · 无轨迹 0", uploadBreakdown(emptyList(), canUpload = true))
+    }
+
+    @Test
+    fun onlyARetryableRowOffersTheRetryButton() {
+        assertTrue(runCanRetry(canUpload = true, hasSamples = true, state = UploadState.REFUSED))
+        assertTrue(runCanRetry(canUpload = true, hasSamples = true, state = UploadState.PENDING))
+        assertFalse(runCanRetry(canUpload = true, hasSamples = true, state = UploadState.UPLOADED))
+        assertFalse(runCanRetry(canUpload = true, hasSamples = false, state = UploadState.PENDING))
+        assertFalse(runCanRetry(canUpload = false, hasSamples = true, state = UploadState.REFUSED))
+    }
+
+    @Test
+    fun theRowShowsTheFailureReasonAndTheDialogShowsAllOfIt() {
+        val refused = run("a", UploadState.REFUSED).copy(
+            upload = run("a", UploadState.REFUSED).upload?.copy(
+                message = "获取上传凭证失败（HTTP 500: quota exceeded）",
+            ),
+        )
+
+        assertEquals(
+            "失败原因：获取上传凭证失败（HTTP 500: quota exceeded）",
+            runFailureReason(refused),
+        )
+        assertEquals(
+            "获取上传凭证失败（HTTP 500: quota exceeded）",
+            runFailureReason(refused, full = true),
+        )
+        assertNull("an uploaded row has nothing to explain", runFailureReason(run("b", UploadState.UPLOADED)))
+        assertNull("a never-attempted row has no reason yet", runFailureReason(run("c", state = null)))
     }
 
     private fun sample() = TrackSample(

@@ -6,17 +6,24 @@ import com.campusrun.client.data.model.RunStatus
 import com.campusrun.client.data.run.RunMode
 import com.campusrun.client.data.run.track.UploadState
 import com.campusrun.client.ui.run.RunUiState
+import com.campusrun.client.ui.run.RunViewModel
 import com.campusrun.client.util.UploadCopy
 import com.campusrun.client.util.formatDistance
 import com.campusrun.client.util.formatPaceValue
 import java.util.Locale
 
-/** The four values in the console's metric row, kept out of the composables so tests can pin them. */
+/**
+ * The three values on the console — the big distance and the two quiet ones — kept out of the
+ * composables so tests can pin them.
+ *
+ * 点位 is deliberately absent: the route already draws passed and pending checkpoints, the finish
+ * dialog reports the count, and the status sheet has the 「点位」 row. A third number on the
+ * console was a progress tally nobody could act on mid-run.
+ */
 data class RunMetricValues(
     val time: String,
     val distance: String,
     val pace: String,
-    val points: String,
 )
 
 fun metricValues(state: RunUiState): RunMetricValues {
@@ -31,7 +38,6 @@ fun metricValues(state: RunUiState): RunMetricValues {
         time = com.campusrun.client.util.formatTimer(state.elapsedMillis),
         distance = String.format(Locale.ROOT, "%.2f", state.distanceMeters / 1000.0),
         pace = if (paceSeconds <= 0.0 || paceSeconds.isNaN()) "—" else formatPaceValue(paceSeconds),
-        points = "${state.checkpointsPassed}/${state.checkpointsTotal}",
     )
 }
 
@@ -57,7 +63,15 @@ fun locationLabel(state: LocationState): String = when (state) {
 
 internal enum class StripTone { NORMAL, SUCCESS, WARNING, ERROR }
 
-internal enum class StripAction { NONE, RETRY_ZONE, REQUEST_PERMISSION, OPEN_SETTINGS }
+internal enum class StripAction {
+    NONE,
+    RETRY_ZONE,
+    REQUEST_PERMISSION,
+    OPEN_SETTINGS,
+
+    /** The anchor has been off-campus long enough: ask before swapping the points under the runner. */
+    SWITCH_AREA,
+}
 
 internal data class StatusStripModel(
     val text: String,
@@ -79,13 +93,38 @@ internal fun plainModeLabel(mode: RunMode?): String? = when (mode) {
 }
 
 /**
- * The FINISHED strip's one sentence. A run that has ended is a summary, not a console: it must
- * never read 「等待定位」 (the run is over; nothing is being located) and never names the run mode
- * (that is sheet material). [uploaded] is the one fact left to say, in the same word the finished
- * panel and the history pill use.
+ * The FINISHED strip's one sentence.
+ *
+ * A run that has ended is a summary, not a console: it must never read 「等待定位」 (the run is
+ * over; nothing is being located) and never names the run mode (that is sheet material).
+ *
+ * The strip says the state and stops. Upload belongs to the one line directly above the button
+ * ([uploadPresentation]); saying 已上传/未上传 here as well put the same fact on two lines 40 dp
+ * apart, and the strip's job is the run, not the network.
  */
-internal fun finishedSummary(uploaded: Boolean): String =
-    "本次已完成 · " + if (uploaded) UploadCopy.WORD_UPLOADED else UploadCopy.WORD_NOT_UPLOADED
+internal fun finishedSummary(): String = "本次已完成"
+
+/**
+ * Whether the console gives the strip any height at all.
+ *
+ * The strip exists for problems. SUCCESS is a healthy fix and NORMAL is an idle sentence the button
+ * and the numbers already say — both render 0 dp. The one NORMAL exception is `loading`, where the
+ * spinner is the only thing on screen saying the zone is being re-fetched.
+ *
+ * The permission / system-location blockers are also 0 dp: [secondaryNotice] already puts that
+ * sentence, with its action, under the primary button, and a second copy half a screen away costs
+ * the map 54 dp. This is the rule `RunScreen` calls; the strip itself repeats the tone check so a
+ * future caller cannot re-add the duplicate by accident.
+ */
+internal fun stripIsVisible(model: StatusStripModel, notice: SecondaryNotice?): Boolean {
+    if (notice != null &&
+        (notice.kind == SecondaryNotice.Kind.PERMISSION ||
+            notice.kind == SecondaryNotice.Kind.SERVICE_OFF)
+    ) {
+        return false
+    }
+    return model.tone != StripTone.SUCCESS && (model.tone != StripTone.NORMAL || model.loading)
+}
 
 /** One line for the strip. Detail belongs in the sheet, never in a second permanent card. */
 internal fun statusStripModel(state: RunUiState): StatusStripModel {
@@ -95,7 +134,7 @@ internal fun statusStripModel(state: RunUiState): StatusStripModel {
         // chain branches because a finished run that lost its zone would otherwise keep a retry
         // line on screen long after there is anything to retry for.
         state.status == RunStatus.FINISHED -> StatusStripModel(
-            text = finishedSummary(uploaded = state.upload == UploadState.UPLOADED),
+            text = finishedSummary(),
             tone = StripTone.NORMAL,
             action = StripAction.NONE,
         )
@@ -110,11 +149,30 @@ internal fun statusStripModel(state: RunUiState): StatusStripModel {
             action = StripAction.NONE,
             loading = true,
         )
+        // Points on screen and a failed refresh: the run is still startable, and the sentence is
+        // about the refresh. It gets a warning tone and the retry button, not the error panel that
+        // made a working campus look broken.
+        state.zoneError != null && RunViewModel.hasUsablePoints(state) -> StatusStripModel(
+            text = state.zoneError,
+            tone = StripTone.WARNING,
+            action = StripAction.RETRY_ZONE,
+        )
         state.zoneError != null -> StatusStripModel(
             text = state.zoneError,
             tone = StripTone.ERROR,
             action = StripAction.RETRY_ZONE,
         )
+        // Only offered when a run could actually start here; the points stay the ones on screen
+        // until the runner taps, so a bad fix never silently renumbers them.
+        state.outsideRunArea && RunViewModel.hasUsablePoints(state) -> StatusStripModel(
+            text = "已离开原跑区",
+            tone = StripTone.WARNING,
+            action = StripAction.SWITCH_AREA,
+        )
+        // Permission and the system location switch are the button's business, not the strip's:
+        // the one line under 开始跑步 already carries the fix, with the action next to it. The model
+        // still classifies them (the sheet and the tests read it), but the console hides the strip
+        // for these two tones — see `showStrip` in RunScreen.
         state.permission == LocationPermission.DENIED_PERMANENTLY -> StatusStripModel(
             text = "定位权限已被永久拒绝",
             tone = StripTone.WARNING,
@@ -135,6 +193,7 @@ internal fun statusStripModel(state: RunUiState): StatusStripModel {
             tone = StripTone.ERROR,
             action = StripAction.REQUEST_PERMISSION,
         )
+
         state.mockFix || state.usedMockFix -> StatusStripModel(
             text = "模拟位置：本次成绩无效",
             tone = StripTone.ERROR,
@@ -263,10 +322,14 @@ fun uploadPresentation(state: RunUiState): UploadPresentation {
             isError = true,
             showRetry = true,
         )
+        // Still retrying on the queue's own schedule. The last failure's sentence is kept on the
+        // state (the queue publishes it), so the status sheet can say *what* went wrong between
+        // attempts instead of only "待上传" — the 2026-10-31 run showed a pending row whose
+        // reason nobody could see.
         else -> UploadPresentation(
             kind = UploadKind.PENDING,
             text = UploadCopy.STATUS_PENDING,
-            message = null,
+            message = state.uploadMessage?.takeIf { it.isNotBlank() },
             isError = false,
             showRetry = false,
         )
