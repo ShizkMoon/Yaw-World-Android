@@ -70,7 +70,22 @@ class CampusRoads(
         val name: String,
         val points: List<GeoPoint>,
     ) {
-        val isFoot: Boolean get() = kind == "footway" || kind == "path" || kind == "steps"
+        /**
+         * Whether this way is foot traffic only.
+         *
+         * The first version knew `footway/path/steps` — three of the seven values a Chinese campus
+         * actually uses. Campus OSM is mostly `pedestrian` plazas and squares, `service` access
+         * lanes, `track` field paths, `living_street` and `cycleway`, all of which were being drawn
+         * at the full road width, which is what made the map read as "streets with no campus".
+         *
+         * `pedestrian` is `false` on purpose: an OSM pedestrian zone is a paved square / campus
+         * spine road, wider than a footpath, and it is the layer the campus reads best on.
+         */
+        val isFoot: Boolean
+            get() = kind in setOf("footway", "path", "steps", "track", "cycleway", "living_street")
+
+        /** Narrow service lanes (`service`), drawn thinner than a footpath. */
+        val isService: Boolean get() = kind == "service"
 
         /** Bounding box as (south, west, north, east) — cheap intersects without allocating a list. */
         fun bounds(): DoubleArray {
@@ -134,12 +149,17 @@ class CampusRoads(
      *
      * The asset is generated per campus (`tools/osm/campus-roads.py --fence …`). An account at a
      * different school would otherwise draw this school's dormitories under its own fence, which
-     * reads as a positioning bug instead of missing data. Require the two boxes to overlap by at
-     * least a quarter of the smaller one: a fence that moved by a street still counts, a campus on
-     * the other side of the country never does.
+     * reads as a positioning bug instead of missing data.
+     *
+     * The test used to demand a quarter of the smaller box in overlap, which is not a property of
+     * *identity*: the server's fence and the OSM `amenity=university` outline are different
+     * polygons of the same place, and the campus proper frequently sits well inside the university
+     * grounds. Either box containing the other's centre is the same campus; a school on the other
+     * side of the city is still excluded, because neither centre is inside the other.
      */
     fun belongsTo(other: Frame): Boolean {
         val mine = frame ?: return false
+        if (sameCampus(mine, other)) return true
         val south = maxOf(mine.south, other.south)
         val north = minOf(mine.north, other.north)
         val west = maxOf(mine.west, other.west)
@@ -154,11 +174,15 @@ class CampusRoads(
     }
 
     /**
-     * This basemap if it belongs at [fence], otherwise an empty one.
+     * This basemap if it is the one for [fence], otherwise an empty one.
      *
      * The map is still always drawable: without a basemap it shows the run area and the points,
      * exactly as it did before any roads were bundled. Drawing another school's geometry is the
      * one outcome to avoid.
+     *
+     * "Near enough" is decided by [belongsTo], which asks whether the two boxes are the same
+     * campus rather than how much they overlap: the server moves a fence by a few metres between
+     * requests, and a strict overlap rule made the whole basemap vanish on the second render.
      */
     fun forFence(fence: Frame?): CampusRoads =
         if (fence == null || belongsTo(fence)) this else CampusRoads(emptyList())
@@ -183,6 +207,31 @@ class CampusRoads(
         fun load(context: Context): CampusRoads = cached ?: synchronized(this) {
             cached ?: parse(readAsset(context)).also { cached = it }
         }
+
+        /**
+         * Two boxes are the same campus when either contains the other's centre, or when their
+         * centres are within [SAME_CAMPUS_METERS].
+         *
+         * Identity, not similarity: a fence that moved by a street and a university outline that
+         * encloses the run area are the same place. Two campuses in one city never satisfy it.
+         */
+        fun sameCampus(a: Frame, b: Frame): Boolean {
+            fun centre(frame: Frame) = GeoPoint(
+                latitude = (frame.south + frame.north) / 2,
+                longitude = (frame.west + frame.east) / 2,
+                system = CoordinateSystem.GCJ02,
+            )
+            fun contains(frame: Frame, point: GeoPoint): Boolean =
+                point.latitude in frame.south..frame.north && point.longitude in frame.west..frame.east
+
+            val centreA = centre(a)
+            val centreB = centre(b)
+            return contains(a, centreB) || contains(b, centreA) ||
+                GeoMath.distanceMeters(centreA, centreB) <= SAME_CAMPUS_METERS
+        }
+
+        /** Centres closer than this are one campus even when neither box contains the other. */
+        const val SAME_CAMPUS_METERS = 1_000.0
 
         private fun readAsset(context: Context): String? = runCatching {
             context.assets.open(ASSET).bufferedReader().use { it.readText() }

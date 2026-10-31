@@ -1,6 +1,7 @@
 package com.campusrun.client.data.run.session
 
 import android.os.SystemClock
+import com.campusrun.client.data.diagnostics.DiagnosticsStore
 import com.campusrun.client.data.location.DefaultLocationProvider
 import com.campusrun.client.data.location.LocationFix
 import com.campusrun.client.data.location.LocationState
@@ -94,6 +95,7 @@ class RunSessionController(
         // (The screen checks first and shows the gate card; this is the last line of defence for
         // any other caller.)
         if (!provider.hasPermission()) {
+            DiagnosticsStore.append(DiagnosticsStore.LEVEL_WARN, NOTE_TAG, "起跑被拒：没有定位权限")
             _events.tryEmit(RunSessionEvent.PermissionMissing)
             return false
         }
@@ -103,12 +105,18 @@ class RunSessionController(
         locationWasActive = false
         locationLossNotified = false
         runCatching { sensorRecorder.start(machine.state.startedAtEpochMillis) }
+        DiagnosticsStore.append(
+            DiagnosticsStore.LEVEL_INFO,
+            NOTE_TAG,
+            "起跑 过点=${machine.state.checkpointsTotal} 点标=${resolved.checkpoints.size} unid=${resolved.unid}",
+        )
         publish(machine.state, persist = true)
         startTicker()
         startLocation()
         val serviceStart = runCatching { serviceControl.ensureStarted() }
         if (serviceStart.isFailure) {
             val reason = serviceStart.exceptionOrNull()?.message ?: "无法启动前台服务"
+            DiagnosticsStore.append(DiagnosticsStore.LEVEL_WARN, NOTE_TAG, "前台服务启动失败：$reason")
             publish(machine.state.copy(serviceActive = false), persist = true)
             _events.tryEmit(RunSessionEvent.ServiceUnavailable(reason))
         }
@@ -121,6 +129,11 @@ class RunSessionController(
         tickerJob?.cancel()
         tickerJob = null
         provider.stop()
+        DiagnosticsStore.append(
+            DiagnosticsStore.LEVEL_INFO,
+            NOTE_TAG,
+            "暂停 ${machine.state.distanceMeters.roundToInt()}m 采样=${machine.state.samples.size}",
+        )
         publish(machine.state, persist = true)
         return true
     }
@@ -128,6 +141,11 @@ class RunSessionController(
     fun resume(): Boolean {
         if (machine.state.status != RunSessionStatus.PAUSED) return false
         machine.resume(clock())
+        DiagnosticsStore.append(
+            DiagnosticsStore.LEVEL_INFO,
+            NOTE_TAG,
+            "继续 ${machine.state.distanceMeters.roundToInt()}m 采样=${machine.state.samples.size}",
+        )
         publish(machine.state, persist = true)
         startTicker()
         startLocation()
@@ -155,7 +173,19 @@ class RunSessionController(
         val error = runCatching { trackStore.append(run) }.exceptionOrNull()
             ?.let { it.message ?: "记录保存失败" }
         if (error == null) {
-            runCatching { uploadSink.enqueue(run, final.launch) }
+            // The record's fate is the one thing every field report asks: saved where, sent when.
+            DiagnosticsStore.append(
+                DiagnosticsStore.LEVEL_INFO,
+                NOTE_TAG,
+                "结束并保存 ${run.distanceMeters}m 采样=${run.samples.size} 过点=${run.checkpointsPassed}/${run.checkpointsTotal} id=${run.id.take(24)}",
+            )
+            val queued = runCatching { uploadSink.enqueue(run, final.launch) }
+            if (queued.isFailure) {
+                val reason = queued.exceptionOrNull()?.message ?: "未知原因"
+                DiagnosticsStore.append(DiagnosticsStore.LEVEL_WARN, NOTE_TAG, "上传入队失败：$reason")
+            }
+        } else {
+            DiagnosticsStore.append(DiagnosticsStore.LEVEL_ERROR, NOTE_TAG, "保存记录失败：$error")
         }
         stateStore.clear()
         publish(final, persist = false)
@@ -171,6 +201,11 @@ class RunSessionController(
         tickerJob = null
         provider.stop()
         runCatching { sensorRecorder.stop() }
+        DiagnosticsStore.append(
+            DiagnosticsStore.LEVEL_INFO,
+            NOTE_TAG,
+            "放弃本次 ${machine.state.distanceMeters.roundToInt()}m 采样=${machine.state.samples.size}",
+        )
         machine.abandon()
         stateStore.clear()
         publish(machine.state, persist = false)
@@ -199,6 +234,7 @@ class RunSessionController(
         tickerJob?.cancel()
         tickerJob = null
         provider.stop()
+        DiagnosticsStore.append(DiagnosticsStore.LEVEL_WARN, NOTE_TAG, "前台服务被系统终止，跑步自动暂停")
         publish(machine.state, persist = true)
         _events.tryEmit(RunSessionEvent.ServiceStopped)
         return true
@@ -283,6 +319,11 @@ class RunSessionController(
     private fun handleFix(fix: LocationFix) {
         val outcome = machine.ingest(fix, clock()) ?: return
         outcome.newlyPassed.forEach { passed ->
+            DiagnosticsStore.append(
+                DiagnosticsStore.LEVEL_INFO,
+                NOTE_TAG,
+                "过点 ${machine.state.checkpointsPassed}/${machine.state.checkpointsTotal} ${passed.name}",
+            )
             _events.tryEmit(RunSessionEvent.CheckpointPassed(passed.name))
         }
         if (!outcome.appended && outcome.rejection == SampleRejection.LOW_ACCURACY) {
@@ -383,6 +424,11 @@ class RunSessionController(
             runAreaId = final.launch.runAreaId,
             freedomElectronicFence = final.launch.freedomElectronicFence,
         ).withSensors(summary)
+    }
+
+    private companion object {
+        /** Tag for the curated ring; distinct from `CampusRun` so the summary can be filtered. */
+        const val NOTE_TAG = "RunSession"
     }
 
     private fun localDateTime(epochMillis: Long): LocalDateTime =

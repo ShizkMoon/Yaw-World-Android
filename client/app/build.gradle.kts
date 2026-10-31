@@ -35,8 +35,8 @@ android {
         applicationId = "com.campusrun.client"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -53,6 +53,10 @@ android {
             "SPORTS_WORLD_API_BASE_URL",
             "\"${apiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
+        // A/B switch for the map renderer: true = TextureView, false = SurfaceView. Editing this
+        // value and rebuilding is the only way to compare the two on a device — there is no
+        // runtime property on Android that reaches the app's JVM (see RunMapView's comment).
+        buildConfigField("boolean", "MAP_TEXTURE_MODE", "true")
         // The basemap is drawn from OSM geometry (see `CampusRoads`), not fetched as tiles, so
         // there is no provider style to configure. AMap's tiles were tried and removed: their
         // style-7 vector layer hides this campus's lake under a park polygon, the satellite layer

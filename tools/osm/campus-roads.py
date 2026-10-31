@@ -48,9 +48,11 @@ import re
 import urllib.parse
 import urllib.request
 
-# Two mirrors, same order as the client's `CampusBasemapBuilder`. overpass-api.de rate-limits hard
-# and answers 502 "all query workers are busy" in bursts; the second host is the fallback.
+# Same order as the client's `CampusBasemapBuilder.ENDPOINTS`, for the same reason. From mainland
+# networks overpass-api.de fails its TLS handshake outright and kumi.systems answers 502, so the
+# French mirror — which is configured for this kind of bulk extract — goes first.
 OVERPASS = (
+    "https://overpass.openstreetmap.fr/api/interpreter",
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
 )

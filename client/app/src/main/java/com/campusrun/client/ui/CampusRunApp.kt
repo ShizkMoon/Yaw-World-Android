@@ -1,18 +1,27 @@
 package com.campusrun.client.ui
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Person
@@ -31,16 +40,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -49,19 +62,18 @@ import com.campusrun.client.BuildConfig
 import com.campusrun.client.data.AppContainer
 import com.campusrun.client.data.model.AuthState
 import com.campusrun.client.data.model.CampusUser
+import com.campusrun.client.data.model.RunStatus
 import com.campusrun.client.data.profile.ProfileViewModel
 import com.campusrun.client.ui.auth.AuthViewModel
 import com.campusrun.client.ui.auth.LoginScreen
 import com.campusrun.client.ui.auth.rememberGeeTestSolver
-import com.campusrun.client.ui.components.Hairline
-import com.campusrun.client.ui.components.StatusPill
 import com.campusrun.client.ui.profile.HistoryScreen
 import com.campusrun.client.ui.profile.ProfileScreen
 import com.campusrun.client.ui.run.RunScreen
 import com.campusrun.client.ui.run.RunViewModel
 import com.campusrun.client.ui.teacher.TeacherScreen
 import com.campusrun.client.ui.teacher.TeacherViewModel
-import com.campusrun.client.util.BuildLabels
+import com.campusrun.client.ui.theme.CampusMotion
 import com.google.gson.JsonParser
 import java.io.File
 import kotlinx.coroutines.launch
@@ -135,6 +147,11 @@ private fun SignedInApp(
         ),
     )
     val selectedTeacher by container.selectedTeacherStore.selected.collectAsStateWithLifecycle()
+    // The shell reads the run status for one reason: a live run owns the whole screen. While
+    // RUNNING or PAUSED the bottom navigation is hidden, which hands the map ~80 dp and, more
+    // importantly, removes the two taps that could leave the console mid-run.
+    val runStatus by runViewModel.uiState.collectAsStateWithLifecycle()
+    val running = runStatus.status == RunStatus.RUNNING || runStatus.status == RunStatus.PAUSED
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val navController = rememberNavController()
@@ -145,67 +162,75 @@ private fun SignedInApp(
     } else {
         MainTab.RUN
     }
-    val showTopBar = currentRoute == null ||
-        currentRoute == Routes.RUN ||
-        currentRoute == Routes.PROFILE
+    val haptics = LocalHapticFeedback.current
 
     val notify: (String) -> Unit = { message ->
         scope.launch { snackbarHostState.showSnackbar(message) }
     }
 
-    fun navigateToTab(tab: MainTab) {
-        navController.navigate(tab.route) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
-            }
-            launchSingleTop = true
-            restoreState = true
-        }
-        // Restoring a tab can also restore the second-level page it was left on. A bottom-bar tap
-        // is an explicit request for the tab root, so collapse any restored child page.
-        navController.popBackStack(tab.route, inclusive = false)
-    }
-
+    // There is no shell-level app bar any more. Each root page carries its own TopAppBar, so the
+    // campus name sits on 跑步 and 我的 keeps its page title — the product name and "第三方客户端"
+    // no longer take 64 dp off the top of a screen whose subject is the map.
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            if (showTopBar) {
-                CampusTopBar(isLive = isLive)
-            }
-        },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                tonalElevation = 2.dp,
+            Column {
+            // A run in progress or paused has nowhere else to be: the bar slides away on the
+            // slow spatial spring, the map takes the freed height, and 结束 lives on the button
+            // instead of on a tab.
+            AnimatedVisibility(
+                visible = !running,
+                enter = expandVertically(CampusMotion.slowSpatial()) +
+                    fadeIn(CampusMotion.slowEffects()),
+                exit = shrinkVertically(CampusMotion.slowSpatial()) +
+                    fadeOut(CampusMotion.fastEffects()),
             ) {
-                MainTab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = selectedTab == tab,
-                        onClick = { navigateToTab(tab) },
-                        icon = {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.label,
-                                modifier = Modifier.size(23.dp),
-                            )
-                        },
-                        label = { Text(tab.label) },
-                        modifier = Modifier.testTag(tab.testTag),
-                        // P2-3: the selected pair is onPrimaryContainer on primaryContainer
-                        // (light #002018 on #B9F0D9 ≈ 12:1; dark #A0F3D3 on #00513F ≈ 7:1).
-                        // Before, the label inherited the secondary orange (#A74817) at 4.61:1 —
-                        // a different hue family from the green indicator behind it.
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                    )
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    tonalElevation = 2.dp,
+                ) {
+                    MainTab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = { navigateToTab(navController, tab, selectedTab, haptics) },
+                            icon = {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    modifier = Modifier.size(23.dp),
+                                )
+                            },
+                            label = { Text(tab.label) },
+                            modifier = Modifier.testTag(tab.testTag),
+                            // The selected pair is onPrimaryContainer on primaryContainer
+                            // (light #002018 on #B9F0D9 ≈ 12:1; dark #A0F3D3 on #00513F ≈ 7:1).
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                    }
                 }
+            }
+            // The gesture inset used to be claimed by the runner's own panel only, and the panel
+            // is *inside* `Scaffold`'s content: the shell's `innerPadding.bottom` collapsed to 0
+            // with the bar hidden, so the panel's 12 dp `navigationBarsPadding` had nothing to pad
+            // against and the whole console sat one gesture-bar-height too low, with its button
+            // under the system pill. Reserve the inset here, where the bar used to reserve it, and
+            // only while the bar is gone — `NavigationBar` consumes `navigationBars` on its own, so
+            // reserving in both states would paint a second empty strip below the tabs.
+            if (running) {
+                Spacer(
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsBottomHeight(WindowInsets.navigationBars),
+                )
+            }
             }
         },
         snackbarHost = {
@@ -220,71 +245,233 @@ private fun SignedInApp(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                // The console panel pads itself by the gesture inset so its shadow reaches the
+                // screen edge. Without consuming the inset here that padding would be applied a
+                // second time, on top of the bar's reserved height, leaving a dead strip.
         ) {
             NavHost(
                 navController = navController,
                 startDestination = Routes.RUN,
                 modifier = Modifier.fillMaxSize(),
+                enterTransition = { pageEnter() },
+                exitTransition = { pageExit() },
+                popEnterTransition = { pagePopEnter() },
+                popExitTransition = { pagePopExit() },
             ) {
                 composable(Routes.RUN) {
-                    RunScreen(
-                        viewModel = runViewModel,
-                        displayName = user.displayName,
-                        // TODO(run-screen worker): keep this callback routed to profile/teacher;
-                        // it is pushed through profile so system back lands on 我的.
-                        onBindTeacher = {
-                            navController.navigate(Routes.PROFILE) {
-                                launchSingleTop = true
-                            }
-                            navController.navigate(Routes.TEACHER) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onMessage = notify,
-                    )
+                    OpaquePage {
+                        RunScreen(
+                            viewModel = runViewModel,
+                            displayName = user.displayName,
+                            // Routed through profile on purpose: 老师绑定 lives under 我的, so a
+                            // runner who taps 去绑定 from the console and then presses system back
+                            // lands on 我的 rather than back on the console with nothing gained.
+                            onBindTeacher = {
+                                navController.navigate(Routes.PROFILE) {
+                                    launchSingleTop = true
+                                }
+                                navController.navigate(Routes.TEACHER) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onMessage = notify,
+                        )
+                    }
                 }
 
                 composable(Routes.PROFILE) {
-                    val runState by runViewModel.uiState.collectAsStateWithLifecycle()
-                    ProfileScreen(
-                        user = user,
-                        isLive = isLive,
-                        profileViewModel = profileViewModel,
-                        selectedTeacher = selectedTeacher,
-                        savedRunCount = runState.savedRuns.size,
-                        onChooseTeacher = {
-                            navController.navigate(Routes.TEACHER) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onOpenHistory = {
-                            navController.navigate(Routes.HISTORY) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onSignOut = onSignOut,
-                    )
+                    OpaquePage {
+                        ProfileScreen(
+                            user = user,
+                            isLive = isLive,
+                            profileViewModel = profileViewModel,
+                            selectedTeacher = selectedTeacher,
+                            savedRunCount = runStatus.savedRuns.size,
+                            onChooseTeacher = {
+                                navController.navigate(Routes.TEACHER) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onOpenHistory = {
+                                navController.navigate(Routes.HISTORY) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onSignOut = onSignOut,
+                        )
+                    }
                 }
 
                 composable(Routes.TEACHER) {
-                    TeacherScreen(
-                        viewModel = teacherViewModel,
-                        onMessage = notify,
-                        onBack = { navController.popBackStack() },
-                    )
+                    OpaquePage {
+                        TeacherScreen(
+                            viewModel = teacherViewModel,
+                            onMessage = notify,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
                 }
 
                 composable(Routes.HISTORY) {
-                    HistoryScreen(
-                        viewModel = runViewModel,
-                        onMessage = notify,
-                        onBack = { navController.popBackStack() },
-                    )
+                    OpaquePage {
+                        HistoryScreen(
+                            viewModel = runViewModel,
+                            onMessage = notify,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+/**
+ * One tab tap, one navigation.
+ *
+ * On a second-level page the tap means "go back to this tab's root"; since the tab root is
+ * already the first entry under the child page, that is exactly one `popBackStack`. Navigating
+ * first and then popping queues two graph operations and the viewer sees the push transition run
+ * and then immediately reverse.
+ */
+private fun navigateToTab(
+    navController: NavHostController,
+    tab: MainTab,
+    selectedTab: MainTab,
+    haptics: HapticFeedback,
+) {
+    val route = navController.currentDestination?.route
+    if (route == tab.route && selectedTab == tab) return
+
+    // Only a real selection change gets the tick; re-tapping the tab you are on is a no-op.
+    if (selectedTab != tab) {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+
+    val atTabRoot = route == tab.route
+    val childOfTab = route != null && !isRootTab(route) && route.startsWith(tab.route)
+
+    if (atTabRoot) {
+        // Already standing on the root: collapsing a restored child is all there is to do.
+        navController.popBackStack(tab.route, inclusive = false)
+        return
+    }
+    if (childOfTab) {
+        navController.popBackStack(tab.route, inclusive = false)
+        return
+    }
+
+    navController.navigate(tab.route) {
+        popUpTo(navController.graph.findStartDestination().id) {
+            saveState = true
+        }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+/**
+ * Enter, by direction.
+ *
+ * A **root-tab change** is a fade-through: the outgoing page fades on `fastEffects` (3800) while the
+ * incoming one fades in on `effects` (1600) from `scaleIn(0.92)` to 1.0. The two springs' time
+ * constants are what stagger them — the old page is at zero alpha inside ~40 ms while the new one
+ * is still rising — so there is no hand-tuned delay to keep in sync with a duration.
+ *
+ * A **push** is M3 shared-axis X, not a full-page slide: the new page travels in from the trailing
+ * edge by 1/10 of the width (~36 dp on a 360 dp phone) and does not scale; the page it covers slides
+ * 1/24 towards the leading edge and shrinks to 0.92 anchored on its leading edge, i.e. away from
+ * where the new page arrives. Thirty dp of displacement plus a scale is enough to read as "forward";
+ * a whole-screen slide reads as a carousel.
+ */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.pageEnter(): EnterTransition {
+    val from = initialState.destination.route
+    val to = targetState.destination.route
+    return if (isRootTab(from) && isRootTab(to)) {
+        fadeIn(animationSpec = CampusMotion.effects()) +
+            scaleIn(animationSpec = CampusMotion.spatial(), initialScale = 0.92f)
+    } else {
+        fadeIn(animationSpec = CampusMotion.effects()) +
+            slideInHorizontally(animationSpec = CampusMotion.spatial()) { it / SHARED_AXIS_ENTER }
+    }
+}
+
+/**
+ * Exit, by direction.
+ *
+ * Root tab: fade only, and fast (see [pageEnter]). Push: the old page recedes left by 1/24 and
+ * scales to 0.92 about its leading edge, fading out on `fastEffects` so it is gone before the new
+ * page's content arrives.
+ */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.pageExit(): ExitTransition {
+    val from = initialState.destination.route
+    val to = targetState.destination.route
+    return if (isRootTab(from) && isRootTab(to)) {
+        fadeOut(animationSpec = CampusMotion.fastEffects()) +
+            scaleOut(animationSpec = CampusMotion.spatial(), targetScale = 0.92f)
+    } else {
+        fadeOut(animationSpec = CampusMotion.fastEffects()) +
+            slideOutHorizontally(animationSpec = CampusMotion.spatial()) { -it / SHARED_AXIS_RECEDE } +
+            scaleOut(
+                animationSpec = CampusMotion.spatial(),
+                targetScale = 0.92f,
+                transformOrigin = TransformOrigin(0f, 0.5f),
+            )
+    }
+}
+
+/**
+ * Pop-in: the mirror of [pageEnter]. The parent is the page *underneath*, so it grows from 0.92
+ * back to 1.0 anchored on the trailing edge (the side the child is leaving towards) and slides back
+ * the 1/24 the push moved it. It never travels in from the far edge — that read as a second push.
+ */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.pagePopEnter(): EnterTransition =
+    fadeIn(animationSpec = CampusMotion.effects()) +
+        slideInHorizontally(animationSpec = CampusMotion.spatial()) { -it / SHARED_AXIS_RECEDE } +
+        scaleIn(
+            animationSpec = CampusMotion.spatial(),
+            initialScale = 0.92f,
+            transformOrigin = TransformOrigin(1f, 0.5f),
+        )
+
+/** Pop-out: the child leaves to the trailing edge, shrinking away from the parent it reveals. */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.pagePopExit(): ExitTransition =
+    fadeOut(animationSpec = CampusMotion.fastEffects()) +
+        slideOutHorizontally(animationSpec = CampusMotion.spatial()) { it / SHARED_AXIS_ENTER } +
+        scaleOut(
+            animationSpec = CampusMotion.spatial(),
+            targetScale = 0.92f,
+            transformOrigin = TransformOrigin(0f, 0.5f),
+        )
+
+/**
+ * Shared-axis displacement as a fraction of the page width: 1/10 ≈ 36 dp in, 1/24 ≈ 15 dp for the
+ * page being covered. Both are M3-scale offsets (∼30 dp), not screen-proportional slides.
+ */
+private const val SHARED_AXIS_ENTER = 10
+private const val SHARED_AXIS_RECEDE = 24
+
+/** The two destinations that own the shell's bottom bar; every other route is a child page. */
+private fun isRootTab(route: String?): Boolean =
+    route == Routes.RUN || route == Routes.PROFILE
+
+/**
+ * An opaque backing for one navigation destination.
+ *
+ * During a transition both destinations are composed. Each gets its own `background` in the theme's
+ * page colour: without it the two page contents are literally visible at once through each other
+ * (task 13's first finding). A fade that multiplies the whole page's alpha still shows only the top
+ * layer because this backing fades with it — but a page with no backing of its own would let the
+ * layer beneath through before either fades.
+ */
+@Composable
+private fun OpaquePage(content: @Composable () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+        content = content,
+    )
 }
 
 private object Routes {
@@ -300,64 +487,6 @@ private object Routes {
  * so it lands above the action panel instead of on it.
  */
 internal val SNACKBAR_BOTTOM_INSET = 96.dp
-
-@Composable
-private fun CampusTopBar(isLive: Boolean) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.background,
-    ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .statusBarsPadding()
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(9.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DirectionsRun,
-                        contentDescription = null,
-                        modifier = Modifier.padding(7.dp).size(20.dp),
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                    )
-                }
-                Spacer(Modifier.width(9.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = BuildLabels.APP_TITLE,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = BuildLabels.APP_SUBTITLE,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                StatusPill(
-                    text = if (isLive) "Live" else "本地演示",
-                    containerColor = if (isLive) {
-                        MaterialTheme.colorScheme.tertiaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    contentColor = if (isLive) {
-                        MaterialTheme.colorScheme.onTertiaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-            Hairline()
-        }
-    }
-}
 
 private enum class MainTab(
     val route: String,

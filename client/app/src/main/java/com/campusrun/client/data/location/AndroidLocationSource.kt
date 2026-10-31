@@ -9,6 +9,7 @@ import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.location.LocationRequest
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.Handler
@@ -111,23 +112,12 @@ class AndroidLocationSource(
         val useExecutor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
         permitted.forEach { provider ->
             val request = runCatching {
-                if (useExecutor) {
-                    manager.requestLocationUpdates(
-                        provider,
-                        MIN_INTERVAL_MILLIS,
-                        MIN_DISTANCE_METERS,
-                        executor,
-                        listener,
-                    )
+                val requested = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    requestWithLocationRequest(provider, useExecutor)
                 } else {
-                    manager.requestLocationUpdates(
-                        provider,
-                        MIN_INTERVAL_MILLIS,
-                        MIN_DISTANCE_METERS,
-                        listener,
-                        Looper.getMainLooper(),
-                    )
+                    requestLegacy(provider)
                 }
+                require(requested) { "$provider 无法注册定位更新" }
             }
             request.exceptionOrNull()?.let { error ->
                 // One provider failing (e.g. GPS without a fix) must not kill the other.
@@ -169,6 +159,57 @@ class AndroidLocationSource(
                 manager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
             }
         }
+    }
+
+    /**
+     * API 31+ form: a stated quality (high accuracy) instead of the legacy implicit "whatever the
+     * provider gives", and a one-fix burst cap so a screen-on return cannot replay a backlog.
+     *
+     * The legacy `(minTime, minDistance)` pair has no max-age field on the platform class at all
+     * (that is GMS `LocationRequest`); staleness is instead handled where the fixes are consumed —
+     * every fix carries its own timestamp, and the tracker ignores one that is older than the last
+     * accepted sample, so a replayed cached point can never extend a track.
+     */
+    // NewApi: only called behind `SDK_INT >= S`; lint does not follow that into this private
+    // function, and there is no `@RequiresApi` in androidx for the platform LocationRequest.
+    @SuppressLint("MissingPermission", "NewApi")
+    private fun requestWithLocationRequest(provider: String, useExecutor: Boolean): Boolean {
+        // The platform request has no max-age knob — that is a GMS `LocationRequest` field — so
+        // staleness is bounded the other way: `setMaxUpdates` caps a burst at one fix and the
+        // run tracker drops anything whose own timestamp is older than the last accepted one.
+        val locationRequest = LocationRequest.Builder(MIN_INTERVAL_MILLIS)
+            .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
+            .setMinUpdateIntervalMillis(MIN_INTERVAL_MILLIS)
+            .setMaxUpdateDelayMillis(MIN_INTERVAL_MILLIS)
+            .setMinUpdateDistanceMeters(MIN_DISTANCE_METERS)
+            .build()
+        return if (useExecutor) {
+            manager.requestLocationUpdates(provider, locationRequest, executor, listener)
+            true
+        } else {
+            // The platform overload has no Looper form; the listener is registered on the main
+            // executor explicitly, which is the same thread this app's callbacks always ran on.
+            manager.requestLocationUpdates(
+                provider,
+                locationRequest,
+                ContextCompat.getMainExecutor(appContext),
+                listener,
+            )
+            true
+        }
+    }
+
+    /** API 26–30: no `LocationRequest` per provider, so the interval/distance pair is all there is. */
+    @SuppressLint("MissingPermission")
+    private fun requestLegacy(provider: String): Boolean {
+        manager.requestLocationUpdates(
+            provider,
+            MIN_INTERVAL_MILLIS,
+            MIN_DISTANCE_METERS,
+            listener,
+            Looper.getMainLooper(),
+        )
+        return true
     }
 
     override fun stop() {

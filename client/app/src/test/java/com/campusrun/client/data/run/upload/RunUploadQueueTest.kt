@@ -3,6 +3,7 @@ package com.campusrun.client.data.run.upload
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.run.track.RunUploadStateStore
+import com.campusrun.client.data.run.track.RunUploadSnapshot
 import com.campusrun.client.data.run.track.SavedRun
 import com.campusrun.client.data.run.track.TrackSample
 import com.campusrun.client.data.run.track.UploadState
@@ -209,6 +210,34 @@ class RunUploadQueueTest {
         advanceUntilIdle()
 
         assertEquals(1, uploader.inputs.size)
+    }
+
+    @Test
+    fun retryWithAContextMintedForThisTapStartsARowThatNoSessionCanRebuild() = runTest {
+        // What the 跑步记录 row does: the stored row is PENDING but its own snapshot's rule values
+        // are all a restart would need, so the button passes the context explicitly instead of
+        // relying on `contextFor` (which returns null for a row without a snapshot).
+        val pending = run().copy(
+            upload = RunUploadSnapshot(
+                uuid = uuid,
+                state = UploadState.PENDING,
+                startedAtEpochMillis = start,
+                stoppedAtEpochMillis = start + 930_000L,
+                selDistance = 1_500,
+                policy = 1,
+                teacherName = "王红娟",
+            ),
+        )
+        val uploader = FakeUploader(mutableListOf(UploadResult.Uploaded()))
+        val store = FakeStore(listOf(pending))
+        val queue = queue(uploader, store, contextFor = { null }, scope = this)
+
+        queue.retry("run-1", force = true, context = context)
+        advanceUntilIdle()
+
+        assertEquals(1, uploader.inputs.size)
+        assertEquals(uuid, uploader.inputs.single().uuid)
+        assertEquals(UploadState.UPLOADED, store.readRun("run-1")?.upload?.state)
     }
 
     private class FakeUploader(

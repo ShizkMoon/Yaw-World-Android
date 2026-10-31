@@ -8,27 +8,33 @@ import com.campusrun.client.data.location.LocationPermission
 import com.campusrun.client.data.location.LocationState
 import com.campusrun.client.data.location.RunZoneData
 import com.campusrun.client.data.model.RunStatus
+import com.campusrun.client.data.model.Teacher
 import com.campusrun.client.data.run.RunMode
 import com.campusrun.client.data.run.track.RunUploadSnapshot
 import com.campusrun.client.data.run.track.SavedRun
 import com.campusrun.client.data.run.track.TrackSample
 import com.campusrun.client.data.run.track.UploadState
+import com.campusrun.client.ui.run.components.StatusStripModel
 import com.campusrun.client.ui.run.components.StripAction
 import com.campusrun.client.ui.run.components.StripTone
+import com.campusrun.client.ui.run.components.stripIsVisible
 import com.campusrun.client.ui.run.components.UploadKind
+import com.campusrun.client.ui.run.components.SecondaryNotice
+import com.campusrun.client.ui.run.components.DotRole
 import com.campusrun.client.ui.run.components.campusOf
 import com.campusrun.client.ui.run.components.chainValue
 import com.campusrun.client.ui.run.components.finishedSummary
-import com.campusrun.client.ui.run.components.headerLine
+import com.campusrun.client.ui.run.components.secondaryNotice
 import com.campusrun.client.ui.run.components.metricValues
+import com.campusrun.client.ui.run.components.runPill
 import com.campusrun.client.ui.run.components.statusStripModel
-import com.campusrun.client.ui.run.components.teacherHeadline
 import com.campusrun.client.ui.run.components.uploadPresentation
 import com.campusrun.client.util.UploadCopy
 import java.io.File
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -53,12 +59,263 @@ class RunScreenSourceTest {
         }
     }
 
+    /**
+     * The run console now moves on springs and nothing else. A `keyframes` pulse or a bezier tween
+     * is a fixed-length animation: it starts from rest every time, so an interrupted transition
+     * stutters. The only durations left in `ui/run` are the hold's linear sweep, which is a progress
+     * indicator rather than motion.
+     */
+    @Test
+    fun theRunScreenMovesOnSpringsNotKeyframesOrBeziers() {
+        val forbidden = listOf("keyframes(", "CubicBezierEasing", "FastOutSlowInEasing")
+        sourceFiles().forEach { file ->
+            // Doc comments are allowed to name what is banned (they explain why); only code counts.
+            val code = stripComments(file.readText())
+            forbidden.forEach { token ->
+                assertFalse("${file.name} must not use $token: use CampusMotion's six springs", code.contains(token))
+            }
+        }
+        val controls = stripComments(sourceFiles().first { it.name == "RunControls.kt" }.readText())
+        assertTrue("the primary control must enter on a spatial spring", controls.contains("CampusMotion.fastSpatial()"))
+        assertTrue("its fade must use the effects family", controls.contains("CampusMotion.effects()"))
+        // Zero-scroll is a red line and stays one: `animateContentSize` moves every sibling below it.
+        sourceFiles().forEach { file ->
+            assertFalse(
+                "${file.name} must not use animateContentSize on the run console",
+                stripComments(file.readText()).contains("animateContentSize"),
+            )
+        }
+    }
+
+    /**
+     * C1/C3: the brand bar (product name + "第三方客户端" + channel badge) and the header line
+     * ("老师 · 校区") are gone. The campus is on the page's TopAppBar, the coach is on 我的, and
+     * the state is a pill floating on the map plus the button's own label. The old header pill is
+     * not coming back — it is `RunStatePill` now, at the map's top-left, and it only exists while
+     * the run is live.
+     */
+    @Test
+    fun theBrandBarAndHeaderLineAreGoneAndTheStateFloatsOnTheMap() {
+        val screen = stripComments(sourceFiles().first { it.name == "RunScreen.kt" }.readText())
+        assertTrue("the run page carries its own app bar", screen.contains("RunTopBar("))
+        val allRunSources = sourceFiles().joinToString("\n") { stripComments(it.readText()) }
+        listOf("RunHeader(", "headerLine(", "RunStatusPill", "run_status_pill", "run_header").forEach { gone ->
+            assertFalse("$gone must not come back to the run console", allRunSources.contains(gone))
+        }
+        assertFalse(
+            "the deleted header helper must not survive as dead code",
+            sourceFiles().any { it.name == "RunHeader.kt" },
+        )
+        // The pill floats over the map, inside the map's Box, at top-start.
+        assertTrue("the pill stays on the console", screen.contains("RunStatePill("))
+        val box = screen.substringAfter("testTag(\"campus_map\")").substringBefore("RunMetrics(")
+        assertTrue("the pill is aligned inside the map box", box.contains("Alignment.TopStart"))
+    }
+
+    /**
+     * 准备 / 已完成 were the AI-flavoured labels: the button already says 开始跑步 and 开始下一次,
+     * and at those two moments nothing is moving that a floating word could explain. RUNNING and
+     * PAUSED are the two states a silent console cannot say by itself.
+     */
+    @Test
+    fun theStatePillOnlyExistsWhileTheRunIsLive() {
+        assertNull("IDLE is the button's label, not a pill", runPill(RunStatus.IDLE))
+        assertNull("FINISHED is the button's label, not a pill", runPill(RunStatus.FINISHED))
+        assertEquals("进行中", runPill(RunStatus.RUNNING)?.text)
+        assertEquals(DotRole.PRIMARY, runPill(RunStatus.RUNNING)?.dotRole)
+        assertEquals("已暂停", runPill(RunStatus.PAUSED)?.text)
+        assertEquals(DotRole.SECONDARY, runPill(RunStatus.PAUSED)?.dotRole)
+    }
+
+    /**
+     * The panel is a sheet the map tucks behind: a Surface with a shadow and top-only radius, and
+     * the problem strip as a floating card rather than a band that would push the map down.
+     *
+     * The gesture inset is **not** the panel's. `Scaffold` reserves it in the bottom-bar slot while
+     * a run hides the tabs (`CampusRunApp`), and the panel already sits inside that padding. The
+     * panel used to pad by `navigationBarsPadding` as well, which doubled it: the console rode one
+     * gesture bar too high and its button landed under the system pill.
+     */
+    @Test
+    fun theBottomPanelIsASheetAndDoesNotClaimTheGestureInsetTwice() {
+        val screen = stripComments(sourceFiles().first { it.name == "RunScreen.kt" }.readText())
+        assertTrue("the panel is a Surface", screen.contains("Surface("))
+        assertTrue("it carries a shadow", screen.contains("shadowElevation = 8.dp"))
+        assertTrue("top-only 24 dp radius", screen.contains("PanelShape"))
+        assertFalse(
+            "the shell reserves the inset while the tabs are hidden; padding again doubles it",
+            screen.contains("navigationBarsPadding"),
+        )
+
+        // The other half of the rule lives in the shell, so it is pinned from the file it lives in.
+        val shell = listOf(
+            File("src/main/java/com/campusrun/client/ui/CampusRunApp.kt"),
+            File("app/src/main/java/com/campusrun/client/ui/CampusRunApp.kt"),
+            File("../app/src/main/java/com/campusrun/client/ui/CampusRunApp.kt"),
+        ).firstOrNull { it.isFile }
+            ?.readText()
+            ?.let(::stripComments)
+        assertTrue("the shell file must be readable from the test's working directory", shell != null)
+        assertTrue(
+            "with the tabs hidden the shell has to reserve the gesture inset itself",
+            shell!!.contains("windowInsetsBottomHeight(WindowInsets.navigationBars)"),
+        )
+
+        assertTrue("the strip is handed to the floating arrangement", screen.contains("floating = true"))
+        assertTrue(
+            "the strip is composed inside the map's box, not in a band above it",
+            screen.substringAfter("testTag(\"campus_map\")").substringBefore("RunMetrics(")
+                .contains("FloatingStatusStrip("),
+        )
+    }
+
+    /** C5: nothing on the run page's main path is 11 sp. labelSmall is dense-list material only. */
+    @Test
+    fun theRunConsoleUsesNoLabelSmall() {
+        sourceFiles().forEach { file ->
+            assertFalse(
+                "${file.name} places 11 sp text on the main path",
+                stripComments(file.readText()).contains("labelSmall"),
+            )
+        }
+    }
+
+    /**
+     * The strip's height rule, pinned because getting it wrong once cost the map the whole screen:
+     * the one-line slot under the button was `fillMaxSize` inside the console column, so the map's
+     * `weight(1f)` divided zero and MapLibre was handed a 0 dp surface — a blank card with a
+     * floating attribution and no error anywhere. The slot is a fixed height now, and the strip
+     * itself may not duplicate a blocker that the slot already states.
+     */
+    @Test
+    fun theProblemStripIsZeroHeightUnlessThereIsAProblemItAloneCanState() {
+        val ready = RunUiState(permission = LocationPermission.GRANTED, checkpointsTotal = 3)
+        val healthy = StatusStripModel("顺序打卡 · ±5 m", StripTone.SUCCESS, StripAction.NONE)
+        assertFalse("a healthy run shows no strip", stripIsVisible(healthy, null))
+
+        val idle = StatusStripModel("顺序打卡 · 等待定位", StripTone.NORMAL, StripAction.NONE)
+        assertFalse("an idle sentence is not a problem", stripIsVisible(idle, null))
+        val loading = idle.copy(text = "正在加载跑区…", loading = true)
+        assertTrue("the spinner is the only signal a refresh is running", stripIsVisible(loading, null))
+
+        val error = StatusStripModel("不在有效跑步时间内", StripTone.ERROR, StripAction.RETRY_ZONE)
+        assertTrue("a chain error keeps the strip", stripIsVisible(error, secondaryNotice(ready, null)))
+
+        // The blocker under the button wins the sentence; the strip would be its second copy.
+        val denied = RunUiState(permission = LocationPermission.DENIED, checkpointsTotal = 3)
+        val permission = StatusStripModel("需要定位权限", StripTone.WARNING, StripAction.REQUEST_PERMISSION)
+        assertFalse(
+            "the permission line under the button already says it",
+            stripIsVisible(permission, secondaryNotice(denied, null)),
+        )
+        val serviceOff = ready.copy(locationState = LocationState.ServiceDisabled)
+        val off = StatusStripModel("系统定位已关闭", StripTone.WARNING, StripAction.OPEN_SETTINGS)
+        assertFalse(
+            "the system-location line under the button already says it",
+            stripIsVisible(off, secondaryNotice(serviceOff, null)),
+        )
+    }
+
+    /** The slot is one line tall; a `fillMaxSize` AnimatedContent in it starves the map's weight. */
+    @Test
+    fun theSecondarySlotIsExactlyOneLineTall() {
+        val code = stripComments(sourceFiles().first { it.name == "RunControls.kt" }.readText())
+        assertTrue(
+            "the notice slot must set an explicit height",
+            code.contains(".height(SECONDARY_SLOT_HEIGHT)"),
+        )
+    }
+
+    /**
+     * C3.5: one sentence under the button, or none. The cases are mutually exclusive by
+     * construction — the start blocker wins, the teacher note never joins it, and a live run with
+     * nothing to say renders no line at all.
+     */
+    @Test
+    fun theConsoleNeverShowsTwoSecondarySentencesAtOnce() {
+        val granted = LocationPermission.GRANTED
+        // A startable console: a grant, points on the map and no chain error.
+        val ready = RunUiState(permission = granted, checkpointsTotal = 3)
+        val unbound = secondaryNotice(ready, teacher = null)
+        assertEquals(SecondaryNotice.Kind.BIND_TEACHER, unbound?.kind)
+        assertEquals(SecondaryNotice.UNBOUND, unbound?.text)
+        assertEquals("去绑定", unbound?.actionLabel)
+
+        val denied = secondaryNotice(
+            RunUiState(permission = LocationPermission.DENIED),
+            teacher = null,
+        )
+        assertEquals("a blocker replaces the note instead of stacking on it", SecondaryNotice.Kind.PERMISSION, denied?.kind)
+        assertEquals("去允许", denied?.actionLabel)
+
+        assertNull(
+            "a live button with a bound coach has nothing to say",
+            secondaryNotice(ready, teacher = teacher()),
+        )
+        assertNull(
+            "a running console owns no secondary line",
+            secondaryNotice(ready.copy(status = RunStatus.RUNNING), teacher = null),
+        )
+        // A zone that fails to load is the strip's sentence; the note must not answer a different
+        // question in the same 40 dp.
+        assertNull(
+            "a blocked start is the strip's business",
+            secondaryNotice(
+                ready.copy(zoneError = "不在有效跑步时间内"),
+                teacher = null,
+            ),
+        )
+        // FINISHED reports the upload result, and that is the only line it gets.
+        val finished = secondaryNotice(
+            RunUiState(status = RunStatus.FINISHED, samples = listOf(trackSample())),
+            teacher = null,
+        )
+        assertEquals(SecondaryNotice.Kind.UPLOAD, finished?.kind)
+        assertEquals(UploadCopy.STATUS_LOCAL_ONLY, finished?.text)
+    }
+
+    /**
+     * 结束 and 放弃 used to be two 40 dp text buttons side by side under the primary control: under
+     * the 48 dp touch-target floor, a thumb-width apart, and both reachable mid-stride. 结束 is now
+     * a hold on the primary button and 放弃 only exists inside the finish dialog, so neither tag
+     * may reappear on the console.
+     *
+     * The hold is pinned structurally as well: one `awaitEachGesture` (a `combinedClickable` on a
+     * Button means two clickables and every long press would also fire a click), and an
+     * `onLongClick` semantics action so the gesture is not pointer-only.
+     */
+    @Test
+    fun theConsoleEndsARunByHoldingAndKeepsAbandonInsideTheDialog() {
+        val code = stripComments(sourceFiles().first { it.name == "RunControls.kt" }.readText())
+        assertFalse("结束 must not be a text button on the console", code.contains("run_finish"))
+        assertFalse("放弃 must not be reachable from the console", code.contains("run_abandon"))
+        assertTrue("the hold must be one gesture pipeline", code.contains("awaitEachGesture"))
+        assertFalse("a combinedClickable would double-fire", code.contains("combinedClickable"))
+        assertTrue("screen readers need a long-click action", code.contains("onLongClick"))
+    }
+
+    /** Drop `//` line comments and `/* … */` blocks so a ban only applies to executable code. */
+    private fun stripComments(text: String): String {
+        val out = StringBuilder()
+        var inBlock = false
+        text.lineSequence().forEach { line ->
+            val trimmed = line.trim()
+            when {
+                inBlock -> if (trimmed.contains("*/")) inBlock = false
+                trimmed.startsWith("/*") -> if (!trimmed.contains("*/")) inBlock = true
+                trimmed.startsWith("//") || trimmed.startsWith("*") -> Unit
+                else -> out.appendLine(line)
+            }
+        }
+        return out.toString()
+    }
+
     @Test
     fun theRootIsAPlainColumn() {
         val screen = sourceFiles().first { it.name == "RunScreen.kt" }.readText()
         val root = screen.substringAfter("fun RunScreen(")
         assertTrue(root.contains("Column("))
-        assertFalse(root.substringBefore("RunHeader(").contains("Lazy"))
+        assertFalse(root.substringBefore("RunTopBar(").contains("Lazy"))
     }
 
     @Test
@@ -76,7 +333,19 @@ class RunScreenSourceTest {
         assertEquals("01:05", values.time)
         assertEquals("1.23", values.distance)
         assertEquals("5'12\"", values.pace)
-        assertEquals("3/5", values.points)
+    }
+
+    /**
+     * 点位 is not a console metric any more: the route draws it, the finish dialog reports it and
+     * the status sheet has its row. A row of three equal cells made 距离 and 点位 the same size.
+     */
+    @Test
+    fun theConsoleShowsTwoSecondaryMetricsAndAPointsTallyIsNotOneOfThem() {
+        val metrics = stripComments(sourceFiles().first { it.name == "RunMetrics.kt" }.readText())
+        assertTrue("时长 stays", metrics.contains("\"metric_time\""))
+        assertTrue("配速 stays", metrics.contains("\"metric_pace\""))
+        assertFalse("点位 left the console", metrics.contains("metric_points"))
+        assertFalse("its wording must not survive either", metrics.contains("SmallMetric(\"点位\""))
     }
 
     @Test
@@ -385,7 +654,7 @@ class RunScreenSourceTest {
                 locationState = LocationState.Idle,
             ),
         )
-        assertEquals("本次已完成 · 未上传", finishedNoFix.text)
+        assertEquals("本次已完成", finishedNoFix.text)
         assertEquals(StripTone.NORMAL, finishedNoFix.tone)
         assertEquals(StripAction.NONE, finishedNoFix.action)
 
@@ -399,8 +668,11 @@ class RunScreenSourceTest {
                 upload = UploadState.UPLOADED,
             ),
         )
-        assertEquals("本次已完成 · 已上传", finishedUploaded.text)
-        assertTrue(finishedUploaded.text.contains(UploadCopy.WORD_UPLOADED))
+        assertEquals("本次已完成", finishedUploaded.text)
+        assertFalse(
+            "upload belongs to the line above the button, not to the strip",
+            finishedUploaded.text.contains(UploadCopy.WORD_UPLOADED),
+        )
 
         val paused = statusStripModel(
             RunUiState(
@@ -442,27 +714,33 @@ class RunScreenSourceTest {
         }
     }
 
-    /** The strip's word for upload state is the same word the panel and the pill use. */
+    /**
+     * The finished strip states the run and stops. Upload has its own line directly above the
+     * button; repeating it here put the same fact on two lines 40 dp apart.
+     */
     @Test
-    fun theFinishedStripBorrowsTheUploadWordsInsteadOfWritingItsOwn() {
-        assertEquals("本次已完成 · 未上传", finishedSummary(uploaded = false))
-        assertEquals("本次已完成 · 已上传", finishedSummary(uploaded = true))
-        assertFalse(finishedSummary(uploaded = false).contains("待上传"))
+    fun theFinishedStripSaysTheRunIsDoneAndLeavesUploadToItsOwnLine() {
+        assertEquals("本次已完成", finishedSummary())
+        assertFalse(finishedSummary().contains("上传"))
+        assertFalse(finishedSummary().contains("待上传"))
+        val model = statusStripModel(
+            RunUiState(
+                status = RunStatus.FINISHED,
+                uploadSupported = true,
+                upload = UploadState.UPLOADED,
+            ),
+        )
+        assertEquals("本次已完成", model.text)
     }
 
-    /** P1-1: one header line, coach + campus, and the product name never appears a second time. */
+    /** The campus half of a zone name is what the app bar shows; the university prefix is cut. */
     @Test
-    fun theHeaderLineCarriesTheCoachAndTheCampusAndNothingElse() {
-        assertEquals(
-            "陈屿 老师 · 东湖校区",
-            headerLine(teacherHeadline("陈屿"), campusOf("江城大学 · 东湖校区")),
-        )
-        assertEquals("未绑定老师", headerLine(teacherHeadline(null), campusOf(null)))
-        assertEquals("未绑定老师 · 东湖校区", headerLine(teacherHeadline(null), "东湖校区"))
-        assertFalse(headerLine(teacherHeadline(null), campusOf(null)).contains("校园跑"))
-        // A zone name without the university prefix is used as-is instead of being cut apart.
+    fun theCampusIsTheOnlyPartOfTheZoneNameTheAppBarShows() {
         assertEquals("南山操场", campusOf("南山操场"))
         assertEquals("东湖校区", campusOf("江城大学·东湖校区"))
+        assertEquals("东湖校区", campusOf("江城大学 · 东湖校区"))
+        assertNull("no zone means no title, and the bar says 未选择跑区", campusOf(null))
+        assertNull(campusOf("  "))
     }
 
     /**
@@ -486,6 +764,13 @@ class RunScreenSourceTest {
             }
         }
     }
+
+    private fun teacher() = Teacher(
+        id = "t-lin-zhixia",
+        name = "陈屿",
+        title = "教授",
+        department = "体育部",
+    )
 
     private fun trackSample() = TrackSample(
         point = GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02),

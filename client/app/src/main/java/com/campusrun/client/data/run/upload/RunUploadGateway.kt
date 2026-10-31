@@ -12,10 +12,20 @@ interface RunUploadGateway {
     /** `GET api/v3/getserver/gmttime`; `null` when the call itself failed, which the app tolerates. */
     suspend fun serverTimeMillis(): Long?
 
-    /** `POST api/obs/temporary/url`; `null` when the server refused to hand out a ticket. */
+    /**
+     * `POST api/obs/temporary/url`.
+     *
+     * A refused or failed ticket is not a bare `null` any more: the 2026-10-31 field run ended on
+     * "获取上传凭证失败" with no way to tell a 500 from a 403 from a dropped connection, and the
+     * three need different responses. Implementations record the reason under
+     * [UploadTrace.STEP_TICKET] and return `null`; the repository reads it back.
+     */
     suspend fun fetchPutTicket(objectKey: String): ObsTicket?
 
-    /** The raw `PUT` to the signed OBS URL. `true` only for a 2xx. */
+    /**
+     * The raw `PUT` to the signed OBS URL. `true` for a 2xx plus [UploadTrace.STEP_PUT] holding the
+     * status/body when it was not (a 403 is the server's sentence, not a transport failure).
+     */
     suspend fun put(ticket: ObsTicket, body: String): Boolean
 
     /** `POST api/v70260/runnings/save/record`. */
