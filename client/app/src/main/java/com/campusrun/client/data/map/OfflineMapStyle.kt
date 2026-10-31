@@ -1,0 +1,463 @@
+package com.campusrun.client.data.map
+
+import com.campusrun.client.data.location.CampusRoads
+import com.campusrun.client.data.location.CoordinateSystem
+import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.run.track.CheckpointState
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Builds the whole offline MapLibre style: bundled template + inline GeoJSON sources.
+ *
+ * There is no tile server, no style URL, no API key, no glyph endpoint and no sprite. Every source
+ * is a `geojson` source whose `data` is embedded in the document, so the renderer never opens a
+ * socket. Geometry is already GCJ-02 (campus extract, server fence, device fixes) and is written
+ * through unchanged: the renderer treats it as ordinary lat/lon, so nothing is re-projected to
+ * another datum.
+ *
+ * One source per layer is deliberate. A source can be replaced with [sourceFeatures] without
+ * touching the layer graph, and each layer can be reasoned about in isolation.
+ */
+object OfflineMapStyle {
+    /** Style skeleton shipped in assets; only metadata, `version` and an empty layer list. */
+    const val TEMPLATE_ASSET = "map/campus-map-style.json"
+
+    const val ATTRIBUTION = "© OpenStreetMap contributors"
+
+    const val BACKGROUND_LAYER = "background"
+    const val GREEN = "basemap-green"
+    const val GROUND = "basemap-ground"
+    const val WATER = "basemap-water"
+    const val BUILDING = "basemap-building"
+    const val RESTRICTED = "basemap-restricted"
+    const val STREAM = "basemap-stream"
+    const val ROAD = "basemap-road"
+    const val FOOTPATH = "basemap-footpath"
+    const val CAMPUS = "basemap-campus"
+    const val FENCE = "run-fence"
+    const val TRACK = "run-track"
+    const val CHECKPOINT_PASSED = "run-checkpoint-passed"
+    const val CHECKPOINT_PENDING = "run-checkpoint-pending"
+    const val ACCURACY = "run-accuracy"
+    const val RUNNER = "run-runner"
+
+    val BASEMAP_SOURCE_IDS: List<String> = listOf(
+        GREEN, GROUND, WATER, BUILDING, RESTRICTED, STREAM, ROAD, FOOTPATH, CAMPUS,
+    )
+
+    val RUN_SOURCE_IDS: List<String> = listOf(
+        FENCE, TRACK, CHECKPOINT_PASSED, CHECKPOINT_PENDING, ACCURACY, RUNNER,
+    )
+
+    val SOURCE_IDS: List<String> = BASEMAP_SOURCE_IDS + RUN_SOURCE_IDS
+
+    /** Everything the run layer needs. Kept separate from [CampusRoads] so the two can refresh alone. */
+    data class RunLayers(
+        val runner: GeoPoint? = null,
+        val accuracyMeters: Float? = null,
+        val checkpoints: List<CheckpointState> = emptyList(),
+        val track: List<GeoPoint> = emptyList(),
+        val fences: List<List<GeoPoint>> = emptyList(),
+    )
+
+    /**
+     * The basemap to draw for [fences], or `null` when there is nothing safe to show.
+     *
+     * The bundled / cached extract belongs to one campus. If the server's fence is somewhere else,
+     * drawing that campus's dormitories under this fence reads as a positioning bug, so the map
+     * falls back to the run area and the checkpoints only — exactly the rule `CampusMap` uses.
+     */
+    fun basemapFor(roads: CampusRoads?, fences: List<List<GeoPoint>>): CampusRoads? {
+        if (roads == null || roads.isEmpty) return null
+        val frame = fences.asSequence()
+            .flatMap { it.asSequence() }
+            .filter { it.isValid }
+            .toList()
+            .takeIf { it.size >= 3 }
+            ?.let(CampusRoads.Frame::of)
+        return if (frame == null) roads else roads.forFence(frame)
+    }
+
+    /**
+     * Every source id → its inline FeatureCollection JSON. Missing geometry becomes an empty
+     * collection instead of a missing source, so the style graph is stable while data arrives.
+     */
+    fun sourceFeatures(roads: CampusRoads?, run: RunLayers): Map<String, String> {
+        val green = areasOf(roads, "green")
+        val ground = areasOf(roads, "ground")
+        val water = areasOf(roads, "water")
+        val building = areasOf(roads, "building")
+        val restricted = roads?.restricted.orEmpty().mapNotNull(::areaFeature)
+        val streams = roads?.streams.orEmpty().mapNotNull(::lineFeature)
+        val vehicular = roads?.roads.orEmpty().filterNot { it.isFoot }.mapNotNull(::lineFeature)
+        val footways = roads?.roads.orEmpty().filter { it.isFoot }.mapNotNull(::lineFeature)
+        val campus = roads?.campus?.let(::areaFeature)
+
+        val fences = run.fences.mapNotNull { ring -> polygonFeature(ring, emptyList(), JsonObject()) }
+        val track = lineFeature(run.track, JsonObject())
+        val passed = run.checkpoints.filter { it.passed }.mapNotNull(::checkpointFeature)
+        val pending = run.checkpoints.filterNot { it.passed }.mapNotNull(::checkpointFeature)
+        val accuracy = run.accuracyMeters?.takeIf { it.isFinite() && it > 0f }
+            ?.let { run.runner?.let { center -> accuracyFeature(center, it) } }
+        val runner = run.runner?.let(::pointFeature)
+
+        return linkedMapOf(
+            GREEN to collection(green),
+            GROUND to collection(ground),
+            WATER to collection(water),
+            BUILDING to collection(building),
+            RESTRICTED to collection(restricted),
+            STREAM to collection(streams),
+            ROAD to collection(vehicular),
+            FOOTPATH to collection(footways),
+            CAMPUS to collection(listOfNotNull(campus)),
+            FENCE to collection(fences),
+            TRACK to collection(listOfNotNull(track)),
+            CHECKPOINT_PASSED to collection(passed),
+            CHECKPOINT_PENDING to collection(pending),
+            ACCURACY to collection(listOfNotNull(accuracy)),
+            RUNNER to collection(listOfNotNull(runner)),
+        )
+    }
+
+    /** Full style document: skeleton + sources + layers. Used on first load and by the parser test. */
+    fun buildDocument(
+        template: String?,
+        roads: CampusRoads?,
+        run: RunLayers,
+        palette: Palette = Palette.light,
+    ): String {
+        val root = template?.takeIf { it.isNotBlank() }?.let(::parseTemplate) ?: defaultTemplate()
+        if (!root.has("version")) root.addProperty("version", 8)
+        if (!root.has("name")) root.addProperty("name", "CampusRun offline campus")
+
+        val metadata = root.getAsJsonObject("metadata") ?: JsonObject().also { root.add("metadata", it) }
+        if (!metadata.has("campusrun:offline")) metadata.addProperty("campusrun:offline", true)
+        if (!metadata.has("campusrun:datum")) metadata.addProperty("campusrun:datum", "GCJ-02")
+        if (!metadata.has("campusrun:attribution")) metadata.addProperty("campusrun:attribution", ATTRIBUTION)
+
+        val sources = JsonObject()
+        // A basemap for another campus is never drawn, even when the caller forgot to filter it.
+        val features = sourceFeatures(basemapFor(roads, run.fences), run)
+        SOURCE_IDS.forEach { id ->
+            sources.add(
+                id,
+                JsonObject().apply {
+                    addProperty("type", "geojson")
+                    add("data", JsonParser.parseString(features.getValue(id)))
+                    if (id in BASEMAP_SOURCE_IDS) addProperty("attribution", ATTRIBUTION)
+                },
+            )
+        }
+        root.add("sources", sources)
+
+        val layers = JsonArray()
+        layers.add(backgroundLayer(palette))
+        layerSpecs(palette).forEach { layers.add(it) }
+        root.add("layers", layers)
+        return root.toString()
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Layers
+    // ---------------------------------------------------------------------------------------
+
+    private fun backgroundLayer(palette: Palette): JsonObject =
+        JsonObject().apply {
+            addProperty("id", BACKGROUND_LAYER)
+            addProperty("type", "background")
+            add("paint", JsonObject().apply { addProperty("background-color", palette.background) })
+        }
+
+    private fun layerSpecs(palette: Palette): List<JsonObject> = listOf(
+        fillLayer(GREEN, palette.green, 0.55f, null),
+        fillLayer(GROUND, palette.ground, 0.35f, null),
+        fillLayer(WATER, palette.water, 0.78f, palette.waterOutline),
+        fillLayer(BUILDING, palette.building, 0.92f, palette.buildingOutline),
+        fillLayer(RESTRICTED, palette.restricted, 0.18f, palette.restricted),
+        lineLayer(STREAM, palette.stream, 1.4f, 0.75f),
+        lineLayer(ROAD, palette.road, 5f, 1f),
+        lineLayer(FOOTPATH, palette.footpath, 2.5f, 0.9f),
+        JsonObject().apply {
+            addProperty("id", CAMPUS)
+            addProperty("type", "line")
+            addProperty("source", CAMPUS)
+            add(
+                "paint",
+                JsonObject().apply {
+                    addProperty("line-color", palette.campusOutline)
+                    addProperty("line-width", 1.5f)
+                    addProperty("line-opacity", 0.7f)
+                    add("line-dasharray", JsonArray().apply { add(4); add(6) })
+                },
+            )
+        },
+        fillLayer(FENCE, palette.fenceFill, 0.10f, palette.fenceStroke),
+        lineLayer(TRACK, palette.track, 4.5f, 1f),
+        circleLayer(CHECKPOINT_PASSED, palette.checkpointPassed, 0.4f, palette.markerStroke),
+        circleLayer(CHECKPOINT_PENDING, palette.checkpointPending, 1f, palette.markerStroke),
+        fillLayer(ACCURACY, palette.accuracyFill, 0.16f, palette.accuracyStroke),
+        circleLayer(RUNNER, palette.runnerFill, 1f, palette.runnerStroke),
+    )
+
+    private fun fillLayer(id: String, color: String, opacity: Float, outline: String?): JsonObject =
+        JsonObject().apply {
+            addProperty("id", id)
+            addProperty("type", "fill")
+            addProperty("source", id)
+            add(
+                "paint",
+                JsonObject().apply {
+                    addProperty("fill-color", color)
+                    addProperty("fill-opacity", opacity)
+                    if (outline != null) addProperty("fill-outline-color", outline)
+                },
+            )
+        }
+
+    private fun lineLayer(id: String, color: String, width: Float, opacity: Float): JsonObject =
+        JsonObject().apply {
+            addProperty("id", id)
+            addProperty("type", "line")
+            addProperty("source", id)
+            add(
+                "paint",
+                JsonObject().apply {
+                    addProperty("line-color", color)
+                    addProperty("line-width", width)
+                    addProperty("line-opacity", opacity)
+                },
+            )
+            add(
+                "layout",
+                JsonObject().apply {
+                    addProperty("line-cap", "round")
+                    addProperty("line-join", "round")
+                },
+            )
+        }
+
+    private fun circleLayer(id: String, color: String, opacity: Float, stroke: String): JsonObject =
+        JsonObject().apply {
+            addProperty("id", id)
+            addProperty("type", "circle")
+            addProperty("source", id)
+            add(
+                "paint",
+                JsonObject().apply {
+                    addProperty("circle-color", color)
+                    addProperty("circle-opacity", opacity)
+                    addProperty("circle-radius", 9f)
+                    addProperty("circle-stroke-color", stroke)
+                    addProperty("circle-stroke-width", 2f)
+                },
+            )
+        }
+
+    // ---------------------------------------------------------------------------------------
+    // Features
+    // ---------------------------------------------------------------------------------------
+
+    private fun areasOf(roads: CampusRoads?, kind: String): List<JsonObject> =
+        roads?.areas.orEmpty().filter { it.kind == kind }.mapNotNull(::areaFeature)
+
+    private fun areaFeature(area: CampusRoads.Area): JsonObject? =
+        polygonFeature(area.points, area.holes, JsonObject().apply {
+            addProperty("name", area.name)
+            addProperty("kind", area.kind)
+        })
+
+    private fun lineFeature(road: CampusRoads.Road): JsonObject? =
+        lineFeature(
+            road.points,
+            JsonObject().apply {
+                addProperty("name", road.name)
+                addProperty("kind", road.kind)
+            },
+        )
+
+    private fun lineFeature(points: List<GeoPoint>, properties: JsonObject): JsonObject? {
+        val valid = points.filter { it.isValid }
+        if (valid.size < 2) return null
+        return feature("LineString", coordinates(valid), properties)
+    }
+
+    private fun pointFeature(point: GeoPoint): JsonObject? {
+        if (!point.isValid) return null
+        return feature("Point", position(point), JsonObject())
+    }
+
+    private fun checkpointFeature(state: CheckpointState): JsonObject? {
+        if (!state.point.isValid) return null
+        return feature(
+            "Point",
+            position(state.point),
+            JsonObject().apply {
+                addProperty("id", state.id)
+                addProperty("order", state.order)
+                addProperty("name", state.name)
+                addProperty("passed", state.passed)
+            },
+        )
+    }
+
+    private fun polygonFeature(
+        ring: List<GeoPoint>,
+        holes: List<List<GeoPoint>>,
+        properties: JsonObject,
+    ): JsonObject? {
+        val outer = closedRing(ring) ?: return null
+        val coordinates = JsonArray()
+        coordinates.add(ringCoordinates(outer))
+        holes.forEach { hole ->
+            closedRing(hole)?.let { coordinates.add(ringCoordinates(it)) }
+        }
+        return feature("Polygon", coordinates, properties)
+    }
+
+    /** A circle of [radiusMeters] around [center], as a polygon so it renders in one fill layer. */
+    private fun accuracyFeature(center: GeoPoint, radiusMeters: Float): JsonObject? {
+        if (!center.isValid) return null
+        val lat = center.latitude
+        val dLat = radiusMeters / 110_540.0
+        val dLon = radiusMeters / (111_320.0 * cos(Math.toRadians(lat)).coerceAtLeast(1e-6))
+        val ring = (0 until 32).map { step ->
+            val angle = 2.0 * PI * step / 32.0
+            GeoPoint(lat + dLat * sin(angle), center.longitude + dLon * cos(angle), CoordinateSystem.GCJ02)
+        }
+        return polygonFeature(ring, emptyList(), JsonObject())
+    }
+
+    private fun feature(type: String, coordinates: com.google.gson.JsonElement, properties: JsonObject): JsonObject =
+        JsonObject().apply {
+            addProperty("type", "Feature")
+            add("geometry", JsonObject().apply {
+                addProperty("type", type)
+                add("coordinates", coordinates)
+            })
+            add("properties", properties)
+        }
+
+    private fun coordinates(points: List<GeoPoint>): JsonArray = JsonArray().apply {
+        points.forEach { add(position(it)) }
+    }
+
+    private fun position(point: GeoPoint): JsonArray = JsonArray().apply {
+        add(point.longitude)
+        add(point.latitude)
+    }
+
+    private fun ringCoordinates(ring: List<GeoPoint>): JsonArray = coordinates(ring)
+
+    /**
+     * [ring] as a GeoJSON closed ring, or null when it cannot form a polygon.
+     *
+     * GeoJSON wants [lon, lat] and a repeated first position; the app stores open GCJ-02 rings in
+     * [lat, lon] order, so the swap and the closing vertex happen here exactly once.
+     */
+    private fun closedRing(ring: List<GeoPoint>): List<GeoPoint>? {
+        val valid = ring.filter { it.isValid }
+        if (valid.size < 3) return null
+        val closed = if (valid.first() == valid.last()) valid else valid + valid.first()
+        return closed.takeIf { it.size >= 4 }
+    }
+
+    private fun collection(features: List<JsonObject>): String =
+        JsonObject().apply {
+            addProperty("type", "FeatureCollection")
+            add("features", JsonArray().apply { features.forEach { add(it) } })
+        }.toString()
+
+    private fun parseTemplate(template: String): JsonObject =
+        runCatching { JsonParser.parseString(template).asJsonObject }.getOrElse { defaultTemplate() }
+
+    private fun defaultTemplate(): JsonObject = JsonObject().apply {
+        addProperty("version", 8)
+        addProperty("name", "CampusRun offline campus")
+        add("sources", JsonObject())
+        add("layers", JsonArray())
+    }
+
+    /** Map paint colours. Alpha lives in the layer, so every value here is an opaque `#RRGGBB`. */
+    data class Palette(
+        val background: String,
+        val green: String,
+        val ground: String,
+        val water: String,
+        val waterOutline: String,
+        val building: String,
+        val buildingOutline: String,
+        val restricted: String,
+        val stream: String,
+        val road: String,
+        val footpath: String,
+        val campusOutline: String,
+        val fenceFill: String,
+        val fenceStroke: String,
+        val track: String,
+        val checkpointPassed: String,
+        val checkpointPending: String,
+        val markerStroke: String,
+        val runnerFill: String,
+        val runnerStroke: String,
+        val accuracyFill: String,
+        val accuracyStroke: String,
+    ) {
+        companion object {
+            val light = Palette(
+                background = "#F2F0EA",
+                green = "#6FB271",
+                ground = "#D9D5C8",
+                water = "#5AA9D6",
+                waterOutline = "#3F87B4",
+                building = "#C8D0CA",
+                buildingOutline = "#AAB4AD",
+                restricted = "#C0392B",
+                stream = "#4F93B8",
+                road = "#A7B0A9",
+                footpath = "#C3CAC4",
+                campusOutline = "#7A8C84",
+                fenceFill = "#2E7D6B",
+                fenceStroke = "#1F5F52",
+                track = "#0B7A5A",
+                checkpointPassed = "#0B7A5A",
+                checkpointPending = "#C2410C",
+                markerStroke = "#FFFFFF",
+                runnerFill = "#E0563C",
+                runnerStroke = "#FFFFFF",
+                accuracyFill = "#E0563C",
+                accuracyStroke = "#B23A2E",
+            )
+
+            val dark = Palette(
+                background = "#101613",
+                green = "#2F5D3A",
+                ground = "#2A2F2B",
+                water = "#2E6FA3",
+                waterOutline = "#5AA9D6",
+                building = "#4A544E",
+                buildingOutline = "#6A756E",
+                restricted = "#E05A4C",
+                stream = "#4F93B8",
+                road = "#DCE3DE",
+                footpath = "#B7C1BB",
+                campusOutline = "#8FA39A",
+                fenceFill = "#4FC3A1",
+                fenceStroke = "#A7E8D2",
+                track = "#4FC3A1",
+                checkpointPassed = "#4FC3A1",
+                checkpointPending = "#F59E0B",
+                markerStroke = "#101613",
+                runnerFill = "#FF7A5C",
+                runnerStroke = "#101613",
+                accuracyFill = "#FF7A5C",
+                accuracyStroke = "#FF7A5C",
+            )
+        }
+    }
+}

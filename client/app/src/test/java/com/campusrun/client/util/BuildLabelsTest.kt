@@ -24,9 +24,13 @@ class BuildLabelsTest {
         val debugLive = BuildLabels.footer("0.2.0-live-debug", isDebug = true, isLive = true)
         val releaseLive = BuildLabels.footer("0.2.0-live", isDebug = false, isLive = true)
 
-        assertEquals("校园跑 0.2.0 · debug · 本地演示 · 轨迹只保存在本机", debugDemo)
-        assertEquals("校园跑 0.2.0 · debug · Live 接口 · 轨迹只保存在本机", debugLive)
-        assertEquals("校园跑 0.2.0 · release · Live 接口 · 轨迹只保存在本机", releaseLive)
+        // The footer answers the version + build + channel question only. Whether a run is sent is
+        // a channel fact and lives in UploadCopy.aboutFooter, so the same words cannot disagree.
+        assertEquals("校园跑 0.2.0 · debug · 本地演示", debugDemo)
+        assertEquals("校园跑 0.2.0 · debug · Live 接口", debugLive)
+        assertEquals("校园跑 0.2.0 · release · Live 接口", releaseLive)
+        assertFalse("the footer must not promise where the track lives", debugLive.contains("本机"))
+        assertFalse(debugDemo.contains("轨迹只保存在"))
 
         // The exact string the smoke report complained about must not appear anywhere.
         assertFalse(debugDemo.contains("0.2.0-live-debug"))
@@ -44,7 +48,11 @@ class BuildLabelsTest {
             "header still advertises 定点跑: ${BuildLabels.APP_SUBTITLE}",
             BuildLabels.APP_SUBTITLE.contains("定点跑"),
         )
-        assertTrue(BuildLabels.APP_SUBTITLE.startsWith("校园跑"))
+        assertFalse(
+            "the subtitle repeats the app name that the title above it already shows: " +
+                BuildLabels.APP_SUBTITLE,
+            BuildLabels.APP_SUBTITLE.contains(BuildLabels.APP_TITLE),
+        )
         // "顺序跑" would be the mirror-image claim: the mode is the server's to pick per round.
         assertFalse(BuildLabels.APP_SUBTITLE.contains("顺序跑"))
         assertFalse(

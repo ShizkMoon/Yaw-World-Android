@@ -13,9 +13,9 @@ import org.junit.Test
  * The upload sequence of one run, which is the order `OutdoorRunViewModel.startUpload` uses:
  * `gmttime` gate → OBS ticket → `PUT` envelope → `save/record`.
  *
- * - A successful `gmttime` whose device clock is off by 5 minutes or less blocks the run with
- *   `请修改为准确的北京时间后再上传` (`RunUploadHelper$OooO00o.onSuccess`). A failed call, or a null
- *   server time, proceeds.
+ * - A successful `gmttime` whose device clock is off by more than 5 minutes blocks the run with
+ *   `请修改为准确的北京时间后再上传` (docs/25 §6.1). Exactly 5 minutes, a failed call, or a null
+ *   server time proceeds.
  * - `10304` means the row is already on the server, so it counts as success.
  * - The exact sentence `验证签名失败` makes the client re-post `{uuid, originalSign}` once.
  *
@@ -48,24 +48,23 @@ class RunUploadRepositoryTest {
         RunUploadRepository(gateway = gateway, clock = { now })
 
     @Test
-    fun aClockOffByFiveMinutesOrLessBlocksTheUpload() = runTest {
+    fun aClockOffByExactlyFiveMinutesStillUploads() = runTest {
         val gateway = FakeGateway(serverClockSkewMillis = 5 * 60_000L)
-
-        val result = repository(gateway).upload(input())
-
-        assertEquals("请修改为准确的北京时间后再上传", (result as UploadResult.Refused).message)
-        assertEquals(listOf("time"), gateway.verbs())
-    }
-
-    @Test
-    fun aClockFarAheadOfTheServerStillUploads() = runTest {
-        // Counter-intuitive but literal: `toMinutes(50 min) = 50 > 5`, so the dex proceeds.
-        val gateway = FakeGateway(serverClockSkewMillis = 50 * 60_000L)
 
         val result = repository(gateway).upload(input())
 
         assertTrue(result is UploadResult.Uploaded)
         assertEquals(listOf("time", "ticket", "put", "save"), gateway.verbs())
+    }
+
+    @Test
+    fun aClockMoreThanFiveMinutesOffBlocksTheUpload() = runTest {
+        val gateway = FakeGateway(serverClockSkewMillis = 5 * 60_000L + 1L)
+
+        val result = repository(gateway).upload(input())
+
+        assertEquals("请修改为准确的北京时间后再上传", (result as UploadResult.Refused).message)
+        assertEquals(listOf("time"), gateway.verbs())
     }
 
     @Test
@@ -80,7 +79,7 @@ class RunUploadRepositoryTest {
 
     @Test
     fun theHappyPathPutsTheEnvelopeThenSavesTheSignedBody() = runTest {
-        val gateway = FakeGateway(serverClockSkewMillis = 30 * 60_000L)
+        val gateway = FakeGateway(serverClockSkewMillis = 4 * 60_000L)
 
         val result = repository(gateway).upload(input())
 
@@ -99,7 +98,7 @@ class RunUploadRepositoryTest {
 
     @Test
     fun error10304MeansTheRecordIsAlreadyThereAndCountsAsSuccess() = runTest {
-        val gateway = FakeGateway(serverClockSkewMillis = 30 * 60_000L, save = SaveResult.AlreadyRecorded)
+        val gateway = FakeGateway(serverClockSkewMillis = 4 * 60_000L, save = SaveResult.AlreadyRecorded)
 
         val result = repository(gateway).upload(input())
 
@@ -109,7 +108,7 @@ class RunUploadRepositoryTest {
 
     @Test
     fun aSignatureRejectionResubmitsTheSignatureAndStops() = runTest {
-        val gateway = FakeGateway(serverClockSkewMillis = 30 * 60_000L, save = SaveResult.SignatureRejected)
+        val gateway = FakeGateway(serverClockSkewMillis = 4 * 60_000L, save = SaveResult.SignatureRejected)
 
         val result = repository(gateway).upload(input())
 
@@ -121,7 +120,7 @@ class RunUploadRepositoryTest {
 
     @Test
     fun aMissingObsTicketIsAFailureAndNeverTouchesTheRecordEndpoint() = runTest {
-        val gateway = FakeGateway(serverClockSkewMillis = 30 * 60_000L, ticketAvailable = false)
+        val gateway = FakeGateway(serverClockSkewMillis = 4 * 60_000L, ticketAvailable = false)
 
         val result = repository(gateway).upload(input())
 
@@ -131,7 +130,7 @@ class RunUploadRepositoryTest {
 
     @Test
     fun aFailedPutNeverPostsTheRecord() = runTest {
-        val gateway = FakeGateway(serverClockSkewMillis = 30 * 60_000L, putSucceeds = false)
+        val gateway = FakeGateway(serverClockSkewMillis = 4 * 60_000L, putSucceeds = false)
 
         val result = repository(gateway).upload(input())
 
@@ -142,7 +141,7 @@ class RunUploadRepositoryTest {
     @Test
     fun theRecordEndpointsOwnSentenceIsShownWhenItRefuses() = runTest {
         val gateway = FakeGateway(
-            serverClockSkewMillis = 30 * 60_000L,
+            serverClockSkewMillis = 4 * 60_000L,
             save = SaveResult.Refused(code = 10021, message = "当前时间段不允许跑步"),
         )
 

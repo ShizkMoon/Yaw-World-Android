@@ -38,13 +38,22 @@ import com.campusrun.client.data.profile.TeacherCount
 import com.campusrun.client.data.run.DemoRunPolicyRepository
 import com.campusrun.client.data.run.RemoteRunPolicyRepository
 import com.campusrun.client.data.run.RunPolicyRepository
+import com.campusrun.client.data.run.sensor.AndroidRunSensorRecorder
+import com.campusrun.client.data.run.sensor.RunSensorRecorder
 import com.campusrun.client.data.run.track.TrackStore
+import com.campusrun.client.data.run.upload.HttpRunUploadGateway
+import com.campusrun.client.data.run.upload.RunUploadQueue
+import com.campusrun.client.data.run.upload.RunUploadRepository
+import com.campusrun.client.data.run.upload.UploadContext
 import com.campusrun.client.data.session.SessionStore
 import com.campusrun.client.data.teacher.DemoTeacherRepository
 import com.campusrun.client.data.teacher.PreferencesTeacherBindingStorage
 import com.campusrun.client.data.teacher.RemoteTeacherRepository
 import com.campusrun.client.data.teacher.SelectedTeacherStore
 import com.campusrun.client.data.teacher.TeacherRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * Live mode is selected only by an explicitly supplied Base URL. With no URL the app stays in
@@ -96,8 +105,46 @@ class AppContainer(context: Context) {
     val teacherRepository: TeacherRepository = api?.let(::RemoteTeacherRepository)
         ?: DemoTeacherRepository()
 
-    /** Local-only tracks: every finished run is written here and never uploaded. */
+    /** Every finished run is written here; the upload queue later rewrites its snapshot in place. */
     val trackStore = TrackStore(appContext)
+
+    /**
+     * Step and heart-rate collection for one run window.
+     *
+     * App-scoped because sensor registration is expensive and must outlive a screen; the run
+     * screen calls `start(at)` when the run starts and `stop()` when it finishes. On a build whose
+     * manifest does not declare `ACTIVITY_RECOGNITION`/`BODY_SENSORS` the recorder reports the
+     * sensors as unavailable instead of inventing readings.
+     */
+    val runSensorRecorder: RunSensorRecorder = AndroidRunSensorRecorder(appContext)
+
+    /**
+     * Retryable `save/record` queue. Null in demo mode, where there is no server to send to; live
+     * mode gets one app-lifetime queue so a failed upload survives the run screen.
+     */
+    val runUploadQueue: RunUploadQueue? = api?.let { live ->
+        val repository = RunUploadRepository(HttpRunUploadGateway(live))
+        RunUploadQueue(
+            uploader = { input -> repository.upload(input) },
+            store = trackStore,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            contextFor = context@{ run ->
+                val session = sessionStore.session.value ?: return@context null
+                // A row that was never attempted has no rule snapshot to quote; minting one from
+                // today's session would upload values the run did not run under.
+                val snapshot = run.upload ?: return@context null
+                UploadContext(
+                    uid = session.uid,
+                    unid = run.unid.takeIf { it >= 0 }
+                        ?: session.unid.toIntOrNull()
+                        ?: -1,
+                    selDistance = snapshot.selDistance,
+                    policy = snapshot.policy,
+                    teacherName = snapshot.teacherName,
+                )
+            },
+        )
+    }
 
     /**
      * Campus id used by the run chain as `selectedUnid` / `selectUnid`.

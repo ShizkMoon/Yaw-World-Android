@@ -1,0 +1,22 @@
+package com.campusrun.client.ui.map
+
+import com.campusrun.client.data.location.CampusRoads
+import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.run.track.CheckpointState
+
+/**
+ * Everything [RunMapView] draws, independent of the ViewModel.
+ *
+ * All coordinates are GCJ-02, like the fence, the checkpoints and the device fix. [fences] are the
+ * server's rings (open, first vertex not repeated); [roads] is the campus basemap, which the map
+ * drops when it belongs to a different fence.
+ */
+data class RunMapState(
+    val runner: GeoPoint? = null,
+    /** Reported accuracy in metres; null or non-positive means "do not draw a ring". */
+    val accuracyMeters: Float? = null,
+    val checkpoints: List<CheckpointState> = emptyList(),
+    val track: List<GeoPoint> = emptyList(),
+    val fences: List<List<GeoPoint>> = emptyList(),
+    val roads: CampusRoads? = null,
+)

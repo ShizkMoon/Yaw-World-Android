@@ -1,9 +1,13 @@
+@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+
 package com.campusrun.client.ui.theme
 
 import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -79,16 +83,17 @@ private val DarkColors = darkColorScheme(
 )
 
 private val AppShapes = Shapes(
-    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
     small = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-    medium = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-    large = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
 )
 
 /**
  * Theme follows the system setting; the client deliberately has no in-app theme switch.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CampusRunTheme(content: @Composable () -> Unit) {
     val darkTheme = isSystemInDarkTheme()
@@ -108,10 +113,13 @@ fun CampusRunTheme(content: @Composable () -> Unit) {
         }
     }
 
+    // Material3 1.4.0 ships the expressive API publicly in bytecode but marks it internal in
+    // Kotlin metadata; the file-level suppression keeps that dependency exception scoped here.
     MaterialTheme(
         colorScheme = colorScheme,
         typography = CampusTypography,
         shapes = AppShapes,
+        motionScheme = MotionScheme.expressive(),
         content = content,
     )
 }

@@ -18,24 +18,30 @@ import com.campusrun.client.data.location.RunChainStage
 import com.campusrun.client.data.location.RunChainUnavailable
 import com.campusrun.client.data.location.RunZoneData
 import com.campusrun.client.data.run.RunMode
+import com.campusrun.client.data.run.session.InMemoryRunSessionStore
+import com.campusrun.client.data.run.session.RunLaunch
+import com.campusrun.client.data.run.session.RunSessionController
+import com.campusrun.client.data.run.session.RunSessionEvent
+import com.campusrun.client.data.run.session.RunSessionState
+import com.campusrun.client.data.run.session.RunSessionStatus
+import com.campusrun.client.data.run.session.RunSessionServiceControl
+import com.campusrun.client.data.run.session.RunSessions
 import com.campusrun.client.data.run.track.CheckpointState
 import com.campusrun.client.data.run.track.CheckpointTracker
 import com.campusrun.client.data.run.track.CHECKPOINT_RADIUS_METERS
-import com.campusrun.client.data.run.track.RunTrack
-import com.campusrun.client.data.run.track.SampleRejection
 import com.campusrun.client.data.run.track.SavedRun
 import com.campusrun.client.data.run.track.TrackSample
 import com.campusrun.client.data.run.track.RunTrackStore
+import com.campusrun.client.data.run.track.UploadState
+import com.campusrun.client.data.run.upload.RunUploadQueue
 import com.campusrun.client.data.model.RunStatus
 import com.campusrun.client.data.model.Teacher
 import com.campusrun.client.data.model.TeacherBindingStatus
 import com.campusrun.client.data.teacher.SelectedTeacherStore
 import com.campusrun.client.data.teacher.TeacherRepository
 import java.time.LocalDateTime
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -43,7 +49,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class RunUiState(
@@ -58,6 +63,8 @@ data class RunUiState(
     val checkpointsTotal: Int = 0,
     val checkpointStates: List<CheckpointState> = emptyList(),
     val nextCheckpoint: CheckpointState? = null,
+    /** True while the foreground service hosts the run, so recording survives backgrounding. */
+    val serviceActive: Boolean = false,
     val accuracyMeters: Float? = null,
     val mockFix: Boolean = false,
     val usedMockFix: Boolean = false,
@@ -74,6 +81,14 @@ data class RunUiState(
     val samples: List<TrackSample> = emptyList(),
     val savedRuns: List<SavedRun> = emptyList(),
     val lastRun: SavedRun? = null,
+    /** True when this account has an upload queue; false in demo mode. */
+    val uploadSupported: Boolean = false,
+    /** Upload state of [lastRun], mirrored from [RunUploadQueue] while it is being sent. */
+    val upload: UploadState? = null,
+    /** Server sentence for a refusal, or the transport message for a pending retry. */
+    val uploadMessage: String? = null,
+    /** PENDING plus this flag means the automatic schedule ran out; the runner must tap 重试. */
+    val uploadExhausted: Boolean = false,
     val recordsError: String? = null,
     /**
      * What `student/get/class` said about this semester (quit flag + name). Read for the note line
@@ -96,7 +111,8 @@ data class RunUiState(
  * The run state machine.
  *
  * Distance comes from the device's own GNSS fixes, never from a simulated pace. A run is always
- * saved locally; nothing is uploaded, so the UI can honestly label every record "仅本机".
+ * saved locally, then handed to the upload queue when one is configured; the FINISHED panel
+ * mirrors that queue's state instead of claiming the record never leaves the device.
  */
 class RunViewModel(
     private val trackStore: RunTrackStore,
@@ -116,6 +132,16 @@ class RunViewModel(
      * should not stay blank just because a run cannot start.
      */
     private val fenceRepository: RunFenceRepository? = null,
+    /** The app-scoped retry queue; null in demo mode, where there is nothing to send to. */
+    private val uploadQueue: RunUploadQueue? = null,
+    /**
+     * The live run, shared with the foreground service.
+     *
+     * Production passes the process-wide controller installed by `MainActivity`, so rotation and
+     * process recreation find the same run. Tests and previews get a private in-memory one built
+     * from the same dependencies, which keeps every existing call site unchanged.
+     */
+    sessionController: RunSessionController? = null,
 ) : ViewModel() {
 
     val selectedTeacher = selectedTeacherStore.selected
@@ -129,22 +155,32 @@ class RunViewModel(
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
-    private var ticker: Job? = null
     private var locationJob: Job? = null
     private var zoneJob: Job? = null
     private var basemapJob: Job? = null
 
-    private var track = RunTrack()
     private var checkpointTracker = CheckpointTracker.empty()
-    private var accumulatedMillis = 0L
-    private var runningSinceMillis = 0L
-    private var wallClockStart: LocalDateTime? = null
-    private var locationLossNotified = false
+
+    private val controller: RunSessionController = sessionController ?: RunSessionController(
+        trackStore = trackStore,
+        stateStore = InMemoryRunSessionStore(),
+        provider = locationProvider,
+        sensorRecorder = com.campusrun.client.data.run.sensor.RunSensorRecorder.NONE,
+        uploadSink = com.campusrun.client.data.run.session.RunUploadSink.NONE,
+        clock = nowMillis,
+        nowDateTime = nowDateTime,
+        scope = viewModelScope,
+        serviceControl = RunSessionServiceControl.NONE,
+        checkpointRadiusMeters = checkpointRadiusMeters,
+    )
 
     init {
         refreshSavedRuns()
         refreshZone()
         refreshTeacherBinding()
+        observeSession()
+        observeLocation()
+        observeUploads()
     }
 
     /**
@@ -201,9 +237,7 @@ class RunViewModel(
         // point — leave the sequence unreachable. It also stops the tab-switch replay of
         // policy → fence → points (§P2-2). IDLE/FINISHED still load: the points are the `canStart`
         // precondition, so the start gate must be able to (re)load them.
-        if (_uiState.value.status == RunStatus.RUNNING || _uiState.value.status == RunStatus.PAUSED) {
-            return
-        }
+        if (isSessionLive()) return
         if (zoneJob?.isActive == true) return
         _uiState.update { it.copy(zoneLoading = true, zoneError = null) }
         zoneJob = viewModelScope.launch {
@@ -347,7 +381,7 @@ class RunViewModel(
     }
 
     fun startRun() {
-        if (_uiState.value.status == RunStatus.RUNNING) return
+        if (isSessionLive()) return
         // Teacher binding is not checked here on purpose: it decides whether the result is credited
         // to a course, not whether the runner may run. A missing binding surfaces as a note line.
         // Without permission or with the system location toggle off, a run would tick for the whole
@@ -377,12 +411,11 @@ class RunViewModel(
             _events.tryEmit(SERVICE_DISABLED_MESSAGE)
             return
         }
-        track = RunTrack()
         checkpointTracker.reset()
-        accumulatedMillis = 0L
-        runningSinceMillis = nowMillis()
-        wallClockStart = nowDateTime()
-        locationLossNotified = false
+        // The service's controller owns the subscription from here. Stopping the screen's provider
+        // first keeps a device that restored the run from having two GPS listeners.
+        locationProvider.stop()
+        if (!controller.start(launchOf(state))) return
         _uiState.update {
             it.copy(
                 status = RunStatus.RUNNING,
@@ -398,11 +431,40 @@ class RunViewModel(
                 accuracyMeters = null,
                 mockFix = false,
                 usedMockFix = false,
+                upload = null,
+                uploadMessage = null,
+                uploadExhausted = false,
             )
         }
-        startTicker()
-        locationProvider.start()
-        observeLocation()
+    }
+
+    /** What the session needs from the zone the screen has already loaded. */
+    private fun launchOf(state: RunUiState): RunLaunch {
+        val zone = state.zone
+        // The repository's own list is the server's order; the tracker is only a fallback for a
+        // state that was rebuilt from a persisted session.
+        val checkpoints = zone.checkpoints.ifEmpty {
+            checkpointTracker.all.map { point ->
+                com.campusrun.client.data.location.RunCheckpoint(
+                    id = point.id,
+                    name = point.name,
+                    gcj02 = point.point,
+                    radiusMeters = point.radiusMeters,
+                )
+            }
+        }
+        return RunLaunch(
+            zoneName = zone.zone?.name ?: "未识别校园区",
+            teacherName = selectedTeacher.value?.name ?: "未绑定",
+            unid = -1,
+            selDistance = zone.policy.minDistanceMeters,
+            policy = zone.policy.policy,
+            runAreaId = zone.policy.runAreaId,
+            freedomElectronicFence = zone.policy.freedomElectronicFence,
+            geoFencesJson = zone.geoFencesJson,
+            checkpoints = checkpoints,
+            sequential = state.policyMode == RunMode.SEQUENCE,
+        )
     }
 
     /**
@@ -410,15 +472,18 @@ class RunViewModel(
      *
      * The start gate needs a live fix before it enables "开始定点跑", and the provider re-reads the
      * system location toggle on every [DefaultLocationProvider.start], so this is also what makes
-     * the "系统定位是关的" card appear again after the runner comes back from settings.
+     * the "系统定位已关闭" card appear again after the runner comes back from settings.
      */
     fun ensureLocationUpdates() {
-        if (_uiState.value.status == RunStatus.RUNNING) {
+        val status = _uiState.value.status
+        if (status == RunStatus.RUNNING) {
             // Mid-run: re-read the system toggle and permission without dropping the subscription,
             // so turning location off in settings shows up as ServiceDisabled on return.
-            locationProvider.recheck()
+            controller.recheckLocation()
             return
         }
+        // A paused run has no live fix and no subscription to refresh; resume restarts it.
+        if (status == RunStatus.PAUSED) return
         if (_uiState.value.locationState == LocationState.PermissionMissing) return
         locationProvider.start()
         if (locationJob?.isActive != true) observeLocation()
@@ -426,68 +491,47 @@ class RunViewModel(
 
     fun pauseRun() {
         if (_uiState.value.status != RunStatus.RUNNING) return
-        val elapsed = currentElapsedMillis()
-        accumulatedMillis = elapsed
-        ticker?.cancel()
-        ticker = null
-        locationJob?.cancel()
-        locationJob = null
-        locationProvider.stop()
+        controller.pause()
+        val elapsed = controller.state.value.elapsedMillis
         // A paused run has no live fix; the compact gate card says "waiting for GPS" instead.
         _uiState.update { it.copy(status = RunStatus.PAUSED, elapsedMillis = elapsed, accuracyMeters = null) }
     }
 
     fun resumeRun() {
         if (_uiState.value.status != RunStatus.PAUSED) return
-        runningSinceMillis = nowMillis()
+        controller.resume()
         _uiState.update { it.copy(status = RunStatus.RUNNING) }
-        startTicker()
-        locationProvider.start()
-        observeLocation()
     }
 
     fun finishRun() {
         val current = _uiState.value
         if (current.status != RunStatus.RUNNING && current.status != RunStatus.PAUSED) return
 
-        val elapsed = currentElapsedMillis()
-        accumulatedMillis = elapsed
-        ticker?.cancel()
-        ticker = null
-        locationJob?.cancel()
-        locationJob = null
-        locationProvider.stop()
-
-        val run = SavedRun(
-            id = "local-${System.currentTimeMillis()}",
-            startedAt = wallClockStart ?: nowDateTime(),
-            endedAt = nowDateTime(),
-            durationMillis = elapsed,
-            distanceMeters = track.distanceMeters.roundToInt(),
-            checkpointsPassed = checkpointTracker.passedCount,
-            checkpointsTotal = checkpointTracker.total,
-            coachName = selectedTeacher.value?.name ?: "未绑定",
-            zoneName = current.zone.zone?.name ?: "未识别校园区",
-            samples = track.samples.toList(),
-        )
+        val outcome = controller.finish()
+        val run = outcome.run
 
         _uiState.update {
             it.copy(
                 status = RunStatus.FINISHED,
-                elapsedMillis = elapsed,
-                lastRun = run,
-                distanceMeters = run.distanceMeters.toDouble(),
+                elapsedMillis = controller.state.value.elapsedMillis,
+                lastRun = run ?: it.lastRun,
+                distanceMeters = run?.distanceMeters?.toDouble() ?: it.distanceMeters,
+                accuracyMeters = null,
+                upload = run?.upload?.state ?: it.upload,
+                uploadMessage = run?.upload?.message ?: it.uploadMessage,
+                uploadExhausted = false,
             )
         }
+        // The queue may have published its first attempt before `lastRun` existed above.
+        syncUploadState()
 
-        viewModelScope.launch {
-            runCatching { trackStore.append(run) }
-                .onSuccess {
-                    refreshSavedRuns()
-                    _events.emit(savedMessage(trackEmpty = run.samples.isEmpty(), onlyMock = current.usedMockFix))
-                }
-                .onFailure { _events.emit(it.message ?: "记录保存失败") }
+        val error = outcome.error
+        if (error != null) {
+            refreshSavedRuns()
+            _events.tryEmit(error)
+            return
         }
+        if (run != null) refreshSavedRuns()
     }
 
     /**
@@ -503,33 +547,10 @@ class RunViewModel(
      */
     fun abandonRun() {
         if (_uiState.value.status != RunStatus.PAUSED) return
-        ticker?.cancel()
-        ticker = null
-        locationJob?.cancel()
-        locationJob = null
-        locationProvider.stop()
-        accumulatedMillis = 0L
-        runningSinceMillis = 0L
-        wallClockStart = null
-        track = RunTrack()
-        locationLossNotified = false
+        if (!controller.abandon()) return
         checkpointTracker.reset()
         _uiState.update {
-            it.copy(
-                status = RunStatus.IDLE,
-                elapsedMillis = 0L,
-                distanceMeters = 0.0,
-                averagePaceSecondsPerKm = 0.0,
-                currentPaceSecondsPerKm = 0.0,
-                checkpointsPassed = 0,
-                checkpointStates = checkpointTracker.all,
-                nextCheckpoint = null,
-                samples = emptyList(),
-                lastRun = null,
-                accuracyMeters = null,
-                mockFix = false,
-                usedMockFix = false,
-            )
+            it.clearedRun()
         }
         // An idling page still watches the position (the start gate and the map's dot depend on
         // it), so the provider is restarted here without a collector. The next resume's
@@ -539,64 +560,161 @@ class RunViewModel(
 
     fun resetToIdle() {
         if (_uiState.value.status != RunStatus.FINISHED) return
-        accumulatedMillis = 0L
-        runningSinceMillis = 0L
-        wallClockStart = null
-        track = RunTrack()
-        locationLossNotified = false
+        controller.reset()
+        _uiState.update { it.clearedRun() }
+    }
+
+    /**
+     * Ask for another upload attempt after the automatic schedule gave up or the server refused.
+     *
+     * The queue keeps the run's `uuid`, so a retry cannot create a second record.
+     */
+    fun retryUpload() {
+        val run = _uiState.value.lastRun ?: return
+        val queue = uploadQueue
+        if (queue == null) {
+            _events.tryEmit("当前没有可用的上传通道")
+            return
+        }
+        queue.retry(run.id, force = true)
+        syncUploadState()
+    }
+
+    /** IDLE with no trace of the run that just ended; the zone's points survive, un-passed. */
+    private fun RunUiState.clearedRun(): RunUiState = copy(
+        status = RunStatus.IDLE,
+        elapsedMillis = 0L,
+        distanceMeters = 0.0,
+        averagePaceSecondsPerKm = 0.0,
+        currentPaceSecondsPerKm = 0.0,
+        checkpointsPassed = 0,
+        checkpointStates = checkpointTracker.all,
+        nextCheckpoint = null,
+        samples = emptyList(),
+        lastRun = null,
+        // The old fix is not a statement about the current one: without this the idle screen kept
+        // advertising "+/-5 m" after the system location toggle was off.
+        accuracyMeters = null,
+        mockFix = false,
+        usedMockFix = false,
+        upload = null,
+        uploadMessage = null,
+        uploadExhausted = false,
+    )
+
+    // ---- upload status ----------------------------------------------------
+
+    /**
+     * Mirror the queue's per-run task into the screen state.
+     *
+     * The queue is app-scoped and outlives this view model, so this is the only source of truth
+     * for "sent / waiting / refused" after the finish dialog closes.
+     */
+    private fun observeUploads() {
+        val queue = uploadQueue ?: return
+        _uiState.update { it.copy(uploadSupported = true) }
+        viewModelScope.launch {
+            queue.tasks.collect { syncUploadState() }
+        }
+    }
+
+    private fun syncUploadState() {
+        val state = _uiState.value
+        val run = state.lastRun ?: return
+        val task = uploadQueue?.taskOf(run.id)
+        if (task != null) {
+            _uiState.update {
+                it.copy(
+                    upload = task.state,
+                    uploadMessage = task.message,
+                    uploadExhausted = task.exhausted,
+                )
+            }
+            return
+        }
+        val snapshot = run.upload ?: return
         _uiState.update {
             it.copy(
-                status = RunStatus.IDLE,
-                elapsedMillis = 0L,
-                distanceMeters = 0.0,
-                averagePaceSecondsPerKm = 0.0,
-                currentPaceSecondsPerKm = 0.0,
-                checkpointsPassed = 0,
-                checkpointStates = checkpointTracker.all,
-                samples = emptyList(),
-                lastRun = null,
-                // The old fix is not a statement about the current one: without this the idle
-                // screen kept advertising "+/-5 m" after the system location toggle was off.
-                accuracyMeters = null,
-                mockFix = false,
-                usedMockFix = false,
+                upload = snapshot.state,
+                uploadMessage = snapshot.message,
+                uploadExhausted = false,
             )
         }
     }
 
+    // ---- live session -----------------------------------------------------
+
+    /** A run is live if either the rendered state or the controller says so (restore can race). */
+    private fun isSessionLive(): Boolean =
+        _uiState.value.status == RunStatus.RUNNING ||
+            _uiState.value.status == RunStatus.PAUSED ||
+            controller.state.value.live
+
+    /**
+     * Mirror the controller into the screen state and forward its events as one-line messages.
+     *
+     * IDLE is skipped on purpose: going idle is the view model's own transition, and re-applying
+     * the controller's empty run would wipe the zone's un-passed points from the start gate.
+     */
+    private fun observeSession() {
+        viewModelScope.launch {
+            controller.state.collect { session ->
+                if (session.status == RunSessionStatus.IDLE) return@collect
+                _uiState.update { it.mergedWith(session) }
+            }
+        }
+        viewModelScope.launch {
+            controller.events.collect { event -> _events.emit(event.message()) }
+        }
+    }
+
+    private fun RunSessionEvent.message(): String = when (this) {
+        is RunSessionEvent.CheckpointPassed -> "已通过打卡点：$name"
+        RunSessionEvent.PermissionMissing -> NO_PERMISSION_MESSAGE
+        RunSessionEvent.LowAccuracy -> "定位精度不足，这一段没有计入轨迹"
+        is RunSessionEvent.LocationLost -> when (state) {
+            LocationState.ServiceDisabled -> "系统定位被关闭，这段没有记录轨迹"
+            LocationState.PermissionMissing -> "定位权限被收回，这段没有记录轨迹"
+            is LocationState.Failed -> "定位中断：${state.reason}"
+            else -> "定位中断，正在重新获取信号"
+        }
+        is RunSessionEvent.ServiceUnavailable ->
+            "后台服务没能启动（$reason），切到后台可能停止记录"
+        RunSessionEvent.ServiceStopped -> "后台服务被系统停止，计时已暂停"
+    }
+
+    private fun RunUiState.mergedWith(session: RunSessionState): RunUiState = copy(
+        status = session.status.toRunStatus(),
+        elapsedMillis = session.elapsedMillis,
+        distanceMeters = session.distanceMeters,
+        averagePaceSecondsPerKm = paceFor(session.distanceMeters, session.elapsedMillis),
+        currentPaceSecondsPerKm = paceOf(session.samples),
+        checkpointsPassed = session.checkpointsPassed,
+        checkpointsTotal = session.checkpointsTotal,
+        checkpointStates = session.checkpoints,
+        nextCheckpoint = session.nextCheckpoint,
+        samples = session.samples,
+        accuracyMeters = session.lastAccuracyMeters,
+        mockFix = session.lastFixMock,
+        usedMockFix = session.usedMockFix,
+        serviceActive = session.serviceActive,
+    )
+
     // ---- location feed ----------------------------------------------------
 
+    /**
+     * The screen's own view of the provider: the idle gate and the map's dot.
+     *
+     * Mid-run the controller ingests fixes; this collector only mirrors the state, which is what
+     * keeps `locationState` (and therefore the map's current dot) live on the same provider.
+     */
     private fun observeLocation() {
         locationJob?.cancel()
         locationJob = viewModelScope.launch {
             locationProvider.state.collect { state ->
-                val wasActive = _uiState.value.locationState is LocationState.Active
                 _uiState.update { it.copy(locationState = state) }
-                if (state is LocationState.Active) {
-                    ingest(state)
-                } else if (wasActive && _uiState.value.status == RunStatus.RUNNING) {
-                    onLocationLost(state)
-                }
             }
         }
-    }
-
-    /**
-     * The start gate only guarantees a service at the start; the runner can turn location off
-     * mid-run. Say so once, in the compact hint, instead of quietly recording nothing.
-     */
-    private fun onLocationLost(state: LocationState) {
-        dropStaleAccuracy()
-        if (locationLossNotified) return
-        locationLossNotified = true
-        _events.tryEmit(
-            when (state) {
-                LocationState.ServiceDisabled -> "系统定位被关闭，这段没有记录轨迹"
-                LocationState.PermissionMissing -> "定位权限被收回，这段没有记录轨迹"
-                is LocationState.Failed -> "定位中断：${state.reason}"
-                else -> "定位中断，正在重新获取信号"
-            },
-        )
     }
 
     /** After a stop/pause the last accuracy belongs to a fix that is no longer live. */
@@ -604,51 +722,10 @@ class RunViewModel(
         _uiState.update { it.copy(accuracyMeters = null) }
     }
 
-    /** One line under the result card: a 0.00 km record must say why it is 0.00 km. */
-    internal fun savedMessage(trackEmpty: Boolean, onlyMock: Boolean): String = when {
-        onlyMock -> "本次没有有效定位（只有模拟位置），记录已保存在本机"
-        trackEmpty -> "本次没有定位，记录 0.00 km 已保存在本机"
-        else -> "本次记录只保存在本机"
-    }
-
-    private fun ingest(state: LocationState.Active) {
-        if (_uiState.value.status != RunStatus.RUNNING) return
-        val fix = state.fix
-        val sample = TrackSample(
-            point = fix.gcj02,
-            timestampMillis = fix.timestampMillis,
-            accuracyMeters = fix.accuracyMeters,
-        )
-        val result = track.append(sample, isMock = fix.isMock)
-        val newlyPassed = checkpointTracker.update(sample.point)
-        val elapsed = currentElapsedMillis()
-
-        _uiState.update {
-            val next = checkpointTracker.nextCheckpoint()
-            it.copy(
-                distanceMeters = track.distanceMeters,
-                averagePaceSecondsPerKm = paceFor(track.distanceMeters, elapsed),
-                currentPaceSecondsPerKm = recentPace(),
-                accuracyMeters = if (fix.accuracyMeters.isNaN()) null else fix.accuracyMeters,
-                mockFix = fix.isMock,
-                usedMockFix = it.usedMockFix || fix.isMock,
-                checkpointsPassed = checkpointTracker.passedCount,
-                checkpointsTotal = checkpointTracker.total,
-                checkpointStates = checkpointTracker.all,
-                nextCheckpoint = next,
-                samples = track.samples.toList(),
-            )
-        }
-        newlyPassed.forEach { _events.tryEmit("已通过打卡点：${it.name}") }
-        // A rejected sample is not an error the runner must act on: the next fix may be better.
-        if (!result.appended && result.rejection == SampleRejection.LOW_ACCURACY) {
-            _events.tryEmit("定位精度不足，这一段没有计入轨迹")
-        }
-    }
-
     /** Pace from the last accepted minute of movement, so a stop does not instantly ruin it. */
-    internal fun recentPace(): Double {
-        val samples = track.samples
+    internal fun recentPace(): Double = paceOf(_uiState.value.samples)
+
+    private fun paceOf(samples: List<TrackSample>): Double {
         if (samples.size < 2) return 0.0
         val last = samples.last()
         val window = samples.takeLastWhile { last.timestampMillis - it.timestampMillis <= PACE_WINDOW_MILLIS }
@@ -665,47 +742,20 @@ class RunViewModel(
         return elapsedMillis / 1000.0 / (distanceMeters / 1000.0)
     }
 
-    // ---- ticker -----------------------------------------------------------
-
-    private fun startTicker() {
-        ticker?.cancel()
-        ticker = viewModelScope.launch {
-            while (isActive) {
-                val elapsed = currentElapsedMillis()
-                _uiState.update {
-                    it.copy(
-                        elapsedMillis = elapsed,
-                        averagePaceSecondsPerKm = paceFor(track.distanceMeters, elapsed),
-                    )
-                }
-                delay(TICK_INTERVAL_MILLIS)
-            }
-        }
-    }
-
-    private fun currentElapsedMillis(): Long {
-        val state = _uiState.value
-        return if (state.status == RunStatus.RUNNING) {
-            accumulatedMillis + (nowMillis() - runningSinceMillis).coerceAtLeast(0L)
-        } else {
-            accumulatedMillis
-        }
-    }
-
     override fun onCleared() {
-        ticker?.cancel()
         locationJob?.cancel()
         zoneJob?.cancel()
-        locationProvider.stop()
+        // A live run belongs to the app-scoped controller now: stopping the shared provider here
+        // would cut the background service's fixes as well.
+        if (!controller.state.value.live) locationProvider.stop()
         super.onCleared()
     }
 
     companion object {
-        private const val TICK_INTERVAL_MILLIS = 200L
         private const val PACE_WINDOW_MILLIS = 60_000L
 
         const val NO_PERMISSION_MESSAGE = "还没有定位权限，先允许定位再开始"
-        const val SERVICE_DISABLED_MESSAGE = "系统定位是关的，先打开系统定位再开始"
+        const val SERVICE_DISABLED_MESSAGE = "系统定位已关闭，先打开系统定位再开始"
         const val NO_POINTS_MESSAGE = "暂时拿不到点位，先点「重试」再开始"
 
         /** One line under "下一个", only for `policy=1`: the points must be reached in order. */
@@ -793,8 +843,18 @@ class RunViewModel(
                     teacherRepository = container.teacherRepository,
                     basemapRepository = container.campusBasemapRepository,
                     fenceRepository = container.runFenceRepository,
+                    uploadQueue = container.runUploadQueue,
+                    sessionController = RunSessions.current(),
                 )
             }
         }
     }
+}
+
+/** The screen's status vocabulary is the older one; the session's is the storage one. */
+private fun RunSessionStatus.toRunStatus(): RunStatus = when (this) {
+    RunSessionStatus.IDLE -> RunStatus.IDLE
+    RunSessionStatus.RUNNING -> RunStatus.RUNNING
+    RunSessionStatus.PAUSED -> RunStatus.PAUSED
+    RunSessionStatus.FINISHED -> RunStatus.FINISHED
 }

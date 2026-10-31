@@ -1,0 +1,12 @@
+{
+  "version": 8,
+  "name": "CampusRun offline campus",
+  "metadata": {
+    "campusrun:offline": true,
+    "campusrun:datum": "GCJ-02",
+    "campusrun:attribution": "© OpenStreetMap contributors",
+    "campusrun:note": "Runtime injects inline GeoJSON sources. This template has no remote URL, glyphs or sprite."
+  },
+  "sources": {},
+  "layers": []
+}

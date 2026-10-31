@@ -2,6 +2,7 @@ package com.campusrun.client.data.run.track
 
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.run.sensor.HeartRateSample
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -65,5 +66,50 @@ class TrackStoreTest {
 
         val restored = TrackCodec.decode(mixed)
         assertEquals(listOf("good"), restored.map { it.id })
+    }
+
+    @Test
+    fun theSensorFieldsSurviveTheRoundTrip() {
+        val original = run("with-sensors").copy(
+            totalSteps = 1_742,
+            heartSamples = listOf(
+                HeartRateSample(timestampMillis = 1_792_000_060_000L, bpm = 128),
+                HeartRateSample(timestampMillis = 1_792_000_120_000L, bpm = 131),
+            ),
+            stepCounterAvailable = true,
+            stepDetectorAvailable = false,
+            heartRateSensorAvailable = true,
+        )
+
+        val restored = TrackCodec.decode(TrackCodec.encode(listOf(original))).single()
+
+        assertEquals(original, restored)
+        assertEquals(2, restored.heartSamples.size)
+        assertEquals(131, restored.heartSamples.last().bpm)
+        assertTrue(restored.stepCounterAvailable)
+        assertTrue(restored.heartRateSensorAvailable)
+    }
+
+    @Test
+    fun aLegacyBlobWithoutSensorFieldsDecodesWithHonestDefaults() {
+        // The shape written before step/heart collection existed: no sensor keys at all.
+        val legacy = """[{"id":"local-old","startedAt":"2026-10-29T07:30:00","endedAt":"2026-10-29T07:45:30",
+            "durationMillis":930000,"distanceMeters":1500,"checkpointsPassed":2,"checkpointsTotal":4,
+            "coachName":"林知夏","zoneName":"江城大学 · 东湖校区",
+            "points":[{"lat":30.0,"lng":120.0,"t":1000,"acc":8.0}]}]""".trimIndent()
+
+        val restored = TrackCodec.decode(legacy).single()
+
+        assertEquals(0, restored.totalSteps)
+        assertEquals(emptyList<HeartRateSample>(), restored.heartSamples)
+        org.junit.Assert.assertFalse(restored.stepCounterAvailable)
+        org.junit.Assert.assertFalse(restored.stepDetectorAvailable)
+        org.junit.Assert.assertFalse(restored.heartRateSensorAvailable)
+        org.junit.Assert.assertNull(restored.upload)
+        assertEquals(1, restored.samples.size)
+
+        // The upgraded blob must read back as the same run: defaults are now written explicitly.
+        val upgraded = TrackCodec.decode(TrackCodec.encode(listOf(restored))).single()
+        assertEquals(restored, upgraded)
     }
 }

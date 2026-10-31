@@ -24,12 +24,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -43,6 +45,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,6 +67,38 @@ import com.campusrun.client.ui.components.EmptyState
 import com.campusrun.client.ui.components.ErrorState
 import com.campusrun.client.ui.components.LoadingState
 import com.campusrun.client.ui.components.SectionHeading
+
+/**
+ * Second-level 我的老师 page: the existing teacher surface with a back affordance. The teacher
+ * logic below is unchanged; this wrapper only supplies the embedding chrome.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TeacherScreen(
+    viewModel: TeacherViewModel,
+    onMessage: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text("我的老师") },
+            navigationIcon = {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("teacher_back"),
+                ) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "返回")
+                }
+            },
+        )
+        Box(modifier = Modifier.weight(1f)) {
+            TeacherScreen(
+                viewModel = viewModel,
+                onMessage = onMessage,
+            )
+        }
+    }
+}
 
 @Composable
 fun TeacherScreen(
