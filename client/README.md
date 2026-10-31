@@ -1,15 +1,23 @@
 # 校园跑 · Android 第三方客户端
 
-Kotlin + Jetpack Compose Material 3 客户端，只保留两个功能：**定点跑**和**老师绑定**。
-底部固定三个入口：**跑步、老师、我的**（「我的」只放账号信息、本学期数据和退出）。
+Kotlin + Jetpack Compose Material 3 客户端，只做两件事：**定点跑**和**记成绩**。
+底部只有两栏：**跑步 / 我的**；开屏直接落在跑步页。
+老师绑定和跑步记录是「我的」下的二级页面，不是底部入口。
 
 - 没有广告、统计、推送、社交；没有设置中心，主题跟随系统。
-- 没有第三方地图与广告 SDK：地图是自绘 Canvas（见 `ui/run/CampusMap.kt`）。
-- 轨迹与跑步记录**只保存在本机**，页面上明确写「仅本机」，没有上传路径。
+- 地图是 MapLibre + 离线 OSM 底图（`ui/map/RunMapView.kt`），风格与几何全部内联，
+  运行时不取瓦片、不联网。
+- 跑步记录在锁屏/切后台时继续记录（前台服务 + 通知栏暂停/继续/结束）。
+- 跑完的记录按官方链路（时间门控 → OBS 凭证 → 上传信封 → `save/record`）自动上传；
+  **只有 Live 构建有网络仓库实现**（`AppContainer.runUploadQueue` 在演示构建里是 `null`），
+  界面上按渠道说实话（`util/UploadCopy.kt`：演示「本地演示，不会上传」，
+  实连「已按官方链路上传，失败会自动重试」）。
 
-未配置 API Base URL 时是可完整点击的本地演示；显式配置 HTTPS Base URL 后自动切换到真实登录与真实只读接口。配置后网络失败会明确报错，**不会静默回退 Demo**。
+未配置 API Base URL 时是可完整点击的本地演示；显式配置 HTTPS Base URL 后自动切换到真实登录与真实接口。配置后网络失败会明确报错，**不会静默回退 Demo**。
 
 设计与取舍见 [`../docs/22-client-minimal.md`](../docs/22-client-minimal.md)。
+
+**设计契约**：[`../.design/run-shell-spec.md`](../.design/run-shell-spec.md) 是导航与跑步页布局、token、文案的唯一权威（两目的地、跑步页零滚动、手腕预算 360×740）。改 `ui/` 之前先读它。
 
 ## 运行
 
@@ -75,37 +83,41 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
 
 ## 已实现
 
-### 底部导航（固定三项）
+### 底部导航（两项）
 
 | tab | 内容 |
 | --- | --- |
-| 跑步 | 定点跑状态机 + 自绘地图 + 本机记录 |
-| 老师 | 当前绑定、搜索候选、绑定/解绑 |
-| 我的 | 个人信息、本学期里程、当前老师、退出 |
+| 跑步 | 跑步控制台：状态胶囊 + 状态条 + 地图 + 四格指标 + 一个主操作。**零滚动** |
+| 我的 | 个人信息、本学期里程、**我的老师**（二级页）、**跑步记录**（二级页）、关于、退出 |
+
+开屏落在跑步页；tab 切换保留「我的」的滚动位置。跑步页上的「去绑定」直接进 `我的老师`，
+返回回到「我的」（标准返回栈），不弹回跑步。
 
 ### 跑步（定点跑）
 
 - 状态机：准备 → 进行中 → 暂停/继续 → 已结束；结束时写入本机记录（最多 100 条）。
+  记录本身由前台服务 `RunSessionService` 持有，锁屏/切后台不断跑，通知栏有暂停/继续/结束。
 - **「放弃本次」只在暂停后出现，这是有意的**：`RUNNING` 下只有「暂停」「结束」，
   没有一次点击就能丢弃在跑的记录。跑步中误触是最贵的失败，暂停本身是明确的状态切换
   （胶囊变「已暂停」、配速/精度变 `—`、计时停住），人到这一刻才做「留不留这条记录」的决定。
   所以这是一条两段式：`RUNNING --暂停--> PAUSED --放弃本次--> IDLE`，
   「结束」对话框在 `PAUSED` 下同样提供放弃入口。
 - 指标：已用时长、距离（km）、当前配速、已通过点位 n/N、定位精度。
-- **自绘地图**：等距圆柱投影（`MapProjection`，经度乘 `cos(lat)`），绘制校园区轮廓、
-  打卡点圆（未通过描边 / 已通过实心打勾）、当前位置蓝点 + 精度环、轨迹折线、1-2-5 比例尺。
-- **底图自绘，数据来自 OpenStreetMap**（`assets/campus-roads.json`，约 21 KB / 45 条 way / 433 点，
-  随 OSM 数据更新略有出入，已转 GCJ-02）。图上只有五层，按顺序叠：
-  1. **路网** `roads`（`highway=*`，机动车道粗、步道细，忠于 OSM 走向）；
-  2. **建筑** `areas[k=building]`（真实轮廓）；
-  3. **水体** `areas[k=water]`（湖泊/水库，relation 多边形的内环是岛，按 even-odd 挖空）；
-  4. **绿地** `areas[k=green]`（树林/草地/公园/保护区）；比校区大得多的绿地在最底层、透明度打折，
+- **地图**：MapLibre（`org.maplibre.gl:android-sdk`，`ui/map/RunMapView.kt` + `data/map/OfflineMapStyle.kt`）。
+  整套 style 在 `assets/map/campus-map-style.json`，每个 source 的内容都在构建时内联成 GeoJSON
+  ——没有任何 `url:` 指向网络，运行时不取瓦片。地图占跑步页剩余高度，四项指标和一个主操作固定在下。
+  打卡点数字是 Compose 文本叠在地图上，style 不带 `text-field`，所以图面不会出现地名标签。
+- **底图数据来自 OpenStreetMap**（`assets/campus-roads.json`，按 OSM 生成，已转 GCJ-02）。
+  图层按顺序叠：
+  1. **路网**（`highway=*`，机动车道粗、步道细，忠于 OSM 走向）；
+  2. **建筑**（真实轮廓）；
+  3. **水体**（湖泊/水库，relation 多边形的内环是岛，按 even-odd 挖空）；
+  4. **绿地**（树林/草地/公园/保护区）；比校区大得多的绿地在最底层、透明度打折，
      它只是"周围有森林"的背景，不是整片校园都是草坪；
-  5. **禁跑区** `restricted`（`access=no|private`、军事、施工、墓地、监狱；红色斜线阴影）。
-  外加水系线 `streams`（明渠/溪流，`tunnel=culvert` 的地下段不画）和学校轮廓 `campus`（虚线）。
-  **图上没有任何地名标签**，只有打卡点的数字——跑动中看一眼就够，标签只会糊在建筑上。
-  数据 © OpenStreetMap contributors，ODbL-1.0，左下角印校名 + © OpenStreetMap；只在跑区 `frame`
-  内绘制，运行时**不联网**。
+  5. **禁跑区**（`access=no|private`、军事、施工、墓地、监狱；红色斜线阴影）。
+  外加水系线（明渠/溪流，`tunnel=culvert` 的地下段不画）和学校轮廓（虚线）。
+  数据 © OpenStreetMap contributors，ODbL-1.0，左下角印 © OpenStreetMap。
+
   - **relation 必须读**：大湖、森林、保护区在 OSM 里是 multipolygon，环由多段 **open way** 拼成。
     只读 `way` 元素会整块丢失（本校区的人工湖就是这么丢的），只接受已闭合的成员会丢得更多。
     查询带 `way(r)` 把成员 way 选进来，`out body geom` 才带成员几何；拼环、挖洞、按 frame 外扩
@@ -130,7 +142,11 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
   详见 `../docs/22-client-minimal.md` §1.4、`../docs/25` §2.5/§2.6、`../docs/27-run-mode-availability.md` §4.2。
 - 定位用 `LocationManager`（不接 GMS），GCJ-02；无权限、系统定位关闭、模拟位置各有独立提示，
   模拟位置与低精度点不计里程、不算打卡。
-- 轨迹与记录**只保存在本机**（`SharedPreferences("local_run_tracks")`），不上传。
+- 轨迹与记录先落在本机（`TrackStore`），跑完再按渠道决定去向：
+  - **演示构建**：只存本机，界面写「已存本机·未上传」/「本地演示，不会上传」，不会排队、不会重试；
+  - **Live 构建**：进 `RunUploadQueue`（服务器时间门控 → OBS 凭证 → `PUT` 信封 → `save/record`），
+    失败按退避重试，uuid 跨重试复用；`10304` 视为已存在即成功；签名被拒时按 dex 的路径补发
+    `{uuid, originalSign}` 后停止重试。无轨迹的跑步两种构建都不上传，界面写「本次无轨迹·未上传」。
 - 未绑定老师时**照常可以开始跑**，按钮上方只多一行可忽略提示「未绑定老师，本次成绩不会记入课程」（`RunViewModel.UNBOUND_NOTE`）；绑定只影响成绩归属，不是起跑门禁。
 
 ### 老师绑定
@@ -146,13 +162,20 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
 ### 我的
 
 - 个人信息（`api/v76/user/homePageBaseUserInfo`，字段多候选）、本学期里程/次数
-  （`api/v55/runnings/recordssummary/semester`，带进度条）、当前老师、退出登录。
+  （`api/v55/runnings/recordssummary/semester`，带进度条）。
+- **我的老师**（`ui/teacher/TeacherScreen.kt`）与**跑步记录**（`ui/profile/HistoryScreen.kt`）
+  都是「我的」的二级页；记录页按「已上传 / 未上传」计数，每条带一个上传状态 pill。
+- 关于对话框：版本 + 渠道（演示 / 实连）+ 渠道对应的上传说明。
+- 退出登录。
 
 ### 其它
 
 - 登录：可替换 `AuthRepository`；Demo 与 Live 两套实现，GeeTest 走原生 WebView。
 - Material 3 色板，浅色/深色跟随系统，edge-to-edge。
-- 无广告、推送、统计 SDK；Manifest 只声明 `INTERNET` 与定位权限（`usesCleartextTraffic=false`）。
+- 无广告、推送、统计 SDK；Manifest 里的权限只有：`INTERNET`、`ACCESS_FINE/COARSE_LOCATION`、
+  `FOREGROUND_SERVICE(_LOCATION)`（跑步前台服务）、`POST_NOTIFICATIONS`（跑步通知）、
+  `ACTIVITY_RECOGNITION`（步数）与 `BODY_SENSORS`（心率）。除定位外的传感器权限都可拒绝，
+  拒绝后只是对应指标变 `—`。`usesCleartextTraffic=false`。
 
 ## Live API 契约
 
@@ -171,10 +194,11 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
 | 校园区列表 | POST | `api/v560/running/campusZoneList` | **不使用**：线上 404（旧常量已换成 `v61101/campus/zonelist`） |
 | 学期跑步汇总 | POST | `api/v55/runnings/recordssummary/semester` | 已接入「我的」；body `{sid}` 已实测 200/10000（**`sid=0` 返回全零，要传当前 sid**） |
 | 用户信息 | GET | `api/v76/user/homePageBaseUserInfo` | 已接入「我的」；字段多候选 |
-| 跑步历史 | POST | `api/v70230/runnings/records` | 契约保留，UI 不再使用（记录只在本机） |
+| 跑步历史 | POST | `api/v70230/runnings/records` | 契约保留，UI 不用（记录本机优先，服务端历史不作为列表来源） |
 | 单条跑步记录 | POST | `api/v70320/runnings/get_one_record` | 契约保留，未接入 UI |
-| 保存跑步 | POST | `api/v70260/runnings/save/record` | 契约保留，**刻意不调用**（不伪造上传） |
-| OBS 临时地址 | POST | `api/obs/temporary/url` | 契约保留，未使用 |
+| 保存跑步 | POST | `api/v70260/runnings/save/record` | **已接入**（Live）：`RunUploadQueue` 跑完自动提交；`10304` = 已存在，签名被拒按 dex 路径补发 `originalSign` |
+| OBS 临时地址 | POST | `api/obs/temporary/url` | **已接入**（Live）：取 OBS `PUT` 凭证，信封 `PUT` 成功后才调 `save/record` |
+| 服务器时间门控 | GET | `api/v3/getserver/gmttime` | **已接入**：与设备时钟偏差 > 5 分钟即拒传并显示服务端原话 |
 
 `docs/04` 里的旧路径（例如 `v70300/user/homePageBaseUserInfo`、`v70260/runnings/get_one_record`）与 Android 业务 dex 不一致时，以 `CommonServer` 的注解为准；`ConfirmedEndpoints.kt` 已同步。
 
@@ -236,9 +260,16 @@ tokenSign = md5(preSign).lowercaseHex
   **同一账号 5 分钟内最多取 3 次点**（第 4 次 `10603`）。
 - `policy==2`（定点跑）**不发取点请求**：`api/v560/get/destinationRun/points` 带鉴权仍 404（`absent`），
   只显示服务端 `message`；且服务端当前 `runMode 0–9` 只回 `policy ∈ {0,1}`，这条分支线上不会触发。
-- 点位与轨迹**只在本机**。保存跑步的接口（`api/v70260/runnings/save/record`）刻意不调用：
-  真实上传需要 `UploadFormatEntity`、GPS 轨迹与 `signRunRecord2` 签名链路，
-  这些都没有在真机上确认过，所以宁可不上传，也不伪造「已同步」。
+- 点位与轨迹先落本机；Live 构建跑完按官方链路提交（见下文「上传链路」），演示构建不发请求。
+- 上传链路按业务 dex 的四步实现，代码在 `data/run/upload/`：
+
+  1. `GET api/v3/getserver/gmttime`，设备时钟与服务端偏差 > 5 分钟即拒传（`RunUploadRepository`）；
+  2. `POST api/obs/temporary/url` 取 OBS 凭证；
+  3. `PUT` 轨迹信封到 OBS（`ObsUpload` / `RunReportBuilder`）；
+  4. `POST api/v70260/runnings/save/record`，`10304` = 已存在即成功，`验证签名失败` 时补发
+     `{uuid, originalSign}` 后停止重试。
+
+  `uuid` 在多次重试之间复用，所以重试不会产生重复记录。
 - 历史请求体（`RunHistoryPImpl.requestHistoryList`）仍记录在案，供以后实现只读历史：
 
 ```json
@@ -297,28 +328,29 @@ tokenSign = md5(preSign).lowercaseHex
 - token 刷新、设备绑定/切换（18001/18002/18003）、`DeviceId` 的真实指纹算法。
 - 生产级 token 存储（当前 SharedPreferences，TODO 换 EncryptedSharedPreferences/Keystore）。
 - 模拟位置只做提示（`Location.isMock` 可被 root 清除），没有更硬的防作弊。
-- 上传链路（`signRunRecord2`、`UploadFormatEntity`）**不实现**，轨迹只在本机。
+- 上传链路已实现，但只有 `arm64-v8a` / `armeabi-v7a` 带 `libnetseckit`，x86_64 模拟器上
+  Live 登录不可用（`headerSign` 降级为 `null`），所以上传链路只在 ARM 真机上有真实证据；
+  模拟器上验证的是演示渠道与单元测试。
+- 极验（GeeTest）的 `emitSenseData` 未接，极端风控场景可能被拒。
 
 ## 验证
 
 ```bash
-./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
-ANDROID_SERIAL=emulator-5560 ./gradlew :app:connectedDebugAndroidTest
+./gradlew :app:testDebugUnitTest --offline
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --offline
+./gradlew :app:lintDebug --offline
+ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.campusrun.client.MainFlowTest
 ```
 
-结果：
+结果（0.2.0，2026-10-31 本仓库实跑）：
 
-- `assembleDebug` 通过。
-- 356 个 JVM 单元测试（45 个类）通过，0 失败。与「小而美」改动直接相关的：
-  haversine（`GeoMath`）、打卡判定（`CheckpointTracker`：25 m 默认半径、越界不通过、
-  服务端半径覆盖、累计通过、最近未通过点）、轨迹累计（`RunTrack`：模拟位置/低精度拒绝、
-  跳点只画不计）、本机存储（`TrackStore`：含 `NaN` 精度往返、损坏 JSON 容错）、
-  地图投影（`MapProjection`：方向、米制比例、fit、1-2-5 比例尺）、老师解析
-  （`RemoteTeacherRepository`：多候选键、根/嵌套绑定）、学期汇总（`SemesterSummary`）、
-  以及 `RunViewModel` / `TeacherViewModel` 状态机。
-- 4 个 Compose 仪器测试（`MainFlowTest`）：三个底部入口、老师搜索/绑定/解绑、
-  跑步开始/暂停/继续/结束、搜索无结果空态。
-- `lintDebug` 0 errors / 16 warnings（全部是依赖可升级版本与 `mipmap-anydpi-v26` 目录提示）。
+| 命令 | 结果 |
+| --- | --- |
+| `testDebugUnitTest --offline` | **486 个测试 / 62 个类，0 失败** |
+| `assembleDebug` + `assembleDebugAndroidTest --offline` | BUILD SUCCESSFUL |
+| `lintDebug --offline` | **0 errors / 58 warnings**（依赖可升级版本与目录提示为主） |
+| `connectedDebugAndroidTest`（`MainFlowTest`，`CampusRun_QA` x86_64 / API 36） | **5/5 通过** |
 
 APK 路径：
 
@@ -326,33 +358,37 @@ APK 路径：
 client/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Demo 构建（`-PSPORTS_WORLD_API_BASE_URL=`）SHA-256：
+发布包见 [`build/release/`](build/release/)（`campus-run-0.2.0-live.apk` / `-demo.apk` + `SHA256SUMS`），
+版本说明见 [`docs/2026-10-31-release.md`](docs/2026-10-31-release.md)。
 
-```text
-1a322d661178b586b9c26c835749f2583f7ca12c4d3b0f4935d34b876a817af8
-```
+> 构建 Live 包时不要在 `gradle.properties` 里写死 Base URL；Base URL 只从构建参数来。
+> 但**仓库里有一处生产主机字面量**：`data/api/RequestSigner.kt` 的 `RUN_ORIGIN`
+> （`https://run.gxapp.iydsj.com`），它是跑步域请求体签名算法的一部分（`core/Utils.OooO0Oo`
+> 把 origin 拼进待签名串），**不是**网络目标——请求实际发往哪由 Base URL 决定。
+> 因为它是编译时常量，演示包里也带着这一串字符（`dexdump` 可见），所以「演示包不含生产地址」
+> 这句话不成立；能验证的是演示包的 `BuildConfig.SPORTS_WORLD_API_BASE_URL` 为 `""`。
+> 渠道由构建参数决定，不由版本号决定：`-PSPORTS_WORLD_API_BASE_URL=…` 有值即实连，空即演示。
 
-> 构建 Live 包时不要在 `gradle.properties` 里写死 Base URL；仓库任何文件都不包含生产地址。
+## 截图
 
-## 真机验证（0450 设备，文本 dump）
+`screenshots/16-*` 起是本版（0.2.0）在 `CampusRun_QA`（x86_64 / API 36）上按 **360×740 dp**
+（`wm size 720x1480` + `wm density 320`）逐状态截的浅色/深色矩阵：
 
-在 `0586D49041A00540`（`com.campusrun.client.debug`）上用
-`adb shell uiautomator dump` 逐页核对（本任务禁止截图）：
-
-| 页面 | 实测到的文案 |
+| 文件 | 页面 |
 | --- | --- |
-| 登录 | 「本地演示模式」「进入演示模式」 |
-| 跑步 | 「定点跑」「陈屿 · 还没有绑定老师」「已通过点位 0/3」「先绑定一位老师才能开始。」「本地演示」——注（2026-10-30 补）：「先绑定一位老师才能开始。」是**改门禁之前**的 dump 原文，该拦截已删，未绑定老师也能开始跑，见上文「跑步（定点跑）」节 |
-| 老师 | 「老师绑定」「当前绑定 / 还没有绑定老师」「林知夏 / 副教授 / 体育学院 · 田径教研室」选中后「待绑定 · 林知夏 / 绑定后用于下一次定点跑 / 绑定」 |
-| 我的（模拟器） | 「本学期」「0.0 km」「目标 60 km」「绑定的老师 / 林知夏」「退出演示账号」「轨迹只保存在本机」 |
+| `16-run-idle-light` / `24-run-idle-dark` | 跑步 · 准备 |
+| `17-run-running-light` / `25-run-running-dark` | 跑步 · 进行中 |
+| `18-run-paused-light` / `26-run-paused-dark` | 跑步 · 已暂停（两段式：结束 / 放弃本次） |
+| `19-run-finished-light` / `27-run-finished-dark` | 跑步 · 已完成（演示渠道：`已存本机·未上传`） |
+| `20-profile-light` / `28-profile-dark` | 我的 |
+| `21-history-light` / `29-history-dark` | 我的 → 跑步记录 |
+| `22-teacher-light` / `30-teacher-dark` | 我的 → 我的老师 |
+| `23-about-light` / `31-about-dark` | 我的 → 关于 |
 
-跑步全流程在 `emulator-5556` 上确认：开始 → 进行中 → 暂停 → 已暂停 → 继续 → 结束 →
-「当前用时 00:16，已跑 0.00 km，通过 0/3 个点位。结束后只保存到本机。」→ 结束并保存 →
-「本次记录只保存在本机」。
+`01-*` … `15-*` 是 0.1 时期的截图，只作历史记录，界面已经不是那样了。
 
-已知环境问题：该真机被其它会话同时安装 Live 包，演示会话会被 `pm clear`/覆盖，
-因此「真机绑定点按下去无反应」是环境抢占造成的，同一构建在模拟器上绑定成功并出现
-「已绑定 林知夏 老师」。
+> 演示构建的 QA 包是 **x86_64**，不带 `libnetseckit`，所以截图只覆盖演示渠道；
+> Live 渠道的上传分支（待上传 / 已上传 / 上传失败）由单元测试钉住，没有截图。
 
 ## 结构
 
@@ -362,19 +398,26 @@ client/app/src/main/java/com/campusrun/client/
     api/          Retrofit 契约、端点、签名、请求头、响应解析
     auth/         AuthRepository + Demo/Remote 实现、GeeTest
     session/      token/uid 会话持久化
-    location/     定位源、GCJ-02、几何、地图投影、校园区与打卡点仓库
+    location/     定位源、GCJ-02、几何、校园区与打卡点仓库
+    map/          MapLibre 离线 style 与 source 构造（OfflineMapStyle）
     teacher/      老师仓库（读取/绑定/解绑）与当前选择
     run/track/    CheckpointTracker、RunTrack、本机 TrackStore
+    run/session/  前台服务会话：状态机、控制器、通知、宿主
+    run/sensor/   步数（COUNTER/DETECTOR）与心率采样
+    run/upload/   上传链路：时间门控、OBS 凭证、信封、save/record、重试队列
     profile/      个人信息与学期汇总
     model/        跨层数据模型
   ui/
     auth/         登录（Demo/Live）
-    run/          RunScreen + CampusMap（自绘 Canvas）
-    teacher/      当前绑定 / 搜索 / 绑定 / 解绑
-    profile/      我的（信息、学期、老师、退出）
+    run/          跑步页：RunScreen + RunViewModel + components/（格式、状态条、指标、控制、对话框）
+    map/          RunMapView（MapLibre）+ RunMapState
+    teacher/      我的老师（二级页）：当前绑定 / 搜索 / 绑定 / 解绑
+    profile/      我的 + HistoryScreen（跑步记录二级页）
     components/   通用卡片、空/错误/加载态
-    theme/        Material 3 色板与字体（跟随系统深浅色）
-app/src/test/                JVM 单元测试（356）
-app/src/androidTest/         Compose 主流程测试（4）
-screenshots/                 旧版截图（已过时，仅保留作历史记录）
+    theme/        Material 3 色板、字体与动效（跟随系统深浅色）
+app/src/test/                JVM 单元测试（486）
+app/src/androidTest/         Compose 主流程测试（5）
+app/src/main/assets/map/     离线 MapLibre style
+screenshots/                 360×740dp 截图矩阵（16-* 起是本版）
+docs/                        任务记录与发布说明
 ```

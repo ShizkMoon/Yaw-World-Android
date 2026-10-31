@@ -10,6 +10,22 @@ val apiBaseUrl = providers.gradleProperty("SPORTS_WORLD_API_BASE_URL")
     .orElse("")
     .get()
 
+// Release signing material lives outside the repository, next to the debug key:
+//   $HOME/.android/campusrun-release.jks    the keystore (alias `campusrun`)
+//   $HOME/.android/campusrun-release.pass   one line, same value for store and key
+// A fresh clone or CI has neither, and must still be able to build, so signing is opt-in by
+// existence: no keystore (or no password file) means the release APK comes out unsigned rather
+// than the build failing. The password is only ever read from that file, never from the repo.
+// `-PcampusrunSigning=disabled` forces the unsigned path (used to exercise it with the key
+// still on disk, and to work around a Gradle daemon that was started with a different $HOME).
+val signingHome: String = providers.environmentVariable("HOME").orNull
+    ?: providers.systemProperty("user.home").get()
+val releaseKeystoreFile = File(signingHome, ".android/campusrun-release.jks")
+val releasePasswordFile = File(signingHome, ".android/campusrun-release.pass")
+val releaseSigningEnabled =
+    !providers.gradleProperty("campusrunSigning").orNull.equals("disabled", ignoreCase = true) &&
+        releaseKeystoreFile.isFile && releasePasswordFile.isFile
+
 android {
     namespace = "com.campusrun.client"
     compileSdk = 36
@@ -19,11 +35,18 @@ android {
         applicationId = "com.campusrun.client"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.2.0-live"
+        versionCode = 2
+        versionName = "0.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
+
+        // MapLibre ships one libmaplibre.so per ABI (~49 MB for all four):
+        // arm64-v8a 13.1 MB, armeabi-v7a 9.5 MB, x86 13.4 MB, x86_64 13.4 MB.
+        // x86 is dropped; the debug emulator is x86_64, phones are the two ARM ABIs.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
 
         buildConfigField(
             "String",
@@ -36,6 +59,17 @@ android {
         // carries no labels a runner can use mid-run, and neither is a stable contract to depend on.
     }
 
+    signingConfigs {
+        if (releaseSigningEnabled) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releasePasswordFile.readText().trim()
+                keyAlias = "campusrun"
+                keyPassword = storePassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -43,6 +77,9 @@ android {
         }
         release {
             isMinifyEnabled = false
+            // Only set when the keystore exists: without it AGP emits app-release-unsigned.apk,
+            // which is what a keystore-less checkout is supposed to produce.
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -84,15 +121,19 @@ dependencies {
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.2")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.2")
+    implementation("androidx.navigation:navigation-compose:2.9.5")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material3:material3:1.4.0")
     implementation("androidx.compose.material:material-icons-extended")
 
     implementation("com.squareup.retrofit2:retrofit:2.12.0")
     implementation("com.squareup.retrofit2:converter-gson:2.12.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // Offline renderer: style and every source are built from bundled / cached geometry.
+    implementation("org.maplibre.gl:android-sdk:11.13.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")

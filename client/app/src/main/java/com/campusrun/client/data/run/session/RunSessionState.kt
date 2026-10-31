@@ -1,0 +1,129 @@
+package com.campusrun.client.data.run.session
+
+import com.campusrun.client.data.location.LocationState
+import com.campusrun.client.data.location.RunCheckpoint
+import com.campusrun.client.data.run.track.CheckpointState
+import com.campusrun.client.data.run.track.SavedRun
+import com.campusrun.client.data.run.track.TrackSample
+
+/** Where a run session is in its lifecycle. Mirrors `RunStatus`, minus the UI concerns. */
+enum class RunSessionStatus {
+    IDLE,
+    RUNNING,
+    PAUSED,
+    FINISHED,
+    ;
+
+    /** RUNNING or PAUSED: a run the runner can still act on. */
+    val live: Boolean get() = this == RUNNING || this == PAUSED
+}
+
+/**
+ * Everything about one run that the server and the screen need after the process is gone.
+ *
+ * This is what the foreground service persists. It is deliberately plain data (no Android types)
+ * so the whole session state machine runs in JVM tests, and so [RunSessionCodec] can round-trip it
+ * with Gson without a schema of duplicate `Stored*` classes.
+ *
+ * [elapsedMillis] is the published clock (what the notification and screen show); the machine's
+ * own arithmetic lives in [accumulatedMillis] + [runningSinceMillis]. The published value is
+ * refreshed on every tick, so a restored state shows the right number before the first tick.
+ */
+data class RunSessionState(
+    val schemaVersion: Int = SCHEMA_VERSION,
+    val status: RunSessionStatus = RunSessionStatus.IDLE,
+    /** Wall clock (`System.currentTimeMillis`) of the run's first moment. */
+    val startedAtEpochMillis: Long = 0L,
+    /** Run time accumulated up to the last pause; excludes paused spans. */
+    val accumulatedMillis: Long = 0L,
+    /** `SystemClock.elapsedRealtime()` when the current RUNNING span began; 0 when paused. */
+    val runningSinceMillis: Long = 0L,
+    /**
+     * `elapsedRealtime` of the last write to disk. Restore counts only up to this instant, so a
+     * process death cannot inflate the duration by however long the app stayed closed.
+     */
+    val savedAtElapsedMillis: Long = 0L,
+    /** Published elapsed time, excluding pauses. */
+    val elapsedMillis: Long = 0L,
+    val samples: List<TrackSample> = emptyList(),
+    val distanceMeters: Double = 0.0,
+    /** Every checkpoint the server issued for the run area, with its pass flag and last distance. */
+    val checkpoints: List<CheckpointState> = emptyList(),
+    val sequential: Boolean = false,
+    val launch: RunLaunch = RunLaunch(),
+    val usedMockFix: Boolean = false,
+    val lastAccuracyMeters: Float? = null,
+    val lastFixMock: Boolean = false,
+    /** True while a foreground service is hosting this session (best effort, for diagnostics). */
+    val serviceActive: Boolean = false,
+) {
+    val live: Boolean get() = status.live
+
+    val checkpointsTotal: Int get() = checkpoints.size
+
+    val checkpointsPassed: Int get() = checkpoints.count { it.passed }
+
+    /**
+     * Sequential: the first unpassed point (the only one that can be passed next).
+     * Random/unknown: the nearest unpassed point, which is what "下一个" means there.
+     */
+    val nextCheckpoint: CheckpointState?
+        get() = if (sequential) {
+            checkpoints.firstOrNull { !it.passed }
+        } else {
+            checkpoints.filter { !it.passed }.minByOrNull { state ->
+                if (state.distanceMeters.isNaN()) Double.MAX_VALUE else state.distanceMeters
+            }
+        }
+
+    companion object {
+        const val SCHEMA_VERSION = 1
+
+        val IDLE = RunSessionState()
+    }
+}
+
+/**
+ * The facts a session needs that the zone repository knows but the tracker does not: what to call
+ * the run, which rule it ran under, and the payloads `save/record` quotes back.
+ *
+ * [unid] doubles as the run's campus (`selectedUnid`); -1 means unknown.
+ */
+data class RunLaunch(
+    val zoneName: String = "未识别校园区",
+    val teacherName: String = "未绑定",
+    val unid: Int = -1,
+    /** `RunRuleModel.minDistance`: the `{d}` the points were requested with. 0 when unknown. */
+    val selDistance: Int = 0,
+    val policy: Int = -1,
+    val runAreaId: Int = -1,
+    val freedomElectronicFence: Boolean = false,
+    val geoFencesJson: String = "",
+    val checkpoints: List<RunCheckpoint> = emptyList(),
+    val sequential: Boolean = false,
+)
+
+/** What a session change means to the runner. The screen turns these into one-line messages. */
+sealed interface RunSessionEvent {
+    data class CheckpointPassed(val name: String) : RunSessionEvent
+
+    /** The grant disappeared before the service could start; no run may begin. */
+    data object PermissionMissing : RunSessionEvent
+
+    data class LocationLost(val state: LocationState) : RunSessionEvent
+
+    data object LowAccuracy : RunSessionEvent
+
+    /** The foreground service could not be started; recording continues only while visible. */
+    data class ServiceUnavailable(val reason: String) : RunSessionEvent
+
+    /** The service was destroyed mid-run (swiped away / system kill), so the clock was frozen. */
+    data object ServiceStopped : RunSessionEvent
+}
+
+/** The result of ending a run: the record (when it could be built) and why saving failed, if it did. */
+data class RunSessionFinish(
+    val status: RunSessionStatus,
+    val run: SavedRun? = null,
+    val error: String? = null,
+)

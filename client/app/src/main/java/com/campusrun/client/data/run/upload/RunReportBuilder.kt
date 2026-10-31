@@ -230,6 +230,9 @@ object RunReportBuilder {
             put(this, "uid", input.uid.toString())
             put(this, "uuid", input.uuid)
             put(this, "run_data", locJson)
+            // `RunUploadHelper.java:227` sums `StepsPerTenSec.stepsNum` from a list the original
+            // fills during the run, but the dex does not show the sampling window or bucket
+            // boundaries. Both arrays therefore stay empty instead of inventing a cadence.
             put(this, "step_freq_json", EMPTY_ARRAY)
             put(this, "speed_json", EMPTY_ARRAY)
             put(this, "segment_json", "")
@@ -461,6 +464,8 @@ object RunReportBuilder {
         addProperty("selectedUnid", input.unid)
         addProperty("signature", signature)
         addProperty("speed", speedStored)
+        // The dex proves only that the original clips per-10-second arrays into the body; it does
+        // not prove how a bucket is started or closed, so neither series is guessed here.
         add("speedPerTenSec", JsonArray())
         addProperty("sportType", input.sportType)
         addProperty("startTime", input.startMillis)

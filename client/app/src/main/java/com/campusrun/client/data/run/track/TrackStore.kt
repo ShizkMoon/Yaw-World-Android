@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.core.content.edit
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.run.sensor.HeartRateSample
+import com.campusrun.client.data.run.sensor.RunSensorSummary
 import com.campusrun.client.data.run.upload.RunFivePoint
 import com.google.gson.GsonBuilder
 import java.time.LocalDateTime
@@ -22,28 +24,72 @@ import kotlinx.coroutines.flow.update
  */
 data class SavedRun(
     val id: String,
+    /**
+     * When the run began, in the device's local wall clock. The queue does not use this for the
+     * record: the exact epoch stamps are on [upload], and they are what `save/record` signs.
+     */
     val startedAt: LocalDateTime,
+    /** When the run was finished, in the same local wall clock as [startedAt]. */
     val endedAt: LocalDateTime,
+    /** Elapsed run time, which excludes pauses and is not equal to `endedAt - startedAt`. */
     val durationMillis: Long,
+    /** Track distance the client accumulated from accepted fixes, in metres. */
     val distanceMeters: Int,
+    /** Checkpoints this run reached, following the server's policy. */
     val checkpointsPassed: Int,
+    /** Checkpoints the server issued for the run area. */
     val checkpointsTotal: Int,
+    /** Bound teacher's name at record time; quoted in the upload and kept as a snapshot. */
     val coachName: String,
+    /** Campus zone name the runner was in, or the "unidentified" sentence when none was. */
     val zoneName: String,
+    /** Accepted GPS samples, GCJ-02 and in time order. This is the uploaded trajectory. */
     val samples: List<TrackSample>,
-    /** Steps the platform counted during the run; 0 when the run predates step counting. */
+    /**
+     * Steps the platform counted during the run; 0 when the run predates step counting, when
+     * there was no step sensor, or when its runtime permission was missing. Never a lifetime
+     * `TYPE_STEP_COUNTER` reading — see [com.campusrun.client.data.run.sensor.RunSensorRecorder].
+     */
     val totalSteps: Int = 0,
+    /**
+     * `TYPE_HEART_RATE` readings for the run window, in arrival order. Empty both on a phone
+     * without the sensor and on a phone that never delivered a reading; the availability flags
+     * below distinguish the two. Used locally only: `save/record` has no heart-rate field.
+     */
+    val heartSamples: List<HeartRateSample> = emptyList(),
+    /** Whether a `TYPE_STEP_COUNTER` listener was actually registered for this run. */
+    val stepCounterAvailable: Boolean = false,
+    /** Whether a `TYPE_STEP_DETECTOR` listener was actually registered as the step fallback. */
+    val stepDetectorAvailable: Boolean = false,
+    /** Whether a `TYPE_HEART_RATE` listener was actually registered for this run. */
+    val heartRateSensorAvailable: Boolean = false,
     /** Campus (`selectedUnid`) the run belongs to; -1 when unknown. */
     val unid: Int = -1,
     /** Checkpoint rows as the server sent them, for the `fixed_point_json` of a retried upload. */
     val fivePoints: List<RunFivePoint> = emptyList(),
     /** `geoFencesJson` the run's area was drawn from; "" when the chain never reached a fence. */
     val geoFencesJson: String = "",
+    /** Server `runAreaId` of the selected run area, or -1 when no area was known. */
     val runAreaId: Int = -1,
+    /** `RunRuleModel.freedomElectronicFence` in force for this run; posted back verbatim. */
     val freedomElectronicFence: Boolean = false,
     /** Null for runs recorded before uploads existed: they were never sent. */
     val upload: RunUploadSnapshot? = null,
 ) {
+    /**
+     * This run plus what the sensor recorder observed.
+     *
+     * Kept on the model so the run screen can assemble a [SavedRun] from its own wall clock and
+     * track and still fill the sensor fields without the recorder leaking into that layer.
+     */
+    fun withSensors(summary: RunSensorSummary): SavedRun = copy(
+        totalSteps = summary.steps,
+        heartSamples = summary.heartSamples,
+        stepCounterAvailable = summary.stepCounterAvailable,
+        stepDetectorAvailable = summary.stepDetectorAvailable,
+        heartRateSensorAvailable = summary.heartRateAvailable,
+    )
+
     /** Seconds per kilometre; 0 when the run is too short to have a pace. */
     val paceSecondsPerKm: Double
         get() = if (distanceMeters <= 0 || durationMillis <= 0) {
@@ -101,16 +147,31 @@ interface RunTrackStore {
     fun clear()
 }
 
+/**
+ * The small part of persistence the upload queue needs: read one run, write it back in place.
+ *
+ * Kept separate from [RunTrackStore] so the run screen's fake store does not have to grow an
+ * update method it never calls; [TrackStore] implements both.
+ */
+interface RunUploadStateStore {
+    fun readRun(id: String): SavedRun?
+
+    /** Replaces the row with the same [SavedRun.id], or appends it when it is not stored yet. */
+    fun replace(run: SavedRun): SavedRun?
+}
+
 /** Local persistence for [SavedRun]s. Kept deliberately plain: one JSON blob in SharedPreferences. */
-class TrackStore(context: Context, name: String = PREFS_NAME) : RunTrackStore {
+class TrackStore(context: Context, name: String = PREFS_NAME) : RunTrackStore, RunUploadStateStore {
     private val preferences = context.getSharedPreferences(name, Context.MODE_PRIVATE)
     private val _changes = MutableStateFlow(0)
 
     override val changes: StateFlow<Int> = _changes.asStateFlow()
 
+    @Synchronized
     override fun read(): List<SavedRun> =
         TrackCodec.decode(preferences.getString(KEY_RUNS, null))
 
+    @Synchronized
     override fun append(run: SavedRun): List<SavedRun> {
         val next = (read() + run).takeLast(MAX_RUNS)
         preferences.edit { putString(KEY_RUNS, TrackCodec.encode(next)) }
@@ -118,9 +179,28 @@ class TrackStore(context: Context, name: String = PREFS_NAME) : RunTrackStore {
         return next
     }
 
+    @Synchronized
     override fun clear() {
         preferences.edit { remove(KEY_RUNS) }
         _changes.update { it + 1 }
+    }
+
+    @Synchronized
+    override fun readRun(id: String): SavedRun? = read().firstOrNull { it.id == id }
+
+    @Synchronized
+    override fun replace(run: SavedRun): SavedRun? {
+        val runs = read().toMutableList()
+        val index = runs.indexOfFirst { it.id == run.id }
+        if (index >= 0) {
+            runs[index] = run
+        } else {
+            runs += run
+            while (runs.size > MAX_RUNS) runs.removeAt(0)
+        }
+        preferences.edit { putString(KEY_RUNS, TrackCodec.encode(runs)) }
+        _changes.update { it + 1 }
+        return run
     }
 
     companion object {
@@ -153,6 +233,8 @@ internal object TrackCodec {
     }
 
     private data class StoredPoint(val lat: Double, val lng: Double, val t: Long, val acc: Float)
+
+    private data class StoredHeartSample(val t: Long, val bpm: Int)
 
     private data class StoredFivePoint(
         val id: Int,
@@ -188,6 +270,10 @@ internal object TrackCodec {
         val points: List<StoredPoint>? = null,
         /** Everything below was added after the first release; absent in older blobs. */
         val totalSteps: Int? = null,
+        val heartSamples: List<StoredHeartSample>? = null,
+        val stepCounterAvailable: Boolean? = null,
+        val stepDetectorAvailable: Boolean? = null,
+        val heartRateSensorAvailable: Boolean? = null,
         val unid: Int? = null,
         val fivePoints: List<StoredFivePoint>? = null,
         val geoFencesJson: String? = null,
@@ -214,6 +300,12 @@ internal object TrackCodec {
                     )
                 },
                 totalSteps = totalSteps ?: 0,
+                heartSamples = heartSamples.orEmpty().map { sample ->
+                    HeartRateSample(timestampMillis = sample.t, bpm = sample.bpm)
+                },
+                stepCounterAvailable = stepCounterAvailable ?: false,
+                stepDetectorAvailable = stepDetectorAvailable ?: false,
+                heartRateSensorAvailable = heartRateSensorAvailable ?: false,
                 unid = unid ?: -1,
                 fivePoints = fivePoints.orEmpty().map { point ->
                     RunFivePoint(
@@ -245,6 +337,12 @@ internal object TrackCodec {
                 zoneName = run.zoneName,
                 points = run.samples.map { StoredPoint(it.point.latitude, it.point.longitude, it.timestampMillis, it.accuracyMeters) },
                 totalSteps = run.totalSteps,
+                heartSamples = run.heartSamples.map { sample ->
+                    StoredHeartSample(t = sample.timestampMillis, bpm = sample.bpm)
+                },
+                stepCounterAvailable = run.stepCounterAvailable,
+                stepDetectorAvailable = run.stepDetectorAvailable,
+                heartRateSensorAvailable = run.heartRateSensorAvailable,
                 unid = run.unid,
                 fivePoints = run.fivePoints.map { point ->
                     StoredFivePoint(

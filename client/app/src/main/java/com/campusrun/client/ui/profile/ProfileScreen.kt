@@ -1,30 +1,33 @@
 package com.campusrun.client.ui.profile
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +38,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,11 +53,10 @@ import com.campusrun.client.data.profile.ProfileViewModel
 import com.campusrun.client.data.profile.SemesterSummary
 import com.campusrun.client.data.profile.TeacherCount
 import com.campusrun.client.ui.components.Avatar
-import com.campusrun.client.ui.components.ErrorState
 import com.campusrun.client.ui.components.Hairline
-import com.campusrun.client.ui.components.SectionHeading
 import com.campusrun.client.ui.components.StatusPill
 import com.campusrun.client.util.BuildLabels
+import com.campusrun.client.util.UploadCopy
 import java.util.Locale
 
 @Composable
@@ -61,11 +65,14 @@ fun ProfileScreen(
     isLive: Boolean,
     profileViewModel: ProfileViewModel,
     selectedTeacher: Teacher?,
+    savedRunCount: Int,
     onChooseTeacher: () -> Unit,
+    onOpenHistory: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val state by profileViewModel.uiState.collectAsStateWithLifecycle()
     var showSignOutDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
     val snapshot = state.snapshot
     val profileUser = snapshot?.user ?: ProfileUser(
         displayName = user.displayName,
@@ -75,163 +82,53 @@ fun ProfileScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxWidth().testTag("profile_screen"),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+        contentPadding = PaddingValues(
             start = 18.dp,
             end = 18.dp,
             top = 14.dp,
             bottom = 30.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Avatar(
-                        name = profileUser.displayName,
-                        size = 56.dp,
-                        background = MaterialTheme.colorScheme.primary,
-                        foreground = MaterialTheme.colorScheme.onPrimary,
-                    )
-                    Spacer(Modifier.width(13.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = profileUser.displayName,
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        // 姓名 + 脱敏 uid. The nickname is the title above, so the real name only
-                        // repeats here when it differs from it (live acceptance §4: the page showed
-                        // neither `name` nor the uid).
-                        ProfileIdentity.identityLine(
-                            realName = profileUser.realName,
-                            displayName = profileUser.displayName,
-                            uid = profileUser.uid,
-                        )?.let { identity ->
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = identity,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("profile_identity"),
-                            )
-                        }
-                        // Nothing to say until `user/info` answers: the session carries no real
-                        // student number, and rendering an empty slot or the account (a phone
-                        // number) as a 学号 is worse than rendering nothing.
-                        ProfileIdentity.line(
-                            enrollmentYear = profileUser.enrollmentYear,
-                            studentNo = profileUser.studentNo,
-                        )?.let { identity ->
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = identity,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    StatusPill(
-                        text = if (isLive) "在线" else "演示",
-                        containerColor = if (isLive) {
-                            MaterialTheme.colorScheme.tertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        contentColor = if (isLive) {
-                            MaterialTheme.colorScheme.onTertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
-            }
+            IdentityPanel(
+                user = profileUser,
+                isLive = isLive,
+                isLoading = state.isLoading && snapshot == null,
+                loadError = state.error,
+                userError = snapshot?.userError,
+                onRefresh = profileViewModel::refresh,
+            )
         }
 
         item {
-            SectionHeading(
-                title = "资料",
-                trailing = {
-                    if (isLive) {
-                        TextButton(
-                            onClick = profileViewModel::refresh,
-                            modifier = Modifier.testTag("refresh_profile"),
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("刷新")
-                        }
-                    }
-                },
-            )
-            Spacer(Modifier.height(8.dp))
-            when {
-                // The whole load failed (not one endpoint): nothing at all to show.
-                state.error != null && snapshot == null -> ErrorState(
-                    message = state.error.orEmpty(),
+            Column {
+                Text(
+                    text = "本学期",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(8.dp))
+                SemesterCard(
+                    semester = snapshot?.semester,
+                    isLoading = state.isLoading,
+                    error = snapshot?.semesterError,
                     onRetry = profileViewModel::refresh,
                 )
-
-                else -> ProfileDetailsCard(
-                    user = profileUser,
-                    userError = snapshot?.userError,
-                    isLoading = state.isLoading && snapshot == null,
-                )
             }
         }
 
         item {
-            SectionHeading(title = "本学期")
-            Spacer(Modifier.height(8.dp))
-            SemesterCard(
-                semester = snapshot?.semester,
-                isLoading = state.isLoading,
-                error = snapshot?.semesterError,
-                onRetry = profileViewModel::refresh,
-            )
-        }
-
-        item {
-            SectionHeading(title = "绑定的老师")
-            Spacer(Modifier.height(8.dp))
-            TeacherCard(
+            ProfileActions(
                 selectedTeacher = selectedTeacher,
-                count = snapshot?.teacherCount,
-                error = snapshot?.teacherError,
+                teacherCount = snapshot?.teacherCount,
+                teacherError = snapshot?.teacherError,
+                savedRunCount = savedRunCount,
                 onChooseTeacher = onChooseTeacher,
-            )
-        }
-
-        item {
-            OutlinedButton(
-                onClick = { showSignOutDialog = true },
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("sign_out"),
-            ) {
-                Icon(Icons.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (isLive) "退出登录" else "退出演示账号")
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = BuildLabels.footer(
-                    versionName = BuildConfig.VERSION_NAME,
-                    isDebug = BuildConfig.DEBUG,
-                    isLive = isLive,
-                ),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                onOpenHistory = onOpenHistory,
+                onOpenAbout = { showAboutDialog = true },
+                onSignOut = { showSignOutDialog = true },
+                isLive = isLive,
             )
         }
     }
@@ -262,150 +159,360 @@ fun ProfileScreen(
             },
         )
     }
+
+    if (showAboutDialog) {
+        AlertDialog(
+            onDismissRequest = { showAboutDialog = false },
+            title = { Text("关于校园跑") },
+            text = {
+                Column {
+                    Text(
+                        BuildLabels.footer(
+                            versionName = BuildConfig.VERSION_NAME,
+                            isDebug = BuildConfig.DEBUG,
+                            isLive = isLive,
+                        ),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = UploadCopy.aboutFooter(isLive),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("about_upload_copy"),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAboutDialog = false }) { Text("知道了") }
+            },
+        )
+    }
 }
 
-/**
- * 学院 / 校区 / 年级 / 学号 / uid / 教师门数, each row rendered only when the server actually sent
- * a value. 学号 is dropped entirely when absent (the account is a phone number and must never be
- * shown as one); every other missing field is simply not a row, and a failed `user/info` says so
- * at the bottom instead of leaving a blank card.
- */
 @Composable
-private fun ProfileDetailsCard(
+private fun IdentityPanel(
     user: ProfileUser,
-    userError: String?,
+    isLive: Boolean,
     isLoading: Boolean,
+    loadError: String?,
+    userError: String?,
+    onRefresh: () -> Unit,
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().testTag("profile_details"),
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.primaryContainer,
     ) {
-        Column(modifier = Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
-            if (isLoading) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(
+                    name = user.displayName,
+                    size = 58.dp,
+                    background = MaterialTheme.colorScheme.primary,
+                    foreground = MaterialTheme.colorScheme.onPrimary,
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = user.displayName,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    ProfileIdentity.identityLine(
+                        realName = user.realName,
+                        displayName = user.displayName,
+                        uid = user.uid,
+                    )?.let { identity ->
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = identity,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("profile_identity"),
+                        )
+                    }
+                    Text(
+                        text = listOfNotNull(
+                            user.school.takeIf(String::isNotBlank),
+                            ProfileIdentity.line(user.enrollmentYear, user.studentNo),
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                StatusPill(
+                    text = if (isLive) "在线" else "演示",
+                    containerColor = if (isLive) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    contentColor = if (isLive) {
+                        MaterialTheme.colorScheme.onTertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f),
+            )
+            Spacer(Modifier.height(12.dp))
+
+            when {
+                isLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
                     Spacer(Modifier.width(10.dp))
                     Text(
                         text = "正在读取资料",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
                     )
                 }
-                return@Column
-            }
 
-            val rows = listOfNotNull(
-                user.department?.let { "学院" to it },
-                user.campus?.let { "校区" to it },
-                user.enrollmentYear?.let { "年级" to it },
-                user.studentNo.takeIf(String::isNotBlank)?.let { "学号" to it },
-                user.uid?.takeIf(String::isNotBlank)?.let { "uid" to ProfileIdentity.maskUid(it) },
-            )
-
-            if (rows.isEmpty()) {
-                Text(
-                    text = "资料暂未读取到",
+                loadError != null -> Text(
+                    text = loadError,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.testTag("profile_load_error"),
                 )
-            } else {
-                rows.forEachIndexed { index, (label, value) ->
-                    DetailRow(label = label, value = value)
-                    if (index != rows.lastIndex) Spacer(Modifier.height(9.dp))
-                }
+
+                else -> ProfileDetails(
+                    user = user,
+                    userError = userError,
+                )
             }
 
-            if (userError != null) {
-                if (rows.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    Hairline()
-                    Spacer(Modifier.height(8.dp))
+            if (isLive) {
+                Spacer(Modifier.height(6.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(
+                        onClick = onRefresh,
+                        modifier = Modifier.testTag("refresh_profile"),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text("刷新资料")
+                    }
                 }
-                Text(
-                    text = userError,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("user_error"),
-                )
             }
         }
     }
 }
 
 @Composable
-private fun DetailRow(label: String, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun ProfileDetails(
+    user: ProfileUser,
+    userError: String?,
+) {
+    val rows = listOfNotNull(
+        user.department?.let { "学院" to it },
+        user.campus?.let { "校区" to it },
+        user.enrollmentYear?.let { "年级" to it },
+        user.studentNo.takeIf(String::isNotBlank)?.let { "学号" to it },
+        user.uid?.takeIf(String::isNotBlank)?.let { "uid" to ProfileIdentity.maskUid(it) },
+    )
+
+    if (rows.isEmpty()) {
         Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(64.dp),
-        )
-        Text(
-            text = value,
+            text = "资料暂未读取到",
             style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
+        )
+    } else {
+        Column(
+            modifier = Modifier.testTag("profile_details"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            rows.forEach { (label, value) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.62f),
+                        modifier = Modifier.width(52.dp),
+                    )
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+
+    if (userError != null) {
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = userError,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
+            modifier = Modifier.testTag("user_error"),
         )
     }
 }
 
 @Composable
-private fun TeacherCard(
+private fun ProfileActions(
     selectedTeacher: Teacher?,
-    count: TeacherCount?,
-    error: String?,
+    teacherCount: TeacherCount?,
+    teacherError: String?,
+    savedRunCount: Int,
     onChooseTeacher: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onSignOut: () -> Unit,
+    isLive: Boolean,
 ) {
-    Card(
-        onClick = onChooseTeacher,
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.small,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
     ) {
-        Row(
-            modifier = Modifier.padding(13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Rounded.School,
-                contentDescription = null,
-                modifier = Modifier.size(19.dp),
-                tint = MaterialTheme.colorScheme.primary,
+        Column {
+            ProfileActionRow(
+                icon = Icons.Rounded.School,
+                title = "我的老师",
+                subtitle = when {
+                    teacherError != null -> teacherError
+                    selectedTeacher != null -> selectedTeacher.department
+                    teacherCount != null -> "共 ${teacherCount.total} 位可选老师"
+                    else -> "绑定后成绩才能记入课程"
+                },
+                subtitleTestTag = if (teacherError != null) "teacher_error" else null,
+                trailing = selectedTeacher?.name ?: "未绑定",
+                onClick = onChooseTeacher,
+                modifier = Modifier.testTag("profile_teacher_row"),
             )
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Hairline(Modifier.padding(horizontal = 16.dp))
+            ProfileActionRow(
+                icon = Icons.Rounded.History,
+                title = "跑步记录",
+                subtitle = UploadCopy.historyRowSubtitle(isLive),
+                trailing = if (savedRunCount == 0) "暂无" else "$savedRunCount 次",
+                onClick = onOpenHistory,
+                modifier = Modifier.testTag("profile_history_row"),
+            )
+            Hairline(Modifier.padding(horizontal = 16.dp))
+            ProfileActionRow(
+                icon = Icons.Rounded.Info,
+                title = "关于",
+                subtitle = if (isLive) BuildLabels.CHANNEL_LIVE else BuildLabels.CHANNEL_DEMO,
+                trailing = BuildLabels.version(BuildConfig.VERSION_NAME),
+                onClick = onOpenAbout,
+                modifier = Modifier.testTag("profile_about_row"),
+            )
+            Hairline(Modifier.padding(horizontal = 16.dp))
+            ProfileActionRow(
+                icon = Icons.Rounded.Logout,
+                title = if (isLive) "退出登录" else "退出演示账号",
+                contentColor = MaterialTheme.colorScheme.error,
+                onClick = onSignOut,
+                modifier = Modifier.testTag("sign_out"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileActionRow(
+    icon: ImageVector,
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    subtitleTestTag: String? = null,
+    trailing: String? = null,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = if (contentColor == MaterialTheme.colorScheme.error) {
+                contentColor
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
+        )
+        Spacer(Modifier.width(13.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    text = selectedTeacher?.name ?: "还没有绑定老师",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (subtitleTestTag == "teacher_error") {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = when {
-                        error != null -> error
-                        count != null -> "共 ${count.total} 位可选老师 · 已绑定 ${count.bound} 位"
-                        selectedTeacher != null -> selectedTeacher.department
-                        else -> "未绑定：本次成绩不会记入课程"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = if (error != null) Modifier.testTag("teacher_error") else Modifier,
+                    modifier = subtitleTestTag?.let { Modifier.testTag(it) } ?: Modifier,
                 )
             }
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(10.dp))
             Text(
-                text = "管理",
+                text = trailing,
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                color = if (contentColor == MaterialTheme.colorScheme.error) {
+                    contentColor
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        )
     }
 }
 
@@ -418,10 +525,14 @@ private fun SemesterCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("semester_card"),
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        ),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 17.dp, vertical = 15.dp)) {
             when {
                 isLoading && semester == null -> Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -442,7 +553,11 @@ private fun SemesterCard(
                     )
                     Spacer(Modifier.height(6.dp))
                     TextButton(onClick = onRetry, modifier = Modifier.testTag("retry_semester")) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                        )
                         Spacer(Modifier.width(4.dp))
                         Text("重试")
                     }
@@ -455,7 +570,7 @@ private fun SemesterCard(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(5.dp))
                     }
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
@@ -470,7 +585,7 @@ private fun SemesterCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         semester.goalKm?.let { goal ->
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(8.dp))
                             Text(
                                 text = "目标 ${formatGoal(goal)}",
                                 style = MaterialTheme.typography.labelMedium,
@@ -479,16 +594,16 @@ private fun SemesterCard(
                         }
                     }
                     semester.progressPercent?.let { percent ->
-                        Spacer(Modifier.height(9.dp))
+                        Spacer(Modifier.height(11.dp))
                         LinearProgressIndicator(
                             progress = { percent / 100f },
-                            modifier = Modifier.fillMaxWidth().height(6.dp),
+                            modifier = Modifier.fillMaxWidth().height(7.dp),
                         )
                     }
-                    Spacer(Modifier.height(9.dp))
+                    Spacer(Modifier.height(12.dp))
                     Hairline()
-                    Spacer(Modifier.height(9.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                    Spacer(Modifier.height(11.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                         CountMetric("跑步次数", semester.runCount?.toString() ?: "—")
                         CountMetric("有效次数", semester.validCount?.toString() ?: "—")
                         if (semester.runCount != null && semester.runCount > 0) {
@@ -503,9 +618,7 @@ private fun SemesterCard(
                         }
                     }
                     if (error != null) {
-                        Spacer(Modifier.height(8.dp))
-                        HorizontalDivider()
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(9.dp))
                         Text(
                             text = error,
                             style = MaterialTheme.typography.labelMedium,

@@ -108,17 +108,17 @@ class LocationViewModel(
         recomputeMatch()
     }
 
-    fun startTracking() = provider.start()
-
-    /** Re-read after returning from system settings (location toggle or permission grant). */
+    /**
+     * Re-read after returning from system settings (location toggle or permission grant).
+     *
+     * The subscription itself is owned by the view model ([init] collects the provider and
+     * [onCleared] stops it), so there is no start/stop pair for a screen to call — the removed
+     * `LocationCard` was the only caller of one.
+     */
     fun refresh() {
         provider.refresh()
         if (!zonesLoaded) reloadZones()
     }
-
-    fun stopTracking() = provider.stop()
-
-    fun currentFix() = provider.currentFix()
 
     private fun recomputeMatch() {
         val current = _uiState.value

@@ -29,6 +29,8 @@ import com.campusrun.client.data.teacher.TeacherRepository
 import com.campusrun.client.ui.location.FakeLocationSource
 import com.campusrun.client.ui.location.FakePermissionGate
 import com.campusrun.client.ui.location.TestGeo
+import com.campusrun.client.ui.run.components.StripAction
+import com.campusrun.client.ui.run.components.statusStripModel
 import java.time.LocalDateTime
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -114,7 +116,7 @@ class RunViewModelTest {
             assertEquals(1, store.runs.single().checkpointsPassed)
             assertEquals(3, store.runs.single().samples.size)
             assertEquals(1, finished.savedRuns.size)
-            assertTrue(events.contains("本次记录只保存在本机"))
+            assertTrue(events.none { it.contains("本机") })
 
             viewModel.resetToIdle()
             assertEquals(RunStatus.IDLE, viewModel.uiState.value.status)
@@ -385,7 +387,7 @@ class RunViewModelTest {
             runCurrent()
 
             assertEquals(RunStatus.IDLE, viewModel.uiState.value.status)
-            assertEquals(listOf("系统定位是关的，先打开系统定位再开始"), events)
+            assertEquals(listOf("系统定位已关闭，先打开系统定位再开始"), events)
         }
 
     @Test
@@ -399,7 +401,7 @@ class RunViewModelTest {
 
             // Permission granted, provider listening, no fix yet: this is the "outside the gate,
             // waiting for GPS" case the smoke run described. Starting is fine; the compact gate
-            // card says waiting, and the result explains the empty track.
+            // card says waiting, and finishing keeps the empty track without a local-only notice.
             viewModel.onPermissionResult(LocationPermission.GRANTED)
             viewModel.ensureLocationUpdates()
             runCurrent()
@@ -418,7 +420,7 @@ class RunViewModelTest {
             advanceUntilIdle()
 
             assertEquals(0, store.runs.single().samples.size)
-            assertTrue(events.contains("本次没有定位，记录 0.00 km 已保存在本机"))
+            assertTrue(events.none { it.contains("本机") })
             assertEquals(null, viewModel.uiState.value.accuracyMeters)
         }
 
@@ -520,24 +522,21 @@ class RunViewModelTest {
             viewModel.pauseRun()
         }
 
-    /** The saved-run notice must not let 0.00 km through without an explanation. */
+    /** The completion path must not announce a local-only record now that uploads are wired. */
     @Test
-    fun savedMessageExplainsAnEmptyTrack() = runTest(mainDispatcherRule.dispatcher.scheduler) {
+    fun finishingDoesNotAnnounceALocalOnlyRecord() = runTest(mainDispatcherRule.dispatcher.scheduler) {
         val viewModel = newViewModel(now = { 0L }, source = FakeLocationSource())
+        val events = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.events.collect(events::add)
+        }
+
+        viewModel.startRun()
+        runCurrent()
+        viewModel.finishRun()
         advanceUntilIdle()
 
-        assertEquals(
-            "本次没有定位，记录 0.00 km 已保存在本机",
-            viewModel.savedMessage(trackEmpty = true, onlyMock = false),
-        )
-        assertEquals(
-            "本次没有有效定位（只有模拟位置），记录已保存在本机",
-            viewModel.savedMessage(trackEmpty = true, onlyMock = true),
-        )
-        assertEquals(
-            "本次记录只保存在本机",
-            viewModel.savedMessage(trackEmpty = false, onlyMock = false),
-        )
+        assertTrue(events.none { it.contains("本机") })
     }
 
     /**
@@ -561,8 +560,8 @@ class RunViewModelTest {
             runCurrent()
             assertEquals(LocationState.PermissionMissing, viewModel.uiState.value.locationState)
             assertEquals(
-                LocationGateKind.PERMISSION,
-                locationGateKind(viewModel.uiState.value),
+                StripAction.REQUEST_PERMISSION,
+                statusStripModel(viewModel.uiState.value).action,
             )
 
             // The runner picks "While using the app": the system grants it, then the launcher
@@ -576,10 +575,10 @@ class RunViewModelTest {
             assertEquals(1, source.started)
             // Acquiring is the honest state now: permission is there, the first fix is not.
             assertEquals(LocationState.Acquiring, state.locationState)
-            assertNotEquals(
-                "no permission gate once the grant is real",
-                LocationGateKind.PERMISSION,
-                locationGateKind(state),
+            assertEquals(
+                "no permission action once the grant is real",
+                StripAction.NONE,
+                statusStripModel(state).action,
             )
         }
 
@@ -594,11 +593,11 @@ class RunViewModelTest {
             locationState = LocationState.PermissionMissing,
         )
 
-        assertNotEquals(LocationGateKind.PERMISSION, locationGateKind(granted))
+        assertEquals(StripAction.NONE, statusStripModel(granted).action)
         // A run that lost the permission mid-way still gets the card, on the permission axis.
         assertEquals(
-            LocationGateKind.PERMISSION,
-            locationGateKind(granted.copy(permission = LocationPermission.DENIED)),
+            StripAction.REQUEST_PERMISSION,
+            statusStripModel(granted.copy(permission = LocationPermission.DENIED)).action,
         )
     }
 
