@@ -1,5 +1,6 @@
 package com.campusrun.client.ui.profile
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,6 +70,8 @@ fun HistoryScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showClearDialog by remember { mutableStateOf(false) }
+    // The row's sentence is one line; this holds the full text the runner tapped to read.
+    var expandedReason by remember { mutableStateOf<String?>(null) }
     // The run state already knows whether this build has a queue (`uploadSupported` is false in
     // demo), which is exactly the channel question the copy below needs to answer.
     val canUpload = uiState.uploadSupported
@@ -90,6 +94,13 @@ fun HistoryScreen(
                         Icon(Icons.Rounded.ArrowBack, contentDescription = "返回")
                     }
                 },
+                // Same background as the root shell. M3's default top-bar container is `surface`
+                // and this screen used to sit on it, so the bar read as a slightly different
+                // page from 跑步/我的. A secondary page should look like the same surface with a
+                // back arrow, not a second bar in another colour.
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
             )
         },
     ) { innerPadding ->
@@ -146,6 +157,8 @@ fun HistoryScreen(
                             run = run,
                             canUpload = canUpload,
                             showDivider = index != uiState.savedRuns.lastIndex,
+                            onRetryUpload = { viewModel.retryUpload(run.id) },
+                            onShowReason = { reason -> expandedReason = reason },
                             modifier = Modifier.testTag("history_run_${run.id}"),
                         )
                     }
@@ -174,6 +187,17 @@ fun HistoryScreen(
                 }
             }
         }
+    }
+
+    expandedReason?.let { reason ->
+        AlertDialog(
+            onDismissRequest = { expandedReason = null },
+            title = { Text("上传失败原因") },
+            text = { Text(reason, modifier = Modifier.testTag("history_reason_full")) },
+            confirmButton = {
+                TextButton(onClick = { expandedReason = null }) { Text("知道了") }
+            },
+        )
     }
 
     if (showClearDialog) {
@@ -213,6 +237,8 @@ private fun HistoryRunRow(
     run: SavedRun,
     canUpload: Boolean,
     showDivider: Boolean,
+    onRetryUpload: () -> Unit,
+    onShowReason: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
@@ -249,19 +275,51 @@ private fun HistoryRunRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // The incident's hard gap: a 5.44 km record showed 「上传失败」 on this row, the row
+                // had no click target, and the run page's retry had already been reset away — so
+                // in-app there was no way left to send it. The retry lives on the row itself now,
+                // on the first screen, without opening the status sheet.
+                if (runCanRetry(canUpload, run.samples.isNotEmpty(), state)) {
+                    TextButton(
+                        onClick = onRetryUpload,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier
+                            .height(32.dp)
+                            .testTag("history_retry_${run.id}"),
+                    ) {
+                        Text("重试上传", style = MaterialTheme.typography.labelMedium)
+                    }
+                } else {
+                    Text(
+                        text = UploadCopy.runPill(
+                            isLive = canUpload,
+                            hasSamples = run.samples.isNotEmpty(),
+                            uploaded = state == UploadState.UPLOADED,
+                            refused = state == UploadState.REFUSED,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (state == UploadState.REFUSED) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+            // 上传失败 alone says nothing the runner can act on. The real reason — HTTP status and
+            // the server's sentence — is one truncated line here and the full text on tap.
+            runFailureReason(run)?.let { reason ->
                 Text(
-                    text = UploadCopy.runPill(
-                        isLive = canUpload,
-                        hasSamples = run.samples.isNotEmpty(),
-                        uploaded = state == UploadState.UPLOADED,
-                        refused = state == UploadState.REFUSED,
-                    ),
+                    text = reason,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (state == UploadState.REFUSED) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .clickable { onShowReason(runFailureReason(run, full = true).orEmpty()) }
+                        .testTag("history_reason_${run.id}"),
                 )
             }
         }
@@ -274,22 +332,50 @@ private fun HistoryRunRow(
 }
 
 /**
- * 「已上传 n · 待上传 m · 未上传 k」, derived from each record's own upload snapshot.
+ * 「已上传 n · 待重试 m · 无轨迹 k」, derived from each record's own upload snapshot.
  *
- * Demo builds have no queue, so every record reads 未上传 — which is the truth of the build, not a
- * failure. 待上传 means a live build with an entry on the queue; 未上传 covers refused/exhausted
- * records too (there is no automatic retry left for them) and tracks that were never sendable.
+ * The old middle word was 待上传 and counted only PENDING, so a REFUSED row landed in 未上传 —
+ * the header then read 「已上传 0 · 待上传 0 · 未上传 1」 about a row that *does* back a manual retry
+ * (the queue re-sends it with the same uuid and the server dedupes with 10304). 未上传 was
+ * simultaneously claiming "there is nothing to do" and "this one can be retried".
+ *
+ * The three words now name what can actually happen to a row:
+ * - 已上传 — the server has it;
+ * - 待重试 — PENDING or REFUSED with a track: a retry is meaningful and is offered on the row;
+ * - 无轨迹 — there is nothing to send in any build, so no retry will ever exist.
+ *
+ * Demo builds have no queue at all, so the middle word would be a promise the build cannot keep;
+ * they keep two words and count every unsent record as 未上传.
  */
 internal fun uploadBreakdown(runs: List<SavedRun>, canUpload: Boolean): String {
     val uploaded = runs.count { it.upload?.state == UploadState.UPLOADED }
-    val pending = runs.count { it.samples.isNotEmpty() && it.upload?.state == UploadState.PENDING }
-    val rest = runs.size - uploaded - pending
-    return if (canUpload) {
-        "已上传 $uploaded · 待上传 $pending · 未上传 $rest"
-    } else {
-        // No queue exists; 待上传 would be a promise the build cannot keep.
-        "已上传 $uploaded · 未上传 ${runs.size - uploaded}"
+    if (!canUpload) {
+        return "已上传 $uploaded · 未上传 ${runs.size - uploaded}"
     }
+    val retryable = runs.count {
+        it.samples.isNotEmpty() &&
+            (it.upload?.state == UploadState.PENDING || it.upload?.state == UploadState.REFUSED)
+    }
+    val noTrack = runs.size - uploaded - retryable
+    return "已上传 $uploaded · 待重试 $retryable · 无轨迹 $noTrack"
+}
+
+/** A live record with a track the queue can send again and the server does not already have. */
+internal fun runCanRetry(canUpload: Boolean, hasSamples: Boolean, state: UploadState?): Boolean =
+    canUpload && hasSamples &&
+        (state == UploadState.PENDING || state == UploadState.REFUSED)
+
+/**
+ * The sentence behind 「上传失败」 for one row.
+ *
+ * [full] is for the tap-through dialog: the row truncates to one line, and the point of the tap is
+ * to see the rest. Both forms are null when there is nothing to say (no upload has been attempted,
+ * or an uploaded row still carries an old message).
+ */
+internal fun runFailureReason(run: SavedRun, full: Boolean = false): String? {
+    val message = run.upload?.message?.takeIf { it.isNotBlank() } ?: return null
+    if (run.upload?.state == UploadState.UPLOADED) return null
+    return if (full) message else "失败原因：$message"
 }
 
 @Composable

@@ -9,9 +9,18 @@ package com.campusrun.client.ui.profile
  * the account (a phone number) there, and an empty segment next to the year reads just as wrong.
  */
 object ProfileIdentity {
+    /**
+     * `2025 · 20231234`, or just the number when it already carries the year.
+     *
+     * The year is dropped when the number contains it, because the identity card prints the school
+     * and this line side by side and the same year twice reads as two different fields:
+     * `江城大学 · 2024 级 · 计算机学院` above a `学号 2024 级 · 计算机学院` row. The real 学号 is
+     * `user/info.username` and does not contain a year, so the dedupe mostly guards against the
+     * shapes that do — an enrolment-year-bearing id, or a server that sends 院系 in this field.
+     */
     fun line(enrollmentYear: String?, studentNo: String?): String? {
         val number = studentNo?.takeIf(String::isNotBlank) ?: return null
-        val year = enrollmentYear?.takeIf(String::isNotBlank)
+        val year = enrollmentYear?.takeIf(String::isNotBlank)?.takeUnless(number::contains)
         return listOfNotNull(year, number).joinToString(" · ")
     }
 

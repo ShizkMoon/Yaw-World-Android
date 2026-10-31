@@ -19,7 +19,7 @@
 | 端点手册 | 89 条端点机器可读清单，按服务端证据轴分级：**10 confirmed / 72 static / 3 routed / 0 unconfirmed / 2 absent / 2 business-error**（本页数字数自 `analysis/api/endpoint-catalog.json`）。`docs/24` 覆盖去重后 114 条路径 | `docs/24`、`analysis/api/endpoint-catalog.json`、`analysis/api/live-probe-results.json` |
 | 定点跑会话 | 起跑→取点→判定→结束→上传全链路已还原（`sign` 可离线算；`isValidPoint` 是加权打分 > 65；轨迹只在 OBS `run_data` 里）。线上两处都实测堵死：`runModePolicy` 只回 `policy ∈ {0,1}`、`destinationRun/points` 带鉴权仍 404；可用的是 `distance/{minDistance}` | `docs/25`、`analysis/findings/2026-10-30-run-session.md`、`analysis/findings/2026-10-30-run-points-probe-authed.md` |
 | 老师绑定 | 两条写接口调用形态钉死（`choose/class` 唯一 `@Body`；`cancel/class` 无参无 body）；`choose/class` 的 body 字段名被加固器抽成 native，静态不可恢复 | `docs/26`、`analysis/findings/2026-10-30-teacher-binding.md` |
-| 客户端 | 0.2.0 两栏可跑（跑步 / 我的，老师与跑步记录在二级页）；真机冷启动自动登录成功，「我的老师」页 36 张卡片与 `GET api/v69/student/get/class` 逐条对齐，「我的」页与接口一致；跑完按官方链路（时间门控 → OBS → `save/record`）上传，演示构建不发请求；单测 486 条 / 62 个测试类全绿（2026-10-31 本机实跑 `--rerun-tasks`） | `client/README.md`、`client/docs/2026-10-31-release.md`、`analysis/findings/2026-10-30-client-live-e2e.md` |
+| 客户端 | 0.3.0 两栏可跑（跑步 / 我的，老师与跑步记录在二级页）；跑完按官方链路（时间门控 → OBS → `save/record`）上传，演示构建不发请求；**关于 → 导出诊断信息** 内置全量日志导出（不依赖 logcat，关键事件与全量日志同源，空节写明原因）；单测 606 条 / 74 个测试类全绿、lint 0 error、仪器测试 9/9（2026-11-01 本机实跑） | `client/README.md`、`client/docs/2026-11-01-release-0.3.0.md`、`analysis/findings/2026-10-30-client-live-e2e.md` |
 
 ## 目标信息
 

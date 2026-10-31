@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 
 /** The four actions the service understands: start (implicit), pause, resume, finish. */
@@ -43,6 +44,21 @@ object RunSessionCommands {
 class RunSessionService : Service(), RunSessionHost {
     private lateinit var controller: RunSessionController
 
+    /**
+     * Keeps the CPU awake while a run is live.
+     *
+     * The foreground service alone does not do this: it raises the process priority and shows the
+     * notification, but with the screen off the device still dozes and GNSS updates stop, which
+     * is exactly the "it recorded nothing for three minutes" report. A `PARTIAL_WAKE_LOCK` is the
+     * narrowest thing that fixes it — no screen, no CPU scaling, just "do not suspend".
+     */
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    /** Set in [onCreate]; null only on a platform without `PowerManager`. */
+    private val powerManager: PowerManager? by lazy {
+        applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    }
+
     override fun onCreate() {
         super.onCreate()
         controller = RunSessions.obtain(applicationContext)
@@ -64,6 +80,9 @@ class RunSessionService : Service(), RunSessionHost {
 
     override fun onSessionState(state: RunSessionState) {
         if (!state.live) return
+        // RUNNING holds it, PAUSED releases it: a paused run is not moving, and nothing about a
+        // paused run is worth a kept-awake CPU.
+        if (state.status == RunSessionStatus.RUNNING) acquireWakeLock() else releaseWakeLock()
         val notification = RunNotification.build(this, state)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -77,6 +96,7 @@ class RunSessionService : Service(), RunSessionHost {
     }
 
     override fun onSessionFinished() {
+        releaseWakeLock()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
@@ -91,12 +111,33 @@ class RunSessionService : Service(), RunSessionHost {
      * Persist, freeze the clock and say so rather than recording a run that silently stopped.
      */
     override fun onDestroy() {
-        // Unbind first: pausing publishes a state, and the service must not re-post a
-        // notification from inside its own destruction.
-        controller.unbindHost(this)
-        controller.onServiceDestroyed()
-        controller.markServiceActive(false)
-        super.onDestroy()
+        // Released first and unconditionally: every exit path (finish, abandon, process teardown,
+        // a thrown exception inside a state callback) lands here, and a leaked wake lock drains
+        // the battery long after the run is over.
+        try {
+            releaseWakeLock()
+        } finally {
+            // Unbind after the release: pausing publishes a state, and the service must not
+            // re-post a notification from inside its own destruction.
+            controller.unbindHost(this)
+            controller.onServiceDestroyed()
+            controller.markServiceActive(false)
+            super.onDestroy()
+        }
+    }
+
+    private fun acquireWakeLock() {
+        val manager = powerManager ?: return
+        val lock = wakeLock ?: runCatching {
+            manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
+                .apply { setReferenceCounted(false) }
+        }.getOrNull()?.also { wakeLock = it } ?: return
+        runCatching { if (!lock.isHeld) lock.acquire(WAKE_LOCK_TIMEOUT_MILLIS) }
+    }
+
+    private fun releaseWakeLock() {
+        val lock = wakeLock ?: return
+        runCatching { if (lock.isHeld) lock.release() }
     }
 
     private fun startInForeground(state: RunSessionState) {
@@ -110,6 +151,16 @@ class RunSessionService : Service(), RunSessionHost {
         } else {
             startForeground(RunNotification.NOTIFICATION_ID, notification)
         }
+    }
+
+    private companion object {
+        const val WAKE_LOCK_TAG = "CampusRun:run"
+
+        /**
+         * A hard ceiling so a crash that skips [releaseWakeLock] cannot pin the CPU forever.
+         * Longer runs re-arm on the next RUNNING state tick, which is why it is not the whole run.
+         */
+        const val WAKE_LOCK_TIMEOUT_MILLIS = 2L * 60L * 60L * 1000L
     }
 }
 

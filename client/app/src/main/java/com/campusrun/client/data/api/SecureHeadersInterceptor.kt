@@ -1,5 +1,6 @@
 package com.campusrun.client.data.api
 
+import com.campusrun.client.data.diagnostics.DiagnosticsLog
 import com.campusrun.client.data.session.SessionStore
 import com.google.gson.Gson
 import java.util.UUID
@@ -99,11 +100,11 @@ class SecureHeadersInterceptor(
             RequestSigner.FALLBACK_SALT -> "fallback"
             else -> "custom"
         }
-        android.util.Log.i("TokenSalt", "active=$saltKind length=${tokenSalt.length}")
+        DiagnosticsLog.i("TokenSalt", "active=$saltKind length=${tokenSalt.length}")
         val preview = signMap.mapValues { (key, value) ->
             SensitiveLog.redactHeaderValue(key, value)
         }
-        android.util.Log.i("SignPayload", gson.toJson(preview))
+        DiagnosticsLog.i("SignPayload", gson.toJson(preview))
 
         // The official client feeds a java.util.HashMap to Gson, so the signed JSON follows
         // hash order rather than insertion order. Reproduce that exactly.

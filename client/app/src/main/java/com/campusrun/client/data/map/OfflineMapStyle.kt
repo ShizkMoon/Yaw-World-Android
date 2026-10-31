@@ -37,21 +37,23 @@ object OfflineMapStyle {
     const val RESTRICTED = "basemap-restricted"
     const val STREAM = "basemap-stream"
     const val ROAD = "basemap-road"
+    const val SERVICE = "basemap-service"
     const val FOOTPATH = "basemap-footpath"
     const val CAMPUS = "basemap-campus"
     const val FENCE = "run-fence"
     const val TRACK = "run-track"
     const val CHECKPOINT_PASSED = "run-checkpoint-passed"
     const val CHECKPOINT_PENDING = "run-checkpoint-pending"
+    const val CHECKPOINT_NEXT = "run-checkpoint-next"
     const val ACCURACY = "run-accuracy"
     const val RUNNER = "run-runner"
 
     val BASEMAP_SOURCE_IDS: List<String> = listOf(
-        GREEN, GROUND, WATER, BUILDING, RESTRICTED, STREAM, ROAD, FOOTPATH, CAMPUS,
+        GREEN, GROUND, WATER, BUILDING, RESTRICTED, STREAM, ROAD, SERVICE, FOOTPATH, CAMPUS,
     )
 
     val RUN_SOURCE_IDS: List<String> = listOf(
-        FENCE, TRACK, CHECKPOINT_PASSED, CHECKPOINT_PENDING, ACCURACY, RUNNER,
+        FENCE, TRACK, CHECKPOINT_PASSED, CHECKPOINT_PENDING, CHECKPOINT_NEXT, ACCURACY, RUNNER,
     )
 
     val SOURCE_IDS: List<String> = BASEMAP_SOURCE_IDS + RUN_SOURCE_IDS
@@ -61,6 +63,12 @@ object OfflineMapStyle {
         val runner: GeoPoint? = null,
         val accuracyMeters: Float? = null,
         val checkpoints: List<CheckpointState> = emptyList(),
+        /**
+         * The point the runner is working towards — drawn as a stroke-only ring under its ordinal.
+         * Null when every point is passed or nothing is loaded, which is also when the ring
+         * disappearing is correct.
+         */
+        val nextCheckpoint: CheckpointState? = null,
         val track: List<GeoPoint> = emptyList(),
         val fences: List<List<GeoPoint>> = emptyList(),
     )
@@ -70,7 +78,14 @@ object OfflineMapStyle {
      *
      * The bundled / cached extract belongs to one campus. If the server's fence is somewhere else,
      * drawing that campus's dormitories under this fence reads as a positioning bug, so the map
-     * falls back to the run area and the checkpoints only — exactly the rule `CampusMap` uses.
+     * falls back to the run area and the checkpoints only.
+     *
+     * Two guards that used to black the map out together:
+     *  - `roads.isEmpty` is "nothing to draw", not "another campus" — it is checked first so an
+     *    answer in flight (no roads yet) cannot make the frame look foreign;
+     *  - the fence is compared with `belongsTo`, which asks whether the two boxes are the *same*
+     *    campus, not how much they overlap. A fence nudged by the server used to fail the 25%
+     *    overlap rule and the whole basemap vanished on the second render.
      */
     fun basemapFor(roads: CampusRoads?, fences: List<List<GeoPoint>>): CampusRoads? {
         if (roads == null || roads.isEmpty) return null
@@ -80,7 +95,13 @@ object OfflineMapStyle {
             .toList()
             .takeIf { it.size >= 3 }
             ?.let(CampusRoads.Frame::of)
-        return if (frame == null) roads else roads.forFence(frame)
+        if (frame == null) return roads
+        if (roads.belongsTo(frame)) return roads
+        // The closed fence ring repeats its first vertex and `Frame.of` is a box, so a fence that
+        // jitters across a degree boundary can still miss. Fall back to the frame the build was
+        // made for: same file, same campus, one degree of rounding apart.
+        val built = roads.frame ?: return null
+        return if (CampusRoads.sameCampus(built, frame)) roads else null
     }
 
     /**
@@ -94,7 +115,11 @@ object OfflineMapStyle {
         val building = areasOf(roads, "building")
         val restricted = roads?.restricted.orEmpty().mapNotNull(::areaFeature)
         val streams = roads?.streams.orEmpty().mapNotNull(::lineFeature)
-        val vehicular = roads?.roads.orEmpty().filterNot { it.isFoot }.mapNotNull(::lineFeature)
+        // Three widths, not two: driveways are not streets but they are not footpaths either,
+        // and drawing every `service` lane at road width is what made a campus look like a city.
+        val vehicular = roads?.roads.orEmpty()
+            .filterNot { it.isFoot || it.isService }.mapNotNull(::lineFeature)
+        val services = roads?.roads.orEmpty().filter { it.isService }.mapNotNull(::lineFeature)
         val footways = roads?.roads.orEmpty().filter { it.isFoot }.mapNotNull(::lineFeature)
         val campus = roads?.campus?.let(::areaFeature)
 
@@ -102,6 +127,15 @@ object OfflineMapStyle {
         val track = lineFeature(run.track, JsonObject())
         val passed = run.checkpoints.filter { it.passed }.mapNotNull(::checkpointFeature)
         val pending = run.checkpoints.filterNot { it.passed }.mapNotNull(::checkpointFeature)
+        // The next point keeps everything the pending layer has (kind/order/name) plus a flag the
+        // ring layer can filter on, so the two layers never disagree about which point is next.
+        val next = run.nextCheckpoint
+            ?.takeIf { !it.passed }
+            ?.let(::checkpointFeature)
+            ?.let { feature ->
+                feature.getAsJsonObject("properties").addProperty("next", true)
+                feature
+            }
         val accuracy = run.accuracyMeters?.takeIf { it.isFinite() && it > 0f }
             ?.let { run.runner?.let { center -> accuracyFeature(center, it) } }
         val runner = run.runner?.let(::pointFeature)
@@ -114,12 +148,14 @@ object OfflineMapStyle {
             RESTRICTED to collection(restricted),
             STREAM to collection(streams),
             ROAD to collection(vehicular),
+            SERVICE to collection(services),
             FOOTPATH to collection(footways),
             CAMPUS to collection(listOfNotNull(campus)),
             FENCE to collection(fences),
             TRACK to collection(listOfNotNull(track)),
             CHECKPOINT_PASSED to collection(passed),
             CHECKPOINT_PENDING to collection(pending),
+            CHECKPOINT_NEXT to collection(listOfNotNull(next)),
             ACCURACY to collection(listOfNotNull(accuracy)),
             RUNNER to collection(listOfNotNull(runner)),
         )
@@ -175,14 +211,20 @@ object OfflineMapStyle {
         }
 
     private fun layerSpecs(palette: Palette): List<JsonObject> = listOf(
+        // Painter's order: vegetation, then the neutral ground wash (35% opacity — deliberately
+        // under every other fill), then water, then buildings at building strength so a pitch or
+        // car park can never paint over a dormitory.
         fillLayer(GREEN, palette.green, 0.55f, null),
         fillLayer(GROUND, palette.ground, 0.35f, null),
         fillLayer(WATER, palette.water, 0.78f, palette.waterOutline),
         fillLayer(BUILDING, palette.building, 0.92f, palette.buildingOutline),
         fillLayer(RESTRICTED, palette.restricted, 0.18f, palette.restricted),
         lineLayer(STREAM, palette.stream, 1.4f, 0.75f),
+        // Draw order inside the road group: footway under service under road, so a campus spine
+        // road crossing a path reads as one road rather than a dashed zipper.
+        lineLayer(FOOTPATH, palette.footpath, 2.2f, 0.9f),
+        lineLayer(SERVICE, palette.service, 3.2f, 0.95f),
         lineLayer(ROAD, palette.road, 5f, 1f),
-        lineLayer(FOOTPATH, palette.footpath, 2.5f, 0.9f),
         JsonObject().apply {
             addProperty("id", CAMPUS)
             addProperty("type", "line")
@@ -201,6 +243,23 @@ object OfflineMapStyle {
         lineLayer(TRACK, palette.track, 4.5f, 1f),
         circleLayer(CHECKPOINT_PASSED, palette.checkpointPassed, 0.4f, palette.markerStroke),
         circleLayer(CHECKPOINT_PENDING, palette.checkpointPending, 1f, palette.markerStroke),
+        // The ring sits on top of every marker and under nothing: it is the "go here" cue and must
+        // survive both palettes. Stroke-only, no fill, so the pending dot stays visible inside it.
+        JsonObject().apply {
+            addProperty("id", CHECKPOINT_NEXT)
+            addProperty("type", "circle")
+            addProperty("source", CHECKPOINT_NEXT)
+            add(
+                "paint",
+                JsonObject().apply {
+                    addProperty("circle-color", palette.checkpointPending)
+                    addProperty("circle-opacity", 0f)
+                    addProperty("circle-radius", 15f)
+                    addProperty("circle-stroke-color", palette.checkpointNext)
+                    addProperty("circle-stroke-width", 3f)
+                },
+            )
+        },
         fillLayer(ACCURACY, palette.accuracyFill, 0.16f, palette.accuracyStroke),
         circleLayer(RUNNER, palette.runnerFill, 1f, palette.runnerStroke),
     )
@@ -396,12 +455,14 @@ object OfflineMapStyle {
         val stream: String,
         val road: String,
         val footpath: String,
+        val service: String,
         val campusOutline: String,
         val fenceFill: String,
         val fenceStroke: String,
         val track: String,
         val checkpointPassed: String,
         val checkpointPending: String,
+        val checkpointNext: String,
         val markerStroke: String,
         val runnerFill: String,
         val runnerStroke: String,
@@ -421,12 +482,14 @@ object OfflineMapStyle {
                 stream = "#4F93B8",
                 road = "#A7B0A9",
                 footpath = "#C3CAC4",
+                service = "#B5BDB6",
                 campusOutline = "#7A8C84",
                 fenceFill = "#2E7D6B",
                 fenceStroke = "#1F5F52",
                 track = "#0B7A5A",
                 checkpointPassed = "#0B7A5A",
                 checkpointPending = "#C2410C",
+                checkpointNext = "#9A3412",
                 markerStroke = "#FFFFFF",
                 runnerFill = "#E0563C",
                 runnerStroke = "#FFFFFF",
@@ -446,12 +509,14 @@ object OfflineMapStyle {
                 stream = "#4F93B8",
                 road = "#DCE3DE",
                 footpath = "#B7C1BB",
+                service = "#C9D2CC",
                 campusOutline = "#8FA39A",
                 fenceFill = "#4FC3A1",
                 fenceStroke = "#A7E8D2",
                 track = "#4FC3A1",
                 checkpointPassed = "#4FC3A1",
                 checkpointPending = "#F59E0B",
+                checkpointNext = "#FBBF24",
                 markerStroke = "#101613",
                 runnerFill = "#FF7A5C",
                 runnerStroke = "#101613",

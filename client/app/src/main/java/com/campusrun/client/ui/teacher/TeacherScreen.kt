@@ -46,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -90,6 +91,12 @@ fun TeacherScreen(
                     Icon(Icons.Rounded.ArrowBack, contentDescription = "返回")
                 }
             },
+            // Matches the history page and the root shell: one bar on the page background, so
+            // leaving this page for 我的 reads as the same surface changing its content. See
+            // HistoryScreen for the full rationale.
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background,
+            ),
         )
         Box(modifier = Modifier.weight(1f)) {
             TeacherScreen(
@@ -254,12 +261,17 @@ fun TeacherScreen(
                     )
                 }
 
+                // `animateItem()` moves cards that already exist instead of hard-cutting them
+                // when the candidate list changes. An empty→populated list still appears in one
+                // frame: there is no item from which to animate a position, which is the point —
+                // a result is not a page change and must not play like one.
                 else -> items(uiState.candidates, key = { it.id }) { teacher ->
                     TeacherCard(
                         teacher = teacher,
                         isPending = uiState.pendingTeacher?.id == teacher.id,
                         isBound = uiState.boundTeacher?.id == teacher.id,
                         onClick = { viewModel.selectPending(teacher) },
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }
@@ -386,6 +398,7 @@ private fun TeacherCard(
     isPending: Boolean,
     isBound: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val container = if (isPending) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
@@ -399,7 +412,7 @@ private fun TeacherCard(
     }
     Card(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().testTag("teacher_item_${teacher.id}"),
+        modifier = modifier.fillMaxWidth().testTag("teacher_item_${teacher.id}"),
         shape = MaterialTheme.shapes.small,
         colors = CardDefaults.cardColors(containerColor = container),
         border = BorderStroke(1.dp, borderColor),

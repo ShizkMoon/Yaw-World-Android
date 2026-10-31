@@ -2,18 +2,23 @@ package com.campusrun.client
 
 import android.Manifest
 import android.os.Build
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
@@ -176,20 +181,35 @@ class MainFlowTest {
         composeRule.onNodeWithTag("run_start").performClick()
 
         waitForTag("run_pause", timeoutMillis = 10_000)
-        waitForText("进行中", timeoutMillis = 5_000)
+        // The state lives on the map while the run is live: a pill, not a header line.
+        waitForTag("run_state_pill", timeoutMillis = 5_000)
+        // A healthy live run has no problem to report — no retry, no action. The floating strip may
+        // still carry the benign GPS-acquiring spinner (NORMAL + loading) for a moment on the
+        // emulator, which has no real fix; an actionable row is what must never be there.
+        composeRule.onNodeWithTag("run_status_retry").assertDoesNotExist()
+
+        // A live run owns the screen: the bottom navigation is gone while RUNNING and PAUSED.
+        composeRule.onNodeWithTag("tab_profile").assertDoesNotExist()
+
         Thread.sleep(1_100)
         composeRule.onNodeWithTag("run_pause").performClick()
-        waitForText("已暂停", timeoutMillis = 5_000)
+        waitForTag("map_veil", timeoutMillis = 5_000)
+        composeRule.onNodeWithTag("run_resume").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_profile").assertDoesNotExist()
 
         composeRule.onNodeWithTag("run_resume").performClick()
-        waitForTag("run_finish", timeoutMillis = 5_000)
-        composeRule.onNodeWithTag("run_finish").performClick()
+        // 结束 is a hold on the primary button now; the old 结束 text button must be gone.
+        composeRule.onNodeWithTag("run_finish").assertDoesNotExist()
+        // Compose's longClick() is a hard-coded 600 ms; the hold floor is 800, so hold for 1.2 s.
+        composeRule.onNodeWithTag("run_pause").performTouchInput { down(center); advanceEventTime(1_200) ; up() }
         waitForTag("confirm_finish", timeoutMillis = 3_000)
         composeRule.onNodeWithTag("confirm_finish").performClick()
 
-        waitForText("已完成", timeoutMillis = 5_000)
+        waitForTag("upload_status", timeoutMillis = 5_000)
         composeRule.onNodeWithTag("run_reset").performClick()
         waitForTag("run_start", timeoutMillis = 3_000)
+        // A run that has ended puts the tabs back.
+        composeRule.onNodeWithTag("tab_profile").assertIsDisplayed()
 
         openProfile()
         composeRule.onNodeWithTag("profile_screen")
@@ -207,6 +227,51 @@ class MainFlowTest {
             .assert(hasText("未上传", substring = true))
         composeRule.onNodeWithTag("history_back").performClick()
         waitForTag("profile_screen", timeoutMillis = 3_000)
+    }
+
+    /**
+     * The long press must not arm on a plain tap.
+     *
+     * 结束 is the destructive part of the primary button; a quick down/up has to stay a pause. The
+     * hold is also published as a `stateDescription` + `onLongClick` action, because a pointer
+     * hold is not something TalkBack can perform.
+     */
+    @Test
+    fun aQuickTapOnTheLiveButtonPausesWithoutOpeningTheFinishDialog() {
+        bindDemoTeacherOnce()
+        composeRule.onNodeWithTag("tab_run").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(hasTestTag("run_start") and isEnabled())
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeRule.onNodeWithTag("run_start").performClick()
+        waitForTag("run_pause", timeoutMillis = 10_000)
+
+        // Accessibility: the gesture is announced, and it is also an action TalkBack can invoke.
+        composeRule.onNodeWithTag("run_pause").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                "暂停，按住可结束本次跑步",
+            ),
+        )
+
+        composeRule.onNodeWithTag("run_pause").performTouchInput { click() }
+        waitForTag("map_veil", timeoutMillis = 5_000)
+        composeRule.onNodeWithTag("confirm_finish").assertDoesNotExist()
+        composeRule.onNodeWithTag("run_resume").assertIsDisplayed()
+
+        // Leave the console paused-free for the other tests in the class.
+        composeRule.onNodeWithTag("run_resume").performClick()
+        waitForTag("run_pause", timeoutMillis = 5_000)
+        // Compose's longClick() is a hard-coded 600 ms; the hold floor is 800, so hold for 1.2 s.
+        composeRule.onNodeWithTag("run_pause").performTouchInput { down(center); advanceEventTime(1_200) ; up() }
+        waitForTag("confirm_finish", timeoutMillis = 3_000)
+        composeRule.onNodeWithTag("confirm_finish").performClick()
+        waitForTag("upload_status", timeoutMillis = 5_000)
+        composeRule.onNodeWithTag("run_reset").performClick()
+        waitForTag("run_start", timeoutMillis = 3_000)
     }
 
     @Test

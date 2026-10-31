@@ -1,6 +1,7 @@
 package com.campusrun.client.ui.run
 
 import com.campusrun.client.MainDispatcherRule
+import com.campusrun.client.data.location.CachedRunZone
 import com.campusrun.client.data.location.CampusBasemapRepository
 import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.location.CampusZone
@@ -18,6 +19,7 @@ import com.campusrun.client.data.location.RunChainStage
 import com.campusrun.client.data.location.RunChainUnavailable
 import com.campusrun.client.data.location.RunCheckpoint
 import com.campusrun.client.data.location.RunFence
+import com.campusrun.client.data.location.RunZoneCache
 import com.campusrun.client.data.location.RunZoneData
 import com.campusrun.client.data.model.RunStatus
 import com.campusrun.client.data.model.Teacher
@@ -28,6 +30,7 @@ import com.campusrun.client.data.teacher.SelectedTeacherStore
 import com.campusrun.client.data.teacher.TeacherRepository
 import com.campusrun.client.ui.location.FakeLocationSource
 import com.campusrun.client.ui.location.FakePermissionGate
+import com.campusrun.client.ui.location.FakeRunZoneCache
 import com.campusrun.client.ui.location.TestGeo
 import com.campusrun.client.ui.run.components.StripAction
 import com.campusrun.client.ui.run.components.statusStripModel
@@ -720,6 +723,11 @@ class RunViewModelTest {
 
     private class RecordingBasemapRepository(private val fail: Boolean = false) : CampusBasemapRepository {
         val frames = mutableListOf<CampusRoads.Frame>()
+        val invalidated = mutableListOf<CampusRoads.Frame>()
+
+        override fun invalidate(frame: CampusRoads.Frame) {
+            invalidated += frame
+        }
 
         override suspend fun forFrame(frame: CampusRoads.Frame): Result<CampusRoads> {
             frames += frame
@@ -835,7 +843,10 @@ class RunViewModelTest {
             assertEquals(0.0, idle.currentPaceSecondsPerKm, 0.0)
             assertEquals(0, idle.checkpointsPassed)
             assertTrue(idle.samples.isEmpty())
-            assertNull(idle.nextCheckpoint)
+            // Abandoning un-passes every point, so the first one is next again and keeps the
+            // ring: the map has to say which point a fresh start heads for before 开始 is tapped.
+            assertEquals(11, idle.nextCheckpoint?.id)
+            assertFalse(idle.nextCheckpoint!!.passed)
             assertNull(idle.accuracyMeters)
             assertNull(idle.lastRun)
 
@@ -1171,6 +1182,201 @@ class RunViewModelTest {
             assertNull(reloaded.zoneError)
         }
 
+    // ---- A. the point cache ----------------------------------------------------------------
+    //
+    // The live chain allows three point requests per five minutes. These pin the rules the fix
+    // relies on: a fresh cached answer is painted without asking, an expired one is replaced, a
+    // sustained departure is what offers a swap, and nothing at all is requested mid-run.
+
+    private fun cachedZone(
+        savedAt: Long,
+        checkpoints: List<RunCheckpoint> = TestGeo.zone.checkpoints,
+    ) = CachedRunZone(
+        savedAtMillis = savedAt,
+        zone = RunZoneData(
+            zone = TestGeo.zone,
+            checkpoints = checkpoints,
+            isDemo = true,
+            policy = com.campusrun.client.data.run.RunPolicy(
+                policy = com.campusrun.client.data.run.RunMode.SEQUENCE.policyValue,
+                mode = com.campusrun.client.data.run.RunMode.SEQUENCE,
+                minDistanceMeters = 2_000,
+                areas = emptyList(),
+            ),
+        ),
+    )
+
+    @Test
+    fun aFreshCachedZonePaintsWithoutRequestingPoints() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val cache = FakeRunZoneCache(listOf(cachedZone(savedAt = 0L)))
+            val harness = newHarness(
+                now = { 0L },
+                source = FakeLocationSource(lastKnown = TestGeo.insideZoneFix()),
+                zoneCache = cache,
+                wallClock = { 60_000L },
+            )
+            advanceUntilIdle()
+
+            val state = harness.viewModel.uiState.value
+            assertEquals("a usable cache must not be re-requested", 0, harness.repository.loadCalls)
+            assertEquals(2, state.checkpointsTotal)
+            assertTrue(state.zoneFromCache)
+            assertEquals("nothing new to store", 0, cache.writes)
+        }
+
+    @Test
+    fun anExpiredCachedZoneIsShownFirstThenReplacedOnce() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val now = CachedRunZone.MAX_AGE_MILLIS + 1
+            val cache = FakeRunZoneCache(listOf(cachedZone(savedAt = 0L)))
+            val harness = newHarness(
+                now = { 0L },
+                source = FakeLocationSource(lastKnown = TestGeo.insideZoneFix()),
+                zoneCache = cache,
+                wallClock = { now },
+            )
+            advanceUntilIdle()
+
+            assertEquals(1, harness.repository.loadCalls)
+            val state = harness.viewModel.uiState.value
+            assertFalse("a fresh answer is not the cache any more", state.zoneFromCache)
+            assertEquals(2, state.checkpointsTotal)
+            assertEquals("the new answer is written for the next launch", 1, cache.writes)
+        }
+
+    @Test
+    fun anAnchorInsideTheCachedFenceDoesNotRequestPoints() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // Fresher than MAX_AGE but older than FRESH_ANSWER_MILLIS: still no request, because
+            // the anchor is inside the ring and nothing about the campus changed.
+            val hours = 6L * 60L * 60L * 1000L
+            val cache = FakeRunZoneCache(listOf(cachedZone(savedAt = 0L)))
+            val harness = newHarness(
+                now = { 0L },
+                source = FakeLocationSource(lastKnown = TestGeo.insideZoneFix()),
+                zoneCache = cache,
+                wallClock = { hours },
+            )
+            advanceUntilIdle()
+
+            assertEquals(0, harness.repository.loadCalls)
+            assertTrue(harness.viewModel.uiState.value.zoneFromCache)
+        }
+
+    @Test
+    fun anAnchorOutsideTheFenceIsOnlyOfferedASwapAfterThirtySeconds() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            var now = 0L
+            val source = FakeLocationSource(lastKnown = TestGeo.insideZoneFix())
+            val cache = FakeRunZoneCache(listOf(cachedZone(savedAt = 0L)))
+            val harness = newHarness(
+                now = { 0L },
+                source = source,
+                zoneCache = cache,
+                wallClock = { now },
+            )
+            harness.viewModel.onPermissionResult(LocationPermission.GRANTED)
+            harness.viewModel.ensureLocationUpdates()
+            runCurrent()
+            assertEquals(0, harness.repository.loadCalls)
+
+            // Far outside the ring, and old enough that the watcher is looking (the cached answer
+            // is 3 h old, past FRESH_ANSWER_MILLIS).
+            now = 3L * 60L * 60L * 1000L
+            source.emit(fixAt(GeoPoint(31.0000, 121.0000, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+            assertFalse(
+                "a single off-campus fix must not offer a swap",
+                harness.viewModel.uiState.value.outsideRunArea,
+            )
+            assertEquals("and must not request points either", 0, harness.repository.loadCalls)
+
+            now += RunViewModel.OUTSIDE_GRACE_MILLIS / 2
+            source.emit(fixAt(GeoPoint(31.0000, 121.0000, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+            assertFalse(
+                "half the grace period is not enough",
+                harness.viewModel.uiState.value.outsideRunArea,
+            )
+
+            now += RunViewModel.OUTSIDE_GRACE_MILLIS
+            source.emit(fixAt(GeoPoint(31.0000, 121.0000, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+            assertTrue(
+                "30 s of sustained departure is what the confirmation is for",
+                harness.viewModel.uiState.value.outsideRunArea,
+            )
+            assertEquals(StripAction.SWITCH_AREA, statusStripModel(harness.viewModel.uiState.value).action)
+            assertEquals("the swap is offered, never taken", 0, harness.repository.loadCalls)
+
+            harness.viewModel.switchRunArea()
+            advanceUntilIdle()
+            assertEquals(1, harness.repository.loadCalls)
+            assertFalse(harness.viewModel.uiState.value.outsideRunArea)
+        }
+
+    @Test
+    fun refreshZoneIsANoOpWhileARunIsLive() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            var now = 0L
+            val source = FakeLocationSource()
+            val harness = newHarness(now = { now }, source = source)
+            advanceUntilIdle()
+            assertEquals(1, harness.repository.loadCalls)
+
+            harness.viewModel.onPermissionResult(LocationPermission.GRANTED)
+            harness.viewModel.ensureLocationUpdates()
+            harness.viewModel.startRun()
+            runCurrent()
+            now = 5_000
+            source.emit(fixAt(GeoPoint(30.0050, 120.0050, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+
+            // RUNNING: no request. Not advanceUntilIdle here — the session ticker never stops
+            // while a run is live.
+            harness.viewModel.refreshZone()
+            runCurrent()
+            assertEquals("a live run owns its points", 1, harness.repository.loadCalls)
+
+            // PAUSED: still no request; the session owns the point set either way.
+            harness.viewModel.pauseRun()
+            harness.viewModel.refreshZone()
+            advanceUntilIdle()
+            assertEquals("a paused run owns its points too", 1, harness.repository.loadCalls)
+        }
+
+    @Test
+    fun aThrottledRefreshKeepsThePointsAlreadyOnScreen() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            var now = 0L
+            val harness = newHarness(
+                now = { 0L },
+                source = FakeLocationSource(),
+                wallClock = { now },
+            )
+            val viewModel = harness.viewModel
+            advanceUntilIdle()
+            assertEquals(2, viewModel.uiState.value.checkpointsTotal)
+
+            harness.repository.failure = "您在前5分钟内获取点位已达到3次，在5分钟内无法再次获取点…"
+            // Past the client-side cooldown so the request is actually made and refused.
+            now = RunViewModel.COOLDOWN_MILLIS + 1
+            viewModel.refreshZone()
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(2, harness.repository.loadCalls)
+            assertEquals("the old points survive a refused refresh", 2, state.checkpointsTotal)
+            assertEquals(2, state.checkpointStates.size)
+            assertEquals(RunViewModel.ThrottleText.MESSAGE, state.zoneError)
+            assertEquals(
+                "the strip offers the retry instead of an unstartable error",
+                StripAction.RETRY_ZONE,
+                statusStripModel(state).action,
+            )
+        }
+
     /**
      * P1-2 regression barrier: mid-run the server swaps in a set that no longer contains the point
      * the runner already reached. The gate keeps that set away from `rebuilt()`, so the passed flag
@@ -1314,6 +1520,8 @@ class RunViewModelTest {
             listOf(TestGeo.zone.checkpoints),
         basemap: CampusBasemapRepository? = null,
         fences: RunFenceRepository? = null,
+        zoneCache: RunZoneCache? = null,
+        wallClock: () -> Long = { 0L },
     ): RunViewModel = newHarness(
         now = now,
         source = source,
@@ -1327,6 +1535,8 @@ class RunViewModelTest {
         pointSets = pointSets,
         basemap = basemap,
         fences = fences,
+        zoneCache = zoneCache,
+        wallClock = wallClock,
     ).viewModel
 
     private fun newHarness(
@@ -1343,6 +1553,8 @@ class RunViewModelTest {
             listOf(TestGeo.zone.checkpoints),
         basemap: CampusBasemapRepository? = null,
         fences: RunFenceRepository? = null,
+        zoneCache: RunZoneCache? = null,
+        wallClock: () -> Long = { 0L },
     ): Harness {
         val teacherStore = SelectedTeacherStore().apply { selectedTeacher?.let(::select) }
         val repository = FakeCheckpointRepository(
@@ -1365,6 +1577,8 @@ class RunViewModelTest {
             nowDateTime = { fixedStart },
             basemapRepository = basemap,
             fenceRepository = fences,
+            zoneCache = zoneCache,
+            wallClock = wallClock,
         )
         return Harness(viewModel, repository)
     }
@@ -1382,7 +1596,8 @@ class RunViewModelTest {
     }
 
     private class FakeCheckpointRepository(
-        private val failure: String? = null,
+        /** Mutable so a test can make the *second* call fail the way the rate limit does. */
+        var failure: String? = null,
         private val stage: RunChainStage = RunChainStage.POINTS,
         private val partial: RunZoneData? = null,
         private val policyMode: com.campusrun.client.data.run.RunMode =

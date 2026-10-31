@@ -30,7 +30,10 @@ class DemoAuthRepository : AuthRepository {
             id = "demo-user-001",
             displayName = "陈屿",
             school = "江城大学",
-            studentNo = "2024 级 · 计算机学院",
+            // A student number is a number. This field used to hold `"2024 级 · 计算机学院"`, which
+            // the 我的 tab rendered verbatim under the `学号` label — a year and a department
+            // wearing a number's name, and the same two facts printed again above it.
+            studentNo = "2024010314",
         )
         _state.value = AuthState.SignedIn(user)
         Result.success(user)

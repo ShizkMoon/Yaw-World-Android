@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 断网恢复后的补传：注册 NetworkCallback 才需要；没有它也能跑，只是补传只发生在冷启动。 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- 校园跑定位：精确位置用于 GPS 轨迹；粗略位置用于「离校园区多远」。
          不申请后台定位：页面在前台才订阅，离开即取消。 -->
@@ -14,6 +16,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- Android 13+ 的通知权限。被拒绝时前台服务照常运行，只是通知不出现在通知栏。 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 锁屏记录：前台服务只保证进程活着，CPU 仍会在息屏后休眠，GNSS 定位随之停更。
+         跑步期间持一个 PARTIAL_WAKE_LOCK，暂停/结束/服务销毁时释放。 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- 跑步计步：Android 10+ 起 TYPE_STEP_COUNTER 属于活动识别权限；签名记录要写 totalSteps。 -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
@@ -25,6 +30,7 @@
         android:required="false" />
 
     <application
+        android:name=".CampusRunApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -38,6 +44,7 @@
             android:name=".MainActivity"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|fontScale"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.CampusRun">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -54,6 +61,18 @@
             android:exported="false"
             android:foregroundServiceType="location"
             android:stopWithTask="false" />
+
+        <!-- 「关于 → 导出诊断信息」: one text file from cacheDir/exports, shared by the runner's own
+             pick from the system sheet. Not exported, grants are per-share. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.diagnostics"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>

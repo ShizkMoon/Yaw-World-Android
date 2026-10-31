@@ -1,7 +1,7 @@
 package com.campusrun.client.data.api
 
+import com.campusrun.client.data.diagnostics.DiagnosticsLog
 import android.content.Context
-import android.util.Log
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
@@ -20,7 +20,7 @@ class DebugOverrides(private val context: Context) {
         if (!file.exists()) return emptyMap()
         val root = JsonParser.parseString(file.readText()) as JsonObject
         root.entrySet().associate { (key, value) -> key to value.asString }
-    }.onFailure { Log.w(TAG, "overrides ignored", it) }.getOrDefault(emptyMap())
+    }.onFailure { DiagnosticsLog.w(TAG, "overrides ignored", it) }.getOrDefault(emptyMap())
 
     private companion object {
         const val TAG = "DebugOverrides"

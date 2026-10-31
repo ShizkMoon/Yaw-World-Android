@@ -1,36 +1,59 @@
 package com.campusrun.client.data.api
 
-import android.util.Log
+import com.campusrun.client.data.diagnostics.DiagnosticsLog
+import com.campusrun.client.BuildConfig
+import com.campusrun.client.data.diagnostics.DiagnosticsStore
 import okhttp3.Interceptor
 import okhttp3.Response
 
 /**
- * Debug-only visibility into the wire exchange.
+ * Visibility into the wire exchange, with a different amount of detail on each channel.
  *
- * The log deliberately does **not** contain the response body. `SensitiveLog.redactJson` only
- * masks the keys it knows about, and one missed key (or a field the server adds tomorrow) puts a
- * real name or phone number in logcat. What is logged instead is the shape of the exchange —
- * code, duration, length, and the envelope's `error`/`message` — which is what "why did this
- * call fail" actually needs.
+ * **Logcat (debug builds only).** The request line logs the path and the query-parameter *names*,
+ * not their values: `?uid=` and `?unid=` are identifiers. The response summary follows.
  *
- * The request line logs the path and the query-parameter *names*, not their values: `?uid=` and
- * `?unid=` are identifiers.
+ * **Logcat + [DiagnosticsStore] (every build).** The response summary is
+ * `← code 1234ms len=… error=… message=…`, and it is recorded even when
+ * `BuildConfig.DEBUG == false`. That is the whole point: the 2026-10-31 field run came from a Live
+ * (release) APK, which logged nothing at all, and the failure could not be diagnosed afterwards.
+ * A release first line in logcat is harmless; the durable copy is what gets exported.
+ *
+ * What is never logged, in either build: the response body, and anything from `data`. The
+ * `SensitiveLog.redactJson` mask only covers the keys it knows about, and one missed key — or a
+ * field the server adds tomorrow — puts a real name, phone number or coordinate into logcat and
+ * into an export the runner forwards to someone else. Shape is enough to answer "why did this
+ * call fail"; the payload is not needed for that.
  */
-class WireLogInterceptor : Interceptor {
+class WireLogInterceptor(
+    /** Injected so tests can pin both channels without a live `BuildConfig`. */
+    private val debug: Boolean = BuildConfig.DEBUG,
+) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val started = System.nanoTime()
-        Log.i(TAG, "→ ${request.method} ${describeUrl(request.url)}")
-        Log.i(
-            TAG,
-            "→ headers=" + request.headers.names().sorted().joinToString(",") {
-                if (it.equals("headerSign", true)) "$it(${request.header(it)?.length})" else it
-            },
-        )
+        if (debug) {
+            DiagnosticsLog.i(TAG, "→ ${request.method} ${describeUrl(request.url)}")
+            DiagnosticsLog.i(
+                TAG,
+                "→ headers=" + request.headers.names().sorted().joinToString(",") {
+                    if (it.equals("headerSign", true)) "$it(${request.header(it)?.length})" else it
+                },
+            )
+        }
         val response = chain.proceed(request)
         val ms = (System.nanoTime() - started) / 1_000_000
         val body = response.peekBody(MAX_PEEK_BYTES).string()
-        Log.i(TAG, summary(response.code, ms, body))
+        val line = summary(response.code, ms, body)
+        if (debug) DiagnosticsLog.i(TAG, line)
+        // The durable channel: a release build has no logcat anyone can read, but it can export
+        // this file from 关于. Recording is failure-tolerant by construction (see DiagnosticsStore).
+        // The endpoint rides along: a 404 from `obs/temporary/url` and one from `gmttime` are
+        // different failures, and `← 404` alone cannot say which call it was.
+        DiagnosticsStore.append(
+            DiagnosticsStore.LEVEL_INFO,
+            TAG,
+            "${describeUrl(response.request.url)} $line",
+        )
         return response
     }
 

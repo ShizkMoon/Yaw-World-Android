@@ -343,14 +343,14 @@ ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=com.campusrun.client.MainFlowTest
 ```
 
-结果（0.2.0，2026-10-31 本仓库实跑）：
+结果（0.3.0，2026-11-01 本仓库实跑）：
 
 | 命令 | 结果 |
 | --- | --- |
-| `testDebugUnitTest --offline` | **486 个测试 / 62 个类，0 失败** |
+| `testDebugUnitTest --offline` | **606 个测试 / 74 个类，0 失败** |
 | `assembleDebug` + `assembleDebugAndroidTest --offline` | BUILD SUCCESSFUL |
-| `lintDebug --offline` | **0 errors / 58 warnings**（依赖可升级版本与目录提示为主） |
-| `connectedDebugAndroidTest`（`MainFlowTest`，`CampusRun_QA` x86_64 / API 36） | **5/5 通过** |
+| `lintDebug --offline` | **0 errors / 21 warnings**（依赖可升级版本与目录提示为主） |
+| `connectedDebugAndroidTest`（`emulator-5560`，`CampusRun_QA` x86_64 / API 36） | **9/9 通过** |
 
 APK 路径：
 
@@ -358,8 +358,10 @@ APK 路径：
 client/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-发布包见 [`build/release/`](build/release/)（`campus-run-0.2.0-live.apk` / `-demo.apk` + `SHA256SUMS`），
-版本说明见 [`docs/2026-10-31-release.md`](docs/2026-10-31-release.md)。
+发布包见 [`build/release/`](build/release/)（`campus-run-0.3.0-live.apk` / `-demo.apk` + `SHA256SUMS`），
+版本说明见 [`docs/2026-11-01-release-0.3.0.md`](docs/2026-11-01-release-0.3.0.md)。
+本版重点：**我的 → 关于 → 导出诊断信息** 现在真的带内容（全量日志不依赖 logcat，
+关键事件同时进两节，空节会写明原因）。
 
 > 构建 Live 包时不要在 `gradle.properties` 里写死 Base URL；Base URL 只从构建参数来。
 > 但**仓库里有一处生产主机字面量**：`data/api/RequestSigner.kt` 的 `RUN_ORIGIN`
@@ -371,7 +373,8 @@ client/app/build/outputs/apk/debug/app-debug.apk
 
 ## 截图
 
-`screenshots/16-*` 起是本版（0.2.0）在 `CampusRun_QA`（x86_64 / API 36）上按 **360×740 dp**
+`screenshots/16-*` 起是 0.2.0 的矩阵，0.3.0 新增 `57-finish-from-notification` / `58-release-about-export`；
+均在 `CampusRun_QA`（x86_64 / API 36）上按 **360×740 dp**
 （`wm size 720x1480` + `wm density 320`）逐状态截的浅色/深色矩阵：
 
 | 文件 | 页面 |

@@ -1,5 +1,6 @@
 package com.campusrun.client.ui.auth
 
+import com.campusrun.client.data.diagnostics.DiagnosticsLog
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -211,13 +212,13 @@ fun LoginScreen(
             }
 
             Spacer(Modifier.height(16.dp))
-            android.util.Log.i(
+            DiagnosticsLog.i(
                 "LoginScreen",
                 "render canSubmit=$canSubmit isSigningIn=$isSigningIn account=${account.length} pw=${password.length}",
             )
             Button(
                 onClick = {
-                    android.util.Log.i("LoginScreen", "login button clicked isLive=$isLive")
+                    DiagnosticsLog.i("LoginScreen", "login button clicked isLive=$isLive")
                     if (isLive) {
                         onLiveSignIn(account, password)
                     } else {
@@ -373,19 +374,13 @@ private fun ModeNotice(isLive: Boolean) {
                 tint = MaterialTheme.colorScheme.secondary,
             )
             Spacer(Modifier.width(10.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column {
+                // One sentence, in the runner's terms. The old second line described the request
+                // pipeline to whoever wrote it ("needsDecryption", "API Base URL") — a failure is
+                // an error banner, and a success needs no explanation at all.
                 Text(
-                    text = if (isLive) "Live 模式 · 真实登录" else "本地演示模式",
+                    text = if (isLive) "登录到学校账号" else "本地演示模式",
                     style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = if (isLive) {
-                        "请求发送到构建时配置的 API 地址。响应若被加密或解析失败会明确显示 needsDecryption，不会当成登录成功。"
-                    } else {
-                        "未配置 API Base URL。这里不会发送账号或密码，也不会把演示数据当作真实登录。"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

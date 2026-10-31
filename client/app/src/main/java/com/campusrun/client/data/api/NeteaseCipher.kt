@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.util.Log
+import com.campusrun.client.data.diagnostics.DiagnosticsLog
 import java.io.File
 import java.lang.reflect.Method
 
@@ -107,7 +108,7 @@ class NeteaseCipher private constructor(
             )
             val cipher = NeteaseCipher(encrypt, decrypt, instance)
             // Self-test: an empty result means the SDK refused the host identity.
-            Log.i(TAG, "whitebox ready=${cipher.headerSign("""{"probe":1}""") != null}")
+            DiagnosticsLog.i(TAG, "whitebox ready=${cipher.headerSign("""{"probe":1}""") != null}")
             return cipher
         }
 
@@ -149,7 +150,7 @@ class NeteaseCipher private constructor(
         /**
          * The failure contract of the 2026-10-30 smoke round 2 (R1): a cold start on an ABI without
          * `libnetseckit` logs one readable line, never the `InvocationTargetException` stack that
-         * `Log.w(tag, msg, throwable)` prints (84 lines in the report). This covers both the SDK boot
+         * `DiagnosticsLog.w(tag, msg, throwable)` prints (84 lines in the report). This covers both the SDK boot
          * and the `headerSign` self-test, so whichever throws first produces the same single line.
          */
         internal fun logHeaderSignFailure(error: Throwable) {
@@ -209,7 +210,7 @@ class NeteaseCipher private constructor(
 /**
  * The one thing this class logs through, so tests can count lines.
  *
- * Android's `Log.w(tag, msg, throwable)` appends a full stack trace, which is how one failed SDK
+ * Android's `DiagnosticsLog.w(tag, msg, throwable)` appends a full stack trace, which is how one failed SDK
  * call became 84 logcat lines. Callers that do not need the trace pass `null` and keep the message.
  */
 internal fun interface CipherLogger {
@@ -218,7 +219,17 @@ internal fun interface CipherLogger {
 
 internal object AndroidCipherLogger : CipherLogger {
     override fun log(priority: Int, tag: String, message: String, error: Throwable?) {
-        if (error == null) Log.println(priority, tag, message) else Log.println(priority, tag, "$message\n$error")
+        // One line either way: the throwable's own sentence, never `Log.println`'s stack trace.
+        when {
+            error == null -> DiagnosticsLog.emit(fromPriority(priority), tag, message)
+            else -> DiagnosticsLog.emit(fromPriority(priority), tag, DiagnosticsLog.join(message, error))
+        }
+    }
+
+    private fun fromPriority(priority: Int): String = when (priority) {
+        Log.ERROR -> DiagnosticsLog.LEVEL_ERROR
+        Log.WARN -> DiagnosticsLog.LEVEL_WARN
+        else -> DiagnosticsLog.LEVEL_INFO
     }
 }
 

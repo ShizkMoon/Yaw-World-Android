@@ -1,5 +1,6 @@
 package com.campusrun.client.ui.auth
 
+import com.campusrun.client.data.diagnostics.DiagnosticsLog
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
@@ -11,7 +12,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
-import android.util.Log
 import android.view.PixelCopy
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
@@ -150,7 +150,7 @@ class GeeTestActivity : ComponentActivity() {
             ?.replace(" wv", "")
         webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-                Log.i(
+                DiagnosticsLog.i(
                     "GeeTestWeb",
                     "${message.message()} @ ${message.sourceId()}:${message.lineNumber()}",
                 )
@@ -237,7 +237,7 @@ class GeeTestActivity : ComponentActivity() {
         val webView = activeWebView ?: return
         // The box starts closed; open it first, then either drag it ourselves or leave it to the user.
         webView.evaluateJavascript("window.captchaObj && window.captchaObj.showCaptcha()") {
-            Log.i(TAG, "showCaptcha=$it")
+            DiagnosticsLog.i(TAG, "showCaptcha=$it")
         }
         if (step.settled) {
             phase = ChallengePhase.Required
@@ -249,7 +249,7 @@ class GeeTestActivity : ComponentActivity() {
         if (probeDumpOnReady) {
             probeDumpOnReady = false
             webView.evaluateJavascript(PROBE_SCRIPT) { value ->
-                Log.i("GeeTestWeb", "probe=${decodeJsString(value)}")
+                DiagnosticsLog.i("GeeTestWeb", "probe=${decodeJsString(value)}")
             }
         }
         if (!solving) startAutoSolve()
@@ -266,7 +266,7 @@ class GeeTestActivity : ComponentActivity() {
         phase = ChallengePhase.Verifying
         resultSent = true
         statusLine = "验证通过"
-        Log.i(TAG, "solved; attempts=${retry.attempts}")
+        DiagnosticsLog.i(TAG, "solved; attempts=${retry.attempts}")
         setResult(
             Activity.RESULT_OK,
             Intent().putExtra(EXTRA_RESULT_JSON, data.toString()),
@@ -296,17 +296,17 @@ class GeeTestActivity : ComponentActivity() {
     private fun startAutoSolve() {
         val webView = activeWebView ?: return
         if (solving) {
-            Log.i(TAG, "solve already running")
+            DiagnosticsLog.i(TAG, "solve already running")
             return
         }
-        Log.i(TAG, "solve start attempt=${retry.attempts} auto=$autoSolve")
+        DiagnosticsLog.i(TAG, "solve start attempt=${retry.attempts} auto=$autoSolve")
         solving = true
         loadHelpers(webView) {
-            Log.i(TAG, "helpers loaded")
+            DiagnosticsLog.i(TAG, "helpers loaded")
             // The challenge plays an intro animation (slice parked at the right edge, slides back).
             // The SDK drops pointer input until it ends, so wait for the slice to stop first.
             webView.evaluateJavascript("window.__gt4auto.waitSettled({timeoutMs:12000});\"waiting\"") {
-                Log.i(TAG, "waiting for slice to settle")
+                DiagnosticsLog.i(TAG, "waiting for slice to settle")
             }
         }
     }
@@ -315,11 +315,11 @@ class GeeTestActivity : ComponentActivity() {
     private fun onSliceSettled() {
         if (!solving) return
         val webView = activeWebView ?: return
-        Log.i(TAG, "slice settled")
+        DiagnosticsLog.i(TAG, "slice settled")
         // measure() is async; evaluateJavascript cannot await a Promise, so the page reports
         // through JSInterface.gt4AutoReport once it has an answer.
         webView.evaluateJavascript("window.__gt4auto.measure({timeoutMs:6000});\"started\"") {
-            Log.i(TAG, "measure started")
+            DiagnosticsLog.i(TAG, "measure started")
         }
     }
 
@@ -328,7 +328,7 @@ class GeeTestActivity : ComponentActivity() {
         val webView = activeWebView ?: return
         if (!result.bool("ok")) {
             val reason = result.stringValue("reason") ?: "measure-failed"
-            Log.i(TAG, "measure unsupported: $reason")
+            DiagnosticsLog.i(TAG, "measure unsupported: $reason")
             when (reason) {
                 "canvas-tainted", "no-image-url" -> measureFromScreenshot()
                 else -> failAttempt("无法定位缺口（$reason）")
@@ -367,7 +367,7 @@ class GeeTestActivity : ComponentActivity() {
             m.float("notchLeft")
         }
         val dx = GeeTestDrag.dragDistanceTo(targetCss, m.float("sliceX"), scale)
-        Log.i(
+        DiagnosticsLog.i(
             TAG,
             "attempt=${retry.attempts} notch=${m.float("notchLeft")} sliceX=${m.float("sliceX")} " +
                 "target=${"%.1f".format(targetCss)} dx=${dx.toInt()} score=${m.float("score")} " +
@@ -382,7 +382,7 @@ class GeeTestActivity : ComponentActivity() {
             startY = cy,
             remainingCss = {
                 val left = liveSliceX
-                Log.i(TAG, "approach sliceX=$left target=$targetCss")
+                DiagnosticsLog.i(TAG, "approach sliceX=$left target=$targetCss")
                 // Negative means the slice overshot; the injector releases instead of pulling back.
                 targetCss - left
             },
@@ -406,7 +406,7 @@ class GeeTestActivity : ComponentActivity() {
                 assets.open(name).bufferedReader().use { it.readText() }
             }
         }.getOrElse { error ->
-            Log.e(TAG, "helper asset read failed: ${error.message}")
+            DiagnosticsLog.e(TAG, "helper asset read failed: ${error.message}")
             onLoaded()
             return
         }
@@ -426,7 +426,7 @@ class GeeTestActivity : ComponentActivity() {
     private fun armWatchdog() {
         cancelWatchdog()
         val runnable = Runnable {
-            Log.i(TAG, "attempt ${retry.attempts} timed out")
+            DiagnosticsLog.i(TAG, "attempt ${retry.attempts} timed out")
             failAttempt("自动拖动未通过")
         }
         retryWatchdog = runnable
@@ -439,7 +439,7 @@ class GeeTestActivity : ComponentActivity() {
     }
 
     private fun failAttempt(reason: String) {
-        Log.i(TAG, "attempt ${retry.attempts} failed: $reason")
+        DiagnosticsLog.i(TAG, "attempt ${retry.attempts} failed: $reason")
         onChallengeFailed(reason)
     }
 
@@ -507,7 +507,7 @@ class GeeTestActivity : ComponentActivity() {
                             val reason = parsed?.stringValue("reason") ?: "unknown"
                             failAttempt("截图定位缺口失败（$reason）")
                         } else {
-                            Log.i(TAG, "screenshot dx=${parsed.float("dx").toInt()}")
+                            DiagnosticsLog.i(TAG, "screenshot dx=${parsed.float("dx").toInt()}")
                             if (parsed.float("btnW") <= 0f) {
                                 failAttempt("截图未返回滑块位置")
                                 return@evaluateJavascript
@@ -576,7 +576,7 @@ class GeeTestActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun gt4AutoReport(message: String) {
-            Log.i("GeeTestAuto", message)
+            DiagnosticsLog.i("GeeTestAuto", message)
             val parsed = runCatching { JsonParser.parseString(message).asJsonObject }.getOrNull()
                 ?: return
             when (parsed.stringValue("type")) {
@@ -588,7 +588,7 @@ class GeeTestActivity : ComponentActivity() {
                 "settled" -> {
                     parsed.float("innerWidth").takeIf { it > 0f }?.let { pageWidthCss = it }
                     val ok = parsed.bool("ok")
-                    Log.i(TAG, "settled ok=$ok x=${parsed.float("x")}")
+                    DiagnosticsLog.i(TAG, "settled ok=$ok x=${parsed.float("x")}")
                     mainHandler.post { onSliceSettled() }
                 }
             }
