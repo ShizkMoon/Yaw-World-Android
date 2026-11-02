@@ -41,7 +41,7 @@ class TransitionMotionTest {
     private val maxFrames = 150
 
     /**
-     * The history page, pushed over 我的, slides in from the trailing edge.
+     * The teacher page, pushed over 我的, slides in from the trailing edge.
      *
      * Push enters with `slideInHorizontally(spring) { it / 10 }`: the page's left edge starts at
      * roughly +W/10 and reaches 0. The clock is frozen *before* the click, so the first samples
@@ -51,15 +51,15 @@ class TransitionMotionTest {
     fun aPushSlidesTheNewPageInFromTheRight() {
         enterDemo()
         openProfile()
-        composeRule.onNodeWithTag("profile_screen").performScrollToNode(hasTestTag("profile_history_row"))
+        composeRule.onNodeWithTag("profile_screen").performScrollToNode(hasTestTag("profile_teacher_row"))
 
         composeRule.mainClock.autoAdvance = false
-        composeRule.onNodeWithTag("profile_history_row").performClick()
+        composeRule.onNodeWithTag("profile_teacher_row").performClick()
 
         val samples = mutableListOf<Pair<Float, Offset>>()
         for (frame in 0 until maxFrames) {
             composeRule.mainClock.advanceTimeBy(frameMs)
-            val node = composeRule.onAllNodes(hasTestTag("history_screen")).fetchSemanticsNodes()
+            val node = composeRule.onAllNodes(hasTestTag("teacher_screen")).fetchSemanticsNodes()
                 .firstOrNull() ?: continue
             val point = Offset(node.boundsInRoot.left, node.boundsInRoot.top)
             samples += point.x to point
@@ -72,7 +72,7 @@ class TransitionMotionTest {
         }
         composeRule.mainClock.autoAdvance = true
 
-        assertTrue("the history page never appeared", samples.isNotEmpty())
+        assertTrue("the teacher page never appeared", samples.isNotEmpty())
         val distinct = samples.map { it.second }.distinct()
         assertTrue(
             "the pushed page never started off its resting edge: ${samples.map { it.first }}",
@@ -135,18 +135,18 @@ class TransitionMotionTest {
     fun aPopSendsTheChildOutToTheRight() {
         enterDemo()
         openProfile()
-        composeRule.onNodeWithTag("profile_screen").performScrollToNode(hasTestTag("profile_history_row"))
-        composeRule.onNodeWithTag("profile_history_row").performClick()
+        composeRule.onNodeWithTag("profile_screen").performScrollToNode(hasTestTag("profile_teacher_row"))
+        composeRule.onNodeWithTag("profile_teacher_row").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(hasTestTag("history_back")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag("teacher_back")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.mainClock.autoAdvance = false
-        composeRule.onNodeWithTag("history_back").performClick()
+        composeRule.onNodeWithTag("teacher_back").performClick()
 
         val lefts = mutableListOf<Float>()
         for (frame in 0 until maxFrames) {
             composeRule.mainClock.advanceTimeBy(frameMs)
-            val nodes = composeRule.onAllNodes(hasTestTag("history_screen")).fetchSemanticsNodes()
+            val nodes = composeRule.onAllNodes(hasTestTag("teacher_screen")).fetchSemanticsNodes()
             // The child is still composed while it leaves; once it is gone, the pop has finished.
             val node = nodes.firstOrNull() ?: break
             lefts += node.boundsInRoot.left
@@ -154,7 +154,7 @@ class TransitionMotionTest {
         composeRule.mainClock.autoAdvance = true
 
         assertTrue(
-            "the history page was never composed during the pop: $lefts",
+            "the teacher page was never composed during the pop: $lefts",
             lefts.isNotEmpty(),
         )
         assertTrue("the exiting child never moved right: $lefts", lefts.any { it > 1f })

@@ -56,3 +56,6 @@ tools/dexdump/scanner
 # Python 工具（tools/osm 等）的字节码缓存
 __pycache__/
 
+
+# 真机导出的诊断日志：含设备型号、版本、会话细节，不入库
+analysis/device-logs/

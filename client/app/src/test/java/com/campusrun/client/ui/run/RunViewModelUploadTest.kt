@@ -80,7 +80,6 @@ class RunViewModelUploadTest {
 
             val run = finishARun(harness, store)
             assertTrue(viewModel.uiState.value.uploadSupported)
-
             queue.enqueue(run, context)
             runCurrent()
 
@@ -138,8 +137,14 @@ class RunViewModelUploadTest {
         // Two fixes inside the demo zone; the run must have a track or the queue refuses it.
         harness.source.emit(fixAt(GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02), at = 5_000))
         runCurrent()
-        harness.source.emit(fixAt(GeoPoint(30.0001, 120.0000, CoordinateSystem.GCJ02), at = 10_000))
+        // 0.001° of latitude is ~111 m, past the 100 m upload bound; 0.0001° would be 11 m.
+        // The second fix is 60 s later: 111 m in 5 s would be an official `type = 7` jump
+        // (`Oooo00O`, pace 0.37 min/km) and the run would have no distance to upload.
+        harness.source.emit(fixAt(GeoPoint(30.0010, 120.0000, CoordinateSystem.GCJ02), at = 65_000))
         runCurrent()
+        // The wall clock the view model injects is 0, so the run would otherwise be 0 s long and
+        // fall under the official 30 s / 100 m upload bound (and be refused before any packet).
+        nowMillis = 120_000
         viewModel.finishRun()
         advanceUntilIdle()
         assertEquals(RunStatus.FINISHED, viewModel.uiState.value.status)

@@ -45,9 +45,12 @@ data class RunUploadTask(
  * App-scoped retry queue for `save/record`.
  *
  * A finished run is enqueued once; the snapshot (and therefore the server's `uuid`) is written to
- * the store *before* the first request, and every retry reuses it. Only
- * [UploadResult.Failed] is retried: [UploadResult.Uploaded] and [UploadResult.Refused] are
- * terminal, because a refusal would produce the same request again.
+ * the store *before* the first request, and every retry reuses it.
+ *
+ * Retried: [UploadResult.Failed] (transport) and a [UploadResult.Refused] whose own sentence asks
+ * for another attempt later (`retryable`, e.g. the server's `-10000 请稍后继续上传`). Terminal:
+ * [UploadResult.Uploaded] and a refusal that will not change — resending that would repeat the
+ * identical request.
  *
  * The queue owns no ViewModel and no Android context. [scope] is the app's lifetime scope;
  * [pause] is injectable so tests can run the whole backoff schedule without sleeping.
@@ -58,6 +61,12 @@ class RunUploadQueue(
     private val scope: CoroutineScope,
     /** Resolves the account facts for a stored run, used by [retry] after a restart. */
     private val contextFor: (SavedRun) -> UploadContext? = { null },
+    /**
+     * The profile weight the packet's `calorie`/`avgPower` are computed from. Read once per
+     * enqueue, not per attempt: it is a profile fact, and a failed read must not cost a request
+     * on every backoff step.
+     */
+    private val profileFor: suspend (UploadContext) -> RunnerProfile? = { null },
     private val clock: () -> Long = System::currentTimeMillis,
     private val uuid: () -> String = { UUID.randomUUID().toString() },
     private val backoffMillis: List<Long> = DEFAULT_BACKOFF_MILLIS,
@@ -89,6 +98,15 @@ class RunUploadQueue(
             val current = store.readRun(run.id) ?: run
             if (current.upload?.state == UploadState.UPLOADED ||
                 current.upload?.state == UploadState.REFUSED
+            ) {
+                return
+            }
+            // The official client never builds a packet for a run under 30 s or 100 m
+            // (`OutdoorRunViewModel.finishRun`), so minting a first snapshot for one would send a
+            // request it never sends. A run that was already attempted keeps its retry path: the
+            // runner asked for it explicitly from the records list.
+            if (current.upload == null &&
+                !RunCompletion.isUploadable(current.durationMillis / 1000, current.distanceMeters.toDouble())
             ) {
                 return
             }
@@ -145,13 +163,43 @@ class RunUploadQueue(
     private suspend fun runAttempts(initial: SavedRun, context: UploadContext) {
         var run = initial
         var attempt = 0
+        // One profile read per enqueue. A failure is not fatal: the packet then carries the
+        // dex's own fallback weight, which is what the official client sends when `user/info`
+        // has no weight either.
+        val profile = try {
+            profileFor(context)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
         while (true) {
             attempt++
             val snapshot = run.upload ?: return
             publish(taskOf(run, snapshot, attempt = attempt))
 
+            // The official client abandons a run under 30 s / 100 m without building a packet
+            // (`OutdoorRunViewModel.finishRun`). Refusing it here as well covers the rows an older
+            // build already enqueued, including the 289 m / 27 s run the server answered -10000.
+            if (!RunCompletion.isUploadable(run.durationMillis / 1000, run.distanceMeters.toDouble())) {
+                note(attempt, UploadResult.NotSent)
+                run = RunUploadPacket.apply(run, UploadResult.NotSent)
+                store.replace(run)
+                publish(taskOf(run, run.upload ?: snapshot, attempt = attempt))
+                return
+            }
+
             val result = try {
-                uploader.upload(RunUploadPacket.inputOf(run, snapshot, uid = context.uid))
+                uploader.upload(
+                    RunUploadPacket.inputOf(
+                        run,
+                        snapshot,
+                        uid = context.uid,
+                        weightKg = profile?.weightKg ?: 0.0,
+                        male = profile?.male == true,
+                        unauthorized = context.unauthorized,
+                    ),
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -163,29 +211,29 @@ class RunUploadQueue(
             val updated = run.upload ?: return
             note(attempt, result)
 
-            when (result) {
-                is UploadResult.Uploaded, is UploadResult.Refused -> {
-                    publish(taskOf(run, updated, attempt = attempt))
-                    return
-                }
-                is UploadResult.Failed -> {
-                    if (attempt > backoffMillis.size) {
-                        // Out of attempts: keep PENDING and the last message so the UI can retry.
-                        publish(taskOf(run, updated, attempt = attempt, exhausted = true))
-                        return
-                    }
-                    val waitMillis = backoffMillis[attempt - 1]
-                    publish(
-                        taskOf(
-                            run = run,
-                            snapshot = updated,
-                            attempt = attempt,
-                            nextAttemptAtMillis = clock() + waitMillis,
-                        ),
-                    )
-                    pause(waitMillis)
-                }
+            // Transport failures and refusals the server itself asked to be retried share one
+            // schedule: either way the packet is fine and the server is not ready for it.
+            val retry = result is UploadResult.Failed ||
+                (result is UploadResult.Refused && result.retryable)
+            if (!retry) {
+                publish(taskOf(run, updated, attempt = attempt))
+                return
             }
+            if (attempt > backoffMillis.size) {
+                // Out of attempts: keep PENDING and the last message so the UI can retry.
+                publish(taskOf(run, updated, attempt = attempt, exhausted = true))
+                return
+            }
+            val waitMillis = backoffMillis[attempt - 1]
+            publish(
+                taskOf(
+                    run = run,
+                    snapshot = updated,
+                    attempt = attempt,
+                    nextAttemptAtMillis = clock() + waitMillis,
+                ),
+            )
+            pause(waitMillis)
         }
     }
 
@@ -215,16 +263,31 @@ class RunUploadQueue(
         val line = when (result) {
             is UploadResult.Uploaded ->
                 if (result.duplicate) "重复提交（服务端视为已上传）" else "上传成功"
-            is UploadResult.Refused -> "服务端拒绝：${result.message}"
+            is UploadResult.Refused -> buildString {
+                append("服务端拒绝")
+                result.subject?.takeIf { it.isNotBlank() }?.let { append("（").append(it).append("）") }
+                append("：").append(result.message)
+                if (result.retryable) append(" · 将按退避重试")
+            }
             is UploadResult.Failed -> "上传失败：${result.reason}"
+            UploadResult.NotSent -> "未发送：低于官方 ${RunCompletion.MIN_UPLOAD_TIME_SECONDS}s/" +
+                "${RunCompletion.MIN_UPLOAD_DISTANCE_METERS.toInt()}m 界值，官方客户端同样不上传"
         }
+        // A retryable refusal is not an error: the server asked for another attempt and it is
+        // scheduled, so it reads at the same level as a transport failure.
         val level = when (result) {
             is UploadResult.Uploaded -> DiagnosticsStore.LEVEL_INFO
-            is UploadResult.Refused -> DiagnosticsStore.LEVEL_WARN
+            is UploadResult.Refused ->
+                if (result.retryable) DiagnosticsStore.LEVEL_WARN else DiagnosticsStore.LEVEL_ERROR
             is UploadResult.Failed ->
                 if (attempt > backoffMillis.size) DiagnosticsStore.LEVEL_ERROR else DiagnosticsStore.LEVEL_WARN
+            UploadResult.NotSent -> DiagnosticsStore.LEVEL_WARN
         }
         DiagnosticsStore.append(level, NOTE_TAG, "第 $attempt 次 · $line")
+        if (result is UploadResult.Refused && !result.retryable) {
+            // Nothing schedules another attempt: say so, or the export reads as a lost upload.
+            DiagnosticsStore.append(level, NOTE_TAG, "已终态，不再自动重试")
+        }
     }
 
     private fun publish(task: RunUploadTask) {

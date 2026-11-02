@@ -49,6 +49,9 @@ object RunSessions {
                 unidProvider = {
                     container.sessionStore.session.value?.unid?.toIntOrNull() ?: -1
                 },
+                // 官方 `ServerDate.OooO00o()` 与开跑后的 `requestStartTime()` 都走 `gmttime`。
+                // 演示模式没有服务器，保持默认的 `{ null }`：起跑照常，用手机钟。
+                serverTimeSource = container.serverTimeSource ?: { null },
             )
             instance = created
             created.ensureServiceForRestoredRun()
@@ -66,7 +69,12 @@ object RunSessions {
 
     private fun uploadSinkFor(container: AppContainer): RunUploadSink {
         val queue = container.runUploadQueue ?: return RunUploadSink.NONE
-        return QueueRunUploadSink(queue, container.sessionStore)
+        return QueueRunUploadSink(
+            queue = queue,
+            sessionStore = container.sessionStore,
+            // `SportRecord.unauthorized`：三个签名权限全授予为 0，否则 1（`OooOo.java:448`）。
+            unauthorized = { container.unauthorized },
+        )
     }
 
     private fun buildDefault(context: Context): RunSessionController {

@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import com.campusrun.client.data.location.RunChainStage
 import com.campusrun.client.data.run.track.UploadState
 import com.campusrun.client.ui.run.RunUiState
-import com.campusrun.client.ui.run.RunViewModel
 import com.campusrun.client.ui.theme.CampusMotion
 
 /**
@@ -260,21 +259,9 @@ internal fun RunStatusSheet(
             }
             Spacer(Modifier.height(6.dp))
             SheetRow(
-                label = "跑法",
-                value = policyValue(state),
-            )
-            SheetRow(
                 label = "定位",
                 value = "${permissionLabel(state.permission)} · " +
                     "${locationLabel(state.locationState)} · ${accuracyLabel(state.accuracyMeters)}",
-            )
-            SheetRow(
-                label = "跑区来源",
-                value = chainValue(state),
-            )
-            SheetRow(
-                label = "底图",
-                value = basemapValue(state),
             )
             // Not gated on a failure: a campus that was built while Overpass was rate-limiting (or
             // while it had no buildings imported) stays thin until someone asks again, and the old
@@ -415,51 +402,6 @@ private fun SheetRow(label: String, value: String) {
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
-    }
-}
-
-private fun policyValue(state: RunUiState): String {
-    val mode = RunViewModel.modeLabel(state.policyMode)
-    val policy = state.zone.policy
-    val min = policy.minDistanceMeters
-    return buildString {
-        append(mode)
-        if (state.policyMode != null) append(" · policy=${policy.policy}")
-        if (min > 0) append(" · 最低 ${min} m")
-    }
-}
-
-internal fun chainValue(state: RunUiState): String {
-    fun mark(ok: Boolean, failed: Boolean) = when {
-        ok -> "✓"
-        failed -> "✕"
-        state.zoneLoading -> "…"
-        else -> "·"
-    }
-    val policyOk = state.policyMode != null
-    val policyFailed = state.zoneStage == RunChainStage.POLICY ||
-        state.zoneStage == RunChainStage.MODE_UNAVAILABLE
-    val fenceOk = state.zone.fence != null || state.zone.zone != null
-    val fenceFailed = state.zoneStage == RunChainStage.FENCE
-    val pointsOk = state.checkpointsTotal > 0
-    val pointsFailed = state.zoneStage == RunChainStage.POINTS
-    // A cached answer is the normal state, but a runner who sees different points after tapping
-    // 刷新 needs to know that the ones before came from disk rather than from a stale screen.
-    val source = if (state.zoneFromCache) " · 本机缓存" else ""
-    return "跑法 ${mark(policyOk, policyFailed)} → 围栏 ${mark(fenceOk, fenceFailed)} → " +
-        "点位 ${mark(pointsOk, pointsFailed)}$source"
-}
-
-/** The 底图 row: what the map has under the run overlay, and why it is empty when it is. */
-internal fun basemapValue(state: RunUiState): String {
-    val stats = state.basemapStats
-    return when {
-        stats == null -> "还没开始下载"
-        stats.loading -> "正在下载…"
-        stats.error != null && stats.roads == 0 && stats.buildings == 0 -> "下载失败：${stats.error}"
-        stats.error != null -> "${stats.roads} 条路 / ${stats.buildings} 个建筑 · 上次更新失败"
-        stats.roads == 0 && stats.buildings == 0 -> "这个校区还没有可用底图"
-        else -> "${stats.roads} 条路 / ${stats.buildings} 个建筑"
     }
 }
 

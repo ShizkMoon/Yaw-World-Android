@@ -5,6 +5,7 @@ import com.campusrun.client.data.location.LocationState
 import com.campusrun.client.data.model.RunStatus
 import com.campusrun.client.data.run.RunMode
 import com.campusrun.client.data.run.track.UploadState
+import com.campusrun.client.data.run.upload.RunCompletion
 import com.campusrun.client.ui.run.RunUiState
 import com.campusrun.client.ui.run.RunViewModel
 import com.campusrun.client.util.UploadCopy
@@ -245,6 +246,9 @@ enum class UploadKind {
     /** Demo build, or no queue: the record exists only on this device. */
     LOCAL_ONLY,
 
+    /** Under the official 30 s / 100 m bound: the official client would not build a packet either. */
+    TOO_SHORT,
+
     /** The server has it. */
     UPLOADED,
 
@@ -275,7 +279,9 @@ data class UploadPresentation(
  *
  * 1. no track → nothing to send, in any build;
  * 2. no queue ([RunUiState.uploadSupported] false, demo) → saved locally only, no retry;
- * 3. live → the queue's state, with a retry only when retrying could change anything.
+ * 3. under the official 30 s / 100 m bound, never attempted → the official client sends nothing
+ *    here either, so say 太短 rather than 待上传;
+ * 4. live → the queue's state, with a retry only when retrying could change anything.
  *
  * The line is single-line and never longer than [UploadCopy.MAX_STATUS_CHARS]: FINISHED is the
  * tightest state in the 360×740 budget. The refusal sentence does not get a second line either —
@@ -295,6 +301,17 @@ fun uploadPresentation(state: RunUiState): UploadPresentation {
         return UploadPresentation(
             kind = UploadKind.LOCAL_ONLY,
             text = UploadCopy.STATUS_LOCAL_ONLY,
+            message = null,
+            isError = false,
+            showRetry = false,
+        )
+    }
+    // The queue refuses a run this short before it is ever enqueued, so the panel must not promise
+    // a retry it will never schedule. Checked before the queue's own state, which stays null.
+    if (state.upload == null && !state.runIsUploadable()) {
+        return UploadPresentation(
+            kind = UploadKind.TOO_SHORT,
+            text = UploadCopy.STATUS_TOO_SHORT,
             message = null,
             isError = false,
             showRetry = false,
@@ -345,5 +362,22 @@ fun uploadPresentation(state: RunUiState): UploadPresentation {
  */
 internal fun RunUiState.hasUploadableTrack(): Boolean =
     (lastRun?.samples?.isNotEmpty() == true) || samples.isNotEmpty()
+
+/**
+ * Whether this run clears the official bound (`RunCompletion.isUploadable`), judged from the stored
+ * record when there is one and from the live session otherwise.
+ *
+ * `lastRun` is written before the queue is consulted, so on a live build it is always the run the
+ * panel is describing; the session values are the fallback for the frame between 完成 and the store
+ * write, and for demo builds that never store.
+ */
+internal fun RunUiState.runIsUploadable(): Boolean {
+    val stored = lastRun
+    return if (stored != null) {
+        RunCompletion.isUploadable(stored.durationMillis / 1000, stored.distanceMeters.toDouble())
+    } else {
+        RunCompletion.isUploadable(elapsedMillis / 1000, distanceMeters)
+    }
+}
 
 fun distanceText(meters: Int): String = formatDistance(meters)

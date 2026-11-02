@@ -22,7 +22,6 @@ import com.campusrun.client.ui.run.components.UploadKind
 import com.campusrun.client.ui.run.components.SecondaryNotice
 import com.campusrun.client.ui.run.components.DotRole
 import com.campusrun.client.ui.run.components.campusOf
-import com.campusrun.client.ui.run.components.chainValue
 import com.campusrun.client.ui.run.components.finishedSummary
 import com.campusrun.client.ui.run.components.secondaryNotice
 import com.campusrun.client.ui.run.components.metricValues
@@ -387,12 +386,6 @@ class RunScreenSourceTest {
     }
 
     @Test
-    fun theChainLineNamesEveryStep() {
-        val state = RunUiState(checkpointsTotal = 5, policyMode = com.campusrun.client.data.run.RunMode.RANDOM)
-        assertEquals("跑法 ✓ → 围栏 · → 点位 ✓", chainValue(state))
-    }
-
-    @Test
     fun uploadCopyCoversPendingUploadedAndFailed() {
         assertEquals(
             UploadCopy.STATUS_PENDING,
@@ -484,9 +477,14 @@ class RunScreenSourceTest {
         }
     }
 
-    /** A token run still has samples, so it is uploadable — only an empty track is not. */
+    /**
+     * A 5 s / 30 m run is below `OutdoorRunViewModel.finishRun`'s 30 s / 100 m bound, so the
+     * official client builds no packet for it and our queue refuses it too: the panel must not
+     * promise a retry. A row that already has a snapshot (sent by an older build) is still the
+     * queue's business, and the demo build was never queued at all.
+     */
     @Test
-    fun aTinyRunIsStillUploadable() {
+    fun aRunBelowTheOfficialBoundIsNotReportedAsQueued() {
         val tiny = SavedRun(
             id = "r-tiny",
             startedAt = LocalDateTime.of(2026, 10, 31, 7, 0),
@@ -500,10 +498,31 @@ class RunScreenSourceTest {
             samples = listOf(trackSample()),
             upload = null,
         )
+        val untouched = uploadPresentation(RunUiState(uploadSupported = true, lastRun = tiny))
+        assertEquals(UploadKind.TOO_SHORT, untouched.kind)
+        assertEquals(UploadCopy.STATUS_TOO_SHORT, untouched.text)
+        assertFalse(untouched.showRetry)
+        assertEquals(UploadCopy.STATUS_TOO_SHORT.length <= UploadCopy.MAX_STATUS_CHARS, true)
+
+        // Already attempted by an older build: the snapshot exists, so the queue's state is the
+        // truth and a retry is still offered.
         assertEquals(
             UploadKind.PENDING,
             uploadPresentation(
-                RunUiState(uploadSupported = true, upload = UploadState.PENDING, lastRun = tiny),
+                RunUiState(
+                    uploadSupported = true,
+                    upload = UploadState.PENDING,
+                    lastRun = tiny.copy(
+                        upload = RunUploadSnapshot(
+                            uuid = "u-short",
+                            state = UploadState.PENDING,
+                            startedAtEpochMillis = 0,
+                            stoppedAtEpochMillis = 0,
+                            selDistance = 1500,
+                            policy = 1,
+                        ),
+                    ),
+                ),
             ).kind,
         )
         assertEquals(

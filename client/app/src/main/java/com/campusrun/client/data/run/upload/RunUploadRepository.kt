@@ -1,5 +1,7 @@
 package com.campusrun.client.data.run.upload
 
+import com.campusrun.client.data.diagnostics.LogCollector
+import com.google.gson.JsonParser
 import kotlin.math.abs
 
 /**
@@ -16,6 +18,10 @@ import kotlin.math.abs
  * - `BaseRunPImpl.uploadObs` gets a ticket, `PUT`s the envelope, then posts `save/record`.
  * - `onError`: code `10304` is a duplicate and counts as success; when the message is exactly
  *   `验证签名失败` the client re-posts `{uuid, originalSign: <signature>}` and gives up on retrying.
+ *
+ * A refusal is not one kind of thing. The server's `-10000` catch-all ends with 请稍后继续上传 and is
+ * reported as [UploadResult.Refused.retryable] so the queue keeps trying; a business refusal that
+ * will not change stays terminal.
  *
  * Every failure carries the real reason: the HTTP status and the server's own sentence, via
  * [UploadFailure] recorded by the gateway. "获取上传凭证失败" alone was what the field incident
@@ -37,37 +43,161 @@ class RunUploadRepository(
         if (serverTime != null) {
             val skewMillis = abs(clock() - serverTime)
             if (skewMillis > CLOCK_TOLERANCE_MILLIS) {
-                return UploadResult.Refused(CLOCK_MESSAGE)
+                return UploadResult.Refused(CLOCK_MESSAGE, subject = SUBJECT_CLOCK)
             }
         }
 
         val report = RunReportBuilder.build(input, rrid)
+        // What the body actually carries, redacted, before the wire sees any of it. Without this
+        // the server's catch-all is the only evidence an export has — see [UploadPacketSummary].
+        UploadPacketSummary.record(input, report)
+
+        // One line per step, all under [TRACE_TAG]: the 2026-11-01 export could only say "200,
+        // error=-10000", and no amount of reading the body afterwards can tell whether the packet
+        // that was refused is the packet that was built. The four lines are written in step order,
+        // and every one of them is written before its own step can fail.
+        traceBuild(report)
 
         val ticket = runCatching { gateway.fetchPutTicket(report.objectKey) }.getOrNull()
-            ?: return UploadResult.Failed(
+        if (ticket == null) {
+            trace("ticket ok=false key=${report.objectKey}")
+            return UploadResult.Failed(
                 describeStep(TICKET_MESSAGE, UploadTrace.take(UploadTrace.STEP_TICKET)),
             )
-        val stored = runCatching { gateway.put(ticket, report.envelopeJson) }.getOrNull() ?: false
+        }
+        trace("ticket ok=true key=${report.objectKey}")
+
+        // [UploadTrace] keeps the gateway's failure; the callback is the only place the PUT's
+        // status and the transport exception are visible, because the bare OBS client has no
+        // interceptor to write them.
+        var putFailure: UploadFailure? = null
+        val putCallback: (ObsUpload.Outcome) -> Unit = { outcome ->
+            if (!outcome.isSuccess) {
+                putFailure = UploadFailure(
+                    httpStatus = outcome.status,
+                    serverMessage = outcome.failure ?: outcome.body.take(PUT_REASON_CHARS),
+                )
+            }
+            trace(
+                "obs status=${outcome.status} len=${outcome.body.toByteArray(Charsets.UTF_8).size}" +
+                    describePutFailure(outcome),
+            )
+        }
+        val stored = runCatching { gateway.put(ticket, report.envelopeJson, putCallback) }
+            .getOrNull() ?: false
         if (!stored) {
+            // A gateway that never reached [putCallback] (it threw, or it is a double that ignores
+            // the callback) still gets its line: "no line" must never mean "the PUT was fine".
+            if (putFailure == null) {
+                val failure = UploadTrace.take(UploadTrace.STEP_PUT)
+                trace("obs status=0 len=0 failure=${putFailureText(failure)}")
+            }
             return UploadResult.Failed(
-                describeStep(PUT_MESSAGE, UploadTrace.take(UploadTrace.STEP_PUT)),
+                describeStep(PUT_MESSAGE, putFailure ?: UploadTrace.take(UploadTrace.STEP_PUT)),
             )
         }
 
         return when (val saved = runCatching { gateway.saveRecord(report.bodyJson) }.getOrNull()) {
-            SaveResult.Accepted -> UploadResult.Uploaded()
-            SaveResult.AlreadyRecorded -> UploadResult.Uploaded(duplicate = true)
-            is SaveResult.SignatureRejected -> {
-                // The dex submits the salted signature as `originalSign` and stops there.
-                runCatching { gateway.submitOriginalSign(input.uuid, report.signature) }
-                UploadResult.Refused(SaveResult.SignatureRejected.MESSAGE)
+            SaveResult.Accepted -> {
+                trace("save ok=true code=0 duplicate=false")
+                UploadResult.Uploaded()
             }
-            is SaveResult.Refused -> UploadResult.Refused(saved.message)
-            is SaveResult.Failed -> UploadResult.Failed(saved.reason)
+            SaveResult.AlreadyRecorded -> {
+                trace("save ok=true code=$DUPLICATE_REPORT_CODE duplicate=true")
+                UploadResult.Uploaded(duplicate = true)
+            }
+            is SaveResult.SignatureRejected -> {
+                trace("save error=signature msg=${SaveResult.SignatureRejected.MESSAGE}")
+                // The dex submits the salted signature as `originalSign` and stops there: the
+                // server has the record's identity, so a retry would produce a second refusal.
+                runCatching { gateway.submitOriginalSign(input.uuid, report.signature) }
+                UploadResult.Refused(SaveResult.SignatureRejected.MESSAGE, subject = SUBJECT_SIGN)
+            }
+            // The envelope's own error number is the only handle a support call has, and the
+            // -10000 catch-all is exactly the answer that asks for another attempt. This is the
+            // line the repro protocol reads to decide whether the refusal moves between attempts.
+            is SaveResult.Refused -> {
+                trace("save error=${saved.code} msg=${saved.message.take(SAVE_MESSAGE_CHARS)}")
+                UploadResult.Refused(
+                    message = saved.message,
+                    subject = "$SUBJECT_SAVE error=${saved.code}",
+                    retryable = saved.code == RETRYABLE_SAVE_CODE || saved.message.contains(RETRY_HINT),
+                )
+            }
+            is SaveResult.Failed -> {
+                trace("save error=none msg=${saved.reason.take(SAVE_MESSAGE_CHARS)}")
+                UploadResult.Failed(saved.reason)
+            }
             // `saveRecord` reports every answer it cannot classify as `SaveResult.Failed`; a null
             // here means the call threw past the gateway, which still must not be silent.
-            null -> UploadResult.Failed(PARSE_MESSAGE)
+            null -> {
+                trace("save error=none msg=$PARSE_MESSAGE")
+                UploadResult.Failed(PARSE_MESSAGE)
+            }
         }
+    }
+
+    /**
+     * The `[UPLOAD-TRACE] build` line: numbers and a digest, never the body.
+     *
+     * `signDigest` is the comparison handle for the next field repro: two attempts of the same run
+     * that sign the same values must print the same digest, so a second identical `-10000` is
+     * evidence about the server's business check rather than a body that drifted. `bodyKeys` is the
+     * top-level key count (not a list) and `bodyLen` the UTF-8 byte length of the exact JSON string
+     * handed to `save/record`.
+     *
+     * The uuid and the digest are printed in 4-character groups on purpose: the diagnostics store
+     * masks every digit run of 7 or more (`DiagnosticsStore.LONG_DIGITS`), which would turn a
+     * contiguous 16-hex digest into `***` about a third of the time and make two attempts
+     * incomparable. Grouping changes nothing about the values — [RunReportBuilder.signMaterialDigest]
+     * still returns the contiguous hex.
+     */
+    private fun traceBuild(report: RunReport) {
+        val keyCount = runCatching {
+            JsonParser.parseString(report.bodyJson).asJsonObject.size()
+        }.getOrDefault(0)
+        trace(
+            "build uuid=${grouped(inputUuid(report))} ok=true bodyKeys=$keyCount" +
+                " bodyLen=${report.bodyJson.toByteArray(Charsets.UTF_8).size}" +
+                " signDigest=${grouped(RunReportBuilder.signMaterialDigest(report.signFields))}",
+        )
+    }
+
+    /**
+     * The uuid of the report, without carrying the whole report through the trace call. It is the
+     * only identifier on the line; the store would otherwise mask the epochs and the uid.
+     */
+    private fun inputUuid(report: RunReport): String =
+        report.signFields["uuid"] ?: report.objectKey.substringAfterLast('/').removeSuffix(".json")
+
+    /**
+     * `0b7c-1f7e-8a2b-…`: every digit run is 4, so `DiagnosticsStore.scrub` leaves it readable.
+     * Existing hyphens are dropped first, so a uuid keeps its familiar five groups.
+     */
+    private fun grouped(value: String): String =
+        value.replace("-", "").chunked(4).joinToString("-")
+
+    private fun describePutFailure(outcome: ObsUpload.Outcome): String {
+        if (outcome.isSuccess) return " failure=none"
+        val text = outcome.failure ?: outcome.body.take(PUT_REASON_CHARS)
+        return if (text.isBlank()) " failure=none" else " failure=${text.replace('\n', ' ').take(PUT_REASON_CHARS)}"
+    }
+
+    private fun putFailureText(failure: UploadFailure?): String {
+        if (failure == null) return "none"
+        val status = if (failure.httpStatus > 0) "HTTP ${failure.httpStatus}" else ""
+        val message = failure.serverMessage.orEmpty().replace('\n', ' ').take(PUT_REASON_CHARS)
+        return when {
+            status.isNotEmpty() && message.isNotBlank() -> "$status $message"
+            status.isNotEmpty() -> status
+            message.isNotBlank() -> message
+            else -> "none"
+        }
+    }
+
+    /** One `[UPLOAD-TRACE]` line. Skipped by [LogCollector] unless [TRACE_TAG] is whitelisted. */
+    internal fun trace(line: String) {
+        LogCollector.println("I", TRACE_TAG, "$TRACE_PREFIX $line")
     }
 
     /**
@@ -108,7 +238,40 @@ class RunUploadRepository(
         const val PUT_MESSAGE = "轨迹上传失败"
         const val PARSE_MESSAGE = "上传结果解析失败"
 
+        /** What refused the packet, for the diagnostics line beside the server's sentence. */
+        const val SUBJECT_CLOCK = "时间校准"
+        const val SUBJECT_SAVE = "save/record"
+        const val SUBJECT_SIGN = "signature"
+
+        /**
+         * The server's catch-all: `{error:-10000, message:"成绩上传失败，服务器开小差，成绩已保存至
+         * 本地，请稍后继续上传"}`. Its own sentence says "try again later", so the queue retries on
+         * the capped schedule instead of parking the record as refused.
+         */
+        const val RETRYABLE_SAVE_CODE = -10000
+
+        /** Any other refusal whose wording still asks for a later attempt. */
+        const val RETRY_HINT = "请稍后"
+
         /** What the runner sees after the step name; enough to act on, short enough to read. */
         private const val MAX_REASON_CHARS = 60
+
+        /**
+         * The tag every step line carries. Already in `LogCollector.TAGS` (`UploadTrace`), which is
+         * what keeps the lines out of the "silently dropped" hole a new tag would fall into.
+         */
+        const val TRACE_TAG = "UploadTrace"
+
+        /** Prefix on every message, so one grep returns the four lines in order. */
+        const val TRACE_PREFIX = "[UPLOAD-TRACE]"
+
+        /** `10304` as it is reported on the trace line (the gateway's own duplicate code). */
+        const val DUPLICATE_REPORT_CODE = 10304
+
+        /** A server sentence is the point of the `save` line, but the line still has a cap. */
+        private const val SAVE_MESSAGE_CHARS = 60
+
+        /** OBS error bodies are XML/HTML; the trace line takes a sentence, not a document. */
+        private const val PUT_REASON_CHARS = 80
     }
 }

@@ -25,8 +25,13 @@ interface RunUploadGateway {
     /**
      * The raw `PUT` to the signed OBS URL. `true` for a 2xx plus [UploadTrace.STEP_PUT] holding the
      * status/body when it was not (a 403 is the server's sentence, not a transport failure).
+     *
+     * [onOutcome] sees the same [ObsUpload.Outcome] once, before this call returns, for a 2xx, a
+     * non-2xx and a transport failure alike. It exists because the OBS client is deliberately bare
+     * (`ObsClient$putObst$2`): a second, observable client would not be the request the official
+     * app sends, so the trace line is written from the outcome instead of from an interceptor.
      */
-    suspend fun put(ticket: ObsTicket, body: String): Boolean
+    suspend fun put(ticket: ObsTicket, body: String, onOutcome: ((ObsUpload.Outcome) -> Unit)? = null): Boolean
 
     /** `POST api/v70260/runnings/save/record`. */
     suspend fun saveRecord(bodyJson: String): SaveResult
@@ -58,6 +63,34 @@ sealed interface SaveResult {
 /** What the UI needs to say about a finished run. */
 sealed interface UploadResult {
     data class Uploaded(val duplicate: Boolean = false) : UploadResult
-    data class Refused(val message: String) : UploadResult
+
+    /**
+     * The server answered, and said no.
+     *
+     * [subject] names *what* refused the packet — `save/record error=-10000`, `验证签名失败`,
+     * `时间校准` — because [message] alone is often the server's generic sentence and cannot say
+     * which step produced it. It rides into the diagnostics export with the attempt line.
+     *
+     * [retryable] is only true when the server's own sentence asks for another attempt later
+     * (`…请稍后继续上传`, and the `-10000` envelope in general). A business refusal that will not
+     * change — "当前时间段不允许跑步", a clock gate, a signature the server already rejected — is
+     * terminal, because resending it would repeat the identical request. The 2026-11-01 field run
+     * parked `-10000 成绩上传失败，服务器开小差，成绩已保存至本地，请稍后继续上传` as `REFUSED` and never
+     * retried it, which is the opposite of what the sentence asked for.
+     */
+    data class Refused(
+        val message: String,
+        val subject: String? = null,
+        val retryable: Boolean = false,
+    ) : UploadResult
+
     data class Failed(val reason: String) : UploadResult
+
+    /**
+     * No request was made, because the official client would not make one for this run.
+     *
+     * `OutdoorRunViewModel.finishRun` abandons a run of ≤30 s or <100 m before building any packet,
+     * so sending it can only earn the server's catch-all. Terminal, and not the server's doing.
+     */
+    data object NotSent : UploadResult
 }

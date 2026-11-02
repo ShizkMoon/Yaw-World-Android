@@ -30,6 +30,12 @@ object UploadCopy {
     /** Live build, queued and retrying on its own. */
     const val STATUS_PENDING = "待上传·自动重试"
 
+    /**
+     * Below the official 30 s / 100 m bound (`OutdoorRunViewModel.finishRun`): the official client
+     * builds no packet at all, so this one is kept and there is nothing to retry.
+     */
+    const val STATUS_TOO_SHORT = "太短·不上传"
+
     /** The one word the FINISHED strip and the finished panel use for "the server has it". */
     const val WORD_UPLOADED = "已上传"
 
@@ -42,39 +48,4 @@ object UploadCopy {
     /** Live build, refused or out of retries; tapping opens the detail sheet with the sentence. */
     const val STATUS_FAILED = "上传失败·点击重试"
 
-    /** 「关于」 dialog footer, under the version + channel line. */
-    fun aboutFooter(isLive: Boolean): String =
-        if (isLive) "已按官方链路上传，失败会自动重试" else "本地演示，不会上传"
-
-    /** The 跑步记录 page subtitle: what this list is, and what leaves the phone. */
-    fun historySummary(isLive: Boolean): String =
-        if (isLive) {
-            "本机记录 · 已上传的可在课程里查到"
-        } else {
-            "只留在这台设备上 · 本地演示，不会上传"
-        }
-
-    /** The 我的 → 跑步记录 row subtitle. */
-    fun historyRowSubtitle(isLive: Boolean): String =
-        if (isLive) "已上传的可在课程里查到" else "本地演示，不会上传"
-
-    /**
-     * Pill for one saved run in 跑步记录 — the same five rules as the FINISHED panel, in one word.
-     *
-     * [hasSamples] is false for a record with an empty track, which was never sendable; [isLive] is
-     * false in the demo build, which has no queue at all. Both cases say 未上传 rather than 待上传,
-     * because there is no queue entry to wait on. The pill it replaced (the retired device-only
-     * wording) said nothing about the records the server already had.
-     */
-    fun runPill(
-        isLive: Boolean,
-        hasSamples: Boolean,
-        uploaded: Boolean,
-        refused: Boolean,
-    ): String = when {
-        !hasSamples || !isLive -> "未上传"
-        uploaded -> "已上传"
-        refused -> "上传失败"
-        else -> "待上传"
-    }
 }
