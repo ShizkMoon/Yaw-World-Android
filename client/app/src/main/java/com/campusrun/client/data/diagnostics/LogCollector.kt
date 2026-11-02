@@ -100,6 +100,9 @@ object LogCollector {
         EXIT_TAG,
         "WireLog",
         "UploadTrace",
+        // The packet's own numbers (`UploadPacket`, `UploadPacket:fields`), so the full log names
+        // what `save/record` rejected and not just that it was rejected.
+        "UploadPacket",
         "RetryUpload",
         "RunSession",
         "RunTrack",

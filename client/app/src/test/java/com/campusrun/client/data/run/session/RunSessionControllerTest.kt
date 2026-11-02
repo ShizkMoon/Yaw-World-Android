@@ -7,8 +7,12 @@ import com.campusrun.client.data.location.DefaultLocationProvider
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.location.LocationFix
 import com.campusrun.client.data.location.RunCheckpoint
+import com.campusrun.client.data.run.sensor.RunSensorRecorder
+import com.campusrun.client.data.run.sensor.RunSensorSummary
 import com.campusrun.client.data.run.track.RunTrackStore
 import com.campusrun.client.data.run.track.SavedRun
+import com.campusrun.client.data.run.track.StepsPerTenSec
+import com.campusrun.client.data.run.track.TrackSample
 import com.campusrun.client.ui.location.FakeLocationSource
 import com.campusrun.client.ui.location.FakePermissionGate
 import java.time.Instant
@@ -22,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -67,6 +72,57 @@ class RunSessionControllerTest {
         assertEquals(RunSessionStatus.FINISHED, finish.status)
         assertEquals("5.1 s before the pause + 10 s after it", 15_100L, finish.run?.durationMillis)
         assertEquals(1, env.trackStore.runs.size)
+        env.scope.cancel()
+    }
+
+    /**
+     * The first fix accepted after a resume carries the segment boundary, so the uploader never
+     * prices the pause as running time. The official client draws the same line: the point that
+     * resumes a run goes through the resume branch (`OooOOO.java:518-522`) and gets no pace.
+     */
+    @Test
+    fun theFirstFixAfterAResumeStartsANewPaceSegment() = runTest {
+        val env = environment(testScheduler)
+        env.controller.start(launch())
+        runCurrent()
+
+        now = 5_000
+        env.source.emit(fixAt(30.0000, 120.0100))
+        runCurrent()
+        now = 10_000
+        env.source.emit(fixAt(30.0000, 120.0102))
+        runCurrent()
+
+        now = 11_000
+        assertTrue(env.controller.pause())
+        // A five-minute break, then the run picks up again.
+        now = 311_000
+        assertTrue(env.controller.resume())
+        env.source.emit(fixAt(30.0000, 120.0104))
+        runCurrent()
+        now = 320_000
+        env.source.emit(fixAt(30.0000, 120.0106))
+        runCurrent()
+
+        val samples = env.controller.finish().run!!.samples
+        assertEquals(4, samples.size)
+        assertFalse("before the pause: no boundary", samples[0].startsNewSegment)
+        assertFalse("still before the pause: no boundary", samples[1].startsNewSegment)
+        assertTrue("first fix after the resume must start a segment", samples[2].startsNewSegment)
+        assertFalse("the flag belongs to one point only", samples[3].startsNewSegment)
+        // 恢复标志由「第一个被**接收**的点」消费（`PluginableLocationManager.java:170-180`），
+        // 判据是行不是 `-1`，不是「这一跳计了距离」：恢复行自己 `appended = true` 但加 0 米。
+        assertEquals(TrackSample.TYPE_RESUMED, samples[2].rowType)
+        // 行类型跟官方走：起跑/正常点是 0，恢复点是 8（`Oooo00O` :174 的未拉活分支）。
+        assertEquals(
+            listOf(
+                TrackSample.TYPE_VALID,
+                TrackSample.TYPE_VALID,
+                TrackSample.TYPE_RESUMED,
+                TrackSample.TYPE_VALID,
+            ),
+            samples.map { it.rowType },
+        )
         env.scope.cancel()
     }
 
@@ -219,24 +275,399 @@ class RunSessionControllerTest {
         env.scope.cancel()
     }
 
+    /**
+     * `SavedRun.fivePoints[i].position` must be the 0-based index into that same list: the official
+     * `RunSequencePImpl.passFivePoint(getPosition())` feeds it straight into `mFivePoints.get(i)`
+     * (RunSequencePImpl.java:172, :206), and `mPointSize = getPosition() + 1` (:50) only works 0-based.
+     */
+    @Test
+    fun savedFivePointsCarryZeroBasedPositionsInLaunchOrder() = runTest {
+        val env = environment(testScheduler)
+        env.controller.start(launch(checkpoints = threeCheckpoints()))
+        runCurrent()
+        now = 120_000
+        env.source.emit(fixAt(30.0000, 120.0100))
+        runCurrent()
+
+        val run = requireNotNull(env.controller.finish().run)
+        assertEquals(listOf(0, 1, 2), run.fivePoints.map { it.position })
+        assertEquals(
+            "positions must line up with launch.checkpoints by index",
+            launch(checkpoints = threeCheckpoints()).checkpoints.map { it.id },
+            run.fivePoints.map { it.id },
+        )
+        env.scope.cancel()
+    }
+
+    /**
+     * 10 秒采样跟着**跑步计时器**走：撑过 10 个虚拟跑步秒后写出一行，步数/距离取累计快照的差。
+     * 不足 10 秒的跑步不写（官方也返回空数组）。
+     */
+    @Test
+    fun tenSecondRowsFollowTheRunningClockAndCarryTheWatchStepDelta() = runTest {
+        val wall0 = wall
+        val env = environment(testScheduler, sensor = FakeStepRecorder())
+        env.controller.start(launch())
+        runCurrent()
+        env.source.emit(fixAt(30.0000, 120.0100))
+        runCurrent()
+
+        advanceTimeBy(9_000)
+        runCurrent()
+        assertTrue("不足 10 秒：还没有行", env.controller.state.value.stepsPerTenSec.isEmpty())
+
+        env.sensor.steps = 12
+        now = 10_000
+        wall = wall0 + 10_000
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        val row = env.controller.state.value.stepsPerTenSec.single()
+        assertEquals(12, row.stepsNum)
+        assertEquals(wall0, row.beginTime)
+        assertEquals(wall0 + 10_000, row.endTime)
+        assertEquals(wall0, row.flag)
+        assertEquals(1, env.controller.state.value.speedPerTenSec.size)
+
+        now = 20_000
+        wall = wall0 + 20_000
+        env.sensor.steps = 27
+        advanceTimeBy(10_000)
+        runCurrent()
+
+        val rows = env.controller.state.value.stepsPerTenSec
+        assertEquals(2, rows.size)
+        assertEquals("第二行是差值 27-12，不是累计 27", 15, rows[1].stepsNum)
+
+        val run = requireNotNull(env.controller.finish().run)
+        assertEquals(2, run.stepsPerTenSec.size)
+        assertEquals(2, run.speedPerTenSec.size)
+        env.scope.cancel()
+    }
+
+    /**
+     * `RunLaunch.timeIntervalSeconds`（规则里的 `RunRuleModel.timeInterval`）必须进入采样器：
+     * 30 秒一段时，前三个 10 秒行同号 0、0、0；10 秒一段时逐行 1、2、3。
+     *
+     * 断链的症状是「服务端下发 30 秒，上传行却按 10 秒换号」——这里一行断言就能抓到。
+     */
+    @Test
+    fun theLaunchTimeIntervalDecidesTheRowsQueueNum() = runTest {
+        val wall0 = wall
+        val env = environment(testScheduler, sensor = FakeStepRecorder())
+        env.controller.start(launch(timeIntervalSeconds = 30))
+        runCurrent()
+        env.source.emit(fixAt(30.0000, 120.0100))
+        runCurrent()
+
+        repeat(3) { index ->
+            now = (index + 1) * 10_000L
+            wall = wall0 + now
+            env.sensor.steps = (index + 1) * 10L
+            advanceTimeBy(10_000)
+            runCurrent()
+        }
+
+        val rows = env.controller.state.value.stepsPerTenSec
+        assertEquals(3, rows.size)
+        assertEquals(listOf(0, 0, 1), rows.map { it.queueNum })
+        assertEquals(rows.map { it.queueNum }, env.controller.state.value.speedPerTenSec.map { it.queueNum })
+        assertEquals(30, env.controller.state.value.launch.timeIntervalSeconds)
+        env.scope.cancel()
+    }
+
+    /** 暂停期间跑步计时不动，不写行；恢复后继续按跑步秒结算。 */
+    @Test
+    fun aPauseDoesNotAdvanceTheTenSecondTimeline() = runTest {
+        val wall0 = wall
+        val env = environment(testScheduler, sensor = FakeStepRecorder())
+        env.controller.start(launch())
+        runCurrent()
+        env.source.emit(fixAt(30.0000, 120.0100))
+        runCurrent()
+
+        env.sensor.steps = 10
+        now = 10_000
+        wall = wall0 + 10_000
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(1, env.controller.state.value.stepsPerTenSec.size)
+
+        now = 12_000
+        env.controller.pause()
+        runCurrent()
+        // 暂停期间即使虚拟时间流逝、步数在涨，也不应该再有行。
+        env.sensor.steps = 40
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(1, env.controller.state.value.stepsPerTenSec.size)
+
+        now = 100_000
+        wall = wall0 + 100_000
+        env.controller.resume()
+        runCurrent()
+        now = 110_000
+        wall = wall0 + 110_000
+        advanceTimeBy(10_000)
+        runCurrent()
+
+        val rows = env.controller.state.value.stepsPerTenSec
+        assertEquals(2, rows.size)
+        assertEquals("恢复后第一行包含暂停期间涨的步数：40-10", 30, rows[1].stepsNum)
+        assertEquals(
+            "beginTime 停在暂停前最后一次写行的时刻，两行的墙钟差包含整段暂停",
+            wall0 + 10_000,
+            rows[1].beginTime,
+        )
+        assertEquals(wall0 + 110_000, rows[1].endTime)
+        env.scope.cancel()
+    }
+
+    /** 进程重建后，磁盘里已写出的行要接上，而不是从空开始。 */
+    @Test
+    fun aRestoredSessionKeepsTheRowsAlreadyOnDisk() = runTest {
+        val stateStore = InMemoryRunSessionStore(
+            RunSessionState(
+                status = RunSessionStatus.PAUSED,
+                startedAtEpochMillis = wall,
+                accumulatedMillis = 25_000,
+                elapsedMillis = 25_000,
+                launch = launch(),
+                stepsPerTenSec = listOf(
+                    StepsPerTenSec(
+                        stepsNum = 21,
+                        beginTime = wall,
+                        endTime = wall + 10_000,
+                        flag = wall,
+                    ),
+                ),
+            ),
+        )
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler))
+        val controller = controller(stateStore, FakeLocationSource(), FakeTrackStore(), scope)
+        runCurrent()
+
+        val rows = controller.state.value.stepsPerTenSec
+        assertEquals(1, rows.size)
+        assertEquals(21, rows.single().stepsNum)
+        scope.cancel()
+    }
+
     @Test
     fun theSavedRunQuotesTheLaunchPolicyAndReachesTheUploadSink() = runTest {
         val env = environment(testScheduler)
         env.controller.start(launch())
         runCurrent()
-        now = 2_000
+        // A run has to clear the official 30 s / 100 m bound to be queued: two fixes ~111 m apart
+        // give the distance, and the wall clock gives the time. The second fix lands 60 s later
+        // (`Oooo00O`: 60000 / (111 × 60) = 9.0 min/km) — at the 5 s cadence the pace branch would
+        // book it as `type = 7` and the run would have no distance at all.
+        now = 120_000
         env.source.emit(fixAt(30.0000, 120.0100))
+        runCurrent()
+        now = 180_000
+        env.source.emit(fixAt(30.0010, 120.0100))
         runCurrent()
 
         val finish = env.controller.finish()
         val run = requireNotNull(finish.run)
-        assertEquals(2_000L, run.durationMillis)
+        assertEquals(180_000L, run.durationMillis)
         assertEquals("东湖校区", run.zoneName)
         assertEquals("林知夏", run.coachName)
         assertEquals(2_000, run.unid)
         assertEquals(2, run.fivePoints.size)
         assertEquals(1, env.sink.enqueued.size)
         assertEquals(2_000, env.sink.enqueued.single().second.selDistance)
+        env.scope.cancel()
+    }
+
+    /**
+     * `RunEndPImpl.finishSport`（`RunEndPImpl.java:75-90`）：三条件成立时把终点
+     * （`mFivePoints.get(0)`）写成 `isPass = true`，写库发生在打包之前。终点跑里这个点本来没被
+     * tracker 判过（判定看的是「结束时离终点多远」，不是 25 m 内的过点事件），所以不补写的话
+     * 上传的 `fivePointJson` 会是一组全 false 的点，和 `complete = true` 自相矛盾。
+     *
+     * 终点（东门）的收点半径故意设成 1 m：`isAroundEnd` 固定用 25 m
+     * （`core/sport/OooOO0.java:13-14`），所以结束时站在离终点 ~5 m 处也能完赛，但 tracker 按
+     * 1 m 判不会给这个点打勾——这个 passed 只可能来自收尾判定。
+     */
+    @Test
+    fun aCompletedDestinationRunWritesTheFinishAsPassedBeforeThePacketIsBuilt() = runTest {
+        val env = environment(testScheduler)
+        val finishWithTightRadius = listOf(
+            RunCheckpoint(11, "东门", GeoPoint(30.0000, 120.0100, CoordinateSystem.GCJ02), 1.0),
+            RunCheckpoint(12, "南操场", GeoPoint(30.0100, 120.0000, CoordinateSystem.GCJ02), 25.0),
+        )
+        env.controller.start(
+            launch(checkpoints = finishWithTightRadius, policy = 2, sequential = false, selDistance = 100),
+        )
+        runCurrent()
+        now = 120_000
+        env.source.emit(fixAt(30.0000, 120.0112))
+        runCurrent()
+        now = 180_000
+        env.source.emit(fixAt(30.0000, 120.01005))
+        runCurrent()
+
+        val run = requireNotNull(env.controller.finish().run)
+        assertEquals(180_000L, run.durationMillis)
+        assertTrue("站在终点 25 m 内结束且距离达标 → status 1", run.complete)
+        assertEquals(0, run.unCompleteReason)
+        assertEquals("终点（index 0）必须已通过", true, run.fivePoints[0].passed)
+        assertEquals("其余点不受影响", false, run.fivePoints[1].passed)
+        env.scope.cancel()
+    }
+
+    @Test
+    fun aDestinationRunThatStoppedFarFromTheFinishKeepsEveryPointUnpassed() = runTest {
+        val env = environment(testScheduler)
+        // 最后一帧离终点（东门）约 160 m → status 4 → reason 2。两帧之间 111 m / 60 s 是正常配速，
+        // 会累计里程（> 100 m，过 `finishRun` 的闸门），所以失败的只可能是「不在终点」这一支。
+        env.controller.start(
+            launch(checkpoints = defaultCheckpoints(), policy = 2, sequential = false, selDistance = 100),
+        )
+        runCurrent()
+        now = 120_000
+        env.source.emit(fixAt(30.0000, 120.0112))
+        runCurrent()
+        now = 180_000
+        env.source.emit(fixAt(30.0010, 120.0112))
+        runCurrent()
+
+        val run = requireNotNull(env.controller.finish().run)
+        assertFalse("离终点太远 → complete=false", run.complete)
+        assertEquals(2, run.unCompleteReason)
+        assertEquals("没完赛就不许补终点", false, run.fivePoints[0].passed)
+        env.scope.cancel()
+    }
+
+    /**
+     * 终点跑只有收尾那一次打卡，跑动中经过的点一个都不算。
+     *
+     * 官方依据：`RunEndPImpl` 没有重写实时的 `passPointAndBackType`，基类实现是空的
+     * （`BaseRunPImpl.java:1988-1990` `return 0`）；随机跑的逐个点置 `isPass`
+     * （`RunRandomPImpl.java:338-360`）与顺序跑的 25 m 判定（`RunSequencePImpl.java:196-215`）
+     * 都不适用于终点跑。唯一的写点是 `RunEndPImpl.finishSport`（`RunEndPImpl.java:75-90`），
+     * 三条件成立时只写 `mFivePoints.get(0)`。
+     *
+     * 这条跑的路线先在「北侧点」（index 1）上站了一下（tracker 会把它判过），再回到终点
+     * （index 0）5 m 内收尾。终点的收点半径设成 1 m，好让 index 0 的 `passed` 只可能来自收尾
+     * 判定；index 1 必须落 false，才说明跑动中的过点被收尾判定整体覆盖。
+     */
+    @Test
+    fun aDestinationRunKeepsOnlyTheFinishCheckinAtCloseout() = runTest {
+        val env = environment(testScheduler)
+        val finishTight = listOf(
+            RunCheckpoint(11, "东门", GeoPoint(30.0000, 120.0100, CoordinateSystem.GCJ02), 1.0),
+            RunCheckpoint(12, "北侧点", GeoPoint(30.0008, 120.0100, CoordinateSystem.GCJ02), 25.0),
+        )
+        env.controller.start(
+            launch(checkpoints = finishTight, policy = 2, sequential = false, selDistance = 100),
+        )
+        runCurrent()
+        now = 60_000
+        // 起点就在「北侧点」上：随机跑/顺序跑会当场置 passed，终点跑不许。
+        env.source.emit(fixAt(30.0008, 120.0100))
+        runCurrent()
+        now = 120_000
+        // 往北 ~44 m，再回终点（~133 m，< MAX_HOP 150，配速 7.5 min/km 正常计距离）：
+        // 总里程 ~178 m → 0.18 km ≥ 0.10，`selDistance` 才不是失败原因。
+        env.source.emit(fixAt(30.0012, 120.0100))
+        runCurrent()
+        now = 180_000
+        // 收尾时离终点约 5 m：`<= 25.0d`（core/sport/OooOO0.java:13-14）→ isAroundEnd。
+        env.source.emit(fixAt(30.0000, 120.01005))
+        runCurrent()
+
+        val run = requireNotNull(env.controller.finish().run)
+        assertTrue("终点 25 m 内收尾 + 里程/时长达标 → status 1", run.complete)
+        assertEquals(0, run.unCompleteReason)
+        assertEquals(
+            "只有第 0 个点因收尾判定通过；跑动中站过的第 1 个点必须回落为 false",
+            listOf(true, false),
+            run.fivePoints.map { it.passed },
+        )
+        assertEquals("落盘计数与五点集合同源", 1, run.checkpointsPassed)
+        assertEquals(
+            "发回屏幕的状态也带收尾判定后的点数",
+            listOf(true, false),
+            env.controller.state.value.checkpoints.map { it.passed },
+        )
+        env.scope.cancel()
+    }
+
+    /**
+     * 终点跑收尾时不在终点 → 所有点 false，包括跑动中站过的那个。
+     *
+     * `RunEndPImpl.finishSport`（`RunEndPImpl.java:75-90`）只在三条件全部成立时才写
+     * `mFivePoints.get(0).setIsPass(true)`；不在终点（`isAroundEnd()` 为 false，
+     * `RunEndPImpl.java:219-235`）就一个点也不写，`getTipMsgAndSetStatus` 给 status 4 → reason 2
+     * （`:184`、`:202-211`）。
+     */
+    @Test
+    fun aDestinationRunFarFromTheFinishPassesNoPointEvenTheOneTheRunnerStoodOn() = runTest {
+        val env = environment(testScheduler)
+        val checkpoints = listOf(
+            RunCheckpoint(11, "东门", GeoPoint(30.0000, 120.0100, CoordinateSystem.GCJ02), 25.0),
+            RunCheckpoint(12, "北侧点", GeoPoint(30.0008, 120.0100, CoordinateSystem.GCJ02), 25.0),
+        )
+        env.controller.start(
+            launch(checkpoints = checkpoints, policy = 2, sequential = false, selDistance = 100),
+        )
+        runCurrent()
+        now = 60_000
+        // 精确站在「北侧点」上：tracker 必然把它判过，但终点跑不认。
+        env.source.emit(fixAt(30.0008, 120.0100))
+        runCurrent()
+        now = 120_000
+        // 往东 ~62 m：每跳都小于 `TrackMath.MAX_HOP_METERS = 150`，里程才会照常累计。
+        env.source.emit(fixAt(30.0008, 120.0106))
+        runCurrent()
+        now = 180_000
+        // 收尾时在终点正东约 57 m：> 25 m → 不在终点（`core/sport/OooOO0.java:13-14`）。
+        // 这一跳 ~89 m 计入里程，总里程 ~213 m（0.21 km ≥ 0.10），所以失败的只可能是「不在终点」。
+        env.source.emit(fixAt(30.0000, 120.0106))
+        runCurrent()
+
+        val run = requireNotNull(env.controller.finish().run)
+        assertFalse("不在终点 → complete=false", run.complete)
+        assertEquals("status 4 映射成 reason 2", 2, run.unCompleteReason)
+        assertEquals(
+            "没在终点收尾，跑动中站过的点也不许留 true",
+            listOf(false, false),
+            run.fivePoints.map { it.passed },
+        )
+        assertEquals(0, run.checkpointsPassed)
+        env.scope.cancel()
+    }
+
+    /**
+     * `policy == 1`（顺序跑）的实时过点不受终点跑改动影响：跑动中进入第一个未过点的 25 m 内，
+     * tracker 立刻置 `passed`，落盘记录照抄这个集合（`RunSequencePImpl.java:196-215`）。
+     * 这条测试就是「policy != 2 路径一行没改」的回归证据。
+     */
+    @Test
+    fun aSequentialRunStillPassesCheckpointsWhileRunning() = runTest {
+        val env = environment(testScheduler)
+        env.controller.start(launch(checkpoints = defaultCheckpoints(), policy = 1, sequential = true))
+        runCurrent()
+        now = 60_000
+        env.source.emit(fixAt(30.0000, 120.0100))
+        runCurrent()
+
+        assertEquals(
+            "顺序跑跑动中就要置 passed（第一个未过点在 25 m 内）",
+            listOf(true, false),
+            env.controller.state.value.checkpoints.map { it.passed },
+        )
+
+        val run = requireNotNull(env.controller.finish().run)
+        assertEquals(
+            "落盘记录照抄跑动中积累的 passed 集合",
+            listOf(true, false),
+            run.fivePoints.map { it.passed },
+        )
+        assertEquals(1, run.checkpointsPassed)
         env.scope.cancel()
     }
 
@@ -288,6 +719,94 @@ class RunSessionControllerTest {
         assertTrue(decoded?.usedMockFix == true)
     }
 
+    /**
+     * 拿不到 `gmttime` 时必须照常起跑：`startTime` 就是手机钟，与官方「没同步过退回
+     * `System.currentTimeMillis()`」一致。绝不因为校时失败而拒绝起跑或上传。
+     */
+    @Test
+    fun withoutAServerClockTheStartUsesThePhoneClock() = runTest {
+        val env = environment(testScheduler, serverTimeSource = { null })
+        val wall0 = wall
+
+        assertTrue(env.controller.start(launch()))
+        runCurrent()
+
+        assertEquals(RunSessionStatus.RUNNING, env.controller.state.value.status)
+        assertEquals(wall0, env.controller.state.value.startedAtEpochMillis)
+        assertNull("没拿到 gmttime 就没有校准值", env.controller.state.value.calibratedStartMillis)
+
+        val run = requireNotNull(env.controller.finish().run)
+        assertEquals(wall0, run.startedAtEpochMillis)
+        assertEquals("未校准的行上传时退回原始开跑时刻", 0L, run.calibratedStartEpochMillis)
+        env.scope.cancel()
+    }
+
+    /**
+     * `stopTime` 必须是结束那一瞬的手机墙钟毫秒（官方 `OooOo.java:537`），不是 `endedAt` 的
+     * 无毫秒往返，也不是 `startedAt + durationMillis`。
+     */
+    @Test
+    fun theSavedRunStampsTheFinishInstantInMilliseconds() = runTest {
+        val env = environment(testScheduler)
+        val before = System.currentTimeMillis()
+        env.controller.start(launch())
+        runCurrent()
+        now = 60_000
+        val run = requireNotNull(env.controller.finish().run)
+        val after = System.currentTimeMillis()
+
+        assertTrue(
+            "stopTime=$run.stoppedAtEpochMillis 不在 [$before, $after] 内",
+            run.stoppedAtEpochMillis in before..after,
+        )
+        assertTrue("必须是结束那一瞬，不是跑步计时", run.stoppedAtEpochMillis > 0L)
+        env.scope.cancel()
+    }
+
+    /**
+     * `gmttime` 回来后按官方 `Oooo0o(long)` 改写开跑时刻（`createTime` → `startTime`），
+     * **不动** `SportRecord.timestamp`（每行 `flag`），并立即落盘。
+     */
+    @Test
+    fun aServerClockCorrectionRewritesTheStartTimeButNotTheRawStamp() = runTest {
+        // `ServerDate` 的两个锚点任一为 0 就算未同步，所以单调钟要先离开 0（真机上本来就不为 0）。
+        now = 1_000L
+        val wall0 = wall
+        val server = wall0 + 3_600_000L // 手机钟慢了一小时
+        val env = environment(testScheduler, serverTimeSource = { server })
+
+        env.controller.start(launch())
+        runCurrent()
+
+        assertEquals(server, env.controller.state.value.calibratedStartMillis)
+        assertEquals("原始开跑时刻不随校准改变", wall0, env.controller.state.value.startedAtEpochMillis)
+        assertEquals(
+            "校准值必须落盘，进程重建才不丢",
+            server,
+            env.stateStore.load()?.calibratedStartMillis,
+        )
+
+        val run = requireNotNull(env.controller.finish().run)
+        assertEquals(wall0, run.startedAtEpochMillis)
+        assertEquals(server, run.calibratedStartEpochMillis)
+        env.scope.cancel()
+    }
+
+    /** 收尾之后迟到的 `gmttime` 不能改已保存的记录。 */
+    @Test
+    fun aLateCorrectionCannotRewriteAFinishedRun() = runTest {
+        val env = environment(testScheduler, serverTimeSource = { wall + 3_600_000L })
+
+        env.controller.start(launch())
+        // 不跑调度器：请求还挂着，用户已经按了结束。
+        val run = requireNotNull(env.controller.finish().run)
+        runCurrent()
+
+        assertEquals(0L, run.calibratedStartEpochMillis)
+        assertNull(env.controller.state.value.calibratedStartMillis)
+        env.scope.cancel()
+    }
+
     // ---- harness ----------------------------------------------------------
 
     private inner class Env(
@@ -297,18 +816,24 @@ class RunSessionControllerTest {
         val stateStore: RunSessionStateStore,
         val service: RecordingServiceControl,
         val sink: RecordingSink,
+        val sensor: FakeStepRecorder,
         val scope: CoroutineScope,
     )
 
-    private fun environment(scheduler: kotlinx.coroutines.test.TestCoroutineScheduler): Env {
+    private fun environment(
+        scheduler: kotlinx.coroutines.test.TestCoroutineScheduler,
+        sensor: FakeStepRecorder = FakeStepRecorder(),
+        serverTimeSource: suspend () -> Long? = { null },
+    ): Env {
         val scope = CoroutineScope(StandardTestDispatcher(scheduler))
         val source = FakeLocationSource()
         val trackStore = FakeTrackStore()
         val stateStore = InMemoryRunSessionStore()
         val service = RecordingServiceControl()
         val sink = RecordingSink()
-        val controller = controller(stateStore, source, trackStore, scope, service, sink)
-        return Env(controller, source, trackStore, stateStore, service, sink, scope)
+        val controller =
+            controller(stateStore, source, trackStore, scope, service, sink, sensor, serverTimeSource)
+        return Env(controller, source, trackStore, stateStore, service, sink, sensor, scope)
     }
 
     private fun controller(
@@ -318,28 +843,50 @@ class RunSessionControllerTest {
         scope: CoroutineScope,
         service: RecordingServiceControl = RecordingServiceControl(),
         sink: RecordingSink = RecordingSink(),
+        sensor: FakeStepRecorder = FakeStepRecorder(),
+        serverTimeSource: suspend () -> Long? = { null },
     ): RunSessionController = RunSessionController(
         trackStore = trackStore,
         stateStore = stateStore,
         provider = DefaultLocationProvider(source, FakePermissionGate()),
+        sensorRecorder = sensor,
         uploadSink = sink,
         clock = { now },
         nowDateTime = { localDateTimeOf(wall) },
         scope = scope,
         serviceControl = service,
         unidProvider = { 2_000 },
+        // 测试里手机墙钟 = `wall`，单调钟 = `now`；ServerClock 用同一对注入，才能断言校准值。
+        serverClock = ServerClock(wall = { wall }, elapsed = { now }),
+        serverTimeSource = serverTimeSource,
     )
 
-    private fun launch() = RunLaunch(
+    private fun launch(
+        checkpoints: List<RunCheckpoint> = defaultCheckpoints(),
+        timeIntervalSeconds: Int = 0,
+        policy: Int = 1,
+        sequential: Boolean = true,
+        selDistance: Int = 2_000,
+    ) = RunLaunch(
         zoneName = "东湖校区",
         teacherName = "林知夏",
-        selDistance = 2_000,
-        policy = 1,
-        checkpoints = listOf(
-            RunCheckpoint(11, "东门", GeoPoint(30.0000, 120.0100, CoordinateSystem.GCJ02), 25.0),
-            RunCheckpoint(12, "南操场", GeoPoint(30.0100, 120.0000, CoordinateSystem.GCJ02), 25.0),
-        ),
-        sequential = true,
+        selDistance = selDistance,
+        policy = policy,
+        timeIntervalSeconds = timeIntervalSeconds,
+        checkpoints = checkpoints,
+        sequential = sequential,
+    )
+
+    private fun defaultCheckpoints() = listOf(
+        RunCheckpoint(11, "东门", GeoPoint(30.0000, 120.0100, CoordinateSystem.GCJ02), 25.0),
+        RunCheckpoint(12, "南操场", GeoPoint(30.0100, 120.0000, CoordinateSystem.GCJ02), 25.0),
+    )
+
+    private fun threeCheckpoints() = defaultCheckpoints() + RunCheckpoint(
+        13,
+        "北门",
+        GeoPoint(30.0200, 120.0200, CoordinateSystem.GCJ02),
+        25.0,
     )
 
     private fun fixAt(gcjLat: Double, gcjLng: Double): LocationFix {
@@ -379,6 +926,19 @@ class RunSessionControllerTest {
         override fun enqueue(run: SavedRun, launch: RunLaunch) {
             enqueued += run to launch
         }
+    }
+
+    /** A step source whose total the test moves by hand; the controller reads it once per 10 s. */
+    private class FakeStepRecorder : RunSensorRecorder {
+        var steps = 0L
+
+        override val isActive: Boolean = false
+
+        override val currentSteps: Long get() = steps
+
+        override fun start(atMillis: Long) = Unit
+
+        override fun stop(): RunSensorSummary = RunSensorSummary(steps = steps.toInt())
     }
 
     private class FakeTrackStore(initial: List<SavedRun> = emptyList()) : RunTrackStore {

@@ -9,6 +9,17 @@ data class GeoPoint(
     val latitude: Double,
     val longitude: Double,
     val system: CoordinateSystem = CoordinateSystem.WGS84,
+    /**
+     * Height above the WGS-84 ellipsoid, in metres, exactly as the platform reported it (Android
+     * documents `Location.getAltitude()` as "meters above the WGS 84 reference ellipsoid"). Not
+     * orthometric height and not pressure altitude. [Double.NaN] when the provider did not supply
+     * one — the official app's 高德 callback fills the same value into `MyLocation.bdA`, which is
+     * what `totalAscent` is computed from, so a missing altitude there is a missing altitude here
+     * too rather than a fabricated zero.
+     *
+     * Datum shifts leave it untouched: GCJ-02/BD-09 are planar offsets with no vertical component.
+     */
+    val altitudeMeters: Double = Double.NaN,
 ) {
     val isValid: Boolean
         get() = GeoMath.isPlausible(latitude, longitude)

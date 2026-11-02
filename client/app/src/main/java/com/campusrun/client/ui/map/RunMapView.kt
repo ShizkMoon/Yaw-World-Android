@@ -264,7 +264,7 @@ fun RunMapView(
     }
 
     // Basemap changes rarely (asset / Overpass cache / fence moved), so it is pushed separately
-    // from the 1 Hz runner updates.
+    // from the runner's 5 s GPS updates (official `setInterval(5000L)`).
     LaunchedEffect(style, state.roads, state.fences) {
         val loaded = style ?: return@LaunchedEffect
         val basemap = OfflineMapStyle.basemapFor(state.roads, state.fences)

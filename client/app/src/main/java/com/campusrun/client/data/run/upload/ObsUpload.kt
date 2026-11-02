@@ -41,19 +41,26 @@ object ObsUpload {
      * `PUT [ticket]` with [body]. Never throws for an HTTP answer — a 403 is reported, not raised.
      * A transport exception is reported the same way, because the caller's only decision is
      * "retry later", and the message is what it will show.
+     *
+     * [onOutcome] is the visibility hook the bare client deliberately lacks: it is invoked exactly
+     * once, before this function returns, for all three endings (2xx, non-2xx, transport failure).
+     * The client itself stays interceptor-free — adding one would change what `putObst` puts on the
+     * wire — so the trace is recorded here by the caller instead.
      */
-    fun put(ticket: ObsTicket, body: String): Outcome {
+    fun put(ticket: ObsTicket, body: String, onOutcome: ((Outcome) -> Unit)? = null): Outcome {
         val request = Request.Builder()
             .url(ticket.signedUrl)
             .apply { ticket.headers.forEach { (name, value) -> header(name, value) } }
             .put(body.toByteArray(Charsets.UTF_8).toRequestBody(CONTENT_TYPE.toMediaType()))
             .build()
         val client = bareClient()
-        return try {
+        val outcome = try {
             client.newCall(request).execute().use { response -> response.toOutcome() }
         } catch (error: Exception) {
             Outcome(status = 0, body = "", failure = error.message ?: error.javaClass.simpleName)
         }
+        runCatching { onOutcome?.invoke(outcome) }
+        return outcome
     }
 
     /**

@@ -85,6 +85,28 @@ class DiagnosticsStoreTest {
         assertTrue(line.contains("\"token\":\"***\""))
     }
 
+    /**
+     * The packet summary prints `uid=`/`unid=` as free-running key-values, not as JSON, and the
+     * export must still lose the account id while keeping the numbers the reader needs.
+     */
+    @Test
+    fun anIdentifierInsideAnotherTokenIsStillMasked() {
+        DiagnosticsStore.append(
+            DiagnosticsStore.LEVEL_INFO,
+            "UploadPacket:fields",
+            "keys=48 totalDis=1650 unid=3001 uid=123456 openid=oXYZ sign=abc",
+        )
+
+        val line = DiagnosticsStore.snapshot()
+        assertFalse(line, line.contains("123456"))
+        assertFalse(line, line.contains("3001"))
+        assertFalse(line, line.contains("oXYZ"))
+        // Everything the export is for is still legible.
+        assertTrue(line.contains("keys=48"))
+        assertTrue(line.contains("totalDis=1650"))
+        assertTrue(line.contains("uid=***"))
+    }
+
     @Test
     fun newlinesFoldIntoOneLineSoOneEntryIsOneEntry() {
         DiagnosticsStore.append("first\nsecond\r\nthird")

@@ -91,9 +91,8 @@ fun TeacherScreen(
                     Icon(Icons.Rounded.ArrowBack, contentDescription = "返回")
                 }
             },
-            // Matches the history page and the root shell: one bar on the page background, so
-            // leaving this page for 我的 reads as the same surface changing its content. See
-            // HistoryScreen for the full rationale.
+            // Matches the root shell: one bar on the page background, so leaving this page for 我的
+            // reads as the same surface changing its content.
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.background,
             ),

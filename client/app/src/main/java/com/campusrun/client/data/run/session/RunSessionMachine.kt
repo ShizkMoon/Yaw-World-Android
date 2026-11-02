@@ -6,6 +6,8 @@ import com.campusrun.client.data.run.track.CheckpointState
 import com.campusrun.client.data.run.track.CheckpointTracker
 import com.campusrun.client.data.run.track.RunTrack
 import com.campusrun.client.data.run.track.SampleRejection
+import com.campusrun.client.data.run.track.SpeedPerTenSec
+import com.campusrun.client.data.run.track.StepsPerTenSec
 import com.campusrun.client.data.run.track.TrackSample
 
 /** What one accepted fix did: whether it entered the track, why not, and which points it passed. */
@@ -34,9 +36,20 @@ class RunSessionMachine(
     private var track = RunTrack()
     private var tracker = CheckpointTracker.empty()
 
+    /**
+     * True between [resume] and the first fix that enters the track as a **valid** row: that fix is
+     * stamped [TrackSample.startsNewSegment] so the uploader can put a pace segment boundary where
+     * the official client's resume branch (`PluginableLocationManager.java:170-180`) does.
+     *
+     * 消费判据是「行不是 `-1`」而不是「这一跳计了距离」：官方恢复分支在 `isValidPoint` 之后、
+     * 配速门之前，所以 `type = 7` 的行同样是「恢复后的第一个有效点」。
+     */
+    private var segmentBoundaryPending = false
+
     /** Begin a run from zero. [nowWallMillis] is the wall clock used for the saved record. */
     fun start(launch: RunLaunch, nowElapsedMillis: Long, nowWallMillis: Long): RunSessionState {
         track = RunTrack()
+        segmentBoundaryPending = false
         tracker = CheckpointTracker(launch.checkpoints, checkpointRadiusMeters, launch.sequential)
         state = RunSessionState(
             status = RunSessionStatus.RUNNING,
@@ -66,7 +79,12 @@ class RunSessionMachine(
      */
     fun restore(stored: RunSessionState, nowElapsedMillis: Long): RunSessionState {
         track = RunTrack()
-        stored.samples.forEach { sample -> track.append(sample) }
+        // A paused session that is resumed after the process came back still needs the boundary.
+        segmentBoundaryPending = false
+        // 行与距离原样放回：若重放一场已存的跑步，`append` 会按当前规则重判 rowType（打分制的
+        // 阈值可能已经变过），让磁盘上的行与距离悄悄变形；距离本来就是每次 ingest 抄下来的数，
+        // 直接用磁盘上的。
+        track.restore(stored.samples, stored.distanceMeters)
         tracker = CheckpointTracker(stored.launch.checkpoints, checkpointRadiusMeters, stored.launch.sequential)
         stored.samples.forEach { sample -> tracker.update(sample.point) }
 
@@ -107,10 +125,17 @@ class RunSessionMachine(
         return state
     }
 
-    /** Continue a paused run; the paused span is not counted. */
+    /**
+     * Continue a paused run; the paused span is not counted.
+     *
+     * The first fix accepted after this is stamped as a segment start, so the uploader never prices
+     * the wall-clock gap across the pause as running time — the official client's resume branch
+     * does the same by making that point a fresh baseline with no pace (`OooOOO.java:518-522`).
+     */
     fun resume(nowElapsedMillis: Long): RunSessionState {
         if (state.status != RunSessionStatus.PAUSED) return state
         state = state.copy(status = RunSessionStatus.RUNNING, runningSinceMillis = nowElapsedMillis)
+        segmentBoundaryPending = true
         return state
     }
 
@@ -131,8 +156,21 @@ class RunSessionMachine(
             point = fix.gcj02,
             timestampMillis = fix.timestampMillis,
             accuracyMeters = fix.accuracyMeters,
+            altitudeMeters = fix.point.altitudeMeters,
+            startsNewSegment = segmentBoundaryPending,
+            // 卫星数是平台观测值，原样带进行字段 `count`，同时是收点打分制的 countTier 输入。
+            satellites = fix.satellites,
+            // 收点打分制还要两个真值：provider（`locationType == 1` 的近似）与速度（speedTier）。
+            // 两者都不落盘：分值只在收到 fix 的这一刻判，重放磁盘上的点不做重判。
+            provider = fix.provider,
+            speedMetersPerSecond = fix.speedMetersPerSecond,
         )
         val result = track.append(sample, isMock = fix.isMock)
+        // 官方只在「有效点」上消费恢复标志（`PluginableLocationManager.java:170-180` 的恢复分支
+        // 在 `isValidPoint` 之后），**与那一跳算不算距离无关**：行 7（`d2 < 2.0` 不计里程）也是
+        // 有效点，照样消耗；只有被拒的 `-1` 行不能烧掉它，否则边界会落在一个轨迹里不存在的点上。
+        // 判据因此是行类型而不是 `appended`——恢复行与 7 行都可能是 `appended = false` 的那一侧。
+        if (result.rowType != TrackSample.TYPE_REJECTED) segmentBoundaryPending = false
         val newlyPassed = tracker.update(sample.point)
         state = state.copy(
             elapsedMillis = elapsedAt(nowElapsedMillis),
@@ -144,6 +182,28 @@ class RunSessionMachine(
             lastFixMock = fix.isMock,
         )
         return SessionIngest(result.appended, result.rejection, newlyPassed)
+    }
+
+    /**
+     * Record one closed 10-second window. Both series always come from the same sampler call, but
+     * the arguments are kept separate so an empty snapshot cannot overwrite rows already written.
+     */
+    fun applyTenSecondRows(
+        steps: List<StepsPerTenSec>,
+        speeds: List<SpeedPerTenSec>,
+    ) {
+        state = state.copy(stepsPerTenSec = steps, speedPerTenSec = speeds)
+    }
+
+    /**
+     * 收下 `gmttime` 校准后的开跑时刻（官方 `OooOo.Oooo0o(long)` → `createTime`）。
+     *
+     * 由 controller 在异步回调里调用，不走 [start]：起跑那一瞬已经用当时的钟写进了
+     * [RunSessionState.startedAtEpochMillis]（= `timestamp`/每行 `flag`），这个值只改
+     * [RunSessionState.calibratedStartMillis]（= `createTime`/行 `startTime`）。
+     */
+    fun applyCalibratedStart(millis: Long) {
+        state = state.copy(calibratedStartMillis = millis)
     }
 
     /** A fix that is no longer live must not keep advertising its accuracy. */

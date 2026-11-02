@@ -61,6 +61,14 @@ data class RunSensorSummary(
 interface RunSensorRecorder {
     val isActive: Boolean
 
+    /**
+     * 自 [start] 以来累计的步数（[RunSensorSummary.steps] 的实时读数）。
+     *
+     * 给 10 秒采样用的轻量快照：调用方每 10 秒读一次、自己求差，传感器回调里仍然只做累加。
+     * 没有任何步数来源（无传感器、无权限、未开始）时返回 0，不猜测。
+     */
+    val currentSteps: Long get() = 0L
+
     fun start(atMillis: Long)
 
     fun stop(): RunSensorSummary
@@ -242,6 +250,9 @@ class AndroidRunSensorRecorder internal constructor(
 
     override val isActive: Boolean get() = synchronized(lock) { active }
 
+    override val currentSteps: Long
+        get() = synchronized(lock) { if (active) countedSteps() else 0L }
+
     override fun start(atMillis: Long) {
         synchronized(lock) {
             if (active) return
@@ -282,13 +293,8 @@ class AndroidRunSensorRecorder internal constructor(
     override fun stop(): RunSensorSummary {
         val summary = synchronized(lock) {
             if (!active) return RunSensorSummary.NONE
-            val countedSteps = when (stepSource) {
-                StepSource.COUNTER -> accumulator.steps
-                StepSource.DETECTOR -> detector.steps.toLong()
-                StepSource.NONE -> 0L
-            }
             RunSensorSummary(
-                steps = countedSteps.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                steps = countedSteps().coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
                 heartSamples = heartBuffer.snapshot(),
                 stepCounterAvailable = counterRegistered,
                 stepDetectorAvailable = detectorRegistered,
@@ -330,6 +336,13 @@ class AndroidRunSensorRecorder internal constructor(
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    /** 当前步数来源的累计值；调用方必须已持有 [lock]。 */
+    private fun countedSteps(): Long = when (stepSource) {
+        StepSource.COUNTER -> accumulator.steps
+        StepSource.DETECTOR -> detector.steps.toLong()
+        StepSource.NONE -> 0L
+    }
 
     /** A sensor can disappear at any time; losing it ends that stream, not the run. */
     private fun unregisterAll() {

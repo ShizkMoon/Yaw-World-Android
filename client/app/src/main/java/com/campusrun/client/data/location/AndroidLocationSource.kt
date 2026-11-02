@@ -28,8 +28,17 @@ import java.util.concurrent.atomic.AtomicBoolean
  * third-party SDK. `LocationManager.GPS_PROVIDER`/`NETWORK_PROVIDER` is sufficient for a campus
  * run and means the app also works on devices without Google services.
  *
- * Accuracy policy: GPS at 1 Hz, no minimum distance, because the run screen needs a continuous
- * track; the filter that removes jitter lives in the run tracker, not here.
+ * Sampling policy: one GPS fix per 5 s, no minimum distance, matching the official client's 高德
+ * `AMapLocationClientOption.setInterval(5000L)` (`com/zjwh/map/gaode/Oooo0.java:102` and the run
+ * providers `p011o00Ooooo/o000O0Oo.java:105` / `p024o00Ooooo/o000O0Oo.java:105`). The official
+ * option set has no fastest-interval knob — `setInterval` is the only cadence setting — and no
+ * minimum-distance filtering; the filter that removes jitter lives in the run tracker, not here.
+ *
+ * The cadence is a constant of the registration, not of the provider instance: [start] builds a
+ * fresh request every time, so 暂停→继续 / screen resume / service rebuild all re-register at the
+ * same 5 s. The official client has the same shape — `OooOO0.OooO0o(...)` only calls
+ * `setLocationOption` when it constructs the client, and `startLocation()` afterwards reuses that
+ * option set, so a restart never changes the interval either.
  */
 class AndroidLocationSource(
     context: Context,
@@ -46,6 +55,11 @@ class AndroidLocationSource(
     /**
      * Satellites used in the fix, straight from the GNSS engine — the same signal quality number
      * the official app reads from the AMap callback (`bdGpsStatus`), without the SDK.
+     *
+     * 这个计数同时是收点打分制（`TrackPointScore.satellitePoints`）的 `countTier` 输入。它会在
+     * 无 GNSS 硬件、只有网络定位、演示夹具、冷启动尚未收到 `GnssStatus` 回调时保持 0，而 0 落
+     * `<3` 一档、0 分。这是「拿不到就按最差算」的直接后果：上传行里的 `count` 也是 0，官方在
+     * 那个场景同样无从填出真实卫星数 —— 不是这里少采了一个可以采的量。
      */
     @Volatile
     private var satellitesUsed = 0
@@ -139,6 +153,13 @@ class AndroidLocationSource(
     /**
      * One-shot high-accuracy request used by the "刷新位置" button. Delivered on the same callback
      * as [start], so the UI has a single code path.
+     *
+     * Deliberately not [LOCATION_INTERVAL_MILLIS]: the official client has the same split — the
+     * 5 s interval applies to the continuous providers (`Oooo0`, `o000O0Oo`), while the single-shot
+     * paths use `setOnceLocation(true)` (`OooO` at `com/zjwh/map/gaode/OooO.java:58-59`,
+     * `OooO0OO.java:24`), where `setInterval` is not consulted at all (none of them call it).
+     * Tightening this button to 5 s would make a manual refresh sit unused behind the ongoing
+     * registration, so it stays a one-fix request.
      */
     @SuppressLint("MissingPermission")
     fun requestSingleFix() {
@@ -177,10 +198,11 @@ class AndroidLocationSource(
         // The platform request has no max-age knob — that is a GMS `LocationRequest` field — so
         // staleness is bounded the other way: `setMaxUpdates` caps a burst at one fix and the
         // run tracker drops anything whose own timestamp is older than the last accepted one.
-        val locationRequest = LocationRequest.Builder(MIN_INTERVAL_MILLIS)
+        val locationRequest = LocationRequest.Builder(LOCATION_INTERVAL_MILLIS)
             .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
-            .setMinUpdateIntervalMillis(MIN_INTERVAL_MILLIS)
-            .setMaxUpdateDelayMillis(MIN_INTERVAL_MILLIS)
+            .setMinUpdateIntervalMillis(LOCATION_INTERVAL_MILLIS)
+            // 0 = 不攒批：高德 setInterval(5000) 是每 5 秒回调一次，不是把 5 秒内的点批量交付。
+            .setMaxUpdateDelayMillis(0L)
             .setMinUpdateDistanceMeters(MIN_DISTANCE_METERS)
             .build()
         return if (useExecutor) {
@@ -204,7 +226,7 @@ class AndroidLocationSource(
     private fun requestLegacy(provider: String): Boolean {
         manager.requestLocationUpdates(
             provider,
-            MIN_INTERVAL_MILLIS,
+            LOCATION_INTERVAL_MILLIS,
             MIN_DISTANCE_METERS,
             listener,
             Looper.getMainLooper(),
@@ -258,8 +280,19 @@ class AndroidLocationSource(
         // Prefer wall-clock time for display; elapsedRealtimeNanos for age without clock jumps.
         val wallTime = if (time > 0) time else System.currentTimeMillis()
         val ageFromBoot = (SystemClock.elapsedRealtimeNanos() - elapsedRealtimeNanos) / 1_000_000
+        // Ellipsoidal (WGS-84) height, the same quantity AMapLocation.getAltitude() hands the
+        // official client: the 高德 SDK is a wrapper over the platform GNSS provider, and the
+        // official app copies that value verbatim into `MyLocation.bdA`. Whether 高德 applies a
+        // geoid correction on top is inside the closed-source SDK and cannot be proven from the
+        // dex; the platform's own `Location.altitude` is the closest honest source available.
+        val altitude = if (hasAltitude()) altitude else Double.NaN
         return LocationFix(
-            point = GeoPoint(latitude = latitude, longitude = longitude, system = CoordinateSystem.WGS84),
+            point = GeoPoint(
+                latitude = latitude,
+                longitude = longitude,
+                system = CoordinateSystem.WGS84,
+                altitudeMeters = altitude,
+            ),
             accuracyMeters = if (hasAccuracy()) accuracy else Float.NaN,
             provider = provider ?: "unknown",
             timestampMillis = (wallTime - ageFromBoot.coerceAtLeast(0L)).coerceAtLeast(0L),
@@ -271,8 +304,25 @@ class AndroidLocationSource(
     }
 
     companion object {
-        private const val MIN_INTERVAL_MILLIS = 1_000L
-        private const val MIN_DISTANCE_METERS = 0f
+        /**
+         * 官方高德 `AMapLocationClientOption.setInterval(5000L)`：5 秒一个点。
+         *
+         * business dex 里 `setInterval` 只出现三次，且全是 5000：地图/选点
+         * `com/zjwh/map/gaode/Oooo0.java:102`、跑步 `p011o00Ooooo/o000O0Oo.java:105` 与
+         * `p024o00Ooooo/o000O0Oo.java:105`（两套跑步 provider，当前构建用哪个取决于 entry）。
+         * 最后一次调用的位置都在 `startLocation()` 之前，之后停/启只调 `startLocation()` /
+         * `stopLocation()`，不会改选项，所以**暂停、恢复、重建 service 都不会把间隔改回别的值**。
+         *
+         * 单次定位 `OooO.java:58-59`（`Battery_Saving` + `setOnceLocation(true)`）与地图单点
+         * `OooO0OO.java:24` 不调 `setInterval`，一次性请求不受这个间隔约束。
+         *
+         * 全 dex 没有 `setMinTime` / `setFastestInterval` / `setSmallestDisplacement`（grep 为空），
+         * 官方没有「最快间隔」和「最小位移」两个对应项，所以这里只对齐间隔，位移保持 0。
+         */
+        internal const val LOCATION_INTERVAL_MILLIS = 5_000L
+
+        /** 官方选项里没有最小位移过滤（只靠 `isValidPoint` 判坐标相等），所以是 0。 */
+        internal const val MIN_DISTANCE_METERS = 0f
     }
 }
 

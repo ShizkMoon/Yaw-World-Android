@@ -36,7 +36,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,7 +44,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -58,7 +56,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.campusrun.client.BuildConfig
 import com.campusrun.client.data.AppContainer
 import com.campusrun.client.data.model.AuthState
 import com.campusrun.client.data.model.CampusUser
@@ -67,15 +64,12 @@ import com.campusrun.client.data.profile.ProfileViewModel
 import com.campusrun.client.ui.auth.AuthViewModel
 import com.campusrun.client.ui.auth.LoginScreen
 import com.campusrun.client.ui.auth.rememberGeeTestSolver
-import com.campusrun.client.ui.profile.HistoryScreen
 import com.campusrun.client.ui.profile.ProfileScreen
 import com.campusrun.client.ui.run.RunScreen
 import com.campusrun.client.ui.run.RunViewModel
 import com.campusrun.client.ui.teacher.TeacherScreen
 import com.campusrun.client.ui.teacher.TeacherViewModel
 import com.campusrun.client.ui.theme.CampusMotion
-import com.google.gson.JsonParser
-import java.io.File
 import kotlinx.coroutines.launch
 
 @Composable
@@ -86,24 +80,6 @@ fun CampusRunApp(
     val authState by authViewModel.authState.collectAsStateWithLifecycle()
     val authError by authViewModel.error.collectAsStateWithLifecycle()
     val geeTestSolver = rememberGeeTestSolver()
-
-    // Debug-only: `files/autologin.json` = {"account":"...","password":"..."} logs in on launch
-    // so field-by-field request experiments do not depend on UI automation.
-    val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        if (!BuildConfig.DEBUG) return@LaunchedEffect
-        runCatching {
-            val file = File(context.getExternalFilesDir(null), "autologin.json")
-            if (file.exists()) {
-                val json = JsonParser.parseString(file.readText()).asJsonObject
-                authViewModel.signIn(
-                    json["account"].asString,
-                    json["password"].asString,
-                    geeTestSolver,
-                )
-            }
-        }
-    }
 
     when (val state = authState) {
         is AuthState.SignedIn -> SignedInApp(
@@ -287,14 +263,8 @@ private fun SignedInApp(
                             isLive = isLive,
                             profileViewModel = profileViewModel,
                             selectedTeacher = selectedTeacher,
-                            savedRunCount = runStatus.savedRuns.size,
                             onChooseTeacher = {
                                 navController.navigate(Routes.TEACHER) {
-                                    launchSingleTop = true
-                                }
-                            },
-                            onOpenHistory = {
-                                navController.navigate(Routes.HISTORY) {
                                     launchSingleTop = true
                                 }
                             },
@@ -307,16 +277,6 @@ private fun SignedInApp(
                     OpaquePage {
                         TeacherScreen(
                             viewModel = teacherViewModel,
-                            onMessage = notify,
-                            onBack = { navController.popBackStack() },
-                        )
-                    }
-                }
-
-                composable(Routes.HISTORY) {
-                    OpaquePage {
-                        HistoryScreen(
-                            viewModel = runViewModel,
                             onMessage = notify,
                             onBack = { navController.popBackStack() },
                         )
@@ -478,7 +438,6 @@ private object Routes {
     const val RUN = "run"
     const val PROFILE = "profile"
     const val TEACHER = "profile/teacher"
-    const val HISTORY = "profile/history"
 }
 
 /**

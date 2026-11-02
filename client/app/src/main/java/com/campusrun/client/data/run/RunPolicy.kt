@@ -65,6 +65,41 @@ data class RunPolicy(
     val policy: Int,
     val mode: RunMode,
     val minDistanceMeters: Int,
+    /**
+     * `RunRuleModel.minRunTime`, in seconds. The official client copies it onto the run
+     * (`SportRecord.setSelMinRunTime`) and posts it back as `save/record`'s `selRunTime`, and it is
+     * what makes `mStatus == 1` (a complete record). A rule without it leaves 0, which is the value
+     * `helper/OooO0O0.OooO00o` falls back to when `runRuleModel` is absent — never a guess.
+     */
+    val minRunTimeSeconds: Int = 0,
+    /**
+     * `RunRuleModel.timeInterval`, in seconds: the length of one official analysis segment, which
+     * decides every uploaded row's `queueNum`. The official client stores it on the record
+     * (`core/sport/OooOo.java:430` → `SportRecord.setTimeInterval`). 0 means the server sent none —
+     * the same value `SportRecord` defaults to — and below 10 the official client does not run the
+     * segmentation plugin at all (`RunRuleModel.timeInterval_minValue = 10`). Never a guessed 10.
+     */
+    val timeIntervalSeconds: Int = 0,
+    /**
+     * `RunRuleModel.unqualifiedRate`（百分数）：分析分段里「未达标」段占比的阈值，
+     * `UploadFormatEntity.java:488` 用它决定 `useMobilityTools`。0 同时是「服务端没给」的
+     * 落库默认值；本客户端不替服务端编一个阈值。
+     */
+    val unqualifiedRate: Int = 0,
+    /**
+     * `RunRuleModel.stepBottom`（**每 10 秒步数**，见 `docs/24-api-reference.md` 的「步频区间」行：
+     * 一次线上规则是 `stepTop 300 / stepBottom 60`）。上传前用它改写 `avgStep <= 0` 的分段行
+     * （`CreditRunPIml.java:539-547`），并参与 `OooO00o.OooO0oO` 的步频状态判断。
+     */
+    val stepBottom: Double = 0.0,
+    /** `RunRuleModel.intervalStepModel`：`== 1` 时 `useMobilityTools` 只数 256/131017 两种状态。 */
+    val intervalStepModel: Int = 0,
+    /**
+     * `RunRuleModel.speedStandard`：分段行 `speedStandard` 列的值。规则对象里它的单位与
+     * `avgSpeed` 不一致（线上一次取值是 900，而 `avgSpeed` 是 m/s），比较时官方按
+     * `speedStandard / 60.0f` 换算，本客户端原样照抄、不替它改单位。
+     */
+    val speedStandard: Int = 0,
     val areas: List<RunArea>,
     val geoFenceUpdateTime: Long = 0L,
     /**
@@ -156,6 +191,7 @@ class DemoRunPolicyRepository : RunPolicyRepository {
             policy = RunMode.SEQUENCE.policyValue,
             mode = RunMode.SEQUENCE,
             minDistanceMeters = 2_000,
+            minRunTimeSeconds = 60,
             areas = listOf(RunArea(id = 0, name = "演示校区", valid = true, select = true)),
         ),
     )
@@ -192,6 +228,17 @@ object RunPolicyParser {
             policy = policy,
             mode = RunMode.fromPolicy(policy),
             minDistanceMeters = rules?.intOrNull("minDistance") ?: 0,
+            minRunTimeSeconds = rules?.intOrNull("minRunTime") ?: 0,
+            // `RunRuleModel.timeInterval`: same object the two rule fields above come from. A rule
+            // without the key reads as 0, which the official record also carries when it has none.
+            timeIntervalSeconds = rules?.intOrNull("timeInterval") ?: 0,
+            // 分析分段行需要的四个规则值（`entity/RunRuleModel.java` 的 getter 顺序：
+            // `OooOOo`=unqualifiedRate、`OooOOOO`=stepBottom、`OooO0Oo`=intervalStepModel、
+            // `OooOOO0`=speedStandard）。缺失一律 0，不猜。
+            unqualifiedRate = rules?.intOrNull("unqualifiedRate") ?: 0,
+            stepBottom = rules?.doubleOrNull("stepBottom") ?: 0.0,
+            intervalStepModel = rules?.intOrNull("intervalStepModel") ?: 0,
+            speedStandard = rules?.intOrNull("speedStandard") ?: 0,
             areas = areas,
             geoFenceUpdateTime = geoFence?.longOrNull("updateTime") ?: 0L,
             freedomElectronicFence = rules?.intOrNull("freedomElectronicFence") == 1,
@@ -220,6 +267,9 @@ object RunPolicyParser {
 
     private fun JsonObject.intOrNull(key: String): Int? =
         get(key)?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() }
+
+    private fun JsonObject.doubleOrNull(key: String): Double? =
+        get(key)?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asDouble }.getOrNull() }
 
     private fun JsonObject.longOrNull(key: String): Long? =
         get(key)?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asLong }.getOrNull() }

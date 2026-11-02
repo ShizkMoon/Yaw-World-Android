@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -166,6 +167,60 @@ class PendingUploadRecoveryTest {
         )
 
         assertEquals(listOf("oldest", "newest"), ids)
+    }
+
+    @Test
+    fun aSnapshotlessRowInTheMiddleDoesNotStopTheRestOfTheRound() = runTest {
+        // The brief's regression: three stored rows, the middle one has `upload == null`. Rows 1
+        // and 3 must still be attempted.
+        //
+        // Note what the null row does *not* do. `pendingIds` (`PendingUploadRecovery.kt:59-61`)
+        // tests `it.upload?.state == UploadState.PENDING`, which is false when `upload` is null, so
+        // the row never enters the round in the first place — `retry` is never called for it and
+        // nothing is thrown. The round's independence therefore holds structurally, and this test
+        // pins it: one unsendable row costs only itself.
+        val uploader = ScriptedUploader(mutableListOf(UploadResult.Uploaded(), UploadResult.Uploaded()))
+        val store = FakeStore(
+            listOf(
+                run("first", UploadState.PENDING),
+                // Never attempted (or a force-retry that left no snapshot): nothing to send.
+                run("snapshotless", state = null),
+                run("last", UploadState.PENDING),
+            ),
+        )
+        val queue = queue(uploader, store, this)
+        val recovery = recovery(store, queue, this)
+
+        recovery.onAppStarted()
+        advanceUntilIdle()
+
+        assertEquals(2, uploader.calls)
+        assertEquals(UploadState.UPLOADED, store.readRun("first")?.upload?.state)
+        assertEquals(UploadState.UPLOADED, store.readRun("last")?.upload?.state)
+        // Untouched: no snapshot was minted for it, and it was not turned into a failure.
+        assertNull(store.readRun("snapshotless")?.upload)
+    }
+
+    @Test
+    fun aSnapshotlessRowIsNeverListedEvenWithSamples() = runTest {
+        // The narrow filter is deliberate and must not be widened: a row with no snapshot has no
+        // rule values to quote, and minting them from today's session would upload values the run
+        // did not run under (`AppContainer.kt:187-189` refuses the same row).
+        val recovery = PendingUploadRecovery(
+            store = { emptyList() },
+            queue = queue(ScriptedUploader(mutableListOf()), FakeStore(), this),
+            scope = this,
+        )
+
+        val ids = recovery.pendingIds(
+            listOf(
+                run("before", UploadState.PENDING),
+                run("snapshotless", state = null),
+                run("after", UploadState.PENDING),
+            ),
+        )
+
+        assertEquals(listOf("before", "after"), ids)
     }
 
     private fun queue(

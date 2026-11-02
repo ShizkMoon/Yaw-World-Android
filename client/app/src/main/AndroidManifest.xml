@@ -61,18 +61,6 @@
             android:exported="false"
             android:foregroundServiceType="location"
             android:stopWithTask="false" />
-
-        <!-- 「关于 → 导出诊断信息」: one text file from cacheDir/exports, shared by the runner's own
-             pick from the system sheet. Not exported, grants are per-share. -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.diagnostics"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
     </application>
 
 </manifest>

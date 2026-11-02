@@ -1,12 +1,18 @@
 package com.campusrun.client.data.run.upload
 
+import com.campusrun.client.data.diagnostics.DiagnosticsStore
+import com.campusrun.client.data.diagnostics.LogCollector
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.run.track.TrackSample
 import com.google.gson.JsonParser
+import java.io.File
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
@@ -25,6 +31,24 @@ class RunUploadRepositoryTest {
     /** The device clock; the gateway reports a server time relative to it. */
     private val now = NOW
     private val start = now - 600_000L
+
+    /** Where the trace lines land. The store is the export's ring; it must start empty per test. */
+    private lateinit var storeDirectory: File
+
+    @Before
+    fun setUp() {
+        LogCollector.resetForTests()
+        DiagnosticsStore.clearForTests()
+        storeDirectory = kotlin.io.path.createTempDirectory("upload-trace-test").toFile()
+        DiagnosticsStore.install(storeDirectory) { NOW }
+    }
+
+    @After
+    fun tearDown() {
+        LogCollector.resetForTests()
+        DiagnosticsStore.clearForTests()
+        storeDirectory.deleteRecursively()
+    }
 
     private val samples = listOf(
         TrackSample(GeoPoint(30.5, 114.4, CoordinateSystem.GCJ02), start, 5f),
@@ -147,8 +171,207 @@ class RunUploadRepositoryTest {
 
         val result = repository(gateway).upload(input())
 
-        assertEquals("当前时间段不允许跑步", (result as UploadResult.Refused).message)
+        val refused = result as UploadResult.Refused
+        assertEquals("当前时间段不允许跑步", refused.message)
+        assertEquals("save/record error=10021", refused.subject)
+        // A business refusal will not change by waiting, so it stays terminal.
+        assertFalse(refused.retryable)
     }
+
+    /** The 2026-11-01 live answer, verbatim, at the length it arrived (`len=71`). */
+    @Test
+    fun theServersCatchAllIsRetryableAndKeepsItsErrorNumber() = runTest {
+        val gateway = FakeGateway(
+            serverClockSkewMillis = 4 * 60_000L,
+            save = SaveResult.Refused(code = -10000, message = SERVER_BUSY),
+        )
+
+        val result = repository(gateway).upload(input())
+
+        val refused = result as UploadResult.Refused
+        assertEquals(SERVER_BUSY, refused.message)
+        assertEquals("save/record error=-10000", refused.subject)
+        assertTrue(refused.retryable)
+    }
+
+    @Test
+    fun aRefusalWhoseWordingAsksForALaterAttemptIsRetryable() = runTest {
+        val gateway = FakeGateway(
+            serverClockSkewMillis = 4 * 60_000L,
+            save = SaveResult.Refused(code = 10021, message = "服务器繁忙，请稍后再试"),
+        )
+
+        assertTrue((repository(gateway).upload(input()) as UploadResult.Refused).retryable)
+    }
+
+    /**
+     * The export could not name the packet that `-10000` rejected. The summary is written before
+     * the wire sees anything and reads the numbers back out of the serialised body.
+     */
+    @Test
+    fun thePacketSummaryNamesTheNumbersTheBodyCarries() = runTest {
+        DiagnosticsStore.clearForTests()
+        val gateway = FakeGateway(
+            serverClockSkewMillis = 4 * 60_000L,
+            save = SaveResult.Refused(code = -10000, message = SERVER_BUSY),
+        )
+
+        // The verdict rides on its own line, in body order (`complete`, `selRunTime`,
+        // `unCompleteReason`), and carries the values this run was signed with — not the history
+        // builder's hardcoded `true` / `0` / `0`.
+        repository(gateway).upload(
+            input().copy(complete = false, unCompleteReason = 9, selRunTime = 1_200),
+        )
+
+        val export = DiagnosticsStore.snapshot()
+        val fields = export.lines().single { it.contains("UploadPacket:fields") }
+        val verdict = export.lines().single { it.contains("UploadPacket:verdict") }
+        val identity = export.lines().single { line ->
+            line.contains("UploadPacket") &&
+                !line.contains("UploadPacket:fields") &&
+                !line.contains("UploadPacket:verdict")
+        }
+
+        assertTrue(identity.contains("selDistance=1500"))
+        // `calorie` 是逐 10 秒累加的结果（`BaseRunPImpl.timeChanged` → Room 的 `MAX(total_kcal)`）。
+        // 本 fixture 只有两个定位点、没有 `speedPerTenSec` 行，官方也不会落任何段，所以是 0，
+        // 不是整场平均公式在 1.65 km / 600 s 下算出的 85。逐段算法的用例在
+        // `RunReportBuilderCalorieTest`。
+        assertTrue(fields, fields.contains("calorie=0"))
+        assertTrue(fields.contains("errorCode=-999"))
+        assertTrue(fields.contains("sportType=1"))
+        // The verdict rides on its own line, in body order (`complete`, `selRunTime`,
+        // `unCompleteReason`), and names the reason this fixture's run would be refused for.
+        assertTrue(verdict, verdict.contains("complete=false"))
+        assertTrue(verdict, verdict.contains("selRunTime=1200"))
+        assertTrue(verdict, verdict.contains("unCompleteReason=9"))
+        // The store masks the 10-digit OBS hour as a long digit run; the prefix is what identifies it.
+        assertTrue(identity.contains("obs=run_data/"))
+        assertFalse("the uuid must not ride into the export", export.contains(UUID))
+    }
+
+    /**
+     * The four `[UPLOAD-TRACE]` lines, in step order, for one attempt at the live `-10000` answer.
+     *
+     * The 2026-11-01 export only ever had the response; these are what make two attempts
+     * comparable. The build line must carry the digest and never the body, and the save line must
+     * carry the server's number and sentence.
+     */
+    @Test
+    fun theUploadTraceNamesEveryStepOfARefusedAttempt() = runTest {
+        DiagnosticsStore.clearForTests()
+        val gateway = FakeGateway(
+            serverClockSkewMillis = 4 * 60_000L,
+            save = SaveResult.Refused(code = -10000, message = SERVER_BUSY),
+        )
+
+        repository(gateway).upload(input())
+
+        val lines = traceLines()
+        val built = RunReportBuilder.build(input(), rrid = RunUploadRepository.PRE_UPLOAD_RRID)
+        assertEquals(4, lines.size)
+        // Grouped in fours: the store masks any digit run of 7+, so a contiguous uuid or digest
+        // would come back as `***` about a third of the time (see `traceBuild`).
+        val uuid = UUID.replace("-", "").chunked(4).joinToString("-")
+        val bodyBytes = built.bodyJson.toByteArray(Charsets.UTF_8).size
+        val bodyKeys = JsonParser.parseString(built.bodyJson).asJsonObject.size()
+        val digest = RunReportBuilder.signMaterialDigest(built.signFields).chunked(4).joinToString("-")
+        assertEquals(
+            "[UPLOAD-TRACE] build uuid=$uuid ok=true bodyKeys=$bodyKeys bodyLen=$bodyBytes signDigest=$digest",
+            lines[0],
+        )
+        // The hour and the uuid are identifiers the store masks; the prefix is what names the run.
+        assertEquals("[UPLOAD-TRACE] ticket ok=true key=run_data/***/***.json", lines[1])
+        assertEquals("[UPLOAD-TRACE] obs status=200 len=0 failure=none", lines[2])
+        assertEquals("[UPLOAD-TRACE] save error=-10000 msg=$SERVER_BUSY", lines[3])
+        // The body itself never rides into the export: the digest and the lengths stand in for it.
+        assertFalse(lines[0].contains("originalSign"))
+        assertFalse(lines[0].contains("\"address\""))
+    }
+
+    /** A 403 on the `PUT` is its own line, and it is written even though `save/record` never runs. */
+    @Test
+    fun aRejectedPutIsTracedWithItsStatusAndBody() = runTest {
+        DiagnosticsStore.clearForTests()
+        val gateway = FakeGateway(
+            serverClockSkewMillis = 4 * 60_000L,
+            putSucceeds = false,
+            putStatus = 403,
+            putFailure = "<Error><Code>SignatureDoesNotMatch</Code></Error>",
+        )
+
+        val result = repository(gateway).upload(input())
+
+        assertTrue(result is UploadResult.Failed)
+        val lines = traceLines()
+        assertEquals(3, lines.size)
+        assertTrue(lines[0].startsWith("[UPLOAD-TRACE] build "))
+        assertEquals("[UPLOAD-TRACE] ticket ok=true key=run_data/***/***.json", lines[1])
+        assertEquals(
+            "[UPLOAD-TRACE] obs status=403 len=49 failure=<Error><Code>SignatureDoesNotMatch</Code></Error>",
+            lines[2],
+        )
+    }
+
+    /** A transport failure has no status and no body; the line still exists. */
+    @Test
+    fun aTransportFailureOnThePutIsStillAStepLine() = runTest {
+        DiagnosticsStore.clearForTests()
+        val gateway = FakeGateway(
+            serverClockSkewMillis = 4 * 60_000L,
+            putSucceeds = false,
+            putStatus = 0,
+            putFailure = null,
+        )
+
+        repository(gateway).upload(input())
+
+        assertEquals("[UPLOAD-TRACE] obs status=0 len=0 failure=none", traceLines()[2])
+    }
+
+    /** A ticket that never arrives stops the chain after two lines, and says so. */
+    @Test
+    fun aFailedTicketIsTracedBeforeTheChainStops() = runTest {
+        DiagnosticsStore.clearForTests()
+        val gateway = FakeGateway(serverClockSkewMillis = 4 * 60_000L, ticketAvailable = false)
+
+        repository(gateway).upload(input())
+
+        val lines = traceLines()
+        assertEquals(2, lines.size)
+        assertTrue(lines[0].startsWith("[UPLOAD-TRACE] build "))
+        assertEquals("[UPLOAD-TRACE] ticket ok=false key=run_data/***/***.json", lines[1])
+    }
+
+    /**
+     * Two attempts of the same run must print the same `signDigest`. That equality is exactly what
+     * separates "the server refuses these values" from "the body changes between tries".
+     */
+    @Test
+    fun twoAttemptsOfTheSameRunCarryTheSameSignDigest() = runTest {
+        DiagnosticsStore.clearForTests()
+        val gateway = FakeGateway(
+            serverClockSkewMillis = 4 * 60_000L,
+            save = SaveResult.Refused(code = -10000, message = SERVER_BUSY),
+        )
+        val repository = repository(gateway)
+
+        repository.upload(input())
+        val first = traceLines().first { it.startsWith("[UPLOAD-TRACE] build ") }
+        repository.upload(input())
+        val second = traceLines().first { it.startsWith("[UPLOAD-TRACE] build ") }
+
+        assertEquals(first, second)
+        assertTrue(first.contains("signDigest="))
+    }
+
+    private fun traceLines(): List<String> =
+        DiagnosticsStore.snapshot()
+            .lines()
+            .filter { it.contains("[UPLOAD-TRACE]") }
+            // Keep the prefix: the assertions compare whole step lines.
+            .map { it.substring(it.indexOf("[UPLOAD-TRACE]")) }
+            .map { it.trim() }
 
     private fun runHour(): String =
         java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHH")
@@ -161,6 +384,8 @@ class RunUploadRepositoryTest {
         private val save: SaveResult = SaveResult.Accepted,
         private val ticketAvailable: Boolean = true,
         private val putSucceeds: Boolean = true,
+        private val putStatus: Int = 403,
+        private val putFailure: String? = null,
     ) : RunUploadGateway {
         val calls = mutableListOf<String>()
         var objectKey: String? = null
@@ -181,10 +406,28 @@ class RunUploadRepositoryTest {
             return if (ticketAvailable) ObsTicket("https://obs.example/$objectKey", emptyMap()) else null
         }
 
-        override suspend fun put(ticket: ObsTicket, body: String): Boolean {
+        override suspend fun put(
+            ticket: ObsTicket,
+            body: String,
+            onOutcome: ((ObsUpload.Outcome) -> Unit)?,
+        ): Boolean {
             calls += "put"
             putBody = body
-            return putSucceeds
+            val outcome = if (putSucceeds) {
+                ObsUpload.Outcome(status = 200, body = "")
+            } else {
+                ObsUpload.Outcome(status = putStatus, body = putFailure.orEmpty())
+            }
+            if (!outcome.isSuccess) {
+                // Production records the reason here too (`HttpRunUploadGateway.put`); the
+                // repository's fallback line and its failure sentence both read it back.
+                UploadTrace.record(
+                    UploadTrace.STEP_PUT,
+                    UploadFailure(httpStatus = outcome.status, serverMessage = outcome.body),
+                )
+            }
+            onOutcome?.invoke(outcome)
+            return outcome.isSuccess
         }
 
         override suspend fun saveRecord(bodyJson: String): SaveResult {
@@ -204,5 +447,8 @@ class RunUploadRepositoryTest {
         const val NOW = 1_792_000_000_000L
         const val UUID = "0b7c1f7e-8a2b-4c1d-9e3f-2a5b6c7d8e9f"
         val HEX32 = Regex("[0-9a-f]{32}")
+
+        /** `save/record`'s answer on the 2026-11-01 field run: `error=-10000`, 71 characters. */
+        const val SERVER_BUSY = "成绩上传失败，服务器开小差，成绩已保存至本地，请稍后继续上传"
     }
 }

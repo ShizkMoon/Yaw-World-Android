@@ -55,6 +55,11 @@ fun interface RunUploadSink {
 class QueueRunUploadSink(
     private val queue: com.campusrun.client.data.run.upload.RunUploadQueue,
     private val sessionStore: SessionStore,
+    /**
+     * `SportRecord.unauthorized`（`OooOo.java:448`），由容器按本机权限实况给出；默认 0 只
+     * 给不读权限的测试用。
+     */
+    private val unauthorized: () -> Int = { 0 },
 ) : RunUploadSink {
     override fun enqueue(run: SavedRun, launch: RunLaunch) {
         val session = sessionStore.session.value ?: return
@@ -68,7 +73,18 @@ class QueueRunUploadSink(
                 unid = unid,
                 selDistance = launch.selDistance,
                 policy = launch.policy.takeIf { it >= 0 } ?: 0,
+                selMinRunTimeSeconds = launch.selMinRunTimeSeconds,
+                // The segment length the rows' `queueNum` is computed from; persisted with the run
+                // so an upload after a process restart still signs the same numbers.
+                timeIntervalSeconds = launch.timeIntervalSeconds,
+                // 分析分段规则随快照落盘，重试时才能用「跑步当时」的门限算出同一个
+                // `useMobilityTools`。
+                unqualifiedRate = launch.unqualifiedRate,
+                stepBottom = launch.stepBottom,
+                intervalStepModel = launch.intervalStepModel,
+                speedStandard = launch.speedStandard,
                 teacherName = run.coachName,
+                unauthorized = unauthorized(),
             ),
         )
     }
