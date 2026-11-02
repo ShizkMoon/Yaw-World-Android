@@ -6,7 +6,6 @@ import java.io.StringReader
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -249,74 +248,6 @@ class DiagnosticsLogTest {
         val lines = File(directory, LogCollector.CURRENT_FILE).readText().trim().lines()
         assertEquals(lines.toString(), 1, lines.size)
     }
-
-    // ---- C. the export never leaves a silent blank section ------------------
-
-    @Test
-    fun anEmptyFullLogSectionNamesTheReason() {
-        val body = text(fullLog = "", status = "logcat 不可读，改用应用自写 · 应用自写 0 行")
-
-        assertTrue(body, body.contains("全量日志"))
-        assertTrue(body, body.contains("采集状态: logcat 不可读，改用应用自写 · 应用自写 0 行"))
-        assertTrue(body, body.contains("本机 logcat 不可读"))
-    }
-
-    @Test
-    fun anEmptyFullLogWithoutAVerdictSaysTheProcessIsNew() {
-        val body = text(fullLog = "", status = "")
-
-        assertTrue(body, body.contains("本进程还没有写下任何一行"))
-    }
-
-    @Test
-    fun anEmptySummarySaysWhyItIsEmpty() {
-        val body = text(snapshot = "", status = "")
-
-        assertTrue(body, body.contains("本进程还没有写入关键事件"))
-    }
-
-    @Test
-    fun aPopulatedFullLogStillCarriesTheStatusLine() {
-        val body = text(
-            fullLog = "11-01 12:34:56.789 I RunSession: start",
-            status = "logcat 可读（4 行）· 应用自写 9 行",
-        )
-
-        assertTrue(body, body.contains("采集状态: logcat 可读（4 行）· 应用自写 9 行"))
-        assertTrue(body, body.contains("I RunSession: start"))
-        assertFalse(body, body.contains("没有全量日志"))
-    }
-
-    @Test
-    fun theHeaderNeverGainsAnAccountField() {
-        val body = text(fullLog = "x", status = "logcat 可读（1 行）· 应用自写 1 行")
-
-        assertNull(
-            "a phone number or student id in the header would be forwarded with the file",
-            Regex("\\d{7,}").find(body.replace(Regex("API \\d+"), "")),
-        )
-    }
-
-    private fun text(
-        snapshot: String = "10-31 20:47:18 I WireLog ← 404",
-        fullLog: String = "",
-        status: String = "",
-    ) =
-        DiagnosticsExport.buildExportText(
-            snapshot = snapshot,
-            fullLog = fullLog,
-            fullLogStatus = status,
-            sessionLine = "",
-            version = "0.3.0 (3)",
-            isDebug = false,
-            isDemo = true,
-            deviceModel = "Google sdk_gphone64_x86_64",
-            androidRelease = "16",
-            sdkInt = 36,
-            timezone = "Asia/Shanghai",
-            recordCount = 0,
-            exportedAt = "2026-11-01 09:00:00",
-        )
 
     /**
      * The shape of the failure: an open stream that never delivers a line and never ends.

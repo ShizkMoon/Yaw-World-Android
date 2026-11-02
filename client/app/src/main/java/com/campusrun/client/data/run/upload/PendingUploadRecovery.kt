@@ -39,14 +39,6 @@ class PendingUploadRecovery(
     /** Cold start: the app just opened and the runner may have crashed out of an upload. */
     fun onAppStarted() = startRound()
 
-    /**
-     * 「我的 → 跑步记录」 just opened. Not a loop: the list subscribes to the store, and the store
-     * bumps its counter on every write, so a trigger wired to that signal would re-fire on each
-     * result it wrote. The screen calls this once per entry instead, which is what makes the row's
-     * 「重试上传」 unnecessary to explain — the row is already being retried.
-     */
-    fun onRecordsOpened() = startRound()
-
     /** `NetworkCallback.onAvailable`: the phone is back on a network, so try again. */
     fun onNetworkAvailable() = startRound()
 

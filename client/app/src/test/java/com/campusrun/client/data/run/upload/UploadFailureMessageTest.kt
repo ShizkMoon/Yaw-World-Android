@@ -176,7 +176,14 @@ class UploadFailureMessageTest {
         override suspend fun serverTimeMillis(): Long? = null
         override suspend fun fetchPutTicket(objectKey: String): ObsTicket =
             ObsTicket("https://obs.example/$objectKey", emptyMap())
-        override suspend fun put(ticket: ObsTicket, body: String): Boolean = true
+        override suspend fun put(
+            ticket: ObsTicket,
+            body: String,
+            onOutcome: ((ObsUpload.Outcome) -> Unit)?,
+        ): Boolean {
+            onOutcome?.invoke(ObsUpload.Outcome(status = 200, body = ""))
+            return true
+        }
         override suspend fun saveRecord(bodyJson: String): SaveResult = save
         override suspend fun submitOriginalSign(uuid: String, originalSign: String): Boolean = true
     }

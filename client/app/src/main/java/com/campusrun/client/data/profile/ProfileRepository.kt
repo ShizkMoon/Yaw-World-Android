@@ -51,6 +51,10 @@ data class ProfileUser(
     val enrollmentYear: String? = null,
     val realName: String? = null,
     val uid: String? = null,
+    /** `UserInfo.weight` in kg; null when the profile has none. Drives the packet's `calorie`. */
+    val weightKg: Double? = null,
+    /** `UserInfo.sex == 1`. Picks 67 kg vs 54 kg when [weightKg] is null, as `o0000O0O` does. */
+    val male: Boolean = false,
 )
 
 /** `teacherResModels` as the tab quotes it: how many teachers offer classes, how many are bound. */
@@ -101,6 +105,9 @@ data class SemesterSummary(
  *  - account id: `uid`, a **string** on the wire (live acceptance §6.1).
  */
 object ProfileMapping {
+    /** `UserInfo.sex == 1`, the value `o0000O0O.OooO0O0()` reads for its 67 kg fallback. */
+    const val MALE_SEX = 1
+
     fun fromUserInfo(user: UserInfo, fallback: ProfileUser): ProfileUser = ProfileUser(
         displayName = firstNonBlank(user.nickname, user.nick, user.name)
             ?: fallback.displayName,
@@ -111,6 +118,8 @@ object ProfileMapping {
         enrollmentYear = user.enrollmentYear.takeIf { it > 0 }?.toString(),
         realName = user.name?.takeIf(String::isNotBlank),
         uid = user.uid?.takeIf(String::isNotBlank) ?: fallback.uid,
+        weightKg = user.weight.toDouble().takeIf { it > 0.0 } ?: fallback.weightKg,
+        male = user.sex == MALE_SEX,
     )
 
     fun fromBaseUserInfo(entity: BaseUserInfoEntity, fallback: ProfileUser): ProfileUser = ProfileUser(
@@ -123,6 +132,9 @@ object ProfileMapping {
         enrollmentYear = entity.enrollmentYear.takeIf { it > 0 }?.toString(),
         realName = entity.name?.takeIf(String::isNotBlank),
         uid = entity.uid?.takeIf(String::isNotBlank) ?: fallback.uid,
+        // The base model carries neither body weight nor sex, so the launch's values survive.
+        weightKg = fallback.weightKg,
+        male = fallback.male,
     )
 
     /**
@@ -501,5 +513,48 @@ class DemoProfileRepository(
             validCount = null,
         ).copy(validKm = km, semesterName = "演示学期")
         return Result.success(ProfileSnapshot(user = user, semester = summary))
+    }
+}
+
+/**
+ * The profile facts `save/record` signs into every packet: the body weight and which fallback
+ * applies, and the campus/account ids the upload context needs.
+ *
+ * Read from the same `api/v70390/user/info` the 我的 tab draws, so the packet cannot disagree with
+ * the page. Remembers the last successful answer for the process so a retry loop does not re-read
+ * it on every attempt; a failed read is *not* cached, so the next attempt tries again instead of
+ * signing with a stale body weight forever.
+ */
+class RunProfileRepository(private val api: SportsWorldApi) {
+    @Volatile
+    private var cached: ProfileUser? = null
+
+    suspend fun user(): ProfileUser? {
+        cached?.let { return it }
+        val info = runCatching {
+            val envelope = ApiEnvelopes.read(api.userInfo())
+            EntityCodec.decodeObject(envelope.data, UserInfo::class.java, USER_INFO_ENDPOINT)
+        }.getOrNull() ?: return null
+        val user = ProfileUser(
+            displayName = listOfNotNull(info.nickname, info.nick, info.name)
+                .firstOrNull(String::isNotBlank)
+                .orEmpty(),
+            school = info.campusName.orEmpty(),
+            studentNo = info.username.orEmpty(),
+            uid = info.uid,
+            weightKg = info.weight.toDouble().takeIf { it > 0.0 },
+            male = info.sex == ProfileMapping.MALE_SEX,
+        )
+        cached = user
+        return user
+    }
+
+    /** Tests and sign-out: forget the cached answer. */
+    fun clear() {
+        cached = null
+    }
+
+    private companion object {
+        const val USER_INFO_ENDPOINT = "v70390/user/info"
     }
 }

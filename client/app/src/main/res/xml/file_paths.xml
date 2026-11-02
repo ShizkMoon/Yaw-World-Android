@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!--
-  Only the export directory is exposed, and only the files the app writes there itself. The runner
-  triggers every export from 「关于」; nothing else in `filesDir` (run tracks, sessions, basemaps)
-  is reachable through this provider.
--->
-<paths>
-    <cache-path name="diagnostics" path="exports/" />
-</paths>

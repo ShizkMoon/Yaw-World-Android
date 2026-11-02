@@ -110,9 +110,68 @@ class ObsUploadTest {
         assertEquals("1fe589726ad89918848987bf67f1dc5ac96fd72d8805dded338f48d6d271b6cd", digest)
     }
 
+    /**
+     * The `PUT` is invisible to `WireLogInterceptor` because the OBS client is deliberately bare.
+     * The callback is the substitute: it must fire exactly once for every ending, with the status
+     * and the server's own text, or the `-10000` trace has no way to rule the `PUT` out.
+     */
     @Test
-    fun theTicketCodecReadsTheObjectShapeWithTheSignedHeaders() {
-        val raw = """
+    fun aTwoHundredReachesTheOutcomeCallbackOnce() {
+        route(200)
+        val seen = mutableListOf<ObsUpload.Outcome>()
+
+        val outcome = ObsUpload.put(ObsTicket(server.url("/x"), emptyMap()), "{}") { seen += it }
+
+        assertEquals(listOf(outcome), seen)
+        assertEquals(200, seen.single().status)
+        assertTrue(seen.single().isSuccess)
+    }
+
+    @Test
+    fun aForbiddenAnswerReachesTheCallbackWithItsStatusAndBody() {
+        route(403, "<Error><Code>SignatureDoesNotMatch</Code></Error>")
+        val seen = mutableListOf<ObsUpload.Outcome>()
+
+        ObsUpload.put(ObsTicket(server.url("/x"), emptyMap()), "{}") { seen += it }
+
+        assertEquals(1, seen.size)
+        assertEquals(403, seen.single().status)
+        assertFalse(seen.single().isSuccess)
+        assertTrue(seen.single().body.contains("SignatureDoesNotMatch"))
+    }
+
+    @Test
+    fun aTransportFailureReachesTheCallbackToo() {
+        // A closed port: connect fails before any HTTP answer exists.
+        val closed = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        val seen = mutableListOf<ObsUpload.Outcome>()
+
+        val outcome = ObsUpload.put(
+            ObsTicket("http://127.0.0.1:$closed/run_data/x.json", emptyMap()),
+            "{}",
+        ) { seen += it }
+
+        assertEquals(listOf(outcome), seen)
+        assertEquals(0, seen.single().status)
+        assertFalse(seen.single().isSuccess)
+        assertNotNull(seen.single().failure)
+    }
+
+    /** A caller that throws from its own callback must not change what `put` returns. */
+    @Test
+    fun aThrowingCallbackDoesNotAlterTheOutcome() {
+        route(200)
+
+        val outcome = ObsUpload.put(ObsTicket(server.url("/x"), emptyMap()), "{}") {
+            error("trace sink exploded")
+        }
+
+        assertTrue(outcome.isSuccess)
+        assertEquals(200, outcome.status)
+    }
+
+    @Test
+    fun theTicketCodecReadsTheObjectShapeWithTheSignedHeaders() {        val raw = """
             {"signedUrl":"https://iydsj-hbase-hot.obs.cn-east-3.myhuaweicloud.com/run_data/1.json?X-Obs-Date=1",
              "actualSignedRequestHeaders":{"Content-Type":"text/plain","X-Obs-Date":"1"}}
         """.trimIndent()

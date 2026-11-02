@@ -100,6 +100,25 @@ class RunPolicyParserTest {
     }
 
     @Test
+    fun theRuleTimeIntervalIsReadFromTheRunRuleModel() {
+        val policy = RunPolicyParser.parseEnvelope(ENVELOPE_POLICY_0)
+
+        // `RunRuleModel.timeInterval`: 分析分段长度，决定上传各行的 queueNum。
+        assertEquals(30, policy.timeIntervalSeconds)
+    }
+
+    @Test
+    fun aRuleWithoutTimeIntervalReadsZeroNotTen() {
+        val policy = RunPolicyParser.parseEnvelope(ENVELOPE_POLICY_1)
+
+        assertEquals(
+            "缺字段 = 服务端没给 = 0；10 是 RunRuleModel 的下限而不是默认值，不能猜",
+            0,
+            policy.timeIntervalSeconds,
+        )
+    }
+
+    @Test
     fun noAreaMeansRunAreaIdMinusOne() {
         val policy = RunPolicyParser.parseEnvelope(
             """{"error":10000,"data":{"policy":1,"runRuleModel":{"minDistance":1500},"runAreaModels":[]}}""",
@@ -125,7 +144,7 @@ class RunPolicyParserTest {
         const val ENVELOPE_POLICY_0 = """
         {"error":10000,"message":"成功","data":{
           "policy":0,
-          "runRuleModel":{"minDistance":2000,"minRunTime":60,"sequenceRule":1},
+          "runRuleModel":{"minDistance":2000,"minRunTime":60,"sequenceRule":1,"timeInterval":30},
           "runAreaModels":[{"id":12,"valid":true,"select":false,"name":"南区","fenceIds":[900]}],
           "geoFence":{"updateTime":1733276813000}
         }}

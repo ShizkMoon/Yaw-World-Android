@@ -1,8 +1,5 @@
 package com.campusrun.client.util
 
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -33,17 +30,6 @@ fun formatPaceValue(secondsPerKm: Double): String {
 
 fun formatPace(durationMillis: Long, distanceMeters: Int): String =
     formatPaceValue(Pace.compute(durationMillis, distanceMeters.toDouble()))
-
-fun formatRecordTime(dateTime: LocalDateTime): String {
-    val today = LocalDate.now()
-    val date = dateTime.toLocalDate()
-    val dayLabel = when (date) {
-        today -> "今天"
-        today.minusDays(1) -> "昨天"
-        else -> date.format(DateTimeFormatter.ofPattern("M月d日", Locale.CHINA))
-    }
-    return "$dayLabel ${dateTime.format(DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT))}"
-}
 
 fun initialsOf(name: String): String {
     val trimmed = name.trim()

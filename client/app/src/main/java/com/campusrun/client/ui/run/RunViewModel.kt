@@ -183,6 +183,11 @@ class RunViewModel(
      * decided, so the view model reads the session itself and hands the queue a context.
      */
     private val uploadSession: () -> UserSession? = { null },
+    /**
+     * `SportRecord.unauthorized` 的来源（`OooOo.java:448`）：容器按权限实况现算，重试按钮构
+     * [UploadContext] 时取一次。默认 0 只给不读权限的 JVM 测试。
+     */
+    private val uploadUnauthorized: () -> Int = { 0 },
 ) : ViewModel() {
 
     val selectedTeacher = selectedTeacherStore.selected
@@ -293,17 +298,6 @@ class RunViewModel(
                 // an error that the reader has not retried yet.
                 if (error != null) _uiState.update { it.copy(recordsError = error) }
             }
-        }
-    }
-
-    fun clearSavedRuns() {
-        viewModelScope.launch {
-            runCatching { trackStore.clear() }
-                .onSuccess {
-                    refreshSavedRuns()
-                    _events.emit("本机记录已清空")
-                }
-                .onFailure { _events.emit(it.message ?: "清空失败") }
         }
     }
 
@@ -778,6 +772,16 @@ class RunViewModel(
             teacherName = selectedTeacher.value?.name ?: "未绑定",
             unid = -1,
             selDistance = zone.policy.minDistanceMeters,
+            selMinRunTimeSeconds = zone.policy.minRunTimeSeconds,
+            // `RunRuleModel.timeInterval`：决定上传各行 `queueNum` 的分段长度，随起跑进入会话。
+            // 服务端没给就是 0（官方同样不启用分段），不猜 10。
+            timeIntervalSeconds = zone.policy.timeIntervalSeconds,
+            // 分析分段（上传信封 `segment_json` 与 `useMobilityTools`）要用的另外四个规则值，
+            // 与 `timeInterval` 同一次 `runModePolicy` 响应、同一个 `runRuleModel`。
+            unqualifiedRate = zone.policy.unqualifiedRate,
+            stepBottom = zone.policy.stepBottom,
+            intervalStepModel = zone.policy.intervalStepModel,
+            speedStandard = zone.policy.speedStandard,
             policy = zone.policy.policy,
             runAreaId = zone.policy.runAreaId,
             freedomElectronicFence = zone.policy.freedomElectronicFence,
@@ -899,19 +903,8 @@ class RunViewModel(
      * The queue keeps the run's `uuid`, so a retry cannot create a second record.
      */
     fun retryUpload() {
-        _uiState.value.lastRun?.let { retryUpload(it.id) }
-    }
-
-    /**
-     * Retry one stored record by id — the 跑步记录 row's own button.
-     *
-     * This is the path the 2026-10-31 incident proved was missing: once the run page had been reset
-     * to IDLE, `lastRun` was gone and the record's only retry entry point had gone with it, so a
-     * 5.44 km upload failure could never be sent from inside the app again. `force = true` re-sends
-     * a REFUSED row with the same uuid; the server answers 10304 and the row lands as AlreadyRecorded.
-     */
-    fun retryUpload(runId: String) {
         val queue = uploadQueue
+        val run = _uiState.value.lastRun ?: return
         if (queue == null) {
             _events.tryEmit("当前没有可用的上传通道")
             return
@@ -921,29 +914,35 @@ class RunViewModel(
         DiagnosticsStore.append(
             DiagnosticsStore.LEVEL_INFO,
             RETRY_TAG,
-            "手动重试 记录=$runId 会话=${if (uploadSession() != null) "有" else "无"}",
+            "手动重试 记录=${run.id} 会话=${if (uploadSession() != null) "有" else "无"}",
         )
-        // The row's own snapshot is the rule snapshot; the session only supplies who is sending.
-        // Built here because the queue's `contextFor` refuses a row whose snapshot is missing,
+        // The run's own snapshot is the rule snapshot; the session only supplies who is sending.
+        // Built here because the queue's `contextFor` refuses a run whose snapshot is missing,
         // which would turn this button into a silent no-op.
-        val stored = trackStore.read().firstOrNull { it.id == runId }
-        val snapshot = stored?.upload
+        val snapshot = run.upload
         val session = uploadSession()
-        val context = if (stored != null && snapshot != null && session != null) {
+        val context = if (snapshot != null && session != null) {
             UploadContext(
                 uid = session.uid,
-                unid = stored.unid.takeIf { it >= 0 } ?: session.unid.toIntOrNull() ?: -1,
+                unid = run.unid.takeIf { it >= 0 } ?: session.unid.toIntOrNull() ?: -1,
                 selDistance = snapshot.selDistance,
                 policy = snapshot.policy,
+                selMinRunTimeSeconds = snapshot.selRunTime,
+                timeIntervalSeconds = snapshot.timeIntervalSeconds,
+                unqualifiedRate = snapshot.unqualifiedRate,
+                stepBottom = snapshot.stepBottom,
+                intervalStepModel = snapshot.intervalStepModel,
+                speedStandard = snapshot.speedStandard,
                 teacherName = snapshot.teacherName,
+                unauthorized = uploadUnauthorized(),
             )
         } else {
             null
         }
-        queue.retry(runId, force = true, context = context)
+        queue.retry(run.id, force = true, context = context)
         syncUploadState()
-        // The list is a snapshot of the store; the queue writes the row asynchronously, so read it
-        // back rather than leaving the row showing the state it was tapped in.
+        // The queue writes the row asynchronously; read it back rather than leaving the UI showing
+        // the state it was tapped in.
         refreshSavedRuns()
     }
 
@@ -1040,7 +1039,7 @@ class RunViewModel(
     private fun RunSessionEvent.message(): String = when (this) {
         is RunSessionEvent.CheckpointPassed -> "已通过打卡点：$name"
         RunSessionEvent.PermissionMissing -> NO_PERMISSION_MESSAGE
-        RunSessionEvent.LowAccuracy -> "定位精度不足，这一段没有计入轨迹"
+        RunSessionEvent.WeakSignal -> "定位信号不足，这一段没有计入轨迹"
         is RunSessionEvent.LocationLost -> when (state) {
             LocationState.ServiceDisabled -> "系统定位被关闭，这段没有记录轨迹"
             LocationState.PermissionMissing -> "定位权限被收回，这段没有记录轨迹"
@@ -1247,6 +1246,7 @@ class RunViewModel(
                     fenceRepository = container.runFenceRepository,
                     uploadQueue = container.runUploadQueue,
                     uploadSession = { container.sessionStore.session.value },
+                    uploadUnauthorized = { container.unauthorized },
                     zoneCache = container.runZoneCache,
                     sessionController = RunSessions.current(),
                 )

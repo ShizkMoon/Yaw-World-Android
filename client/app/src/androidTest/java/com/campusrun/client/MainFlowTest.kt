@@ -29,11 +29,11 @@ import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 
 /**
- * End-to-end flows on a real device: the two-tab shell, teacher binding under 我的, history, and a
- * full start → pause → resume → finish → reset run cycle.
+ * End-to-end flows on a real device: the two-tab shell, teacher binding under 我的, and a full
+ * start → pause → resume → finish → reset run cycle.
  *
  * The run flow uses the demo checkpoint set, which is bundled as an asset, so it does not depend on
- * the network. The run history is asserted through the local-only history page.
+ * the network. The finished run is asserted through the upload status on the run console.
  */
 @RunWith(AndroidJUnit4::class)
 class MainFlowTest {
@@ -210,23 +210,6 @@ class MainFlowTest {
         waitForTag("run_start", timeoutMillis = 3_000)
         // A run that has ended puts the tabs back.
         composeRule.onNodeWithTag("tab_profile").assertIsDisplayed()
-
-        openProfile()
-        composeRule.onNodeWithTag("profile_screen")
-            .performScrollToNode(hasTestTag("profile_history_row"))
-        composeRule.onNodeWithTag("profile_history_row").performClick()
-        waitForTag("history_screen", timeoutMillis = 5_000)
-        // Per-record pills only carry 已上传/待上传/上传失败, so the page-level summary is the
-        // presence signal; the copy itself is pinned by UploadCopyTest and the history worker.
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(hasTestTag("history_upload_summary"))
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
-        composeRule.onNodeWithTag("history_upload_summary")
-            .assert(hasText("未上传", substring = true))
-        composeRule.onNodeWithTag("history_back").performClick()
-        waitForTag("profile_screen", timeoutMillis = 3_000)
     }
 
     /**

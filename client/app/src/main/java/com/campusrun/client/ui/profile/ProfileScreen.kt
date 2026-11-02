@@ -3,7 +3,6 @@ package com.campusrun.client.ui.profile
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,21 +17,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Logout
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -54,7 +47,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.campusrun.client.BuildConfig
 import com.campusrun.client.data.model.CampusUser
 import com.campusrun.client.data.model.Teacher
 import com.campusrun.client.data.profile.ProfileUser
@@ -63,9 +55,6 @@ import com.campusrun.client.data.profile.SemesterSummary
 import com.campusrun.client.data.profile.TeacherCount
 import com.campusrun.client.ui.components.Avatar
 import com.campusrun.client.ui.components.Hairline
-import com.campusrun.client.ui.components.StatusPill
-import com.campusrun.client.util.BuildLabels
-import com.campusrun.client.util.UploadCopy
 import java.util.Locale
 
 @Composable
@@ -74,14 +63,11 @@ fun ProfileScreen(
     isLive: Boolean,
     profileViewModel: ProfileViewModel,
     selectedTeacher: Teacher?,
-    savedRunCount: Int,
     onChooseTeacher: () -> Unit,
-    onOpenHistory: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val state by profileViewModel.uiState.collectAsStateWithLifecycle()
     var showSignOutDialog by remember { mutableStateOf(false) }
-    var showAboutDialog by remember { mutableStateOf(false) }
     // One profile value for the whole page. The snapshot used to be read for the user and again
     // for the semester, so a refresh that landed between the two composed a card from one response
     // and a progress bar from another. `ProfileViewModel` pairs them; this reads the pair once.
@@ -93,11 +79,7 @@ fun ProfileScreen(
     )
 
     Column(modifier = Modifier.fillMaxSize()) {
-    ProfileTopBar(
-        onOpenAbout = { showAboutDialog = true },
-        onSignOut = { showSignOutDialog = true },
-        isLive = isLive,
-    )
+    ProfileTopBar()
     LazyColumn(
         modifier = Modifier.fillMaxWidth().weight(1f).testTag("profile_screen"),
         contentPadding = PaddingValues(
@@ -141,10 +123,7 @@ fun ProfileScreen(
                 selectedTeacher = selectedTeacher,
                 teacherCount = snapshot?.teacherCount,
                 teacherError = snapshot?.teacherError,
-                savedRunCount = savedRunCount,
                 onChooseTeacher = onChooseTeacher,
-                onOpenHistory = onOpenHistory,
-                onOpenAbout = { showAboutDialog = true },
                 onSignOut = { showSignOutDialog = true },
                 isLive = isLive,
             )
@@ -178,97 +157,20 @@ fun ProfileScreen(
             },
         )
     }
-
-    if (showAboutDialog) {
-        AlertDialog(
-            onDismissRequest = { showAboutDialog = false },
-            title = { Text("关于校园跑") },
-            text = {
-                Column {
-                    // Version and build type live here, and only here: the app never puts its own
-                    // name + version + build + channel on a page the user is working on.
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "版本 " + BuildLabels.version(BuildConfig.VERSION_NAME) +
-                                " · " + BuildLabels.buildType(BuildConfig.DEBUG),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        StatusPill(
-                            text = if (isLive) BuildLabels.CHANNEL_LIVE else BuildLabels.CHANNEL_DEMO,
-                            containerColor = if (isLive) {
-                                MaterialTheme.colorScheme.tertiaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            contentColor = if (isLive) {
-                                MaterialTheme.colorScheme.onTertiaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = UploadCopy.aboutFooter(isLive),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("about_upload_copy"),
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    // Evidence for the next field incident: the 2026-10-31 Live build logged
-                    // nothing, so "why did the upload fail" could not be answered from the phone.
-                    AboutDiagnosticsActions(
-                        isLive = isLive,
-                        recordCount = savedRunCount,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAboutDialog = false }) { Text("知道了") }
-            },
-        )
-    }
 }
 
 /**
- * 我的's own app bar: the page title and one overflow entry.
+ * 我的's own app bar: the page title and nothing else.
  *
- * It replaces the shell-wide brand bar. The menu is the existing about/sign-out pair — 关于 is on
- * the list below too, so the menu is a shortcut, not the only way in.
+ * It replaces the shell-wide brand bar. There used to be an overflow menu holding 关于 and 退出登录;
+ * 关于 is gone with the rest of the engineering surface, and 退出登录 already has its own row in the
+ * list below, so the menu would have had exactly one item left.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProfileTopBar(
-    onOpenAbout: () -> Unit,
-    onSignOut: () -> Unit,
-    isLive: Boolean,
-) {
-    var menuOpen by remember { mutableStateOf(false) }
+private fun ProfileTopBar() {
     TopAppBar(
         title = { Text("我的", style = MaterialTheme.typography.titleLarge) },
-        actions = {
-            Box {
-                IconButton(
-                    onClick = { menuOpen = true },
-                    modifier = Modifier.testTag("profile_more"),
-                ) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = "更多")
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text("关于") },
-                        onClick = { menuOpen = false; onOpenAbout() },
-                        modifier = Modifier.testTag("profile_menu_about"),
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (isLive) "退出登录" else "退出演示账号") },
-                        onClick = { menuOpen = false; onSignOut() },
-                        modifier = Modifier.testTag("profile_menu_sign_out"),
-                    )
-                }
-            }
-        },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.background,
         ),
@@ -453,10 +355,7 @@ private fun ProfileActions(
     selectedTeacher: Teacher?,
     teacherCount: TeacherCount?,
     teacherError: String?,
-    savedRunCount: Int,
     onChooseTeacher: () -> Unit,
-    onOpenHistory: () -> Unit,
-    onOpenAbout: () -> Unit,
     onSignOut: () -> Unit,
     isLive: Boolean,
 ) {
@@ -483,23 +382,6 @@ private fun ProfileActions(
                 trailing = selectedTeacher?.name ?: "未绑定",
                 onClick = onChooseTeacher,
                 modifier = Modifier.testTag("profile_teacher_row"),
-            )
-            Hairline(Modifier.padding(horizontal = 16.dp))
-            ProfileActionRow(
-                icon = Icons.Rounded.History,
-                title = "跑步记录",
-                subtitle = UploadCopy.historyRowSubtitle(isLive),
-                trailing = if (savedRunCount == 0) "暂无" else "$savedRunCount 次",
-                onClick = onOpenHistory,
-                modifier = Modifier.testTag("profile_history_row"),
-            )
-            Hairline(Modifier.padding(horizontal = 16.dp))
-            ProfileActionRow(
-                icon = Icons.Rounded.Info,
-                title = "关于",
-                subtitle = "版本 " + BuildLabels.version(BuildConfig.VERSION_NAME),
-                onClick = onOpenAbout,
-                modifier = Modifier.testTag("profile_about_row"),
             )
             Hairline(Modifier.padding(horizontal = 16.dp))
             ProfileActionRow(

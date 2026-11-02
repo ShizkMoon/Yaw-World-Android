@@ -66,8 +66,12 @@ class HttpRunUploadGateway(
         return parsed.ticket
     }
 
-    override suspend fun put(ticket: ObsTicket, body: String): Boolean {
-        val outcome = ObsUpload.put(ticket, body)
+    override suspend fun put(
+        ticket: ObsTicket,
+        body: String,
+        onOutcome: ((ObsUpload.Outcome) -> Unit)?,
+    ): Boolean {
+        val outcome = ObsUpload.put(ticket, body, onOutcome)
         if (!outcome.isSuccess) {
             UploadTrace.record(
                 UploadTrace.STEP_PUT,

@@ -42,6 +42,7 @@ import com.campusrun.client.data.profile.ProfileRepository
 import com.campusrun.client.data.profile.ProfileSnapshot
 import com.campusrun.client.data.profile.ProfileUser
 import com.campusrun.client.data.profile.RemoteProfileRepository
+import com.campusrun.client.data.profile.RunProfileRepository
 import com.campusrun.client.data.profile.TeacherCount
 import com.campusrun.client.data.run.DemoRunPolicyRepository
 import com.campusrun.client.data.run.RemoteRunPolicyRepository
@@ -51,9 +52,11 @@ import com.campusrun.client.data.run.sensor.RunSensorRecorder
 import com.campusrun.client.data.run.track.TrackStore
 import com.campusrun.client.data.run.upload.HttpRunUploadGateway
 import com.campusrun.client.data.run.upload.PendingUploadRecovery
+import com.campusrun.client.data.run.upload.RunnerProfile
 import com.campusrun.client.data.run.upload.RunUploadQueue
 import com.campusrun.client.data.run.upload.RunUploadRepository
 import com.campusrun.client.data.run.upload.UploadContext
+import com.campusrun.client.data.run.upload.UploadPermissions
 import com.campusrun.client.data.session.SessionStore
 import com.campusrun.client.data.teacher.DemoTeacherRepository
 import com.campusrun.client.data.teacher.PreferencesTeacherBindingStorage
@@ -135,16 +138,50 @@ class AppContainer(context: Context) {
      */
     val runSensorRecorder: RunSensorRecorder = AndroidRunSensorRecorder(appContext)
 
+    /** The one gateway the app uploads through; also the `gmttime` source for the run's start clock. */
+    private val runUploadGateway: HttpRunUploadGateway? = api?.let(::HttpRunUploadGateway)
+
+    /**
+     * `ServerDate.OooO0o()` 的服务器钟。开跑的 `startTime` 用它取，校正来自 [runUploadGateway]
+     * 的 `gmttime`。演示模式没有服务器，`null` → 控制器退回手机墙钟起跑。
+     */
+    val serverTimeSource: (suspend () -> Long?)? = runUploadGateway?.let { gateway ->
+        { gateway.serverTimeMillis() }
+    }
+
+    /**
+     * `SportRecord.unauthorized`（`OooOo.java:448`）：三个权限任何一个没授予就是 1。
+     *
+     * 本清单没有声明 `MANAGE_EXTERNAL_STORAGE` / `ACCESS_BACKGROUND_LOCATION`（见
+     * `AndroidManifest.xml`），所以本机恒为 1 —— 官方在同样的清单下也是 1，这就是对齐。
+     * 每次构包现查一遍，用户中途去设置里改权限也能反映到下一次上传；不缓存。
+     */
+    private val uploadPermissionProbe: (String) -> Boolean = { permission ->
+        ContextCompat.checkSelfPermission(appContext, permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /** 当前权限实况对应的 `unauthorized`，注入给每一个 [UploadContext] 构造点。 */
+    val unauthorized: Int get() = UploadPermissions.unauthorized(uploadPermissionProbe)
+
     /**
      * Retryable `save/record` queue. Null in demo mode, where there is no server to send to; live
      * mode gets one app-lifetime queue so a failed upload survives the run screen.
      */
     val runUploadQueue: RunUploadQueue? = api?.let { live ->
-        val repository = RunUploadRepository(HttpRunUploadGateway(live))
+        val repository = RunUploadRepository(requireNotNull(runUploadGateway) { "gateway requires api" })
+        val runProfile = RunProfileRepository(live)
         RunUploadQueue(
             uploader = { input -> repository.upload(input) },
             store = trackStore,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            // The packet signs a calorie figure derived from the runner's body weight, exactly as
+            // the official client does. Cached for the process; a failed read falls back to the
+            // dex's 67/54 kg, never to an invented weight.
+            profileFor = {
+                runProfile.user()?.let { user ->
+                    RunnerProfile(weightKg = user.weightKg, male = user.male)
+                }
+            },
             contextFor = context@{ run ->
                 val session = sessionStore.session.value ?: return@context null
                 // A row that was never attempted has no rule snapshot to quote; minting one from
@@ -157,7 +194,14 @@ class AppContainer(context: Context) {
                         ?: -1,
                     selDistance = snapshot.selDistance,
                     policy = snapshot.policy,
+                    selMinRunTimeSeconds = snapshot.selRunTime,
+                    timeIntervalSeconds = snapshot.timeIntervalSeconds,
+                    unqualifiedRate = snapshot.unqualifiedRate,
+                    stepBottom = snapshot.stepBottom,
+                    intervalStepModel = snapshot.intervalStepModel,
+                    speedStandard = snapshot.speedStandard,
                     teacherName = snapshot.teacherName,
+                    unauthorized = unauthorized,
                 )
             },
         )

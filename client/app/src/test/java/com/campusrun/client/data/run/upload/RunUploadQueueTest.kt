@@ -82,6 +82,21 @@ class RunUploadQueueTest {
         assertNull(queue.taskOf("run-1"))
     }
 
+    /**
+     * `SportRecord.unauthorized` 是 `UploadContext` 上的设备事实（`OooOo.java:448`），队列构包
+     * 时必须把它带进 [RunReportInput]；漏传就退回 0，正文与签名会一起撒谎。
+     */
+    @Test
+    fun thePermissionVerdictReachesTheBuiltPacket() = runTest {
+        val uploader = FakeUploader()
+        val queue = queue(uploader, FakeStore(), scope = this)
+
+        queue.enqueue(run(), context.copy(unauthorized = 1))
+        advanceUntilIdle()
+
+        assertEquals(1, uploader.inputs.single().unauthorized)
+    }
+
     @Test
     fun theSnapshotIsOnDiskBeforeTheFirstRequestAndTheUuidIsReused() = runTest {
         val uploader = FakeUploader(
@@ -124,6 +139,52 @@ class RunUploadQueueTest {
         assertTrue(delays.isEmpty())
         assertEquals(UploadState.REFUSED, store.readRun("run-1")?.upload?.state)
         assertEquals("当前时间段不允许跑步", queue.taskOf("run-1")?.message)
+    }
+
+    /**
+     * The 2026-11-01 field run: `save/record` answered `-10000 成绩上传失败，服务器开小差，成绩已保存
+     * 至本地，请稍后继续上传`, i.e. "try again later", and the queue parked it as `REFUSED` after one
+     * attempt. The sentence is the contract: it goes on the backoff schedule.
+     */
+    @Test
+    fun aRefusalThatAsksToRetryLaterFollowsTheBackoffSchedule() = runTest {
+        val uploader = FakeUploader(
+            mutableListOf(UploadResult.Refused(SERVER_BUSY, subject = "save/record error=-10000", retryable = true)),
+        )
+        val store = FakeStore()
+        val delays = mutableListOf<Long>()
+        val queue = queue(uploader, store, delays = delays, scope = this)
+
+        queue.enqueue(run(), context)
+        advanceUntilIdle()
+
+        assertEquals(RunUploadQueue.DEFAULT_BACKOFF_MILLIS, delays)
+        assertEquals(6, uploader.inputs.size)
+        val row = store.readRun("run-1")!!
+        // Still PENDING, so a process that dies mid-backoff re-sends on the next launch.
+        assertEquals(UploadState.PENDING, row.upload?.state)
+        assertEquals(SERVER_BUSY, row.upload?.message)
+        val task = queue.taskOf("run-1")!!
+        assertTrue(task.exhausted)
+        assertNull(task.nextAttemptAtMillis)
+    }
+
+    @Test
+    fun aServerRefusalThatLandsStopsTheBackoff() = runTest {
+        val uploader = FakeUploader(
+            mutableListOf(
+                UploadResult.Refused(SERVER_BUSY, subject = "save/record error=-10000", retryable = true),
+                UploadResult.Uploaded(),
+            ),
+        )
+        val store = FakeStore()
+        val queue = queue(uploader, store, scope = this)
+
+        queue.enqueue(run(), context)
+        advanceUntilIdle()
+
+        assertEquals(2, uploader.inputs.size)
+        assertEquals(UploadState.UPLOADED, store.readRun("run-1")?.upload?.state)
     }
 
     @Test
@@ -240,6 +301,48 @@ class RunUploadQueueTest {
         assertEquals(UploadState.UPLOADED, store.readRun("run-1")?.upload?.state)
     }
 
+    /**
+     * The 2026-11-01 field run (289 m / 27 s / 0 of 5 checkpoints) is a run the official client
+     * abandons locally: `OutdoorRunViewModel.finishRun` gives up on `mTotalTime <= 30 || mTotalDis
+     * < 100.0` before it builds anything. Our queue must not invent a snapshot for one, and must
+     * not send one an older build already enqueued.
+     */
+    @Test
+    fun aRunBelowTheOfficialBoundIsNeverSent() = runTest {
+        val short = run().copy(durationMillis = 27_000, distanceMeters = 289)
+
+        // Never attempted: no snapshot is minted and nothing reaches the uploader.
+        val firstUploader = FakeUploader()
+        val firstStore = FakeStore()
+        queue(firstUploader, firstStore, scope = this).enqueue(short, context)
+        advanceUntilIdle()
+
+        assertEquals(0, firstUploader.inputs.size)
+        assertTrue(firstStore.runs.isEmpty())
+
+        // Already enqueued by an older build: a hand retry still sends nothing, and the row ends
+        // REFUSED so the list stops offering the button.
+        val queued = short.copy(
+            upload = RunUploadSnapshot(
+                uuid = uuid,
+                state = UploadState.PENDING,
+                startedAtEpochMillis = start,
+                stoppedAtEpochMillis = start + 27_000L,
+                selDistance = 1_500,
+                policy = 1,
+            ),
+        )
+        val secondUploader = FakeUploader()
+        val secondStore = FakeStore(listOf(queued))
+        val second = queue(secondUploader, secondStore, scope = this)
+        second.retry("run-1", force = true, context = context)
+        advanceUntilIdle()
+
+        assertEquals(0, secondUploader.inputs.size)
+        assertEquals(UploadState.REFUSED, secondStore.readRun("run-1")?.upload?.state)
+        assertNull(secondStore.readRun("run-1")?.upload?.message)
+    }
+
     private class FakeUploader(
         private val results: MutableList<UploadResult> = mutableListOf(UploadResult.Uploaded()),
     ) : RunUploader {
@@ -249,6 +352,10 @@ class RunUploadQueueTest {
             inputs += input
             return if (results.size > 1) results.removeAt(0) else results.first()
         }
+    }
+
+    private companion object {
+        const val SERVER_BUSY = "成绩上传失败，服务器开小差，成绩已保存至本地，请稍后继续上传"
     }
 
     private class FakeStore(initial: List<SavedRun> = emptyList()) : RunUploadStateStore {

@@ -5,6 +5,7 @@ import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.run.upload.RunFivePoint
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,6 +21,9 @@ class TrackUploadStateTest {
         id: String = "local-1",
         upload: RunUploadSnapshot? = null,
         points: List<RunFivePoint> = emptyList(),
+        sequential: Boolean = false,
+        complete: Boolean = true,
+        unCompleteReason: Int = 0,
     ) = SavedRun(
         id = id,
         startedAt = LocalDateTime.of(2026, 10, 29, 7, 30, 0),
@@ -39,6 +43,9 @@ class TrackUploadStateTest {
         geoFencesJson = """{"updateTime":1}""",
         runAreaId = 88,
         freedomElectronicFence = true,
+        sequential = sequential,
+        complete = complete,
+        unCompleteReason = unCompleteReason,
         upload = upload,
     )
 
@@ -51,6 +58,8 @@ class TrackUploadStateTest {
             stoppedAtEpochMillis = 1_792_000_930_000L,
             selDistance = 1_500,
             policy = 1,
+            selRunTime = 600,
+            timeIntervalSeconds = 30,
             teacherName = "王红娟",
         )
 
@@ -65,6 +74,24 @@ class TrackUploadStateTest {
         assertEquals(88, restored.runAreaId)
         assertTrue(restored.freedomElectronicFence)
         assertEquals("""{"updateTime":1}""", restored.geoFencesJson)
+        assertEquals(600, restored.upload?.selRunTime)
+        assertEquals("timeInterval 必须跟着记录过磁盘，否则重启后上传的行会换号", 30, restored.upload?.timeIntervalSeconds)
+    }
+
+    /**
+     * The verdict and the checkpoint mode are what the server reads from `save/record`
+     * (`complete`, `unCompleteReason`) and what decides which status machine applies. Losing either
+     * across a restart would make a retried run claim a different outcome than the one it earned.
+     */
+    @Test
+    fun theVerdictAndSequentialFlagSurviveTheRoundTrip() {
+        val stored = run(sequential = true, complete = false, unCompleteReason = 9)
+
+        val restored = TrackCodec.decode(TrackCodec.encode(listOf(stored))).single()
+
+        assertTrue(restored.sequential)
+        assertFalse(restored.complete)
+        assertEquals(9, restored.unCompleteReason)
     }
 
     @Test
@@ -76,7 +103,9 @@ class TrackUploadStateTest {
                 gcj02 = GeoPoint(30.5123, 114.4123, CoordinateSystem.GCJ02),
                 isFixed = true,
                 passed = true,
-                position = 1,
+                // What the current build writes (0-based). The legacy 1-based shape is covered by
+                // [TrackPositionNormalisationTest]; the codec now normalises it on read.
+                position = 0,
             ),
         )
 
@@ -100,6 +129,36 @@ class TrackUploadStateTest {
         assertEquals(-1, restored.unid)
         assertEquals(-1, restored.runAreaId)
         assertEquals(emptyList<RunFivePoint>(), restored.fivePoints)
+        // Before the verdict existed every row was signed complete=true, and it must keep reading
+        // that way so a stored packet is identical to what the previous build would have sent.
+        assertFalse(restored.sequential)
+        assertTrue(restored.complete)
+        assertEquals(0, restored.unCompleteReason)
+    }
+
+    /**
+     * A blob written after uploads existed but before `selRunTime` and the verdict did: the upload
+     * object has no `selRunTime`, the row has no `sequential`/`complete`/`unCompleteReason`.
+     * `selRunTime` reads as 0 (the value the official packet carries when the rule has no minimum);
+     * the verdict reads as the complete=true the earlier builds always signed.
+     */
+    @Test
+    fun aBlobFromBeforeTheVerdictDecodesToCompleteWithNoReasonAndNoMinimumClock() {
+        val legacy = """[{"id":"local-8","startedAt":"2026-10-29T07:30:00","endedAt":"2026-10-29T07:45:30",
+            "durationMillis":930000,"distanceMeters":1500,"checkpointsPassed":2,"checkpointsTotal":4,
+            "coachName":"林知夏","zoneName":"江城大学 · 东湖校区",
+            "points":[{"lat":30.0,"lng":120.0,"t":1000,"acc":8.0}],
+            "upload":{"uuid":"u","state":"PENDING","startedAt":1,"stoppedAt":2,
+            "selDistance":1500,"policy":1}}]""".trimIndent()
+
+        val restored = TrackCodec.decode(legacy).single()
+
+        assertFalse(restored.sequential)
+        assertTrue(restored.complete)
+        assertEquals(0, restored.unCompleteReason)
+        assertEquals(0, restored.upload?.selRunTime)
+        // 旧 blob 没有 `timeInterval`：读 0（服务端没给 / 分段不启用），不是猜 10。
+        assertEquals(0, restored.upload?.timeIntervalSeconds)
     }
 
     @Test

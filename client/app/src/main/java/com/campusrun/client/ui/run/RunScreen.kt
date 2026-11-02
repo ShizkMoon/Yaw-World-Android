@@ -37,6 +37,7 @@ import com.campusrun.client.data.location.LocationPermission
 import com.campusrun.client.data.diagnostics.DiagnosticsStore
 import com.campusrun.client.data.location.LocationState
 import com.campusrun.client.data.model.RunStatus
+import com.campusrun.client.data.run.track.TrackSample
 import com.campusrun.client.ui.map.RunMapState
 import com.campusrun.client.ui.map.RunMapView
 import com.campusrun.client.ui.run.components.AbandonRunDialog
@@ -191,7 +192,9 @@ fun RunScreen(
         accuracyMeters = uiState.accuracyMeters,
         checkpoints = uiState.checkpointStates,
         nextCheckpoint = uiState.nextCheckpoint,
-        track = uiState.samples.map { it.point },
+        // 被拒点（type = -1）照旧上传，但不画进折线：它们本来就不该被当成跑过的路，
+        // 100 m 精度的点还会把线拽到隔壁街区。上传包由 `RunReportBuilder` 直接读 samples。
+        track = uiState.samples.filter { it.rowType != TrackSample.TYPE_REJECTED }.map { it.point },
         fences = listOfNotNull(uiState.zone.fence?.boundary ?: uiState.zone.zone?.boundary)
             .filter { it.size >= 3 },
         roads = uiState.basemap ?: bundledRoads,
