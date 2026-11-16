@@ -1,0 +1,188 @@
+import com.github.unidbg.linux.android.dvm.AbstractJni;
+import com.github.unidbg.linux.android.dvm.BaseVM;
+import com.github.unidbg.linux.android.dvm.DvmClass;
+import com.github.unidbg.linux.android.dvm.DvmObject;
+import com.github.unidbg.linux.android.dvm.StringObject;
+import com.github.unidbg.linux.android.dvm.VM;
+import com.github.unidbg.linux.android.dvm.VaList;
+import com.github.unidbg.linux.android.dvm.api.ApplicationInfo;
+import com.github.unidbg.linux.android.dvm.jni.ProxyDvmObject;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * JNI stubs for libnetseckit-4.2.4.so.
+ *
+ * The Java-side class com.netease.NetSecKit.poly.a holds two static ints (o, p)
+ * that gate JNI_OnLoad's RegisterNatives call; both default to 0 on a freshly
+ * loaded class, and 0 passes the "cmp w26,#1; b.ls" gate.
+ */
+final class NetsecJni extends AbstractJni {
+
+    private final String sourceDir;
+    private final String packageName;
+    private final Map<String, Object> mobConfig = new HashMap<>();
+    private final String versionName;
+    private final int versionCode;
+    private final String applicationLabel;
+
+    NetsecJni(String sourceDir, String packageName, String versionName, int versionCode,
+              String applicationLabel) {
+        this.sourceDir = sourceDir;
+        this.packageName = packageName;
+        this.versionName = versionName;
+        this.versionCode = versionCode;
+        this.applicationLabel = applicationLabel;
+    }
+
+    NetsecJni putMobConfig(String key, Object value) {
+        mobConfig.put(key, value);
+        return this;
+    }
+
+    @Override
+    public int getStaticIntField(BaseVM vm, DvmClass dvmClass, String signature) {
+        if (signature.startsWith("com/netease/NetSecKit/poly/")) {
+            System.out.println("[jni] static int " + signature + " -> 0");
+            return 0;
+        }
+        return super.getStaticIntField(vm, dvmClass, signature);
+    }
+
+    @Override
+    public DvmObject<?> callObjectMethodV(BaseVM vm, DvmObject<?> dvmObject, String signature, VaList vaList) {
+        switch (signature) {
+            case "java/util/HashMap->get(Ljava/lang/Object;)Ljava/lang/Object;":
+            case "java/util/Map->get(Ljava/lang/Object;)Ljava/lang/Object;": {
+                String key = String.valueOf(((StringObject) vaList.getObjectArg(0)).getValue());
+                Object value = mobConfig.get(key);
+                System.out.println("[jni] map.get(" + key + ") -> " + value);
+                return value == null ? null : ProxyDvmObject.createObject(vm, value);
+            }
+            case "android/content/Context->getResources()Landroid/content/res/Resources;": {
+                System.out.println("[jni] getResources");
+                return vm.resolveClass("android/content/res/Resources").newObject(null);
+            }
+            case "android/content/Context->registerReceiver(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)Landroid/content/Intent;": {
+                System.out.println("[jni] registerReceiver -> null");
+                return null;
+            }
+            case "android/content/Context->getPackageName()Ljava/lang/String;":
+            case "android/content/ContextWrapper->getPackageName()Ljava/lang/String;": {
+                System.out.println("[jni] getPackageName -> " + packageName);
+                return new StringObject(vm, packageName);
+            }
+            case "android/content/pm/PackageManager->getApplicationLabel(Landroid/content/pm/ApplicationInfo;)Ljava/lang/CharSequence;": {
+                System.out.println("[jni] getApplicationLabel -> " + applicationLabel);
+                return new StringObject(vm, applicationLabel);
+            }
+            case "android/content/pm/PackageManager->getPackageInfo(Ljava/lang/String;I)Landroid/content/pm/PackageInfo;": {
+                System.out.println("[jni] getPackageInfo -> " + packageName + " " + versionName);
+                return new PackageInfoObject(vm, packageName, versionName, versionCode);
+            }
+            case "com/geetest/mobinfo/ConfigInterface->getMobConfigMap()Ljava/util/Map;": {
+                System.out.println("[jni] getMobConfigMap -> " + mobConfig);
+                return ProxyDvmObject.createObject(vm, mobConfig);
+            }
+            case "android/content/Context->getApplicationInfo()Landroid/content/pm/ApplicationInfo;":
+            case "android/app/Activity->getApplicationInfo()Landroid/content/pm/ApplicationInfo;":
+                System.out.println("[jni] getApplicationInfo()");
+                return new ApplicationInfo(vm);
+            default:
+                // java.lang/java.util calls are executed by unidbg's proxy objects
+                if (!signature.startsWith("java/")) {
+                    System.out.println("[jni] callObjectMethodV MISSING " + signature);
+                }
+                return super.callObjectMethodV(vm, dvmObject, signature, vaList);
+        }
+    }
+
+    @Override
+    public DvmObject<?> newObjectV(BaseVM vm, DvmClass dvmClass, String signature, VaList vaList) {
+        if ("android/content/IntentFilter-><init>(Ljava/lang/String;)V".equals(signature)) {
+            System.out.println("[jni] new IntentFilter(" + ((StringObject) vaList.getObjectArg(0)).getValue() + ")");
+            return dvmClass.newObject(null);
+        }
+        return super.newObjectV(vm, dvmClass, signature, vaList);
+    }
+
+    @Override
+    public DvmObject<?> callStaticObjectMethodV(BaseVM vm, DvmClass dvmClass, String signature, VaList vaList) {
+        if ("java/net/URLEncoder->encode(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;".equals(signature)) {
+            String value = ((StringObject) vaList.getObjectArg(0)).getValue();
+            String enc = ((StringObject) vaList.getObjectArg(1)).getValue();
+            try {
+                String out = java.net.URLEncoder.encode(value, enc);
+                System.out.println("[jni] URLEncoder.encode(" + value + ", " + enc + ") -> " + out);
+                return new StringObject(vm, out);
+            } catch (java.io.UnsupportedEncodingException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return super.callStaticObjectMethodV(vm, dvmClass, signature, vaList);
+    }
+
+    @Override
+    public boolean callBooleanMethodV(BaseVM vm, DvmObject<?> dvmObject, String signature, VaList vaList) {
+        switch (signature) {
+            case "java/util/HashMap->containsKey(Ljava/lang/Object;)Z":
+            case "java/util/Map->containsKey(Ljava/lang/Object;)Z": {
+                String key = String.valueOf(((StringObject) vaList.getObjectArg(0)).getValue());
+                System.out.println("[jni] map.containsKey(" + key + ") -> " + mobConfig.containsKey(key));
+                return mobConfig.containsKey(key);
+            }
+            case "com/geetest/mobinfo/ConfigInterface->getGlobalHelper()Z": {
+                boolean v = Boolean.parseBoolean(System.getProperty("deepknow.globalHelper", "false"));
+                System.out.println("[jni] getGlobalHelper -> " + v);
+                return v;
+            }
+            default:
+                return super.callBooleanMethodV(vm, dvmObject, signature, vaList);
+        }
+    }
+
+    @Override
+    public DvmObject<?> getObjectField(BaseVM vm, DvmObject<?> dvmObject, String signature) {
+        if ("android/content/pm/ApplicationInfo->sourceDir:Ljava/lang/String;".equals(signature)
+                || "android/content/pm/ApplicationInfo->publicSourceDir:Ljava/lang/String;".equals(signature)) {
+            System.out.println("[jni] " + signature + " -> " + sourceDir);
+            return new StringObject(vm, sourceDir);
+        }
+        if ("android/content/pm/PackageInfo->versionName:Ljava/lang/String;".equals(signature)) {
+            System.out.println("[jni] versionName -> " + versionName);
+            return new StringObject(vm, versionName);
+        }
+        if ("android/content/pm/ApplicationInfo->processName:Ljava/lang/String;".equals(signature)
+                || "android/content/pm/ApplicationInfo->packageName:Ljava/lang/String;".equals(signature)) {
+            System.out.println("[jni] " + signature + " -> " + packageName);
+            return new StringObject(vm, packageName);
+        }
+        System.out.println("[jni] getObjectField MISSING " + signature);
+        return super.getObjectField(vm, dvmObject, signature);
+    }
+
+    @Override
+    public int getIntField(BaseVM vm, DvmObject<?> dvmObject, String signature) {
+        if ("android/content/pm/PackageInfo->versionCode:I".equals(signature)) {
+            System.out.println("[jni] versionCode -> " + versionCode);
+            return versionCode;
+        }
+        return super.getIntField(vm, dvmObject, signature);
+    }
+
+    private static final class PackageInfoObject extends DvmObject<String> {
+        private final String versionName;
+        private final int versionCode;
+
+        PackageInfoObject(VM vm, String packageName, String versionName, int versionCode) {
+            super(vm.resolveClass("android/content/pm/PackageInfo"), packageName);
+            this.versionName = versionName;
+            this.versionCode = versionCode;
+        }
+    }
+
+    static NetsecJni forApk(String apkPath, String packageName) {
+        return new NetsecJni(apkPath, packageName, "7.3.93", 407, "运动世界校园");
+    }
+}
