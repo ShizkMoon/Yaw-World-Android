@@ -25,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -56,6 +55,7 @@ import com.campusrun.client.ui.theme.CampusMotion
 import com.campusrun.client.ui.theme.LocalCampusStyle
 import com.campusrun.client.ui.theme.MotionBudget
 import com.campusrun.client.ui.theme.floatingPanelElevation
+import com.campusrun.client.ui.theme.floatingSurface
 
 /**
  * The live run console: an app bar with the campus, one card that is almost all map, and one bottom
@@ -223,59 +223,70 @@ fun RunScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                // A card gap of page colour under the app bar, the same one that separates the map
+                // from the panel: the map's top edge is a card edge now, and butting it against the
+                // title made it read as the page background clipped to a radius.
+                .padding(top = style.cardGap, start = 16.dp, end = 16.dp),
         ) {
-            // 1. The map, full-bleed inside the 16 dp gutter, and everything that floats over it.
-            //    Its stack (the problem line, the pill) is inside the map's own Box, so the map's
-            //    height is what the column divides — a header above it would push the map down and
-            //    duplicate the app bar's right-hand MoreVert. Until the status sheet merges with
-            //    the anchored menu, the strip's chevron is the second way in.
-            Box(
+            // 1. The map card, inside the 16 dp gutter, and everything that floats over it. A
+            //    Surface, not a clipped Box: the skin's card shadow is what separates the map from
+            //    the page, and `clip` on a Box paints none. Its stack (the problem line, the pill)
+            //    sits inside the Surface's content, so the map's height is what the column divides
+            //    — a header above it would push the map down and duplicate the app bar's
+            //    right-hand MoreVert. Until the status sheet merges with the anchored menu, the
+            //    strip's chevron is the second way in.
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .clip(RoundedCornerShape(style.mapCornerRadius))
                     .testTag("campus_map"),
+                shape = RoundedCornerShape(style.mapCornerRadius),
+                color = MaterialTheme.colorScheme.floatingSurface,
+                shadowElevation = style.cardShadow,
             ) {
-                RunMapView(
-                    state = mapState,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                // A paused or finished run dims the map so its state is legible at a glance. This
-                // is the only thing ever painted over the map: no border, no shadow, no gradient.
-                MapVeil(status = uiState.status)
-                FloatingStatusStrip(
-                    state = uiState,
-                    visible = showStrip,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(8.dp),
-                    onOpenSheet = { showStatusSheet = true },
-                    onRetry = { action ->
-                        when (action) {
-                            StripAction.RETRY_ZONE -> viewModel.refreshZone()
-                            StripAction.SWITCH_AREA -> viewModel.switchRunArea()
-                            StripAction.REQUEST_PERMISSION -> requestPermission()
-                            StripAction.OPEN_SETTINGS -> openLocationSettings()
-                            StripAction.NONE -> Unit
-                        }
-                    },
-                )
-                // 进行中 / 已暂停, top-left. The attribution pill already owns bottom-end. The
-                // problem strip is a 320 dp card across the top center, so while it is up the
-                // state pill drops below it instead of sitting underneath its right edge.
-                RunStatePill(
-                    status = uiState.status,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(start = 8.dp, top = if (showStrip) 60.dp else 8.dp),
-                )
+                // `Surface` hands its content a plain scope; the overlays need `BoxScope` to align
+                // against the map, so the card's single child is the box that used to be here.
+                Box(modifier = Modifier.fillMaxSize()) {
+                    RunMapView(
+                        state = mapState,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    // A paused or finished run dims the map so its state is legible at a glance.
+                    // This is the only thing ever painted over the map: no border, no gradient.
+                    MapVeil(status = uiState.status)
+                    FloatingStatusStrip(
+                        state = uiState,
+                        visible = showStrip,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(8.dp),
+                        onOpenSheet = { showStatusSheet = true },
+                        onRetry = { action ->
+                            when (action) {
+                                StripAction.RETRY_ZONE -> viewModel.refreshZone()
+                                StripAction.SWITCH_AREA -> viewModel.switchRunArea()
+                                StripAction.REQUEST_PERMISSION -> requestPermission()
+                                StripAction.OPEN_SETTINGS -> openLocationSettings()
+                                StripAction.NONE -> Unit
+                            }
+                        },
+                    )
+                    // 进行中 / 已暂停, top-left. The attribution pill already owns bottom-end. The
+                    // problem strip is a 320 dp card across the top center, so while it is up the
+                    // state pill drops below it instead of sitting underneath its right edge.
+                    RunStatePill(
+                        status = uiState.status,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 8.dp, top = if (showStrip) 60.dp else 8.dp),
+                    )
+                }
             }
 
             // 2. The bottom panel: the numbers, the one button, and at most one line. It is a
             //    floating card, not a docked sheet: 16 dp of page colour on the sides (the gutter
             //    the map above rides), the skin's card gap to the map, `PANEL_FLOAT_GAP` under it,
-            //    and all four corners rounded. The surface is `surfaceContainerHigh` rather than a
+            //    and all four corners rounded. The surface is `floatingSurface` rather than a
             //    translucent one because nothing scrolls beneath it — the panel sits over the page
             //    colour, where a 95%-opaque surface would read as a slightly muddied tint and no
             //    glass. The map's own corners stay visible through the gap, which is what sells the
@@ -285,7 +296,7 @@ fun RunScreen(
                     .fillMaxWidth()
                     .padding(top = style.cardGap, bottom = PANEL_FLOAT_GAP),
                 shape = RoundedCornerShape(style.panelTopRadius),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = MaterialTheme.colorScheme.floatingSurface,
                 shadowElevation = style.floatingPanelElevation,
             ) {
                 // No gesture inset here: `Scaffold` already reserves `navigationBars` in its

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.campusrun.client.data.model.RunStatus
+import com.campusrun.client.ui.components.CampusPrimaryButton
 import com.campusrun.client.ui.run.RunUiState
 import com.campusrun.client.ui.theme.LocalCampusStyle
 import com.campusrun.client.util.formatDistance
@@ -29,9 +29,9 @@ import kotlin.math.roundToInt
  * The two-stage finish dialog.
  *
  * It used to be three equal-weight text buttons, so the eye had no landing point and "放弃本次"
- * sat one thumb-width from "结束并保存". Now the primary is a filled [Button] on its own row, and
- * the two ways out ("继续跑", "放弃本次") are quiet text buttons underneath it — same tags, same
- * two-stage rule (放弃 still leads to its own confirmation), different weight.
+ * sat one thumb-width from "结束并保存". Now the primary is a [CampusPrimaryButton] on its own
+ * row, and the two ways out ("继续跑", "放弃本次") are quiet text buttons underneath it — same tags,
+ * same two-stage rule (放弃 still leads to its own confirmation), different weight.
  */
 @Composable
 internal fun FinishRunDialog(
@@ -59,13 +59,14 @@ internal fun FinishRunDialog(
             )
         },
         confirmButton = {
-            Button(
+            CampusPrimaryButton(
+                text = "结束并保存",
                 onClick = onConfirm,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
                     .testTag("confirm_finish"),
-            ) { Text("结束并保存") }
+            )
         },
         dismissButton = {
             Column(modifier = Modifier.fillMaxWidth()) {

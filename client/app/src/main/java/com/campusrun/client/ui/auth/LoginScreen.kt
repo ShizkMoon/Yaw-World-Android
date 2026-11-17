@@ -27,8 +27,6 @@ import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +53,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.campusrun.client.data.model.AuthState
+import com.campusrun.client.ui.components.CampusPrimaryButton
 import com.campusrun.client.ui.components.StatusPill
 
 @Composable
@@ -216,7 +215,22 @@ fun LoginScreen(
                 "LoginScreen",
                 "render canSubmit=$canSubmit isSigningIn=$isSigningIn account=${account.length} pw=${password.length}",
             )
-            Button(
+            CampusPrimaryButton(
+                text = when {
+                    isSigningIn -> when (authState) {
+                        AuthState.GeeTestRequired -> "需要验证"
+                        AuthState.VerifyingCaptcha -> "正在验证"
+                        else -> "正在登录"
+                    }
+                    isLive -> "登录"
+                    else -> "进入演示模式"
+                },
+                icon = when {
+                    isSigningIn -> null
+                    isLive -> Icons.Rounded.Lock
+                    else -> Icons.Rounded.DirectionsRun
+                },
+                progress = isSigningIn,
                 onClick = {
                     DiagnosticsLog.i("LoginScreen", "login button clicked isLive=$isLive")
                     if (isLive) {
@@ -230,39 +244,7 @@ fun LoginScreen(
                     .fillMaxWidth()
                     .height(54.dp)
                     .testTag(if (isLive) "live_login" else "demo_login"),
-            ) {
-                if (isSigningIn) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        when (authState) {
-                            AuthState.GeeTestRequired -> "需要验证"
-                            AuthState.VerifyingCaptcha -> "正在验证"
-                            else -> "正在登录"
-                        },
-                    )
-                } else if (isLive) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("登录")
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.DirectionsRun,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("进入演示模式")
-                }
-            }
+            )
 
             Spacer(Modifier.height(12.dp))
             Text(

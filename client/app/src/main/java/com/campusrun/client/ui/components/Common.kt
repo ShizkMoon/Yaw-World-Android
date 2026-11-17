@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -20,10 +24,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.campusrun.client.ui.theme.LocalCampusStyle
 import com.campusrun.client.util.initialsOf
 
 @Composable
@@ -119,6 +126,49 @@ fun InlineStat(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/**
+ * The app's one filled action.
+ *
+ * Every primary button goes through it so the skin's `buttonShape` is written once: a skin that
+ * rounds its controls to a capsule gets that on the login page, the teacher bar and the run dialog
+ * alike, and no call site reads a shape token of its own. Size stays at the call site, because the
+ * login button is 54 dp and the dialog's confirm is 48 dp for reasons of their own.
+ *
+ * [icon] is the optional leading glyph. [progress] replaces it with a spinner while a request is in
+ * flight, tinted by the button's own content colour, which is the sign-in button's three states.
+ */
+@Composable
+fun CampusPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    shape: Shape = LocalCampusStyle.current.buttonShape,
+    progress: Boolean = false,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        shape = shape,
+    ) {
+        if (progress) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+                color = LocalContentColor.current,
+            )
+        } else if (icon != null) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp))
+        }
+        if (progress || icon != null) {
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text)
     }
 }
 

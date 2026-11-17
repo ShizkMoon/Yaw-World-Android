@@ -9,6 +9,7 @@ import com.github.unidbg.linux.android.dvm.api.ApplicationInfo;
 import com.github.unidbg.linux.android.dvm.array.ByteArray;
 import com.github.unidbg.linux.android.dvm.jni.ProxyDvmObject;
 
+import java.io.File;
 import java.security.KeyFactory;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
@@ -46,6 +47,60 @@ final class NetsecJni extends AbstractJni {
         mobConfig.put(key, value);
         return this;
     }
+
+    /**
+     * Context the natives receive when the caller asks for a wrapped one. unidbg
+     * dispatches the method calls below by signature, so the value is the
+     * package name and getPackageName()/getApplicationInfo() answer the same way
+     * they do for the app's own Context.
+     */
+    static final class ContextStub extends DvmObject<String> {
+        ContextStub(VM vm, String packageName) {
+            super(vm.resolveClass("android/content/Context"), packageName);
+        }
+    }
+
+    static DvmObject<?> newContext(VM vm, String packageName) {
+        return new ContextStub(vm, packageName);
+    }
+
+    /** Guest data root the File stubs answer from. */
+    private static final String DATA_ROOT = "/data/user/0/";
+
+    /**
+     * android.os.Build fields the three Context-only natives read. Values follow
+     * {@link DeviceProfile} so a prewarmed fingerprint describes the same handset
+     * the signer's headers do; SERIAL is not part of that profile and stays
+     * "unknown" the way a stock non-debuggable build answers it.
+     */
+    private static final Map<String, String> BUILD = new HashMap<>();
+
+    static {
+        BUILD.put("android/os/Build->MANUFACTURER:Ljava/lang/String;", "Xiaomi");
+        BUILD.put("android/os/Build->MODEL:Ljava/lang/String;", "2211133C");
+        BUILD.put("android/os/Build->BRAND:Ljava/lang/String;", "Xiaomi");
+        BUILD.put("android/os/Build->DEVICE:Ljava/lang/String;", "fuxi");
+        BUILD.put("android/os/Build->PRODUCT:Ljava/lang/String;", "fuxi");
+        BUILD.put("android/os/Build->HARDWARE:Ljava/lang/String;", "qcom");
+        BUILD.put("android/os/Build->BOARD:Ljava/lang/String;", "kalama");
+        BUILD.put("android/os/Build->FINGERPRINT:Ljava/lang/String;",
+                "Xiaomi/fuxi/fuxi:14/UKQ1.230804.001/OS2.0.1.0:user/release-keys");
+        BUILD.put("android/os/Build->ID:Ljava/lang/String;", "UKQ1.230804.001");
+        BUILD.put("android/os/Build->SERIAL:Ljava/lang/String;", "unknown");
+        BUILD.put("android/os/Build->TAGS:Ljava/lang/String;", "release-keys");
+        BUILD.put("android/os/Build->TYPE:Ljava/lang/String;", "user");
+        BUILD.put("android/os/Build->USER:Ljava/lang/String;", "builder");
+        BUILD.put("android/os/Build->HOST:Ljava/lang/String;", "build-host");
+        BUILD.put("android/os/Build$VERSION->RELEASE:Ljava/lang/String;", DeviceProfile.OS_VERSION);
+        BUILD.put("android/os/Build$VERSION->SDK:Ljava/lang/String;", "34");
+        BUILD.put("android/os/Build$VERSION->INCREMENTAL:Ljava/lang/String;", "OS2.0.1.0");
+    }
+
+    /** Configuration values the fingerprint native reads, 1080x2400 at density 2.75. */
+    private static final int DENSITY_DPI = 480;
+
+    /** Linux uid the app would run as; any value in the app range is equivalent here. */
+    private static final int APP_UID = 10123;
 
     @Override
     public int getStaticIntField(BaseVM vm, DvmClass dvmClass, String signature) {
@@ -95,6 +150,32 @@ final class NetsecJni extends AbstractJni {
             case "android/app/Activity->getApplicationInfo()Landroid/content/pm/ApplicationInfo;":
                 System.out.println("[jni] getApplicationInfo()");
                 return new ApplicationInfo(vm);
+            case "android/content/Context->getContentResolver()Landroid/content/ContentResolver;":
+                System.out.println("[jni] getContentResolver");
+                return vm.resolveClass("android/content/ContentResolver").newObject(null);
+            case "android/content/Context->getPackageManager()Landroid/content/pm/PackageManager;":
+                System.out.println("[jni] getPackageManager");
+                return vm.resolveClass("android/content/pm/PackageManager").newObject(null);
+            case "android/content/res/Resources->getConfiguration()Landroid/content/res/Configuration;":
+                System.out.println("[jni] getConfiguration");
+                return vm.resolveClass("android/content/res/Configuration").newObject(null);
+            case "android/content/Context->getFilesDir()Ljava/io/File;":
+                return file(vm, DATA_ROOT + packageName + "/files");
+            case "android/content/Context->getDataDir()Ljava/io/File;":
+                return file(vm, DATA_ROOT + packageName);
+            case "android/content/Context->getCacheDir()Ljava/io/File;":
+                return file(vm, DATA_ROOT + packageName + "/cache");
+            case "android/content/Context->getNoBackupFilesDir()Ljava/io/File;":
+                return file(vm, DATA_ROOT + packageName + "/no_backup");
+            case "android/content/Context->getPackageResourcePath()Ljava/lang/String;":
+            case "android/content/Context->getPackageCodePath()Ljava/lang/String;":
+                System.out.println("[jni] package path -> " + sourceDir);
+                return new StringObject(vm, sourceDir);
+            case "java/io/File->getAbsolutePath()Ljava/lang/String;":
+            case "java/io/File->getPath()Ljava/lang/String;":
+            case "java/io/File->getCanonicalPath()Ljava/lang/String;":
+            case "java/io/File->getParent()Ljava/lang/String;":
+                return new StringObject(vm, String.valueOf(dvmObject.getValue()));
             default:
                 // java.lang/java.util calls are executed by unidbg's proxy objects
                 if (!signature.startsWith("java/")) {
@@ -115,6 +196,12 @@ final class NetsecJni extends AbstractJni {
 
     @Override
     public DvmObject<?> callStaticObjectMethodV(BaseVM vm, DvmClass dvmClass, String signature, VaList vaList) {
+        if ("android/provider/Settings$Secure->getStringForUser(Landroid/content/ContentResolver;Ljava/lang/String;I)Ljava/lang/String;".equals(signature)) {
+            String key = ((StringObject) vaList.getObjectArg(1)).getValue();
+            String value = "android_id".equals(key) ? DeviceProfile.ANDROID_ID : "";
+            System.out.println("[jni] Settings.Secure." + key + " -> " + value);
+            return new StringObject(vm, value);
+        }
         if ("java/net/URLEncoder->encode(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;".equals(signature)) {
             String value = ((StringObject) vaList.getObjectArg(0)).getValue();
             String enc = ((StringObject) vaList.getObjectArg(1)).getValue();
@@ -144,16 +231,51 @@ final class NetsecJni extends AbstractJni {
      * verification result the trace is after.
      */
     @Override
+    public int callIntMethodV(BaseVM vm, DvmObject<?> dvmObject, String signature, VaList vaList) {
+        switch (signature) {
+            case "android/content/Context->checkCallingOrSelfPermission(Ljava/lang/String;)I":
+            case "android/content/Context->checkPermission(Ljava/lang/String;II)I":
+                System.out.println("[jni] permission check -> granted");
+                return 0;
+            default:
+                return super.callIntMethodV(vm, dvmObject, signature, vaList);
+        }
+    }
+
+    @Override
     public int callStaticIntMethodV(BaseVM vm, DvmClass dvmClass, String signature, VaList vaList) {
+        if ("android/os/Process->myUid()I".equals(signature)) {
+            System.out.println("[jni] myUid -> " + APP_UID);
+            return APP_UID;
+        }
         if ("com/netease/NetSecKit/poly/a->f([B[B[B)I".equals(signature)) {
             return rsaSignatureCheck(byteArray(vaList, 0), byteArray(vaList, 1), byteArray(vaList, 2));
         }
         return super.callStaticIntMethodV(vm, dvmClass, signature, vaList);
     }
 
+    /**
+     * The X509 key libnetseckit passes to poly.a.f. Nothing in the .so image
+     * matches it byte for byte (the blob at 0x171990 is a different RSA-1024 key),
+     * so the passing argument is the only way to get it. Null until the first
+     * integrity check runs, which needs a prewarmed process.
+     */
+    static volatile byte[] lastX509Key;
+
+    /** Number of poly.a.f calls so far; NetsecDecryptLab uses it as a path marker. */
+    static volatile int integrityChecks;
+
     private static int rsaSignatureCheck(byte[] sig, byte[] expected, byte[] x509Key) {
+        integrityChecks++;
+        if (x509Key != null) {
+            lastX509Key = x509Key.clone();
+        }
         System.out.printf("[jni] poly.a.f sig=%d expected=%d key=%d%n",
                 len(sig), len(expected), len(x509Key));
+        if (sig != null && expected != null && x509Key != null) {
+            System.out.println("[jni] poly.a.f sig   hex = " + hex(sig));
+            System.out.println("[jni] poly.a.f key   hex = " + hex(x509Key));
+        }
         if (sig == null || expected == null || x509Key == null) {
             System.out.println("[jni] poly.a.f -> 0 (null argument)");
             return 0;
@@ -198,6 +320,14 @@ final class NetsecJni extends AbstractJni {
     @Override
     public boolean callBooleanMethodV(BaseVM vm, DvmObject<?> dvmObject, String signature, VaList vaList) {
         switch (signature) {
+            case "java/io/File->exists()Z":
+                return new File(String.valueOf(dvmObject.getValue())).exists();
+            case "java/io/File->isDirectory()Z":
+                return new File(String.valueOf(dvmObject.getValue())).isDirectory();
+            case "java/io/File->isFile()Z":
+                return new File(String.valueOf(dvmObject.getValue())).isFile();
+            case "java/io/File->canRead()Z":
+                return new File(String.valueOf(dvmObject.getValue())).canRead();
             case "java/util/HashMap->containsKey(Ljava/lang/Object;)Z":
             case "java/util/Map->containsKey(Ljava/lang/Object;)Z": {
                 String key = String.valueOf(((StringObject) vaList.getObjectArg(0)).getValue());
@@ -225,6 +355,10 @@ final class NetsecJni extends AbstractJni {
             System.out.println("[jni] versionName -> " + versionName);
             return new StringObject(vm, versionName);
         }
+        if ("android/content/pm/PackageInfo->packageName:Ljava/lang/String;".equals(signature)) {
+            System.out.println("[jni] PackageInfo.packageName -> " + packageName);
+            return new StringObject(vm, packageName);
+        }
         if ("android/content/pm/ApplicationInfo->processName:Ljava/lang/String;".equals(signature)
                 || "android/content/pm/ApplicationInfo->packageName:Ljava/lang/String;".equals(signature)) {
             System.out.println("[jni] " + signature + " -> " + packageName);
@@ -240,7 +374,63 @@ final class NetsecJni extends AbstractJni {
             System.out.println("[jni] versionCode -> " + versionCode);
             return versionCode;
         }
-        return super.getIntField(vm, dvmObject, signature);
+        switch (signature) {
+            case "android/content/res/Configuration->densityDpi:I":
+                return DENSITY_DPI;
+            case "android/content/res/Configuration->screenWidthDp:I":
+                return 392;
+            case "android/content/res/Configuration->screenHeightDp:I":
+                return 872;
+            case "android/content/res/Configuration->smallestScreenWidthDp:I":
+                return 392;
+            case "android/content/res/Configuration->orientation:I":
+                return 1;
+            case "android/content/res/Configuration->screenLayout:I":
+                return 0x11;
+            case "android/content/res/Configuration->uiMode:I":
+                return 0x11;
+            default:
+                System.out.println("[jni] getIntField MISSING " + signature);
+                return super.getIntField(vm, dvmObject, signature);
+        }
+    }
+
+    @Override
+    public long getLongField(BaseVM vm, DvmObject<?> dvmObject, String signature) {
+        switch (signature) {
+            case "android/content/pm/PackageInfo->firstInstallTime:J":
+                return Long.parseLong(DeviceProfile.APP_INSTALL_TIME);
+            case "android/content/pm/PackageInfo->lastUpdateTime:J":
+                return Long.parseLong(DeviceProfile.APP_UPDATE_TIME);
+            default:
+                System.out.println("[jni] getLongField MISSING " + signature);
+                return super.getLongField(vm, dvmObject, signature);
+        }
+    }
+
+    @Override
+    public float getFloatField(BaseVM vm, DvmObject<?> dvmObject, String signature) {
+        if ("android/content/res/Configuration->fontScale:F".equals(signature)) {
+            return 1.0f;
+        }
+        System.out.println("[jni] getFloatField MISSING " + signature);
+        return super.getFloatField(vm, dvmObject, signature);
+    }
+
+    @Override
+    public DvmObject<?> getStaticObjectField(BaseVM vm, DvmClass dvmClass, String signature) {
+        String value = BUILD.get(signature);
+        if (value != null) {
+            System.out.println("[jni] " + signature + " -> " + value);
+            return new StringObject(vm, value);
+        }
+        System.out.println("[jni] getStaticObjectField MISSING " + signature);
+        return super.getStaticObjectField(vm, dvmClass, signature);
+    }
+
+    private static DvmObject<?> file(VM vm, String path) {
+        System.out.println("[jni] file -> " + path);
+        return vm.resolveClass("java/io/File").newObject(path);
     }
 
     private static final class PackageInfoObject extends DvmObject<String> {

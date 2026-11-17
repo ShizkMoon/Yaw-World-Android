@@ -41,12 +41,14 @@ OriginOS、在 OPPO 上像 ColorOS、在其他设备上是干净的 MD3 Expressi
 ```kotlin
 data class StyleTokens(
     val mapCornerRadius: Dp,        // 地图容器圆角（当前硬编码 24dp）
-    val panelTopRadius: Dp,         // 底部面板顶部圆角（当前硬编码 24dp）
+    val panelTopRadius: Dp,         // 底部面板圆角，四角同一值（当前硬编码 24dp）
     val buttonShape: Shape,         // 主按钮形状（当前 MaterialTheme.shapes.large）
     val dialogCornerRadius: Dp,     // 对话框圆角
     val listItemCornerRadius: Dp,   // 列表行圆角
     val borderWidth: Dp,            // 卡片描边宽度（0 = 无描边）
     val panelElevation: Dp,         // 底部面板阴影高度（当前 8dp）
+    val cardGap: Dp,                // 悬浮卡片之间的间距（原硬编码 18dp）
+    val cardShadow: Dp,             // 悬浮卡片的静态阴影（原为 0，卡片平贴页面）
     val motionScale: Float,         // 动效时长缩放
     val metricFontWeight: FontWeight, // 数字指标字重
 )
@@ -60,10 +62,17 @@ data class StyleTokens(
 | 当前代码 | 替换为 |
 | --- | --- |
 | `clip(RoundedCornerShape(24.dp))` 地图 | `clip(RoundedCornerShape(style.mapCornerRadius))` |
-| `PanelShape = RoundedCornerShape(topStart=24.dp, topEnd=24.dp)` | `RoundedCornerShape(topStart=style.panelTopRadius, topEnd=style.panelTopRadius)` |
+| `PanelShape = RoundedCornerShape(topStart=24.dp, topEnd=24.dp)` | `RoundedCornerShape(style.panelTopRadius)`，四角都圆 |
 | `Button(shape = MaterialTheme.shapes.large)` | `Button(shape = style.buttonShape)` |
-| `shadowElevation = 8.dp` 底部面板 | `shadowElevation = style.panelElevation` |
+| `shadowElevation = 8.dp` 底部面板 | `shadowElevation = style.floatingPanelElevation`（= `panelElevation × 1.5`） |
 | 列表行/对话框圆角 | `style.listItemCornerRadius` / `style.dialogCornerRadius` |
+| 卡片间距 `spacedBy(18.dp)` | `spacedBy(style.cardGap)` |
+| 卡片 `shadowElevation = 0.dp` | `shadowElevation = style.cardShadow` |
+
+悬浮规则：面板不贴屏幕底边。面板下边留 `PANEL_FLOAT_GAP`（16dp，应用自己的值，与手势条
+占位相加），上边与地图间距用 `cardGap`，左右跟着页面 16dp 装订线；卡片与页面边缘、卡片之间
+同样用 `cardGap` 和 16dp 装订线。阴影值除以皮肤原有排序外不做别的区分：面板乘 1.5，卡片用
+`cardShadow`。
 
 ### HYPER（小米 HyperOS 2/3）
 
@@ -78,6 +87,8 @@ data class StyleTokens(
 | listItemCornerRadius | 16.dp |
 | borderWidth | 0.dp |
 | panelElevation | 1.dp |
+| cardGap | 10.dp |
+| cardShadow | 2.dp |
 | motionScale | 0.85f |
 | metricFontWeight | SemiBold |
 
@@ -94,6 +105,8 @@ data class StyleTokens(
 | listItemCornerRadius | 12.dp |
 | borderWidth | 0.75.dp |
 | panelElevation | 4.dp |
+| cardGap | 12.dp |
+| cardShadow | 4.dp |
 | motionScale | 1.0f |
 | metricFontWeight | Medium |
 
@@ -111,6 +124,8 @@ OriginOS 的设计语言：**圆润卡片 + 轻微渐变 + 中等圆角按钮**�
 | listItemCornerRadius | 16.dp |
 | borderWidth | 0.dp |
 | panelElevation | 2.dp |
+| cardGap | 12.dp |
+| cardShadow | 3.dp |
 | motionScale | 0.9f |
 | metricFontWeight | Medium |
 
@@ -128,6 +143,8 @@ ColorOS 的设计语言：**卡片 + 轻圆角 + 微阴影**。ColorOS 15 起卡
 | listItemCornerRadius | 12.dp |
 | borderWidth | 0.dp |
 | panelElevation | 2.dp |
+| cardGap | 10.dp |
+| cardShadow | 2.dp |
 | motionScale | 0.95f |
 | metricFontWeight | Medium |
 
@@ -142,6 +159,8 @@ ColorOS 的设计语言：**卡片 + 轻圆角 + 微阴影**。ColorOS 15 起卡
 | listItemCornerRadius | 12.dp |
 | borderWidth | 0.dp |
 | panelElevation | 8.dp |
+| cardGap | 12.dp |
+| cardShadow | 6.dp |
 | motionScale | 1.0f |
 | metricFontWeight | SemiBold |
 
