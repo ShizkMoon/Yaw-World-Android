@@ -65,10 +65,10 @@ import com.campusrun.client.ui.theme.floatingSurface
  * NORMAL row); that row is the one exception, because a spinner is the only thing on screen
  * saying the zone is being re-fetched.
  *
- * `floating` is the console's arrangement: the strip hangs over the top of the map as a pill-width
- * card instead of taking a full-width band above it. The two ways out of the sheet — the app bar's
- * MoreVert and this chevron — both open 跑步状态; until the two merge into an anchored menu, the
- * chevron is the one a runner finds without leaving the map.
+ * The strip is the console's arrangement: it hangs over the top of the map as a pill-width card,
+ * never a full-width band above it, so the map keeps its 48 dp. The two ways out of the sheet —
+ * the app bar's MoreVert and this chevron — both open 跑步状态; until the two merge into an
+ * anchored menu, the chevron is the one a runner finds without leaving the map.
  */
 @Composable
 internal fun RunStatusStrip(
@@ -76,26 +76,21 @@ internal fun RunStatusStrip(
     onOpenSheet: () -> Unit,
     onRetry: (StripAction) -> Unit,
     modifier: Modifier = Modifier,
-    floating: Boolean = false,
 ) {
     val model = statusStripModel(state)
     if (!stripIsVisible(model, notice = null)) return
-    // Floating over the map, a transparent SUCCESS/NORMAL strip would have no edge against the
-    // basemap, and a 0.55-alpha container lets the roads read through its text. The floating card
-    // is opaque, on the token every floating layer shares; the in-flow strip keeps its old wash.
+    // Over the basemap a transparent SUCCESS/NORMAL strip would have no edge, and a 0.55-alpha
+    // container lets the roads read through its text, so the card is opaque on the token every
+    // floating layer shares.
     val targetContainer = when (model.tone) {
-        StripTone.ERROR ->
-            if (floating) MaterialTheme.colorScheme.errorContainer
-            else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
-        StripTone.WARNING ->
-            if (floating) MaterialTheme.colorScheme.secondaryContainer
-            else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-        StripTone.SUCCESS -> if (floating) MaterialTheme.colorScheme.floatingSurface else Color.Transparent
+        StripTone.ERROR -> MaterialTheme.colorScheme.errorContainer
+        StripTone.WARNING -> MaterialTheme.colorScheme.secondaryContainer
+        StripTone.SUCCESS -> MaterialTheme.colorScheme.floatingSurface
         StripTone.NORMAL ->
-            if (floating && model.loading) MaterialTheme.colorScheme.floatingSurface else Color.Transparent
+            if (model.loading) MaterialTheme.colorScheme.floatingSurface else Color.Transparent
     }
-    // The floating strip is a small card over the basemap: the skin's card shadow, because at this
-    // size a per-skin 1 dp is invisible against a satellite tile and a 3 dp is already too soft.
+    // A small card over the basemap: the skin's card shadow, because at this size a per-skin 1 dp
+    // is invisible against a satellite tile and a 3 dp is already too soft.
     val targetContent = when (model.tone) {
         StripTone.ERROR -> MaterialTheme.colorScheme.onErrorContainer
         StripTone.WARNING -> MaterialTheme.colorScheme.onSecondaryContainer
@@ -117,17 +112,17 @@ internal fun RunStatusStrip(
         model.tone == StripTone.SUCCESS -> MaterialTheme.colorScheme.primary
         else -> content
     }
-    val floatingShadow = LocalCampusStyle.current.cardShadow
+    val cardShadow = LocalCampusStyle.current.cardShadow
     Surface(
         onClick = onOpenSheet,
         modifier = modifier
-            .then(if (floating) Modifier.widthIn(max = 320.dp) else Modifier.fillMaxWidth())
+            .widthIn(max = 320.dp)
             .height(48.dp)
             .testTag("run_status_strip"),
-        shape = if (floating) RoundedCornerShape(50) else MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(50),
         color = container,
-        shadowElevation = if (floating) floatingShadow else 0.dp,
-        tonalElevation = if (floating) 2.dp else 0.dp,
+        shadowElevation = cardShadow,
+        tonalElevation = 2.dp,
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 4.dp),

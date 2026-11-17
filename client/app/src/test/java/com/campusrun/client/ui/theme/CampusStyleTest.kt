@@ -57,7 +57,7 @@ class CampusStyleTest {
     @Test
     fun oneUsesOneUiGeometry() {
         val tokens = styleTokensFor(OemStyle.ONE)
-        assertEquals(20.dp, tokens.mapCornerRadius)
+        assertEquals(26.dp, tokens.mapCornerRadius)
         assertEquals(26.dp, tokens.panelTopRadius)
         assertEquals(RoundedCornerShape(24.dp), tokens.buttonShape)
         assertEquals(26.dp, tokens.dialogCornerRadius)
@@ -89,7 +89,7 @@ class CampusStyleTest {
     @Test
     fun colorUsesColorOsGeometry() {
         val tokens = styleTokensFor(OemStyle.COLOR)
-        assertEquals(20.dp, tokens.mapCornerRadius)
+        assertEquals(22.dp, tokens.mapCornerRadius)
         assertEquals(22.dp, tokens.panelTopRadius)
         assertEquals(RoundedCornerShape(18.dp), tokens.buttonShape)
         assertEquals(20.dp, tokens.dialogCornerRadius)
@@ -156,6 +156,31 @@ class CampusStyleTest {
             assertEquals("$style panel shadow", panelShadow, tokens.floatingPanelElevation)
             assertEquals("$style card shadow", cardShadow, tokens.cardShadow)
             assertTrue("$style must leave a gap around a floating card", tokens.cardGap > 0.dp)
+        }
+    }
+
+    /**
+     * The map card and the panel under it are one silhouette, so they are one radius on every skin.
+     * A map radius smaller than the panel's leaves a corner mismatch on the seam where the two
+     * meet, which is what ONE and COLOR shipped with before this held.
+     */
+    @Test
+    fun theMapCardAndThePanelShareOneRadius() {
+        OemStyle.values().forEach { style ->
+            val tokens = styleTokensFor(style)
+            assertEquals(
+                "$style: the map card rounds at the panel's radius",
+                tokens.panelTopRadius,
+                tokens.mapCornerRadius,
+            )
+        }
+    }
+
+    /** Every hairline draws at one alpha; the skins differ in stroke weight, not in fade. */
+    @Test
+    fun everyHairlineDrawsAtTheSameAlpha() {
+        OemStyle.values().forEach { style ->
+            assertEquals("$style hairline alpha", 0.55f, styleTokensFor(style).hairlineAlpha)
         }
     }
 }

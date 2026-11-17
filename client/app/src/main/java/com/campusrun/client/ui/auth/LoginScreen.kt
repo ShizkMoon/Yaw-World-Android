@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.campusrun.client.data.model.AuthState
 import com.campusrun.client.ui.components.CampusPrimaryButton
 import com.campusrun.client.ui.components.StatusPill
+import com.campusrun.client.ui.theme.LocalCampusStyle
 
 @Composable
 fun LoginScreen(
@@ -65,6 +66,7 @@ fun LoginScreen(
     onLiveSignIn: (String, String) -> Unit,
 ) {
     val isSigningIn = authState.isBusy()
+    val style = LocalCampusStyle.current
     val captchaStatus = when (authState) {
         AuthState.GeeTestRequired -> "需要验证" to "正在打开极验安全验证"
         AuthState.VerifyingCaptcha -> "正在验证" to "请在验证码窗口完成验证"
@@ -164,7 +166,7 @@ fun LoginScreen(
 
             if (captchaStatus != null) {
                 Surface(
-                    shape = MaterialTheme.shapes.small,
+                    shape = RoundedCornerShape(style.listItemCornerRadius),
                     color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -190,7 +192,7 @@ fun LoginScreen(
             if (errorMessage != null) {
                 Spacer(Modifier.height(12.dp))
                 Surface(
-                    shape = MaterialTheme.shapes.small,
+                    shape = RoundedCornerShape(style.listItemCornerRadius),
                     color = MaterialTheme.colorScheme.errorContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -278,6 +280,7 @@ private fun LiveLoginForm(
     enabled: Boolean,
     onSubmit: () -> Unit,
 ) {
+    val style = LocalCampusStyle.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
             value = account,
@@ -288,7 +291,7 @@ private fun LiveLoginForm(
             label = { Text("账号 / 学号") },
             singleLine = true,
             enabled = enabled,
-            shape = MaterialTheme.shapes.small,
+            shape = RoundedCornerShape(style.listItemCornerRadius),
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Text,
                 imeAction = ImeAction.Next,
@@ -307,7 +310,7 @@ private fun LiveLoginForm(
             label = { Text("密码") },
             singleLine = true,
             enabled = enabled,
-            shape = MaterialTheme.shapes.small,
+            shape = RoundedCornerShape(style.listItemCornerRadius),
             visualTransformation = if (showPassword) {
                 VisualTransformation.None
             } else {
@@ -340,8 +343,9 @@ private fun LiveLoginForm(
 
 @Composable
 private fun ModeNotice(isLive: Boolean) {
+    val style = LocalCampusStyle.current
     Surface(
-        shape = MaterialTheme.shapes.small,
+        shape = RoundedCornerShape(style.listItemCornerRadius),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
     ) {

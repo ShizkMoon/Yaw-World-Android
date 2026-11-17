@@ -449,9 +449,6 @@ private fun BoxScope.FloatingStatusStrip(
         RunStatusStrip(
             state = state,
             onOpenSheet = onOpenSheet,
-            // The strip floats over the map now, so it must be a bounded card rather than a
-            // full-width band with an opaque container.
-            floating = true,
             onRetry = onRetry,
         )
     }

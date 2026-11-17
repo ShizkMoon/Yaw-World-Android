@@ -387,10 +387,10 @@ private fun PrimaryButton(
         enabled = enabled,
         modifier = Modifier.fillMaxWidth().height(56.dp).testTag(tag),
         shape = style.buttonShape,
-        // The skin's own elevation, so a button floating on a card looks lifted in HyperOS light
-        // and MD3 deep. The hold bar below reads the same token: 开始, 暂停 and 继续 are one
+        // The card-family shadow, so a button on the console sits at the same height as the cards
+        // around it. The hold bar below reads the same token: 开始, 暂停 and 继续 are one
         // silhouette, shadow included.
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = style.panelElevation),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = style.cardShadow),
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(9.dp))
@@ -481,7 +481,7 @@ private fun HoldToFinishButton(
             // The shadow is drawn before the clip, so it spreads outside the capsule instead of
             // being trimmed away by it. `clip = false` keeps the following background from being
             // rounded twice, which would halve the corner's own anti-aliasing.
-            .shadow(elevation = style.panelElevation, shape = shape, clip = false)
+            .shadow(elevation = style.cardShadow, shape = shape, clip = false)
             .clip(shape)
             .background(MaterialTheme.colorScheme.primary)
             .semantics {

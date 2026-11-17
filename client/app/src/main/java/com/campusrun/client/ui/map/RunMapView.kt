@@ -52,6 +52,7 @@ import com.campusrun.client.data.location.GeoMath
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.map.OfflineMapStyle
+import com.campusrun.client.ui.theme.LocalCampusStyle
 import com.campusrun.client.ui.theme.MotionBudget
 import com.campusrun.client.ui.theme.cameraDurationMs
 import org.maplibre.android.MapLibre
@@ -83,6 +84,8 @@ fun RunMapView(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    // `style` below is MapLibre's, so the skin's tokens read under their own name here.
+    val campusStyle = LocalCampusStyle.current
     val palette = if (dark) OfflineMapStyle.Palette.dark else OfflineMapStyle.Palette.light
     val template = remember(context) { readStyleTemplate(context) }
 
@@ -433,7 +436,7 @@ fun RunMapView(
                 .padding(6.dp)
                 .background(
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-                    shape = RoundedCornerShape(6.dp),
+                    shape = RoundedCornerShape(campusStyle.listItemCornerRadius),
                 )
                 .padding(horizontal = 6.dp, vertical = 1.dp)
                 .testTag("map_attribution"),
