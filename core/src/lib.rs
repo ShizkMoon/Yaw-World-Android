@@ -5,6 +5,7 @@
 //! requests in the same way the official client does. Designed for FFI —
 //! every public function is `extern "C"` with a plain data interface.
 
+mod jni;
 mod track;
 mod crypto;
 mod envelope;
