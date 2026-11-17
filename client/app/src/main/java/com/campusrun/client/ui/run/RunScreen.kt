@@ -55,6 +55,7 @@ import com.campusrun.client.ui.run.components.stripIsVisible
 import com.campusrun.client.ui.theme.CampusMotion
 import com.campusrun.client.ui.theme.LocalCampusStyle
 import com.campusrun.client.ui.theme.MotionBudget
+import com.campusrun.client.ui.theme.floatingPanelElevation
 
 /**
  * The live run console: an app bar with the campus, one card that is almost all map, and one bottom
@@ -272,22 +273,20 @@ fun RunScreen(
             }
 
             // 2. The bottom panel: the numbers, the one button, and at most one line. It is a
-            //    Surface with a shadow and top-only radius so it reads as a sheet the map tucks
-            //    behind, not as three stacked blocks (FitoTrack's RecordingScaffold shape). Both
-            //    the radius and the shadow come from the skin, and the map above ends in the same
-            //    radius, which is why nothing else here is rounded. The tonal lift is 0 on purpose:
-            //    over the rounded map corner an elevated surface shows a lighter square of its own
-            //    before the radius clips it.
+            //    floating card, not a docked sheet: 16 dp of page colour on the sides (the gutter
+            //    the map above rides), the skin's card gap to the map, `PANEL_FLOAT_GAP` under it,
+            //    and all four corners rounded. The surface is `surfaceContainerHigh` rather than a
+            //    translucent one because nothing scrolls beneath it — the panel sits over the page
+            //    colour, where a 95%-opaque surface would read as a slightly muddied tint and no
+            //    glass. The map's own corners stay visible through the gap, which is what sells the
+            //    two cards as separate rather than stacked.
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp),
-                shape = RoundedCornerShape(
-                    topStart = style.panelTopRadius,
-                    topEnd = style.panelTopRadius,
-                ),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = style.panelElevation,
+                    .padding(top = style.cardGap, bottom = PANEL_FLOAT_GAP),
+                shape = RoundedCornerShape(style.panelTopRadius),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shadowElevation = style.floatingPanelElevation,
             ) {
                 // No gesture inset here: `Scaffold` already reserves `navigationBars` in its
                 // bottom bar slot while a run hides the tabs (see CampusRunApp). Padding by the
@@ -372,6 +371,15 @@ fun RunScreen(
         )
     }
 }
+
+/**
+ * How far the bottom panel floats above the bottom of the page.
+ *
+ * This sits on top of the gesture inset the shell reserves in the `Scaffold` bottom bar, so the
+ * card clears the system pill by this much. Not a skin token: every OEM's own bottom sheet docks
+ * against the edge, so this distance is the one piece of the arrangement the app owns.
+ */
+internal val PANEL_FLOAT_GAP = 16.dp
 
 /**
  * The PAUSED / FINISHED veil over the map.

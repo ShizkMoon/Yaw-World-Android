@@ -18,7 +18,13 @@ import androidx.compose.ui.unit.dp
 data class StyleTokens(
     /** The map card's radius. */
     val mapCornerRadius: Dp,
-    /** Top corners of the bottom panel: a sheet the map tucks behind. */
+    /**
+     * The bottom panel's radius, on all four corners.
+     *
+     * Named for the sheet it used to be, when the panel ran edge to edge and only its top corners
+     * showed. The panel floats clear of the screen edge now, so the same value rounds every corner
+     * and the name is kept because five token sets and the design note key on it.
+     */
     val panelTopRadius: Dp,
     /** The 56 dp primary button on the console. */
     val buttonShape: Shape,
@@ -28,6 +34,10 @@ data class StyleTokens(
     /** The outline a skin adds to cards. Zero means the skin adds none; see [cardOutlineWidth]. */
     val borderWidth: Dp,
     val panelElevation: Dp,
+    /** Gap between two floating cards, and between the map and the panel under it. */
+    val cardGap: Dp,
+    /** Resting shadow of a floating card. Zero would flatten it back onto the page. */
+    val cardShadow: Dp,
     val motionScale: Float,
     val metricFontWeight: FontWeight,
 )
@@ -47,6 +57,20 @@ private val CardHairline = 1.dp
 val StyleTokens.cardOutlineWidth: Dp
     get() = if (borderWidth > 0.dp) borderWidth else CardHairline
 
+/**
+ * How much the panel's shadow is lifted over the skin's own elevation.
+ *
+ * The panel is no longer buttressed by the screen edge: it sits 16 dp above the bottom of the page
+ * with the page colour visible under it, and a shadow tuned for a docked sheet no longer separates
+ * it from that background. 1.5 keeps each skin's ranking (HYPER stays the flattest, MATERIAL the
+ * deepest) while every one of them clears the page.
+ */
+private const val PANEL_FLOAT_SCALE = 1.5f
+
+/** The bottom panel's shadow once it floats: [StyleTokens.panelElevation] lifted. */
+val StyleTokens.floatingPanelElevation: Dp
+    get() = panelElevation * PANEL_FLOAT_SCALE
+
 /** HyperOS 2/3: large radii, a capsule button, no outline, a shadow you barely see. */
 private val HyperTokens = StyleTokens(
     mapCornerRadius = 28.dp,
@@ -57,6 +81,9 @@ private val HyperTokens = StyleTokens(
     listItemCornerRadius = 16.dp,
     borderWidth = 0.dp,
     panelElevation = 1.dp,
+    // HyperOS keeps its cards nearly flat; the gap does the separating instead.
+    cardGap = 10.dp,
+    cardShadow = 2.dp,
     motionScale = 0.85f,
     metricFontWeight = FontWeight.SemiBold,
 )
@@ -70,6 +97,8 @@ private val OneTokens = StyleTokens(
     listItemCornerRadius = 12.dp,
     borderWidth = 0.75.dp,
     panelElevation = 4.dp,
+    cardGap = 12.dp,
+    cardShadow = 4.dp,
     motionScale = 1.0f,
     metricFontWeight = FontWeight.Medium,
 )
@@ -83,6 +112,8 @@ private val OriginTokens = StyleTokens(
     listItemCornerRadius = 16.dp,
     borderWidth = 0.dp,
     panelElevation = 2.dp,
+    cardGap = 12.dp,
+    cardShadow = 3.dp,
     motionScale = 0.9f,
     metricFontWeight = FontWeight.Medium,
 )
@@ -96,6 +127,8 @@ private val ColorTokens = StyleTokens(
     listItemCornerRadius = 12.dp,
     borderWidth = 0.dp,
     panelElevation = 2.dp,
+    cardGap = 10.dp,
+    cardShadow = 2.dp,
     motionScale = 0.95f,
     metricFontWeight = FontWeight.Medium,
 )
@@ -114,6 +147,8 @@ private val MaterialTokens = StyleTokens(
     listItemCornerRadius = 12.dp,
     borderWidth = 0.dp,
     panelElevation = 8.dp,
+    cardGap = 12.dp,
+    cardShadow = 6.dp,
     motionScale = 1.0f,
     metricFontWeight = FontWeight.SemiBold,
 )

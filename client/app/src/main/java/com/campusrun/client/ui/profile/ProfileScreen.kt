@@ -87,12 +87,14 @@ fun ProfileScreen(
     LazyColumn(
         modifier = Modifier.fillMaxWidth().weight(1f).testTag("profile_screen"),
         contentPadding = PaddingValues(
-            start = 18.dp,
-            end = 18.dp,
+            start = 16.dp,
+            end = 16.dp,
             top = 6.dp,
             bottom = 30.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        // The gap between two floating cards, from the skin: on a skin whose cards carry a heavy
+        // shadow the two need more page colour between them than on one that barely lifts.
+        verticalArrangement = Arrangement.spacedBy(style.cardGap),
     ) {
         item {
             IdentityPanel(
@@ -196,6 +198,9 @@ private fun IdentityPanel(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(style.listItemCornerRadius),
         color = MaterialTheme.colorScheme.primaryContainer,
+        // No border on this one: the container colour is the identity, and the shadow is what
+        // lifts it off the page it now floats above.
+        shadowElevation = style.cardShadow,
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -374,6 +379,7 @@ private fun ProfileActions(
             style.cardOutlineWidth,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
         ),
+        shadowElevation = style.cardShadow,
     ) {
         Column {
             ProfileActionRow(
@@ -497,6 +503,7 @@ private fun SemesterCard(
             style.cardOutlineWidth,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
         ),
+        shadowElevation = style.cardShadow,
     ) {
         Column(modifier = Modifier.padding(horizontal = 17.dp, vertical = 15.dp)) {
             when {

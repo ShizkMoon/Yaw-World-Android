@@ -50,6 +50,7 @@ import com.campusrun.client.data.location.RunChainStage
 import com.campusrun.client.data.run.track.UploadState
 import com.campusrun.client.ui.run.RunUiState
 import com.campusrun.client.ui.theme.CampusMotion
+import com.campusrun.client.ui.theme.LocalCampusStyle
 
 /**
  * The problem line — and only when there is a problem.
@@ -92,6 +93,8 @@ internal fun RunStatusStrip(
         StripTone.NORMAL ->
             if (floating && model.loading) MaterialTheme.colorScheme.surface else Color.Transparent
     }
+    // The floating strip is a small card over the basemap: the skin's card shadow, because at this
+    // size a per-skin 1 dp is invisible against a satellite tile and a 3 dp is already too soft.
     val targetContent = when (model.tone) {
         StripTone.ERROR -> MaterialTheme.colorScheme.onErrorContainer
         StripTone.WARNING -> MaterialTheme.colorScheme.onSecondaryContainer
@@ -113,6 +116,7 @@ internal fun RunStatusStrip(
         model.tone == StripTone.SUCCESS -> MaterialTheme.colorScheme.primary
         else -> content
     }
+    val floatingShadow = LocalCampusStyle.current.cardShadow
     Surface(
         onClick = onOpenSheet,
         modifier = modifier
@@ -121,7 +125,7 @@ internal fun RunStatusStrip(
             .testTag("run_status_strip"),
         shape = if (floating) RoundedCornerShape(50) else MaterialTheme.shapes.medium,
         color = container,
-        shadowElevation = if (floating) 3.dp else 0.dp,
+        shadowElevation = if (floating) floatingShadow else 0.dp,
         tonalElevation = if (floating) 2.dp else 0.dp,
     ) {
         Row(
