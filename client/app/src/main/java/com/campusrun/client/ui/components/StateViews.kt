@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Refresh
@@ -28,6 +29,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.campusrun.client.ui.theme.LocalCampusStyle
 
 @Composable
 fun LoadingState(
@@ -71,7 +73,7 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Surface(
-            shape = MaterialTheme.shapes.small,
+            shape = RoundedCornerShape(LocalCampusStyle.current.listItemCornerRadius),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Icon(
@@ -118,7 +120,7 @@ fun ErrorState(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Surface(
-            shape = MaterialTheme.shapes.small,
+            shape = RoundedCornerShape(LocalCampusStyle.current.listItemCornerRadius),
             color = MaterialTheme.colorScheme.errorContainer,
         ) {
             Icon(
@@ -158,7 +160,7 @@ fun DemoNotice(
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.small,
+        shape = RoundedCornerShape(LocalCampusStyle.current.listItemCornerRadius),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

@@ -53,6 +53,7 @@ import com.campusrun.client.ui.run.components.secondaryNotice
 import com.campusrun.client.ui.run.components.statusStripModel
 import com.campusrun.client.ui.run.components.stripIsVisible
 import com.campusrun.client.ui.theme.CampusMotion
+import com.campusrun.client.ui.theme.LocalCampusStyle
 import com.campusrun.client.ui.theme.MotionBudget
 
 /**
@@ -204,6 +205,9 @@ fun RunScreen(
     // One rule, shared with the strip itself: a healthy run and a blocker already stated under the
     // button both render 0 dp, so the map gets the height instead.
     val showStrip = stripIsVisible(stripModel, secondaryNotice(uiState, teacher))
+    // The console's geometry is the only thing the OEM skin changes: both radii and the panel's
+    // shadow below come from these tokens, so no control in this file names a manufacturer.
+    val style = LocalCampusStyle.current
 
     Column(
         modifier = Modifier
@@ -229,7 +233,7 @@ fun RunScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(style.mapCornerRadius))
                     .testTag("campus_map"),
             ) {
                 RunMapView(
@@ -268,17 +272,22 @@ fun RunScreen(
             }
 
             // 2. The bottom panel: the numbers, the one button, and at most one line. It is a
-            //    Surface with a shadow and a 24 dp top radius so it reads as a sheet the map tucks
-            //    behind, not as three stacked blocks — FitoTrack's RecordingScaffold shape. The
-            //    tonal lift is 0 on purpose: over the rounded map corner an elevated surface
-            //    shows a lighter square of its own before the radius clips it.
+            //    Surface with a shadow and top-only radius so it reads as a sheet the map tucks
+            //    behind, not as three stacked blocks (FitoTrack's RecordingScaffold shape). Both
+            //    the radius and the shadow come from the skin, and the map above ends in the same
+            //    radius, which is why nothing else here is rounded. The tonal lift is 0 on purpose:
+            //    over the rounded map corner an elevated surface shows a lighter square of its own
+            //    before the radius clips it.
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp),
-                shape = PanelShape,
+                shape = RoundedCornerShape(
+                    topStart = style.panelTopRadius,
+                    topEnd = style.panelTopRadius,
+                ),
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 8.dp,
+                shadowElevation = style.panelElevation,
             ) {
                 // No gesture inset here: `Scaffold` already reserves `navigationBars` in its
                 // bottom bar slot while a run hides the tabs (see CampusRunApp). Padding by the
@@ -428,11 +437,3 @@ private fun BoxScope.FloatingStatusStrip(
         )
     }
 }
-
-/**
- * The bottom panel's shape: a sheet the map tucks behind.
- *
- * 24 dp top corners only, so the panel reads as part of the console rather than a card floating in
- * the gutter; the map above ends in the same radius, which is why nothing else is rounded here.
- */
-private val PanelShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)

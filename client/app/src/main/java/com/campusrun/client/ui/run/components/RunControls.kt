@@ -69,6 +69,7 @@ import com.campusrun.client.data.model.Teacher
 import com.campusrun.client.ui.run.RunUiState
 import com.campusrun.client.ui.run.RunViewModel
 import com.campusrun.client.ui.theme.CampusMotion
+import com.campusrun.client.ui.theme.LocalCampusStyle
 import com.campusrun.client.ui.theme.MotionBudget
 import com.campusrun.client.ui.theme.longPressThresholdMs
 import com.campusrun.client.util.UploadCopy
@@ -371,6 +372,9 @@ private fun PrimaryButton(
     enabled: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
+    // The skin owns the shape, and the hold bar below reads the same token: a 56 dp control a thumb
+    // has already found must not change silhouette when 开始 becomes 暂停.
+    val style = LocalCampusStyle.current
     Button(
         onClick = {
             // 开始/暂停/继续/完成 are the four decisions this screen is for; a confirm tick marks
@@ -380,7 +384,7 @@ private fun PrimaryButton(
         },
         enabled = enabled,
         modifier = Modifier.fillMaxWidth().height(56.dp).testTag(tag),
-        shape = MaterialTheme.shapes.large,
+        shape = style.buttonShape,
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(9.dp))
@@ -458,7 +462,9 @@ private fun HoldToFinishButton(
     }
 
     val armed = phase == HoldPhase.Armed
-    val shape = MaterialTheme.shapes.large
+    // Same token as the idle button above: 开始, 暂停 and 继续 must not change silhouette under a
+    // thumb that has already found the bar.
+    val shape = LocalCampusStyle.current.buttonShape
     // Resolved in composition: colours are a theme read, not something `drawBehind` may do.
     val sweepColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f)
     Box(
