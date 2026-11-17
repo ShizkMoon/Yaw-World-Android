@@ -4,6 +4,7 @@ import runner.api.ApiClient;
 import runner.api.Endpoints;
 import runner.api.HttpDump;
 import runner.cmd.FetchPointsCommand;
+import runner.cmd.GetRecordCommand;
 import runner.cmd.GenRunCommand;
 import runner.cmd.LoginCommand;
 import runner.cmd.UploadCommand;
@@ -77,6 +78,8 @@ public final class RunnerMain {
                 return genRun(args);
             case "upload":
                 return upload(args, dumpFor(args));
+            case "get-record":
+                return getRecord(args, dumpFor(args));
             case "e2e":
                 return e2e(args);
             case "help":
@@ -138,6 +141,17 @@ public final class RunnerMain {
         boolean printOnly = hasFlag(args, "--print-only");
         long wait = optionInt(args, "--wait", (int) UploadCommand.defaultPauseSeconds());
         return new UploadCommand(api, input, printOnly, wait).run();
+    }
+
+    private int getRecord(String[] args, HttpDump dump) {
+        ApiClient api = authenticatedClient(dump);
+        long rrid = Long.parseLong(option(args, "--rrid") == null
+                ? "0" : option(args, "--rrid"));
+        if (rrid == 0) {
+            System.out.println("usage: runner get-record --rrid <id>");
+            return 2;
+        }
+        return new GetRecordCommand(api, rrid).run();
     }
 
     /** The four steps in order against one dump directory, stopping at the first unusable answer. */
