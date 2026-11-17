@@ -408,6 +408,7 @@ private fun TeacherCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val style = LocalCampusStyle.current
     val container = if (isPending) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
     } else {
@@ -416,9 +417,8 @@ private fun TeacherCard(
     val borderColor = when {
         isPending -> MaterialTheme.colorScheme.primary
         isBound -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = style.hairlineAlpha)
     }
-    val style = LocalCampusStyle.current
     Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().testTag("teacher_item_${teacher.id}"),

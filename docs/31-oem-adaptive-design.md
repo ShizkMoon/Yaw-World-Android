@@ -94,11 +94,11 @@ data class StyleTokens(
 
 ### ONE（三星 One UI 7/8）
 
-26dp 圆角矩形 + 0.75dp 描边 + 中等阴影，强调拇指可达性。
+26dp 圆角矩形 + 0.75dp 描边 + 中等阴影，强调拇指可达性。地图卡片与面板同圆角。
 
 | 令牌 | 值 |
 | --- | --- |
-| mapCornerRadius | 20.dp |
+| mapCornerRadius | 26.dp |
 | panelTopRadius | 26.dp |
 | buttonShape | `RoundedCornerShape(24.dp)` |
 | dialogCornerRadius | 26.dp |
@@ -132,11 +132,11 @@ OriginOS 的设计语言：**圆润卡片 + 轻微渐变 + 中等圆角按钮**�
 ### COLOR（OPPO ColorOS 15/16）
 
 ColorOS 的设计语言：**卡片 + 轻圆角 + 微阴影**。ColorOS 15 起卡片圆角 16dp，
-按钮是圆角矩形（18dp），整体比 OriginOS 更方正。
+按钮是圆角矩形（18dp），整体比 OriginOS 更方正。地图卡片与面板同圆角。
 
 | 令牌 | 值 |
 | --- | --- |
-| mapCornerRadius | 20.dp |
+| mapCornerRadius | 22.dp |
 | panelTopRadius | 22.dp |
 | buttonShape | `RoundedCornerShape(18.dp)` |
 | dialogCornerRadius | 20.dp |

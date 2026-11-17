@@ -379,7 +379,7 @@ private fun ProfileActions(
         color = MaterialTheme.colorScheme.floatingSurface,
         border = BorderStroke(
             style.cardOutlineWidth,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = style.hairlineAlpha),
         ),
         shadowElevation = style.cardShadow,
     ) {
@@ -503,7 +503,7 @@ private fun SemesterCard(
         color = MaterialTheme.colorScheme.floatingSurface,
         border = BorderStroke(
             style.cardOutlineWidth,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = style.hairlineAlpha),
         ),
         shadowElevation = style.cardShadow,
     ) {

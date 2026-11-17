@@ -186,7 +186,19 @@ class RunScreenSourceTest {
             shell!!.contains("windowInsetsBottomHeight(WindowInsets.navigationBars)"),
         )
 
-        assertTrue("the strip is handed to the floating arrangement", screen.contains("floating = true"))
+        assertFalse(
+            "the strip is a floating card by definition; no arrangement flag is left to pass",
+            screen.contains("floating ="),
+        )
+        val strip = stripComments(sourceFiles().first { it.name == "RunStatus.kt" }.readText())
+        assertFalse(
+            "a second, in-flow arrangement is the dead branch this pins shut",
+            strip.contains("floating: Boolean"),
+        )
+        assertTrue(
+            "the strip is the pill-width capsule over the map",
+            strip.contains("shape = RoundedCornerShape(50)"),
+        )
         assertTrue(
             "the strip is composed inside the map's box, not in a band above it",
             screen.substringAfter("testTag(\"campus_map\")").substringBefore("RunMetrics(")
