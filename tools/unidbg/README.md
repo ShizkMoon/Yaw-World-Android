@@ -15,6 +15,9 @@ Runs a stock JDK 21 and the unidbg jars in `lib/`; no Android device, no Gradle.
 | `src/NetsecDecryptLab.java` | four hypotheses for the empty response decrypt (prewarm, wrapped Context, double decrypt, s as AES-256) |
 | `src/DeepknowEmu.java` | GeeTest GeeGuard `getExtraData` and `getPostParamForDeepknow` |
 | `src/SignService.java` | resident signer: `libswsport` + `libnetseckit` in one VM, stdio line-JSON |
+| `src/NetsecKeyTrace.java` | block-level trace of the channel 0 cipher: key, key schedule, every block in/out, context dump |
+| `src/netsec-envelope-decrypt.py` | offline decrypt and verify of `d` from a trace log, an explicit key, or a sweep capture |
+| `src/netsec-kdf-probe.py` | candidate key/IV sweep over the captured body (route A, negative) |
 | `src/DeviceProfile.java` | fixed 20 field device profile the signer's plaintext is built from |
 | `src/JniProbe.java` | generic `JNI_OnLoad` logger for an unregistered library |
 | `src/GotDiag.java` | dumps PLT GOT slots (diagnostic for unresolved imports) |
@@ -50,6 +53,8 @@ cd tools/unidbg
 ./run.sh netsec             # encrypt channels against ../../apk/base.apk
 NETSEC_PROBE=1 ./run.sh netsec   # also call the 6 unprobed exports
 ./run.sh netsec-lab         # response decrypt experiments, results in logs/netsec-decrypt-lab.txt
+./run.sh netsec-key-trace   # channel 0 cipher trace; body key/IV answer in analysis/dump/netsec-key-recovery.md
+python src/netsec-envelope-decrypt.py --trace logs/netsec-key-trace.txt
 ./run.sh deepknow campus
 ```
 

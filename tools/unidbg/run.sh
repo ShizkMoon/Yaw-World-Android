@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # unidbg 0.9.9 harness for the sports-world campus arm64 libs.
-# Usage: ./run.sh {build|swsport|netsec|netsec-sweep|netsec-dec|netsec-decrypt|netsec-lab|netsec-trace|netsec-probe|netsec-bypass|deepknow} [args...]
+# Usage: ./run.sh {build|swsport|netsec|netsec-sweep|netsec-dec|netsec-decrypt|netsec-lab|netsec-encrypt-key|netsec-key-trace|netsec-table-dump|netsec-trace|netsec-probe|netsec-bypass|deepknow} [args...]
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -73,6 +73,26 @@ case "${1:-}" in
         fi
         "$JAVA" -cp "$CP" NetsecDecryptLab "$NSLIB" "$APK" "${INPUT[@]}"
         ;;
+    netsec-encrypt-key)
+        build
+        SWLIB="$LIBS/libswsport.so"
+        FORCE=()
+        if [ -n "${NETSEC_FORCE_KEY:-}" ]; then
+            FORCE=(-Dnetsec.forceKey="$NETSEC_FORCE_KEY")
+        fi
+        "$JAVA" "${FORCE[@]}" -cp "$CP" NetsecEncryptKey "$NSLIB" "$SWLIB" "${2:-$APK}" "${3:-{\"a\":1}}"
+        ;;
+    netsec-key-trace)
+        build
+        SWLIB="$LIBS/libswsport.so"
+        "$JAVA" -cp "$CP" NetsecKeyTrace "$NSLIB" "$SWLIB" "${2:-$APK}" "${3:-{\"a\":1}}"
+        ;;
+    netsec-table-dump)
+        build
+        SWLIB="$LIBS/libswsport.so"
+        "$JAVA" "-Dnetsec.dumpDir=$HERE/../../analysis/dump" -cp "$CP" NetsecTableDump \
+            "$NSLIB" "$SWLIB" "${2:-$APK}" "${3:-{\"a\":1}}"
+        ;;
     netsec-trace)
         build
         if [ "$#" -lt 2 ]; then
@@ -95,7 +115,7 @@ case "${1:-}" in
         "$JAVA" -cp "$CP" DeepknowEmu "$LIBS/libdeepknow-lib.so" "${2:-campus}"
         ;;
     *)
-        echo "usage: ./run.sh {build|swsport|netsec|netsec-sweep|netsec-dec|netsec-decrypt|netsec-lab|netsec-trace|netsec-probe|netsec-bypass|deepknow} [args...]" >&2
+        echo "usage: ./run.sh {build|swsport|netsec|netsec-sweep|netsec-dec|netsec-decrypt|netsec-lab|netsec-encrypt-key|netsec-key-trace|netsec-table-dump|netsec-trace|netsec-probe|netsec-bypass|deepknow} [args...]" >&2
         exit 2
         ;;
 esac
