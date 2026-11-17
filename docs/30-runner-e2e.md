@@ -17,6 +17,7 @@
 
 ```bash
 ./runner/run.sh build      # 先编 tools/unidbg/src，再编 runner/src
+./runner/run.sh selftest   # 编完直接跑点位/围栏/总分/签名字段自检
 ./runner/run.sh help       # 子命令与选项
 ./runner/run.sh login      # 单步
 ./runner/run.sh e2e        # login → fetch-points → gen-run → upload，一步一停
@@ -110,7 +111,12 @@ POST `api/v70270/security/geevalidate`，通过后登录，成功则写 `runner/
 | `--out` | `runner/state/run.json` | 输出 |
 
 轨迹口径：5 s 一个点、10 s 一行、`>30 s` 且 `≥100 m` 才允许上传、全程在围栏内（按边内法线 miter 内缩，
-不是向质心缩放）、总距离与总时长落在签名的数字上。`--start` 和 `--uuid` 固定后输出逐字节可复现。
+不是向质心缩放）、总距离与总时长落在签名的数字上。每个点带真实 GPS 帧的字段：`locType=1`、
+`count` 9–17、`bdG` 绝大多数为 1（约 1/20 落到 0 或 2）、`radius` 4–18 m、侧向 1 m 级的漂移，
+因此每行都能过官方 `isValidPoint` 的 `>65` 分门槛（`PointFilter` 逐行复算，最低 70 分）。
+`--start` 和 `--uuid` 固定后输出逐字节可复现（抖动种子取自 `start`/`distance`/`duration`）。
+正文与 31 字段签名里的 `unauthorized` 恒为 1：本机有 `ACTIVITY_RECOGNITION`、没有
+`MANAGE_EXTERNAL_STORAGE`（`analysis/findings/2026-11-02-remaining-gaps.md` Q1）。
 
 ### 3.4 `upload`
 
