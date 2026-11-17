@@ -35,7 +35,6 @@ public final class RunBodyBuilder {
     /** `UploadFormatEntity` fields the official live path never sets to anything else. */
     private static final int ERROR_CODE_UNCHECKED = -999;
     private static final int LIVE_RUN_STATUS = 0;
-    private static final int BDG_UNKNOWN = -1;
     private static final String COORD_TYPE_GCJ = "gcj02";
     private static final int SPORT_TYPE_SCORED = 1;
     private static final String OBJECT_PREFIX = "run_data";
@@ -78,7 +77,14 @@ public final class RunBodyBuilder {
         public boolean male;
         public boolean complete = true;
         public int unCompleteReason;
-        public int unauthorized;
+        /**
+         * `SportRecord.unauthorized`: 0 only when the record was built with every permission the
+         * official app asks for, 1 when any is missing (`OooOo.java:448`, the `^ 1` of a three-way
+         * AND). The device this harness claims (`DeviceProfile.xiaomiM2012K11AC`) has
+         * ACTIVITY_RECOGNITION but not MANAGE_EXTERNAL_STORAGE, so the official app on it writes 1;
+         * see `analysis/findings/2026-11-02-remaining-gaps.md` Q1.
+         */
+        public int unauthorized = 1;
         public int roomId;
         public int timeIntervalSeconds;
     }
@@ -191,16 +197,17 @@ public final class RunBodyBuilder {
             double segmentPace = index == 0 ? 0 : rowPaceMinutesPerKm(hop, segmentMillis);
 
             JSONObject row = new JSONObject(true);
+            // `bdG`, `count`, `locType` and `radius` are scored by the official `isValidPoint`
+            // (`PointFilter`), so they come from the fix the generator produced rather than from a
+            // constant: a row the official filter would reject is a row no real recording carries.
             row.put("avgSpeed", index == 0 ? 0.0 : dexRound2(rowAvgSpeedMetersPerSecond(segmentPace)));
             row.put("bdA", altitudeOf(sample));
             row.put("bdD", previous == null ? 0.0f : (float) GeoPoint.bearingDegrees(previous.point, sample.point));
-            row.put("bdG", BDG_UNKNOWN);
+            row.put("bdG", sample.gpsStatus);
             row.put("bdS", previous == null || segmentMillis <= 0
                     ? 0.0f
                     : (float) (hop * 1000.0 / segmentMillis));
             row.put("coorType", COORD_TYPE_GCJ);
-            // `AMapLocation.getSatellites()`; the platform did not report a count, and 0 is what
-            // the official app writes in that case. -999 is reserved for its synthetic total row.
             row.put("count", sample.satellites);
             row.put("dtr", 0.0);
             row.put("flag", plan.startMillis);
@@ -211,7 +218,7 @@ public final class RunBodyBuilder {
             row.put("im", "");
             row.put("lat", -1.0);
             row.put("lng", -1.0);
-            row.put("locType", 0);
+            row.put("locType", sample.locationType);
             row.put("locationId", "");
             row.put("mp", "");
             row.put("queueNum", analysisQueueNum(totalTime, plan.timeIntervalSeconds));
