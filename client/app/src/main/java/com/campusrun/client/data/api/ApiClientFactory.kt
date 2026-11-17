@@ -15,7 +15,7 @@ object ApiClientFactory {
         baseUrl: String,
         sessionStore: SessionStore,
         deviceIdentity: DeviceIdentity,
-        cipher: NeteaseCipher? = null,
+        cipher: CampusCipher? = null,
         overrides: DebugOverrides? = null,
     ): SportsWorldApi {
         require(baseUrl.startsWith("https://")) {

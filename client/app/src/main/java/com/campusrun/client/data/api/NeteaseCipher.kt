@@ -22,17 +22,17 @@ class NeteaseCipher private constructor(
     private val encrypt: Method,
     private val decrypt: Method,
     private val instance: Any,
-) {
+) : CampusCipher {
     /** Returns null when the SDK declined to initialise (e.g. licence file missing). */
-    fun headerSign(plain: String): String? = runCatching {
+    override fun headerSign(plain: String): String? = runCatching {
         (encrypt.invoke(instance, plain, 0) as String).ifEmpty { null }
     }.onFailure { logHeaderSignFailure(it) }.getOrNull()
 
     /** Body encryption for non-NORMAL_URL endpoints. */
-    fun encryptBody(plain: String): String? = headerSign(plain)
+    override fun encryptBody(plain: String): String? = headerSign(plain)
 
     /** Returns null when the payload is not something the SDK can open. */
-    fun decryptBody(cipherText: String): String? = runCatching {
+    override fun decryptBody(cipherText: String): String? = runCatching {
         (decrypt.invoke(instance, cipherText, 0) as String).ifEmpty { null }
     }.onFailure { cipherLogger.log(Log.WARN, TAG, oneLine("decryptBody failed", it), null) }.getOrNull()
 
