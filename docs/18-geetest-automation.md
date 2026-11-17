@@ -225,3 +225,42 @@ adb -s $D logcat -d | grep -E "GeeTestWeb: (attempt=|approach|solved)|geevalidat
 3. **`ease()` 目前只用于参考**：闭环步长本身已经决定轨迹形状，`ease` 是留给开放环路径的。
 4. **凭据不在仓库**：`autologin.json` 由操作者提供；本仓库示例一律用 `<probe-account>/probe`。
 5. **`docs/14`、`docs/15` 未改动**（按约束）。
+
+## 11. 桌面复现：runner 用 ego-browser 过滑块
+
+`runner/` 不在 Android 上跑，所以客户端那套 MotionEvent 注入口用不上。同一套算法换了一个执行环境：
+`tools/geetest/solve.mjs` 由 `ego-browser nodejs` 启动（Chromium 156），把 APK 里抽出来、已落在
+`tools/geetest/assets/` 的官方 `gt4-index.html` + `gt4.js` 用本地 http 服务喂给页面（`file://` 的 origin
+是 `null`，取图会被 CORS 挡），
+页面内跑 `client/app/src/main/assets/gt4-autosolve.js` 的 `measure()`，再用 CDP 的真实鼠标事件拖动。
+
+分工与 §1 的三层一致，只是「原生输入」换成了 CDP：
+
+| 层 | Android | 桌面 |
+| --- | --- | --- |
+| 页面与 SDK | assetLoader 拦 `appassets.androidplatform.net` | `http://127.0.0.1:<port>/gt4-index.html?x=…` |
+| 缺口定位 | `gt4-autosolve.js` `measure()` | 同一个文件，`page.evaluate((0, eval)(src))` |
+| 输入 | `MotionEvent` + `dispatchTouchEvent` | `Input.dispatchMouseEvent`（pressed/moved/released） |
+| 结果 | `JSInterface` → bridge | 直接读 `captchaObj.getValidate()` |
+
+六处与 Android 不同、值得记下来的地方：
+
+1. **`measure()` 返回对象里的 `btnX` 是按钮左边缘**（`result.btnX = btnRect.x`），report 里的才是中心。
+   按左边缘按下 SDK 不响应，slice 一步不动。按压点用 `btnRect.x + btnRect.w / 2`。
+2. **`page.mouse.move()` 每次约 900 ms**（agent 光标动画），够把一次闭环拖动拖到 9 s 并超时。改用
+   `page.cdp('Input.dispatchMouseEvent')` 手发事件：`isTrusted` 仍为 true，单步 16–30 ms。
+3. **窗口内布局很小**：`innerWidth=2752`、dpr=1.25 时背景元素只有 301.8×201.3 CSS px，图片 300 px
+   宽（`scale≈1.006`），缺口精度 ±2 CSS px 以内。由 `measure()` 的 `notchLeft` 直接给页面绝对坐标，
+   不需要 dpr 换算。
+4. **每次尝试都要新文档**：对同一 URL 再 `goto()` 可能被当成 no-op，拿到的还是上一个挑战（slice 停在
+   半路，剩余距离算成负数）。第 2 次起用 `reload()`，并在 init script 里写 `__gt4bootAt`，等它变大才继续。
+5. **`/verify` 失败是哑的**：页面只收到 `{type:"fail",data:{captchaId,lotNumber,captchaType:"slide",failCount}}`，
+   没有错误码。挂 `XMLHttpRequest`/`fetch` 钩子抓不到这个请求（SDK 不走这两条），所以只能靠 `fail` 消息兜底。
+6. **缺口相关得分是可用信号**：解开的挑战 `score` 在 67–98，明显测错的在 50–61。脚本对 `score < 65`
+   直接放弃这次挑战、重载，不再拿一个错误候选去耗一次 `/verify` 失败。
+
+单次尝试不是必过：置位正确（释放点与 `notchLeft` 差 ≤2.5 px）时也会被 `/verify` 判 fail，看起来是轨迹与
+环境指纹的联合判定，与像素精度无关。默认 4 次尝试；本会话出现过连续 3 次 fail 的窗口，也出现过重跑即过的
+窗口，所以失败时重跑一次比盯着一次 run 调参划算。产物 `runner/state/geetest-result.json` 同时给两种字段名：
+`lotNumber/captchaOutput/passToken/genTime`（`geevalidate` body 用这套，见 `docs/14` §5.2）和
+`lot_number/...`（SDK 原样，便于对照）。
