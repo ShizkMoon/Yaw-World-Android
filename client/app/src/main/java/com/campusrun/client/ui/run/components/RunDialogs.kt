@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +20,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.campusrun.client.data.model.RunStatus
 import com.campusrun.client.ui.run.RunUiState
+import com.campusrun.client.ui.theme.LocalCampusStyle
 import com.campusrun.client.util.formatDistance
 import com.campusrun.client.util.formatTimer
 import kotlin.math.roundToInt
@@ -38,8 +40,10 @@ internal fun FinishRunDialog(
     onConfirm: () -> Unit,
     onAbandon: () -> Unit,
 ) {
+    val style = LocalCampusStyle.current
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(style.dialogCornerRadius),
         title = { Text("结束本次跑步？") },
         text = {
             Text(
@@ -96,8 +100,10 @@ internal fun AbandonRunDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
+    val style = LocalCampusStyle.current
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(style.dialogCornerRadius),
         title = { Text("放弃本次跑步？") },
         text = { Text("放弃后本次记录不会保存。计时、距离和点位进度会清零。") },
         confirmButton = {

@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
@@ -68,6 +69,8 @@ import com.campusrun.client.ui.components.EmptyState
 import com.campusrun.client.ui.components.ErrorState
 import com.campusrun.client.ui.components.LoadingState
 import com.campusrun.client.ui.components.SectionHeading
+import com.campusrun.client.ui.theme.LocalCampusStyle
+import com.campusrun.client.ui.theme.cardOutlineWidth
 
 /**
  * Second-level 我的老师 page: the existing teacher surface with a back affordance. The teacher
@@ -113,6 +116,7 @@ fun TeacherScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showUnbindDialog by remember { mutableStateOf(false) }
+    val style = LocalCampusStyle.current
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { onMessage(it) }
@@ -168,7 +172,7 @@ fun TeacherScreen(
                 if (bound == null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth().testTag("no_binding"),
-                        shape = MaterialTheme.shapes.small,
+                        shape = RoundedCornerShape(style.listItemCornerRadius),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                     ) {
                         Row(
@@ -295,6 +299,7 @@ fun TeacherScreen(
     if (showUnbindDialog) {
         AlertDialog(
             onDismissRequest = { showUnbindDialog = false },
+            shape = RoundedCornerShape(style.dialogCornerRadius),
             title = { Text("解绑老师？") },
             text = { Text("解绑后本次成绩不会记入课程，跑步本身不受影响。") },
             confirmButton = {
@@ -322,7 +327,7 @@ fun TeacherScreen(
 private fun ReadOnlyNotice(reason: String?) {
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("writes_disabled_notice"),
-        shape = MaterialTheme.shapes.small,
+        shape = RoundedCornerShape(LocalCampusStyle.current.listItemCornerRadius),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Text(
@@ -343,7 +348,7 @@ private fun BoundTeacherCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("bound_teacher"),
-        shape = MaterialTheme.shapes.small,
+        shape = RoundedCornerShape(LocalCampusStyle.current.listItemCornerRadius),
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
     ) {
         Row(
@@ -409,12 +414,13 @@ private fun TeacherCard(
         isBound -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     }
+    val style = LocalCampusStyle.current
     Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().testTag("teacher_item_${teacher.id}"),
-        shape = MaterialTheme.shapes.small,
+        shape = RoundedCornerShape(style.listItemCornerRadius),
         colors = CardDefaults.cardColors(containerColor = container),
-        border = BorderStroke(1.dp, borderColor),
+        border = BorderStroke(style.cardOutlineWidth, borderColor),
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
