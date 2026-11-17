@@ -74,6 +74,7 @@ fun EmptyState(
     ) {
         Surface(
             shape = RoundedCornerShape(LocalCampusStyle.current.listItemCornerRadius),
+            // 图标底板不是通知，用 High 与通知区分
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Icon(

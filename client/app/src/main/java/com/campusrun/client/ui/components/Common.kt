@@ -174,11 +174,14 @@ fun CampusPrimaryButton(
 
 @Composable
 fun Hairline(modifier: Modifier = Modifier) {
+    val hairline = MaterialTheme.colorScheme.outlineVariant.copy(
+        alpha = LocalCampusStyle.current.hairlineAlpha,
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(1.dp)
-            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+            .background(hairline),
     )
 }
 
@@ -187,6 +190,9 @@ fun HorizontalStats(
     items: List<Pair<String, String>>,
     modifier: Modifier = Modifier,
 ) {
+    val hairline = MaterialTheme.colorScheme.outlineVariant.copy(
+        alpha = LocalCampusStyle.current.hairlineAlpha,
+    )
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -202,7 +208,7 @@ fun HorizontalStats(
                     Modifier
                         .width(1.dp)
                         .height(36.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                        .background(hairline),
                 )
             }
         }

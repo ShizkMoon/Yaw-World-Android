@@ -40,7 +40,15 @@ data class StyleTokens(
     val cardShadow: Dp,
     val motionScale: Float,
     val metricFontWeight: FontWeight,
-)
+) {
+    /**
+     * The alpha every hairline draws: card outlines, the `Hairline` divider, the stat separators.
+     *
+     * One value for all five skins, because the skins differ in how heavy a line they draw, not in
+     * how far it fades. A computed property so it stays out of [equals] and the constructor.
+     */
+    val hairlineAlpha: Float get() = 0.55f
+}
 
 /** The hairline outlined cards have always drawn, and keep drawing on a skin that adds no stroke. */
 private val CardHairline = 1.dp
@@ -90,7 +98,9 @@ private val HyperTokens = StyleTokens(
 
 /** One UI 7/8: 26 dp rectangles with a 0.75 dp line, thumb-reachable and a touch heavier. */
 private val OneTokens = StyleTokens(
-    mapCornerRadius = 20.dp,
+    // The map card and the panel under it are one radius: a 20 dp card against a 26 dp panel
+    // showed a corner mismatch wherever the map met the console.
+    mapCornerRadius = 26.dp,
     panelTopRadius = 26.dp,
     buttonShape = RoundedCornerShape(24.dp),
     dialogCornerRadius = 26.dp,
@@ -120,7 +130,8 @@ private val OriginTokens = StyleTokens(
 
 /** ColorOS 15/16: card 16 dp, button 18 dp, squarer than OriginOS, shadow almost flat. */
 private val ColorTokens = StyleTokens(
-    mapCornerRadius = 20.dp,
+    // Same alignment as ONE: the map card takes the panel's radius, not its own smaller one.
+    mapCornerRadius = 22.dp,
     panelTopRadius = 22.dp,
     buttonShape = RoundedCornerShape(18.dp),
     dialogCornerRadius = 20.dp,
