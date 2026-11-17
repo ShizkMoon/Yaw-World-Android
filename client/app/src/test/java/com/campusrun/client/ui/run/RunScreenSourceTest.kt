@@ -130,6 +130,9 @@ class RunScreenSourceTest {
      * The panel is a sheet the map tucks behind: a Surface with a shadow and top-only radius, and
      * the problem strip as a floating card rather than a band that would push the map down.
      *
+     * Both values are the OEM skin's now (`StyleTokens.panelElevation`, `panelTopRadius`), so the
+     * assertion is on the token being read, not on the 8 dp and 24 dp the console used to hard-code.
+     *
      * The gesture inset is **not** the panel's. `Scaffold` reserves it in the bottom-bar slot while
      * a run hides the tabs (`CampusRunApp`), and the panel already sits inside that padding. The
      * panel used to pad by `navigationBarsPadding` as well, which doubled it: the console rode one
@@ -139,8 +142,14 @@ class RunScreenSourceTest {
     fun theBottomPanelIsASheetAndDoesNotClaimTheGestureInsetTwice() {
         val screen = stripComments(sourceFiles().first { it.name == "RunScreen.kt" }.readText())
         assertTrue("the panel is a Surface", screen.contains("Surface("))
-        assertTrue("it carries a shadow", screen.contains("shadowElevation = 8.dp"))
-        assertTrue("top-only 24 dp radius", screen.contains("PanelShape"))
+        assertTrue("it carries the skin's shadow", screen.contains("shadowElevation = style.panelElevation"))
+        assertTrue(
+            "top-only radius, from the skin, with no bottom corners",
+            screen.contains("topStart = style.panelTopRadius") &&
+                screen.contains("topEnd = style.panelTopRadius") &&
+                !screen.contains("bottomStart") &&
+                !screen.contains("bottomEnd"),
+        )
         assertFalse(
             "the shell reserves the inset while the tabs are hidden; padding again doubles it",
             screen.contains("navigationBarsPadding"),

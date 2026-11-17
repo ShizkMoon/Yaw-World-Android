@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Logout
@@ -55,6 +56,8 @@ import com.campusrun.client.data.profile.SemesterSummary
 import com.campusrun.client.data.profile.TeacherCount
 import com.campusrun.client.ui.components.Avatar
 import com.campusrun.client.ui.components.Hairline
+import com.campusrun.client.ui.theme.LocalCampusStyle
+import com.campusrun.client.ui.theme.cardOutlineWidth
 import java.util.Locale
 
 @Composable
@@ -72,6 +75,7 @@ fun ProfileScreen(
     // for the semester, so a refresh that landed between the two composed a card from one response
     // and a progress bar from another. `ProfileViewModel` pairs them; this reads the pair once.
     val snapshot = state.snapshot
+    val style = LocalCampusStyle.current
     val profileUser = snapshot?.user ?: ProfileUser(
         displayName = user.displayName,
         school = user.school,
@@ -134,6 +138,7 @@ fun ProfileScreen(
     if (showSignOutDialog) {
         AlertDialog(
             onDismissRequest = { showSignOutDialog = false },
+            shape = RoundedCornerShape(style.dialogCornerRadius),
             title = { Text(if (isLive) "退出登录？" else "退出演示账号？") },
             text = {
                 Text(
@@ -186,9 +191,10 @@ private fun IdentityPanel(
     userError: String?,
     onRefresh: () -> Unit,
 ) {
+    val style = LocalCampusStyle.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(style.listItemCornerRadius),
         color = MaterialTheme.colorScheme.primaryContainer,
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
@@ -359,12 +365,13 @@ private fun ProfileActions(
     onSignOut: () -> Unit,
     isLive: Boolean,
 ) {
+    val style = LocalCampusStyle.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(style.listItemCornerRadius),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(
-            1.dp,
+            style.cardOutlineWidth,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
         ),
     ) {
@@ -481,12 +488,13 @@ private fun SemesterCard(
     error: String?,
     onRetry: () -> Unit,
 ) {
+    val style = LocalCampusStyle.current
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("semester_card"),
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(style.listItemCornerRadius),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(
-            1.dp,
+            style.cardOutlineWidth,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
         ),
     ) {

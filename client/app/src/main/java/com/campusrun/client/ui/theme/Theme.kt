@@ -12,7 +12,9 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -113,13 +115,20 @@ fun CampusRunTheme(content: @Composable () -> Unit) {
         }
     }
 
+    // The OEM skin is a device constant, so it is detected once per composition and then handed
+    // down as tokens: every control asks LocalCampusStyle for a radius, and no control has to know
+    // that five manufacturers exist.
+    val styleTokens = remember { styleTokensFor(OemStyleDetector.detect()) }
+
     // Material3 1.4.0 ships the expressive API publicly in bytecode but marks it internal in
     // Kotlin metadata; the file-level suppression keeps that dependency exception scoped here.
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = CampusTypography,
-        shapes = AppShapes,
-        motionScheme = MotionScheme.expressive(),
-        content = content,
-    )
+    CompositionLocalProvider(LocalCampusStyle provides styleTokens) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = CampusTypography,
+            shapes = AppShapes,
+            motionScheme = MotionScheme.expressive(),
+            content = content,
+        )
+    }
 }
