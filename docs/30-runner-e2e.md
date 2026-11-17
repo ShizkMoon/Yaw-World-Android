@@ -55,10 +55,22 @@ password=密码
 2. 写 `runner/state/login-attempt.json`（`captchaId`、`uuid`、掩码账号、下一步要 POST 的 endpoint、solver 必须产出的字段）；
 3. 退出码 2。
 
-滑块在浏览器里按 `docs/18` 完成，把 GeeTest v4 的结果 JSON（含 `lotNumber`、`captchaOutput`、`passToken`、
-`genTime`）存成文件，再 `login --gee <file>`：runner 从 `login-attempt.json` 取**同一个 uuid**
-（`geevalidate` 把验证状态挂在这个 uuid 上，换 uuid 等于白验），POST `api/v70270/security/geevalidate`，
-通过后登录，成功则写 `runner/state/session.json`。
+滑块由 `tools/geetest/solve.sh` 完成（ego-browser 加载 APK 里的官方 `gt4-index.html`，页面内算缺口，
+CDP 真实鼠标拖动，取 `captchaObj.getValidate()`），写 `runner/state/geetest-result.json`，再 `login --gee <file>`：
+runner 从 `login-attempt.json` 取**同一个 uuid**（`geevalidate` 把验证状态挂在这个 uuid 上，换 uuid 等于白验），
+POST `api/v70270/security/geevalidate`，通过后登录，成功则写 `runner/state/session.json`。
+
+```bash
+./runner/run.sh login                                   # 退出码 2，login-attempt.json 里有 uuid
+./tools/geetest/solve.sh                                # 过滑块，写 geetest-result.json
+./runner/run.sh login --gee runner/state/geetest-result.json
+```
+
+`solve.sh` 只读两个位置：`runner/state/login-attempt.json`（uuid、captchaId）和可选的
+`tools/geetest/solve-args.json`（`{uuid, captchaId, attempts, minScore}`）。每次尝试的缺口测量、失败截图写
+`tools/geetest/out/<run stamp>-*`（已忽略）。成功判据只有页面 `onSuccess`，`getValidate()` 四字段齐才算过；
+缺一个就换新挑战，默认 4 次，缺口相关得分 <65 的那次直接换、不拖。滑块几何与桌面侧的坑见
+[`docs/18`](18-geetest-automation.md) §11。
 
 探针开关（只为验证协议层，正常不用）：`--plain-body`、`--no-header-sign`、`--skip-geecheck`。
 
@@ -149,7 +161,13 @@ eyJlcnJvciI6MTAwMDMs...
 
 ## 5. 当前状态
 
-- 登录卡在 GeeTest：`checkGeeUse` 对当前账号返回 `data:false`，没有滑块结果就登录回 `10003 验证失败`。
-- 拉点位、上传的请求构造已被服务端受理（假 token 得到业务 401 `该用户不存在`，不是签名错误）。
+- 登录已打通：`checkGeeUse` 仍回 `data:false`，`tools/geetest/solve.sh` 过滑块后 `geevalidate` 200，
+  `login` 回 `error=10000`，`session.json` 有 `uid`/`token`/`unid`。证据见
+  `analysis/findings/2026-11-17-runner-e2e.md` §7。
+- 同一账号一小时内第二次登录回 `10121 此账号已在其他设备登录`，属账号级单设备保护，与滑块无关。
+  要重登就等一小时，或在原设备退出。
+- 真 token 下 `fetch-points` 四个请求全通：`policy=1 minDistance=1500`、4 个 zone、围栏周长 3305 m；
+  `fivePoints` 仍回 `10137 请求不合法`（历史问题，命令记为 best-effort）。
+- 上传的请求构造已被服务端受理（假 token 得到业务 401 `该用户不存在`，不是签名错误）。
 - 轨迹与包体本地全通，双签名可独立复算。
-- 拿到滑块结果后：`./runner/run.sh login --gee <result.json>`，再 `./runner/run.sh e2e`。
+- 下一步是真 token 下的 `./runner/run.sh gen-run` + `upload`：`save/record` 是否回 `10000`。
