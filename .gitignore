@@ -60,6 +60,9 @@ __pycache__/
 # 真机导出的诊断日志：含设备型号、版本、会话细节，不入库
 analysis/device-logs/
 
+# GeeTest solver: per-attempt measurements, screenshots and bridge reports (never commit)
+tools/geetest/out/
+
 # runner: local secrets, session state and per-run HTTP dumps (never commit)
 runner/secrets.local.properties
 runner/state/
