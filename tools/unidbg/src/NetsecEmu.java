@@ -467,6 +467,24 @@ public final class NetsecEmu {
         return boot(so, hostApk, false);
     }
 
+    /** Boot that loads libswsport.so first — the libnetseckit envelope only fills
+     *  when libswsport's JNI_OnLoad has already run (proven by SignService). */
+    static Emu bootWithSw(File so, File swsport, File hostApk) {
+        Emu e = boot(swsport, hostApk, false);
+        // swsport is now loaded; resolve its class and call getSecretKey to confirm
+        DvmClass sw = e.vm.resolveClass("com/zjwh/sw/sport/SportJniUtils");
+        Object key = sw.callStaticJniMethodObject(e.emulator,
+                "getSecretKey(I)Ljava/lang/String;", 5);
+        if (key == null || key.toString().isEmpty()) {
+            throw new IllegalStateException("libswsport getSecretKey(5) returned empty");
+        }
+        // Now load netseckit on top
+        DalvikModule dm = e.vm.loadLibrary(so, true);
+        e.module = dm.getModule();
+        dm.callJNI_OnLoad(e.emulator);
+        return e;
+    }
+
     /**
      * @param wrappedContext true hands the natives {@link NetsecJni#newContext},
      *     a Context instance that carries the package name and answers

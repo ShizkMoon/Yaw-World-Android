@@ -42,9 +42,9 @@ pub struct TrackSample {
     pub location_id: String,
     pub dtr: f64,
     pub coor_type: String,
-    #[serde(rename = "lat")]
+    #[serde(rename = "lat_neg")]
     pub lat_neg: f64,
-    #[serde(rename = "lng")]
+    #[serde(rename = "lng_neg")]
     pub lng_neg: f64,
 }
 
