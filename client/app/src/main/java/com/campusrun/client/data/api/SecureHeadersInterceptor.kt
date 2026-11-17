@@ -19,7 +19,7 @@ import okhttp3.Response
 class SecureHeadersInterceptor(
     private val sessionStore: SessionStore,
     private val deviceIdentity: DeviceIdentity,
-    private val cipher: NeteaseCipher? = null,
+    private val cipher: CampusCipher? = null,
     private val overrides: DebugOverrides? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val nonceFactory: () -> String = { UUID.randomUUID().toString() },

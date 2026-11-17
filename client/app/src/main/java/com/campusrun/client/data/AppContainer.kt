@@ -19,7 +19,9 @@ import com.campusrun.client.data.api.ApiClientFactory
 import com.campusrun.client.data.api.DeviceIdentity
 import com.campusrun.client.data.api.DebugOverrides
 import com.campusrun.client.data.api.EndpointProbe
+import com.campusrun.client.data.api.CampusCipher
 import com.campusrun.client.data.api.NeteaseCipher
+import com.campusrun.client.data.api.RustCipher
 import com.campusrun.client.data.api.SportsWorldApi
 import com.campusrun.client.data.auth.AuthRepository
 import com.campusrun.client.data.auth.DemoAuthRepository
@@ -81,8 +83,11 @@ class AppContainer(context: Context) {
     val sessionStore = SessionStore(appContext)
     val deviceIdentity = DeviceIdentity(appContext)
 
-    /** Loaded eagerly: the cost is one 700 KB copy on first run and it keeps Live mode snappy. */
-    private val neteaseCipher = NeteaseCipher.get(appContext)
+    /**
+     * Encryption provider. RustCipher is always available (pure Rust impl);
+     * NeteaseCipher is kept as a debug-only fallback for comparison testing.
+     */
+    private val campusCipher: CampusCipher = RustCipher.get()
 
     /** Debug builds can swap header/body values through overrides.json without a rebuild. */
     private val overrides: DebugOverrides? =
@@ -91,21 +96,21 @@ class AppContainer(context: Context) {
     private val api: SportsWorldApi? = if (isLive) {
         DiagnosticsLog.i(
             "AppContainer",
-            if (neteaseCipher != null) "headerSign enabled (whitebox SDK ready)" else "headerSign unavailable",
+            "headerSign enabled (Rust core)",
         )
         runCatching {
-            EndpointProbe.maybeLaunch(appContext, sessionStore, deviceIdentity, neteaseCipher)
+            EndpointProbe.maybeLaunch(appContext, sessionStore, deviceIdentity, campusCipher as? NeteaseCipher)
         }.onFailure { DiagnosticsLog.w("AppContainer", "endpoint probe failed", it) }
         DiagnosticsStore.append(
             DiagnosticsStore.LEVEL_INFO,
             "Launch",
-            "Live 渠道装配完成 · headerSign=${if (neteaseCipher != null) "ready" else "disabled"}",
+            "Live 渠道装配完成 · headerSign=Rust core",
         )
         ApiClientFactory.create(
             baseUrl = BuildConfig.SPORTS_WORLD_API_BASE_URL,
             sessionStore = sessionStore,
             deviceIdentity = deviceIdentity,
-            cipher = neteaseCipher,
+            cipher = campusCipher,
             overrides = overrides,
         )
     } else {
