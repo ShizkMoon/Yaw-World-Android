@@ -13,6 +13,8 @@ Runs a stock JDK 21 and the unidbg jars in `lib/`; no Android device, no Gradle.
 | `src/NetsecEmu.java` | netease NetSecKit encrypt/decrypt channels + symbol probe |
 | `src/NetsecJni.java` | `AbstractJni` with the Context/PackageManager/HashMap stubs both libs need |
 | `src/DeepknowEmu.java` | GeeTest GeeGuard `getExtraData` and `getPostParamForDeepknow` |
+| `src/SignService.java` | resident signer: `libswsport` + `libnetseckit` in one VM, stdio line-JSON |
+| `src/DeviceProfile.java` | fixed 20 field device profile the signer's plaintext is built from |
 | `src/JniProbe.java` | generic `JNI_OnLoad` logger for an unregistered library |
 | `src/GotDiag.java` | dumps PLT GOT slots (diagnostic for unresolved imports) |
 | `lib/` | 16 runtime jars pulled by Maven (gitignored) |
@@ -47,6 +49,16 @@ cd tools/unidbg
 ./run.sh netsec             # encrypt channels against ../../apk/base.apk
 NETSEC_PROBE=1 ./run.sh netsec   # also call the 6 unprobed exports
 ./run.sh deepknow campus
+```
+
+Resident signer (one JSON object per line on stdin, one per line on stdout; the first
+line is `{"ok":true,"op":"ready","saltLen":33}`). Protocol and measured output:
+`analysis/findings/2026-11-17-runner-skeleton.md`.
+
+```bash
+cd tools/unidbg
+printf '%s\n' '{"op":"secretKey","index":5}' '{"op":"shutdown"}' \
+  | "$JAVA_HOME/bin/java" -cp 'out;lib/*;src' SignService
 ```
 
 Raw equivalent (Windows `;` classpath separator, keep the quotes):
