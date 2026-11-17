@@ -464,8 +464,21 @@ public final class NetsecEmu {
     }
 
     static Emu boot(File so, File hostApk) {
+        return boot(so, hostApk, false);
+    }
+
+    /**
+     * @param wrappedContext true hands the natives {@link NetsecJni#newContext},
+     *     a Context instance that carries the package name and answers
+     *     getApplicationInfo/getFilesDir/getDataDir, instead of a bare
+     *     android/content/Context object with no state. NetsecDecryptLab uses the
+     *     difference to test whether the decrypt worker's key slot depends on
+     *     anything the Context can supply.
+     */
+    static Emu boot(File so, File hostApk, boolean wrappedContext) {
         final String sourceDir = System.getProperty("netsec.sourceDir",
                 "/data/app/" + PKG + "/base.apk");
+        final File wifiMac = macFile();
 
         Emu e = new Emu();
         e.emulator = AndroidEmulatorBuilder.for64Bit()
@@ -480,6 +493,9 @@ public final class NetsecEmu {
                 if (hostApk != null && (pathname.equals(sourceDir) || pathname.endsWith("base.apk"))) {
                     return FileResult.success(new SimpleFileIO(oflags, hostApk, pathname));
                 }
+                if (wifiMac != null && pathname.equals("/sys/class/net/wlan0/address")) {
+                    return FileResult.success(new SimpleFileIO(oflags, wifiMac, pathname));
+                }
                 return null;
             }
         });
@@ -492,10 +508,29 @@ public final class NetsecEmu {
         dm.callJNI_OnLoad(e.emulator);
         System.out.println("JNI_OnLoad returned");
 
-        DvmClass context = e.vm.resolveClass("android/content/Context");
-        e.ctx = context.newObject(null);
+        e.ctx = wrappedContext
+                ? NetsecJni.newContext(e.vm, PKG)
+                : e.vm.resolveClass("android/content/Context").newObject(null);
         e.factory = e.vm.resolveClass("com/netease/NetSecKit/factory/JNIFactory");
         return e;
+    }
+
+    /**
+     * /sys/class/net/wlan0/address as the fingerprint native reads it. The value
+     * is DeviceProfile.WIFI_MAC, so a prewarmed fingerprint describes the same
+     * handset the signer's headers do. Written to a temp file because the
+     * IOResolver can only map a guest path onto an existing host file.
+     */
+    private static File macFile() {
+        try {
+            File file = File.createTempFile("wlan0-address", ".txt");
+            file.deleteOnExit();
+            Files.write(file.toPath(), (DeviceProfile.WIFI_MAC + "\n").getBytes(StandardCharsets.UTF_8));
+            return file;
+        } catch (IOException e) {
+            System.out.println("[io] wlan0 address file unavailable: " + e);
+            return null;
+        }
     }
 
     private static Object call(Emu emu, String signature, String name, Object... args) {

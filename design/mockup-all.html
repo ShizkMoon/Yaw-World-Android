@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>Campus Run — OEM 控件矩阵</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#111; font-family:"PingFang SC","Microsoft YaHei",sans-serif; padding:20px; }
+  h2 { color:#aaa; font-size:14px; letter-spacing:2px; text-transform:uppercase; margin:30px 0 12px; }
+  .row { display:flex; gap:16px; overflow-x:auto; }
+  .frame { flex:0 0 260px; border-radius:32px; background:#0a0a0a; padding:6px; }
+  .inner { border-radius:26px; overflow:hidden; height:500px; display:flex; flex-direction:column; }
+  .statusbar { height:24px; display:flex; align-items:center; justify-content:space-between; padding:0 12px; font-size:10px; color:#888; }
+  .notch { width:80px; height:20px; background:#000; border-radius:0 0 16px 16px; margin:0 auto; }
+  .tag { position:absolute; top:28px; left:50%; transform:translateX(-50%); color:#666; font-size:9px; font-weight:700; background:rgba(0,0,0,.5); padding:2px 8px; border-radius:6px; z-index:10; }
+  .frame { position:relative; }
+  
+  /* ===== SHARED ===== */
+  .topbar { display:flex; justify-content:space-between; align-items:center; padding:10px 14px 6px; }
+  .title { font-size:17px; font-weight:700; }
+  .campus { font-size:11px; margin-top:1px; }
+  .pill { font-size:10px; padding:3px 10px; border-radius:12px; font-weight:600; }
+  .map { flex:1; margin:6px 10px; position:relative; overflow:hidden; }
+  .map svg { width:100%; height:100%; }
+  .metrics { display:flex; padding:8px 0; }
+  .metric { flex:1; text-align:center; }
+  .metric .v { font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .metric .l { font-size:9px; margin-top:1px; }
+  .btn { margin:6px 10px 10px; height:48px; display:flex; align-items:center; justify-content:center; font-size:15px; font-weight:600; border:none; }
+  .sec { text-align:center; font-size:11px; padding:0 10px 6px; }
+  .nav { height:52px; display:flex; }
+  .nav-i { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:9px; }
+  .nav-i .ic { font-size:18px; margin-bottom:1px; }
+  
+  /* ===== HYPER ===== */
+  .hyper .inner { background:#f5f5f5; }
+  .hyper .statusbar { background:#f5f5f5; color:#333; }
+  .hyper .title { color:#222; } .hyper .campus { color:#999; }
+  .hyper .pill { background:#e8f5e9; color:#2e7d32; }
+  .hyper .map { border-radius:28px; background:#e0e0e0; }
+  .hyper .metrics { margin:0 10px; } .hyper .v { color:#222; } .hyper .l { color:#999; }
+  .hyper .btn { border-radius:24px; background:#4285f4; color:#fff; }
+  .hyper .sec { color:#999; }
+  .hyper .nav { background:#fff; border-top:0.5px solid #eee; }
+  .hyper .nav-i { color:#999; } .hyper .nav-i.on { color:#4285f4; }
+
+  /* ===== ONE ===== */
+  .one .inner { background:#fafafa; }
+  .one .statusbar { background:#fafafa; color:#333; }
+  .one .title { color:#111; font-size:20px; } .one .campus { color:#777; }
+  .one .pill { background:#e3f2fd; color:#1565c0; }
+  .one .map { border-radius:20px; background:#e8e8e8; border:0.75px solid #ddd; }
+  .one .metrics { margin:0 14px; } .one .v { color:#111; } .one .l { color:#888; }
+  .one .btn { border-radius:24px; background:#0072de; color:#fff; }
+  .one .sec { color:#888; }
+  .one .nav { background:#fff; border-top:0.75px solid #ddd; }
+  .one .nav-i { color:#999; } .one .nav-i.on { color:#0072de; }
+
+  /* ===== ORIGIN ===== */
+  .origin .inner { background:#f0f0f5; }
+  .origin .statusbar { background:transparent; color:#333; }
+  .origin .title { color:#222; } .origin .campus { color:#888; }
+  .origin .pill { background:#e0f2f1; color:#00695c; }
+  .origin .map { border-radius:24px; background:#e2e2e8; }
+  .origin .metrics { margin:0 10px; background:linear-gradient(135deg,#f8f8ff,#f0f0f8); border-radius:16px; }
+  .origin .v { color:#222; } .origin .l { color:#999; }
+  .origin .btn { border-radius:20px; background:linear-gradient(135deg,#5e35b1,#7c4dff); color:#fff; }
+  .origin .sec { color:#999; }
+  .origin .nav { background:#fff; border-top:0.5px solid #e5e5e5; }
+  .origin .nav-i { color:#999; } .origin .nav-i.on { color:#5e35b1; }
+
+  /* ===== COLOR ===== */
+  .color .inner { background:#f8f8f8; }
+  .color .statusbar { background:#f8f8f8; color:#333; }
+  .color .title { color:#1a1a1a; } .color .campus { color:#999; }
+  .color .pill { background:#e8f5e9; color:#1b5e20; }
+  .color .map { border-radius:20px; background:#e8e8e8; }
+  .color .metrics { margin:0 10px; } .color .v { color:#1a1a1a; } .color .l { color:#aaa; }
+  .color .btn { border-radius:18px; background:#007d53; color:#fff; }
+  .color .sec { color:#aaa; }
+  .color .nav { background:#fff; border-top:0.5px solid #eee; }
+  .color .nav-i { color:#999; } .color .nav-i.on { color:#007d53; }
+
+  /* ===== MATERIAL ===== */
+  .material .inner { background:#fff; }
+  .material .statusbar { background:#fff; color:#333; }
+  .material .title { color:#1a1a1a; } .material .campus { color:#777; }
+  .material .pill { background:#e8f0fe; color:#1a73e8; }
+  .material .map { border-radius:24px; background:#e8e8e8; }
+  .material .metrics { margin:0 14px; } .material .v { color:#1a1a1a; } .material .l { color:#777; }
+  .material .btn { border-radius:20px; background:#6750a4; color:#fff; }
+  .material .sec { color:#777; }
+  .material .nav { background:#fff; border-top:0.5px solid #e0e0e0; }
+  .material .nav-i { color:#999; } .material .nav-i.on { color:#6750a4; }
+
+  /* ===== CONTROL DEMO ===== */
+  .ctrl { padding:8px 12px; }
+  .ctrl-h { font-size:11px; font-weight:600; margin:12px 0 6px; }
+  .ctrl-card { padding:10px 12px; margin-bottom:8px; }
+  .ctrl-row { display:flex; justify-content:space-between; align-items:center; padding:8px 0; }
+  .ctrl-btn { padding:8px 20px; border:none; font-size:13px; font-weight:600; }
+  .ctrl-btn2 { padding:8px 20px; background:none; font-size:13px; }
+  .ctrl-list { margin-top:8px; }
+  .ctrl-li { padding:10px 12px; display:flex; justify-content:space-between; font-size:13px; }
+  .ctrl-li + .ctrl-li { border-top:0.5px solid; }
+  .ctrl-progress { height:5px; border-radius:3px; margin-top:8px; }
+  .ctrl-progress > div { height:5px; border-radius:3px; }
+  .ctrl-switch { width:36px; height:20px; border-radius:10px; position:relative; }
+  .ctrl-switch::after { content:''; position:absolute; top:2px; width:16px; height:16px; border-radius:50%; background:#fff; transition:0.2s; }
+  .ctrl-switch.on::after { left:18px; } .ctrl-switch.off::after { left:2px; }
+
+  /* ctrl styles per pack */
+  .hyper .ctrl-h { color:#333; } .hyper .ctrl-card { background:#fff; border-radius:20px; }
+  .hyper .ctrl-btn { border-radius:20px; background:#4285f4; color:#fff; } .hyper .ctrl-btn2 { color:#4285f4; }
+  .hyper .ctrl-li { border-color:#f0f0f0; color:#333; } .hyper .ctrl-li span:last-child { color:#999; }
+  .hyper .ctrl-progress { background:#f0f0f0; } .hyper .ctrl-progress > div { background:#4285f4; }
+  .hyper .ctrl-switch { background:#ccc; } .hyper .ctrl-switch.on { background:#4285f4; }
+  .hyper .ctrl-card { box-shadow:0 1px 3px rgba(0,0,0,.05); }
+  .hyper .ctrl-card.sel { background:#e3f0ff; border-radius:20px; }
+
+  .one .ctrl-h { color:#333; } .one .ctrl-card { background:#fff; border-radius:20px; border:0.75px solid #ddd; }
+  .one .ctrl-btn { border-radius:24px; background:#0072de; color:#fff; } .one .ctrl-btn2 { color:#0072de; }
+  .one .ctrl-li { border-color:#eee; color:#333; } .one .ctrl-li span:last-child { color:#999; }
+  .one .ctrl-progress { background:#eee; } .one .ctrl-progress > div { background:#0072de; }
+  .one .ctrl-switch { background:#ccc; } .one .ctrl-switch.on { background:#0072de; }
+  .one .ctrl-card { box-shadow:0 2px 6px rgba(0,0,0,.08); }
+
+  .origin .ctrl-h { color:#333; } .origin .ctrl-card { background:#fff; border-radius:24px; }
+  .origin .ctrl-btn { border-radius:18px; background:linear-gradient(135deg,#5e35b1,#7c4dff); color:#fff; } .origin .ctrl-btn2 { color:#5e35b1; }
+  .origin .ctrl-li { border-color:#f0f0f0; color:#333; } .origin .ctrl-li span:last-child { color:#999; }
+  .origin .ctrl-progress { background:#f0f0f0; } .origin .ctrl-progress > div { background:linear-gradient(90deg,#5e35b1,#7c4dff); }
+  .origin .ctrl-switch { background:#ccc; } .origin .ctrl-switch.on { background:#5e35b1; }
+  .origin .ctrl-card { box-shadow:0 2px 8px rgba(94,53,177,.08); }
+
+  .color .ctrl-h { color:#333; } .color .ctrl-card { background:#fff; border-radius:20px; }
+  .color .ctrl-btn { border-radius:16px; background:#007d53; color:#fff; } .color .ctrl-btn2 { color:#007d53; }
+  .color .ctrl-li { border-color:#f0f0f0; color:#333; } .color .ctrl-li span:last-child { color:#999; }
+  .color .ctrl-progress { background:#f0f0f0; } .color .ctrl-progress > div { background:#007d53; }
+  .color .ctrl-switch { background:#ccc; } .color .ctrl-switch.on { background:#007d53; }
+  .color .ctrl-card { box-shadow:0 1px 4px rgba(0,0,0,.06); }
+
+  .material .ctrl-h { color:#333; } .material .ctrl-card { background:#f5f0fa; border-radius:16px; }
+  .material .ctrl-btn { border-radius:20px; background:#6750a4; color:#fff; } .material .ctrl-btn2 { color:#6750a4; }
+  .material .ctrl-li { border-color:#e0e0e0; color:#333; } .material .ctrl-li span:last-child { color:#777; }
+  .material .ctrl-progress { background:#e0e0e0; } .material .ctrl-progress > div { background:#6750a4; }
+  .material .ctrl-switch { background:#ccc; } .material .ctrl-switch.on { background:#6750a4; }
+  .material .ctrl-card { box-shadow:0 1px 3px rgba(0,0,0,.1); }
+</style>
+</head>
+<body>
+
+<h2>跑步页 · 进行中</h2>
+<div class="row">
+  <div class="frame hyper"><div class="tag">HYPER</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div><div class="title">校园跑</div><div class="campus"><校区></div></div><span class="pill">进行中</span></div>
+    <div class="map"><svg viewBox="0 0 200 140"><ellipse cx="100" cy="70" rx="70" ry="45" fill="none" stroke="#4285f4" stroke-width="2" opacity="0.3"/><circle cx="100" cy="40" r="6" fill="#4285f4"/><circle cx="145" cy="70" r="4" fill="#34a853"/><circle cx="100" cy="110" r="4" fill="#ccc"/></svg></div>
+    <div class="metrics"><div class="metric"><div class="v">12:34</div><div class="l">时长</div></div><div class="metric"><div class="v">1.52</div><div class="l">距离(km)</div></div><div class="metric"><div class="v">6'12"</div><div class="l">配速</div></div><div class="metric"><div class="v">3/5</div><div class="l">点位</div></div></div>
+    <button class="btn">暂停</button>
+    <div class="sec">按住「暂停」可结束本次跑步</div>
+    <div class="nav"><div class="nav-i on"><div class="ic">🏃</div>跑步</div><div class="nav-i"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+
+  <div class="frame one"><div class="tag">ONE</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div><div class="title">校园跑</div><div class="campus"><校区></div></div><span class="pill">进行中</span></div>
+    <div class="map"><svg viewBox="0 0 200 140"><ellipse cx="100" cy="70" rx="70" ry="45" fill="none" stroke="#0072de" stroke-width="2" opacity="0.3"/><circle cx="100" cy="40" r="6" fill="#0072de"/><circle cx="145" cy="70" r="4" fill="#34a853"/><circle cx="100" cy="110" r="4" fill="#ccc"/></svg></div>
+    <div class="metrics"><div class="metric"><div class="v">12:34</div><div class="l">时长</div></div><div class="metric"><div class="v">1.52</div><div class="l">距离(km)</div></div><div class="metric"><div class="v">6'12"</div><div class="l">配速</div></div><div class="metric"><div class="v">3/5</div><div class="l">点位</div></div></div>
+    <button class="btn">暂停</button>
+    <div class="sec">按住「暂停」可结束本次跑步</div>
+    <div class="nav"><div class="nav-i on"><div class="ic">🏃</div>跑步</div><div class="nav-i"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+
+  <div class="frame origin"><div class="tag">ORIGIN</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div><div class="title">校园跑</div><div class="campus"><校区></div></div><span class="pill">进行中</span></div>
+    <div class="map"><svg viewBox="0 0 200 140"><ellipse cx="100" cy="70" rx="70" ry="45" fill="none" stroke="#5e35b1" stroke-width="2" opacity="0.3"/><circle cx="100" cy="40" r="6" fill="#5e35b1"/><circle cx="145" cy="70" r="4" fill="#34a853"/><circle cx="100" cy="110" r="4" fill="#ccc"/></svg></div>
+    <div class="metrics"><div class="metric"><div class="v">12:34</div><div class="l">时长</div></div><div class="metric"><div class="v">1.52</div><div class="l">距离(km)</div></div><div class="metric"><div class="v">6'12"</div><div class="l">配速</div></div><div class="metric"><div class="v">3/5</div><div class="l">点位</div></div></div>
+    <button class="btn">暂停</button>
+    <div class="sec">按住「暂停」可结束本次跑步</div>
+    <div class="nav"><div class="nav-i on"><div class="ic">🏃</div>跑步</div><div class="nav-i"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+
+  <div class="frame color"><div class="tag">COLOR</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div><div class="title">校园跑</div><div class="campus"><校区></div></div><span class="pill">进行中</span></div>
+    <div class="map"><svg viewBox="0 0 200 140"><ellipse cx="100" cy="70" rx="70" ry="45" fill="none" stroke="#007d53" stroke-width="2" opacity="0.3"/><circle cx="100" cy="40" r="6" fill="#007d53"/><circle cx="145" cy="70" r="4" fill="#34a853"/><circle cx="100" cy="110" r="4" fill="#ccc"/></svg></div>
+    <div class="metrics"><div class="metric"><div class="v">12:34</div><div class="l">时长</div></div><div class="metric"><div class="v">1.52</div><div class="l">距离(km)</div></div><div class="metric"><div class="v">6'12"</div><div class="l">配速</div></div><div class="metric"><div class="v">3/5</div><div class="l">点位</div></div></div>
+    <button class="btn">暂停</button>
+    <div class="sec">按住「暂停」可结束本次跑步</div>
+    <div class="nav"><div class="nav-i on"><div class="ic">🏃</div>跑步</div><div class="nav-i"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+
+  <div class="frame material"><div class="tag">MATERIAL</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div><div class="title">校园跑</div><div class="campus"><校区></div></div><span class="pill">进行中</span></div>
+    <div class="map"><svg viewBox="0 0 200 140"><ellipse cx="100" cy="70" rx="70" ry="45" fill="none" stroke="#6750a4" stroke-width="2" opacity="0.3"/><circle cx="100" cy="40" r="6" fill="#6750a4"/><circle cx="145" cy="70" r="4" fill="#34a853"/><circle cx="100" cy="110" r="4" fill="#ccc"/></svg></div>
+    <div class="metrics"><div class="metric"><div class="v">12:34</div><div class="l">时长</div></div><div class="metric"><div class="v">1.52</div><div class="l">距离(km)</div></div><div class="metric"><div class="v">6'12"</div><div class="l">配速</div></div><div class="metric"><div class="v">3/5</div><div class="l">点位</div></div></div>
+    <button class="btn">暂停</button>
+    <div class="sec">按住「暂停」可结束本次跑步</div>
+    <div class="nav"><div class="nav-i on"><div class="ic">🏃</div>跑步</div><div class="nav-i"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+</div>
+
+<h2>我的页</h2>
+<div class="row">
+  <div class="frame hyper"><div class="tag">HYPER</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div class="title">我的</div></div>
+    <div class="ctrl">
+      <div class="ctrl-card">
+        <div style="display:flex;align-items:center;gap:10px">
+          <div style="width:44px;height:44px;border-radius:50%;background:#4285f4;color:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700">张</div>
+          <div><div style="font-size:14px;font-weight:600;color:#222">张三</div><div style="font-size:11px;color:#999">广东*** · <校区></div></div>
+        </div>
+        <div style="margin-top:10px;padding-top:10px;border-top:0.5px solid #f0f0f0">
+          <div style="display:flex;justify-content:space-between;font-size:11px;color:#888"><span>本学期已跑</span><span style="font-weight:600;color:#4285f4">12.5 / 30 km</span></div>
+          <div class="ctrl-progress"><div style="width:42%"></div></div>
+        </div>
+      </div>
+      <div class="ctrl-card">
+        <div class="ctrl-li" style="border:none"><span>我的老师</span><span style="color:#4285f4">李老师 →</span></div>
+        <div class="ctrl-li"><span>跑步记录</span><span>12 次 →</span></div>
+        <div class="ctrl-li"><span>关于</span><span>v0.4.0 →</span></div>
+      </div>
+      <div class="ctrl-card" style="text-align:center;color:#f44336;font-size:13px;font-weight:500">退出登录</div>
+    </div>
+    <div style="flex:1"></div>
+    <div class="nav"><div class="nav-i"><div class="ic">🏃</div>跑步</div><div class="nav-i on"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+
+  <div class="frame one"><div class="tag">ONE</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div class="title">我的</div></div>
+    <div class="ctrl">
+      <div class="ctrl-card">
+        <div style="display:flex;align-items:center;gap:10px">
+          <div style="width:44px;height:44px;border-radius:50%;background:#0072de;color:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700">张</div>
+          <div><div style="font-size:14px;font-weight:600;color:#111">张三</div><div style="font-size:11px;color:#888">广东*** · <校区></div></div>
+        </div>
+        <div style="margin-top:10px;padding-top:10px;border-top:0.75px solid #eee">
+          <div style="display:flex;justify-content:space-between;font-size:11px;color:#888"><span>本学期已跑</span><span style="font-weight:600;color:#0072de">12.5 / 30 km</span></div>
+          <div class="ctrl-progress"><div style="width:42%"></div></div>
+        </div>
+      </div>
+      <div class="ctrl-card">
+        <div class="ctrl-li" style="border:none"><span>我的老师</span><span style="color:#0072de">李老师 →</span></div>
+        <div class="ctrl-li"><span>跑步记录</span><span>12 次 →</span></div>
+        <div class="ctrl-li"><span>关于</span><span>v0.4.0 →</span></div>
+      </div>
+      <div class="ctrl-card" style="text-align:center;color:#d32f2f;font-size:13px;font-weight:500">退出登录</div>
+    </div>
+    <div style="flex:1"></div>
+    <div class="nav"><div class="nav-i"><div class="ic">🏃</div>跑步</div><div class="nav-i on"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+
+  <div class="frame origin"><div class="tag">ORIGIN</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div class="title">我的</div></div>
+    <div class="ctrl">
+      <div class="ctrl-card">
+        <div style="display:flex;align-items:center;gap:10px">
+          <div style="width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,#5e35b1,#7c4dff);color:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700">张</div>
+          <div><div style="font-size:14px;font-weight:600;color:#222">张三</div><div style="font-size:11px;color:#999">广东*** · <校区></div></div>
+        </div>
+        <div style="margin-top:10px;padding-top:10px;border-top:0.5px solid #f0f0f0">
+          <div style="display:flex;justify-content:space-between;font-size:11px;color:#888"><span>本学期已跑</span><span style="font-weight:600;color:#5e35b1">12.5 / 30 km</span></div>
+          <div class="ctrl-progress"><div style="width:42%"></div></div>
+        </div>
+      </div>
+      <div class="ctrl-card">
+        <div class="ctrl-li" style="border:none"><span>我的老师</span><span style="color:#5e35b1">李老师 →</span></div>
+        <div class="ctrl-li"><span>跑步记录</span><span>12 次 →</span></div>
+        <div class="ctrl-li"><span>关于</span><span>v0.4.0 →</span></div>
+      </div>
+      <div class="ctrl-card" style="text-align:center;color:#e53935;font-size:13px;font-weight:500">退出登录</div>
+    </div>
+    <div style="flex:1"></div>
+    <div class="nav"><div class="nav-i"><div class="ic">🏃</div>跑步</div><div class="nav-i on"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+
+  <div class="frame color"><div class="tag">COLOR</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div class="title">我的</div></div>
+    <div class="ctrl">
+      <div class="ctrl-card">
+        <div style="display:flex;align-items:center;gap:10px">
+          <div style="width:44px;height:44px;border-radius:50%;background:#007d53;color:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700">张</div>
+          <div><div style="font-size:14px;font-weight:600;color:#1a1a1a">张三</div><div style="font-size:11px;color:#999">广东*** · <校区></div></div>
+        </div>
+        <div style="margin-top:10px;padding-top:10px;border-top:0.5px solid #f0f0f0">
+          <div style="display:flex;justify-content:space-between;font-size:11px;color:#888"><span>本学期已跑</span><span style="font-weight:600;color:#007d53">12.5 / 30 km</span></div>
+          <div class="ctrl-progress"><div style="width:42%"></div></div>
+        </div>
+      </div>
+      <div class="ctrl-card">
+        <div class="ctrl-li" style="border:none"><span>我的老师</span><span style="color:#007d53">李老师 →</span></div>
+        <div class="ctrl-li"><span>跑步记录</span><span>12 次 →</span></div>
+        <div class="ctrl-li"><span>关于</span><span>v0.4.0 →</span></div>
+      </div>
+      <div class="ctrl-card" style="text-align:center;color:#d32f2f;font-size:13px;font-weight:500">退出登录</div>
+    </div>
+    <div style="flex:1"></div>
+    <div class="nav"><div class="nav-i"><div class="ic">🏃</div>跑步</div><div class="nav-i on"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+
+  <div class="frame material"><div class="tag">MATERIAL</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div class="title">我的</div></div>
+    <div class="ctrl">
+      <div class="ctrl-card">
+        <div style="display:flex;align-items:center;gap:10px">
+          <div style="width:44px;height:44px;border-radius:50%;background:#6750a4;color:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700">张</div>
+          <div><div style="font-size:14px;font-weight:600;color:#1a1a1a">张三</div><div style="font-size:11px;color:#777">广东*** · <校区></div></div>
+        </div>
+        <div style="margin-top:10px;padding-top:10px;border-top:0.5px solid #e0e0e0">
+          <div style="display:flex;justify-content:space-between;font-size:11px;color:#777"><span>本学期已跑</span><span style="font-weight:600;color:#6750a4">12.5 / 30 km</span></div>
+          <div class="ctrl-progress"><div style="width:42%"></div></div>
+        </div>
+      </div>
+      <div class="ctrl-card">
+        <div class="ctrl-li" style="border:none"><span>我的老师</span><span style="color:#6750a4">李老师 →</span></div>
+        <div class="ctrl-li"><span>跑步记录</span><span>12 次 →</span></div>
+        <div class="ctrl-li"><span>关于</span><span>v0.4.0 →</span></div>
+      </div>
+      <div class="ctrl-card" style="text-align:center;color:#d32f2f;font-size:13px;font-weight:500">退出登录</div>
+    </div>
+    <div style="flex:1"></div>
+    <div class="nav"><div class="nav-i"><div class="ic">🏃</div>跑步</div><div class="nav-i on"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+</div>
+
+<h2>控件对比</h2>
+<div class="row">
+  <div class="frame hyper"><div class="tag">HYPER</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div class="title">控件</div></div>
+    <div class="ctrl">
+      <div class="ctrl-h">按钮</div>
+      <div style="display:flex;gap:8px"><button class="ctrl-btn">主按钮</button><button class="ctrl-btn2">次按钮</button></div>
+      <div class="ctrl-h">开关</div>
+      <div style="display:flex;gap:8px;align-items:center"><div class="ctrl-switch on"></div><span style="font-size:11px;color:#333">已开启</span><div class="ctrl-switch"></div><span style="font-size:11px;color:#999">关闭</span></div>
+      <div class="ctrl-h">列表行</div>
+      <div class="ctrl-list ctrl-card">
+        <div class="ctrl-li" style="border:none"><span>选项一</span><span>值 →</span></div>
+        <div class="ctrl-li"><span>选项二</span><span>值 →</span></div>
+      </div>
+      <div class="ctrl-h">进度条</div>
+      <div class="ctrl-card"><div style="font-size:11px;color:#888">12.5 / 30 km</div><div class="ctrl-progress"><div style="width:42%"></div></div></div>
+      <div class="ctrl-h">对话框</div>
+      <div class="ctrl-card" style="text-align:center"><div style="font-size:14px;font-weight:600;color:#333;margin-bottom:8px">确认结束跑步？</div><div style="display:flex;gap:8px;justify-content:center"><button class="ctrl-btn" style="padding:6px 16px">结束</button><button class="ctrl-btn2" style="padding:6px 16px">取消</button></div></div>
+    </div>
+    <div style="flex:1"></div>
+    <div class="nav"><div class="nav-i"><div class="ic">🏃</div>跑步</div><div class="nav-i"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+
+  <div class="frame one"><div class="tag">ONE</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div class="title">控件</div></div>
+    <div class="ctrl">
+      <div class="ctrl-h">按钮</div>
+      <div style="display:flex;gap:8px"><button class="ctrl-btn">主按钮</button><button class="ctrl-btn2">次按钮</button></div>
+      <div class="ctrl-h">开关</div>
+      <div style="display:flex;gap:8px;align-items:center"><div class="ctrl-switch on"></div><span style="font-size:11px;color:#333">已开启</span><div class="ctrl-switch"></div><span style="font-size:11px;color:#999">关闭</span></div>
+      <div class="ctrl-h">列表行</div>
+      <div class="ctrl-list ctrl-card">
+        <div class="ctrl-li" style="border:none"><span>选项一</span><span>值 →</span></div>
+        <div class="ctrl-li"><span>选项二</span><span>值 →</span></div>
+      </div>
+      <div class="ctrl-h">进度条</div>
+      <div class="ctrl-card"><div style="font-size:11px;color:#888">12.5 / 30 km</div><div class="ctrl-progress"><div style="width:42%"></div></div></div>
+      <div class="ctrl-h">对话框</div>
+      <div class="ctrl-card" style="text-align:center"><div style="font-size:14px;font-weight:600;color:#333;margin-bottom:8px">确认结束跑步？</div><div style="display:flex;gap:8px;justify-content:center"><button class="ctrl-btn" style="padding:6px 16px">结束</button><button class="ctrl-btn2" style="padding:6px 16px">取消</button></div></div>
+    </div>
+    <div style="flex:1"></div>
+    <div class="nav"><div class="nav-i"><div class="ic">🏃</div>跑步</div><div class="nav-i"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+
+  <div class="frame origin"><div class="tag">ORIGIN</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div class="title">控件</div></div>
+    <div class="ctrl">
+      <div class="ctrl-h">按钮</div>
+      <div style="display:flex;gap:8px"><button class="ctrl-btn">主按钮</button><button class="ctrl-btn2">次按钮</button></div>
+      <div class="ctrl-h">开关</div>
+      <div style="display:flex;gap:8px;align-items:center"><div class="ctrl-switch on"></div><span style="font-size:11px;color:#333">已开启</span><div class="ctrl-switch"></div><span style="font-size:11px;color:#999">关闭</span></div>
+      <div class="ctrl-h">列表行</div>
+      <div class="ctrl-list ctrl-card">
+        <div class="ctrl-li" style="border:none"><span>选项一</span><span>值 →</span></div>
+        <div class="ctrl-li"><span>选项二</span><span>值 →</span></div>
+      </div>
+      <div class="ctrl-h">进度条</div>
+      <div class="ctrl-card"><div style="font-size:11px;color:#888">12.5 / 30 km</div><div class="ctrl-progress"><div style="width:42%"></div></div></div>
+      <div class="ctrl-h">对话框</div>
+      <div class="ctrl-card" style="text-align:center"><div style="font-size:14px;font-weight:600;color:#333;margin-bottom:8px">确认结束跑步？</div><div style="display:flex;gap:8px;justify-content:center"><button class="ctrl-btn" style="padding:6px 16px">结束</button><button class="ctrl-btn2" style="padding:6px 16px">取消</button></div></div>
+    </div>
+    <div style="flex:1"></div>
+    <div class="nav"><div class="nav-i"><div class="ic">🏃</div>跑步</div><div class="nav-i"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+
+  <div class="frame color"><div class="tag">COLOR</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div class="title">控件</div></div>
+    <div class="ctrl">
+      <div class="ctrl-h">按钮</div>
+      <div style="display:flex;gap:8px"><button class="ctrl-btn">主按钮</button><button class="ctrl-btn2">次按钮</button></div>
+      <div class="ctrl-h">开关</div>
+      <div style="display:flex;gap:8px;align-items:center"><div class="ctrl-switch on"></div><span style="font-size:11px;color:#333">已开启</span><div class="ctrl-switch"></div><span style="font-size:11px;color:#999">关闭</span></div>
+      <div class="ctrl-h">列表行</div>
+      <div class="ctrl-list ctrl-card">
+        <div class="ctrl-li" style="border:none"><span>选项一</span><span>值 →</span></div>
+        <div class="ctrl-li"><span>选项二</span><span>值 →</span></div>
+      </div>
+      <div class="ctrl-h">进度条</div>
+      <div class="ctrl-card"><div style="font-size:11px;color:#888">12.5 / 30 km</div><div class="ctrl-progress"><div style="width:42%"></div></div></div>
+      <div class="ctrl-h">对话框</div>
+      <div class="ctrl-card" style="text-align:center"><div style="font-size:14px;font-weight:600;color:#333;margin-bottom:8px">确认结束跑步？</div><div style="display:flex;gap:8px;justify-content:center"><button class="ctrl-btn" style="padding:6px 16px">结束</button><button class="ctrl-btn2" style="padding:6px 16px">取消</button></div></div>
+    </div>
+    <div style="flex:1"></div>
+    <div class="nav"><div class="nav-i"><div class="ic">🏃</div>跑步</div><div class="nav-i"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+
+  <div class="frame material"><div class="tag">MATERIAL</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div class="title">控件</div></div>
+    <div class="ctrl">
+      <div class="ctrl-h">按钮</div>
+      <div style="display:flex;gap:8px"><button class="ctrl-btn">主按钮</button><button class="ctrl-btn2">次按钮</button></div>
+      <div class="ctrl-h">开关</div>
+      <div style="display:flex;gap:8px;align-items:center"><div class="ctrl-switch on"></div><span style="font-size:11px;color:#333">已开启</span><div class="ctrl-switch"></div><span style="font-size:11px;color:#999">关闭</span></div>
+      <div class="ctrl-h">列表行</div>
+      <div class="ctrl-list ctrl-card">
+        <div class="ctrl-li" style="border:none"><span>选项一</span><span>值 →</span></div>
+        <div class="ctrl-li"><span>选项二</span><span>值 →</span></div>
+      </div>
+      <div class="ctrl-h">进度条</div>
+      <div class="ctrl-card"><div style="font-size:11px;color:#888">12.5 / 30 km</div><div class="ctrl-progress"><div style="width:42%"></div></div></div>
+      <div class="ctrl-h">对话框</div>
+      <div class="ctrl-card" style="text-align:center"><div style="font-size:14px;font-weight:600;color:#333;margin-bottom:8px">确认结束跑步？</div><div style="display:flex;gap:8px;justify-content:center"><button class="ctrl-btn" style="padding:6px 16px">结束</button><button class="ctrl-btn2" style="padding:6px 16px">取消</button></div></div>
+    </div>
+    <div style="flex:1"></div>
+    <div class="nav"><div class="nav-i"><div class="ic">🏃</div>跑步</div><div class="nav-i"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+</div>
+
+<h2>老师绑定页</h2>
+<div class="row">
+  <div class="frame hyper"><div class="tag">HYPER</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div style="font-size:15px;color:#999">‹</div><div class="title" style="font-size:15px">选择老师</div><div style="width:15px"></div></div>
+    <div class="ctrl" style="flex:1;overflow-y:auto">
+      <div class="ctrl-card sel" style="border:2px solid #4285f4">
+        <div style="font-size:14px;font-weight:600;color:#222">李老师</div>
+        <div style="font-size:11px;color:#999;margin-top:2px">体育部 · 篮球课</div>
+        <div style="margin-top:8px"><span style="font-size:10px;background:#e3f0ff;color:#4285f4;padding:2px 8px;border-radius:10px">已绑定</span></div>
+      </div>
+      <div class="ctrl-card">
+        <div style="font-size:14px;font-weight:600;color:#222">王老师</div>
+        <div style="font-size:11px;color:#999;margin-top:2px">体育部 · 足球课</div>
+      </div>
+      <div class="ctrl-card">
+        <div style="font-size:14px;font-weight:600;color:#222">赵老师</div>
+        <div style="font-size:11px;color:#999;margin-top:2px">体育部 · 羽毛球课</div>
+      </div>
+    </div>
+    <div class="nav"><div class="nav-i"><div class="ic">🏃</div>跑步</div><div class="nav-i on"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+
+  <div class="frame one"><div class="tag">ONE</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div style="font-size:15px;color:#999">‹</div><div class="title" style="font-size:16px">选择老师</div><div style="width:15px"></div></div>
+    <div class="ctrl" style="flex:1;overflow-y:auto">
+      <div class="ctrl-card" style="border:2px solid #0072de;background:#e3f2fd">
+        <div style="font-size:14px;font-weight:600;color:#111">李老师</div>
+        <div style="font-size:11px;color:#777;margin-top:2px">体育部 · 篮球课</div>
+        <div style="margin-top:8px"><span style="font-size:10px;background:#bbdefb;color:#1565c0;padding:2px 8px;border-radius:10px">已绑定</span></div>
+      </div>
+      <div class="ctrl-card">
+        <div style="font-size:14px;font-weight:600;color:#111">王老师</div>
+        <div style="font-size:11px;color:#888;margin-top:2px">体育部 · 足球课</div>
+      </div>
+      <div class="ctrl-card">
+        <div style="font-size:14px;font-weight:600;color:#111">赵老师</div>
+        <div style="font-size:11px;color:#888;margin-top:2px">体育部 · 羽毛球课</div>
+      </div>
+    </div>
+    <div class="nav"><div class="nav-i"><div class="ic">🏃</div>跑步</div><div class="nav-i on"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+
+  <div class="frame origin"><div class="tag">ORIGIN</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div style="font-size:15px;color:#999">‹</div><div class="title" style="font-size:15px">选择老师</div><div style="width:15px"></div></div>
+    <div class="ctrl" style="flex:1;overflow-y:auto">
+      <div class="ctrl-card" style="border:2px solid #5e35b1;background:linear-gradient(135deg,#f3e5f5,#ede7f6)">
+        <div style="font-size:14px;font-weight:600;color:#222">李老师</div>
+        <div style="font-size:11px;color:#999;margin-top:2px">体育部 · 篮球课</div>
+        <div style="margin-top:8px"><span style="font-size:10px;background:linear-gradient(135deg,#e1bee7,#d1c4e9);color:#5e35b1;padding:2px 8px;border-radius:10px">已绑定</span></div>
+      </div>
+      <div class="ctrl-card">
+        <div style="font-size:14px;font-weight:600;color:#222">王老师</div>
+        <div style="font-size:11px;color:#999;margin-top:2px">体育部 · 足球课</div>
+      </div>
+      <div class="ctrl-card">
+        <div style="font-size:14px;font-weight:600;color:#222">赵老师</div>
+        <div style="font-size:11px;color:#999;margin-top:2px">体育部 · 羽毛球课</div>
+      </div>
+    </div>
+    <div class="nav"><div class="nav-i"><div class="ic">🏃</div>跑步</div><div class="nav-i on"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+
+  <div class="frame color"><div class="tag">COLOR</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div style="font-size:15px;color:#999">‹</div><div class="title" style="font-size:15px">选择老师</div><div style="width:15px"></div></div>
+    <div class="ctrl" style="flex:1;overflow-y:auto">
+      <div class="ctrl-card" style="border:2px solid #007d53;background:#e8f5e9">
+        <div style="font-size:14px;font-weight:600;color:#1a1a1a">李老师</div>
+        <div style="font-size:11px;color:#999;margin-top:2px">体育部 · 篮球课</div>
+        <div style="margin-top:8px"><span style="font-size:10px;background:#c8e6c9;color:#1b5e20;padding:2px 8px;border-radius:10px">已绑定</span></div>
+      </div>
+      <div class="ctrl-card">
+        <div style="font-size:14px;font-weight:600;color:#1a1a1a">王老师</div>
+        <div style="font-size:11px;color:#999;margin-top:2px">体育部 · 足球课</div>
+      </div>
+      <div class="ctrl-card">
+        <div style="font-size:14px;font-weight:600;color:#1a1a1a">赵老师</div>
+        <div style="font-size:11px;color:#999;margin-top:2px">体育部 · 羽毛球课</div>
+      </div>
+    </div>
+    <div class="nav"><div class="nav-i"><div class="ic">🏃</div>跑步</div><div class="nav-i on"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+
+  <div class="frame material"><div class="tag">MATERIAL</div><div class="inner">
+    <div class="notch"></div><div class="statusbar"><span>10:30</span><span>5G 100%</span></div>
+    <div class="topbar"><div style="font-size:15px;color:#999">‹</div><div class="title" style="font-size:16px">选择老师</div><div style="width:15px"></div></div>
+    <div class="ctrl" style="flex:1;overflow-y:auto">
+      <div class="ctrl-card" style="border:2px solid #6750a4;background:#f5f0fa">
+        <div style="font-size:14px;font-weight:600;color:#1a1a1a">李老师</div>
+        <div style="font-size:11px;color:#777;margin-top:2px">体育部 · 篮球课</div>
+        <div style="margin-top:8px"><span style="font-size:10px;background:#e8def8;color:#6750a4;padding:2px 8px;border-radius:10px">已绑定</span></div>
+      </div>
+      <div class="ctrl-card">
+        <div style="font-size:14px;font-weight:600;color:#1a1a1a">王老师</div>
+        <div style="font-size:11px;color:#777;margin-top:2px">体育部 · 足球课</div>
+      </div>
+      <div class="ctrl-card">
+        <div style="font-size:14px;font-weight:600;color:#1a1a1a">赵老师</div>
+        <div style="font-size:11px;color:#777;margin-top:2px">体育部 · 羽毛球课</div>
+      </div>
+    </div>
+    <div class="nav"><div class="nav-i"><div class="ic">🏃</div>跑步</div><div class="nav-i on"><div class="ic">👤</div>我的</div></div>
+  </div></div>
+</div>
+
+</body>
+</html>

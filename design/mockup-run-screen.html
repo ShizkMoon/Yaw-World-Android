@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OEM 自适应 · 跑屏五风格示意图</title>
+<style>
+  :root {
+    --bg: #f5f5f5;
+    --surface: #ffffff;
+    --on-surface: #1a1a1a;
+    --on-surface-variant: #666;
+    --primary: #1565c0;
+    --error: #c62828;
+    --radius-sm: 12px;
+    --radius-md: 16px;
+    --radius-lg: 28px;
+    --radius-btn: 20px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans SC', sans-serif;
+    background: var(--bg);
+    color: var(--on-surface);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 40px;
+    padding: 40px 20px;
+  }
+
+  .style-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--on-surface-variant);
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    margin-bottom: 12px;
+    text-align: center;
+    width: 100%;
+  }
+
+  .frame {
+    width: 375px;
+    height: 812px;
+    background: var(--surface);
+    border-radius: 44px;
+    overflow: hidden;
+    position: relative;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.12);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── status bar ── */
+  .status-bar {
+    height: 44px;
+    padding: 0 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+    font-weight: 500;
+    flex-shrink: 0;
+  }
+  .status-bar .right { display: flex; gap: 5px; align-items: center; }
+  .status-bar .right svg { width: 16px; height: 16px; }
+
+  /* ── top bar ── */
+  .top-bar {
+    height: 56px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .top-bar .title { font-size: 17px; font-weight: 600; }
+  .top-bar .subtitle { font-size: 13px; color: var(--on-surface-variant); font-weight: 400; }
+
+  /* ── map area ── */
+  .map-area {
+    flex: 1;
+    margin: 0 16px;
+    border-radius: var(--radius-md);
+    background: linear-gradient(135deg, #e8f5e9 0%, #c8e6c9 50%, #a5d6a7 100%);
+    position: relative;
+    overflow: hidden;
+  }
+  .map-area .track {
+    position: absolute;
+    left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    width: 120px; height: 120px;
+    border: 3px solid #4caf50;
+    border-radius: 50%;
+    opacity: 0.6;
+  }
+  .map-area .pin {
+    position: absolute;
+    left: 50%; top: 50%;
+    transform: translate(-50%, -80%);
+    width: 24px; height: 24px;
+    background: var(--primary);
+    border-radius: 50%;
+    border: 3px solid var(--surface);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+  }
+
+  /* ── state pill ── */
+  .state-pill {
+    position: absolute;
+    top: 12px; left: 12px;
+    padding: 6px 14px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 500;
+    background: rgba(0,0,0,0.06);
+    color: var(--on-surface);
+  }
+
+  /* ── bottom panel ── */
+  .bottom-panel {
+    margin: 8px 16px 16px;
+    background: var(--surface);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    padding: 20px 20px 16px;
+    box-shadow: 0 -2px 12px rgba(0,0,0,0.08);
+    flex-shrink: 0;
+  }
+
+  /* ── metrics ── */
+  .metrics {
+    display: flex;
+    justify-content: space-around;
+    padding-bottom: 16px;
+    border-bottom: 1px solid rgba(0,0,0,0.06);
+    margin-bottom: 16px;
+  }
+  .metric { text-align: center; }
+  .metric .value {
+    font-size: 28px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.5px;
+    line-height: 1.2;
+  }
+  .metric .label {
+    font-size: 12px;
+    color: var(--on-surface-variant);
+    margin-top: 2px;
+  }
+
+  /* ── primary button ── */
+  .btn-primary {
+    width: 100%;
+    height: 56px;
+    border: none;
+    border-radius: var(--radius-btn);
+    background: var(--primary);
+    color: #fff;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  .btn-primary svg { width: 20px; height: 20px; }
+
+  /* ── secondary line ── */
+  .secondary-line {
+    margin-top: 8px;
+    font-size: 13px;
+    color: var(--on-surface-variant);
+    text-align: center;
+    height: 20px;
+    line-height: 20px;
+  }
+
+  /* ── nav bar ── */
+  .nav-bar {
+    height: 64px;
+    border-top: 1px solid rgba(0,0,0,0.08);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 80px;
+    flex-shrink: 0;
+  }
+  .nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--on-surface-variant);
+  }
+  .nav-item.active { color: var(--primary); }
+  .nav-item svg { width: 24px; height: 24px; }
+
+  /* ═══ HYPER 风格 ═══ */
+  .hyper {
+    --primary: #3482ff;
+    --radius-md: 22px;
+    --radius-lg: 28px;
+    --radius-btn: 50%;
+    --bg: #f7f8fa;
+    --surface: #fff;
+  }
+  .hyper .btn-primary { border-radius: 999px; }
+  .hyper .map-area { border-radius: 22px; }
+  .hyper .bottom-panel { border-radius: 28px 28px 0 0; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+  .hyper .state-pill { border-radius: 999px; background: rgba(0,0,0,0.04); }
+
+  /* ═══ ONE 风格 ═══ */
+  .one {
+    --primary: #1a73e8;
+    --radius-md: 20px;
+    --radius-lg: 26px;
+    --radius-btn: 24px;
+    --bg: #f1f3f4;
+    --surface: #fff;
+  }
+  .one .map-area { border-radius: 20px; }
+  .one .bottom-panel { border-radius: 26px 26px 0 0; box-shadow: 0 -1px 8px rgba(0,0,0,0.1); border: 0.75px solid rgba(0,0,0,0.06); }
+  .one .btn-primary { border-radius: 24px; }
+  .one .state-pill { border-radius: 12px; background: rgba(0,0,0,0.05); }
+
+  /* ═══ ORIGIN 风格 ═══ */
+  .origin {
+    --primary: #4a7dff;
+    --radius-md: 24px;
+    --radius-lg: 24px;
+    --radius-btn: 20px;
+    --bg: #f5f6f8;
+    --surface: #fff;
+  }
+  .origin .map-area { border-radius: 24px; }
+  .origin .bottom-panel { border-radius: 24px 24px 0 0; box-shadow: 0 -1px 6px rgba(0,0,0,0.06); }
+  .origin .btn-primary { border-radius: 20px; }
+  .origin .state-pill { border-radius: 16px; background: rgba(0,0,0,0.04); }
+
+  /* ═══ COLOR 风格 ═══ */
+  .color {
+    --primary: #3366ff;
+    --radius-md: 20px;
+    --radius-lg: 22px;
+    --radius-btn: 18px;
+    --bg: #f6f6f6;
+    --surface: #fff;
+  }
+  .color .map-area { border-radius: 20px; }
+  .color .bottom-panel { border-radius: 22px 22px 0 0; box-shadow: 0 -1px 6px rgba(0,0,0,0.07); }
+  .color .btn-primary { border-radius: 18px; }
+  .color .state-pill { border-radius: 12px; background: rgba(0,0,0,0.05); }
+
+  /* ═══ MATERIAL 风格 ═══ */
+  .material {
+    --primary: #1565c0;
+    --radius-md: 24px;
+    --radius-lg: 28px;
+    --radius-btn: 20px;
+    --bg: #f5f5f5;
+    --surface: #fff;
+  }
+  .material .btn-primary { border-radius: 20px; }
+  .material .map-area { border-radius: 24px; }
+  .material .bottom-panel { border-radius: 28px 28px 0 0; box-shadow: 0 8px 16px rgba(0,0,0,0.1); }
+  .material .state-pill { border-radius: 8px; background: rgba(0,0,0,0.08); }
+
+</style>
+</head>
+<body>
+
+<!-- ══════════ HYPER (小米) ══════════ -->
+<div>
+  <div class="style-label">HYPER · 小米 HyperOS</div>
+  <div class="frame hyper">
+    <div class="status-bar"><span>9:41</span><div class="right"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 17h20v2H2zm1.15-4.05L4 11.47l.85 1.48 1.13-1.13 1.13 1.13L8.25 10l1.14 1.47.84-1.48L12 11.47l1.15-1.48.85 1.48 1.13-1.13 1.13 1.13L18 10l1.15 1.47.84-1.48L21 11.47l.85 1.48 1.13-1.13 1.13 1.13z" opacity=".3"/><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.07 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0z"/></svg><svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 4h-3V2h-4v2H7v18h10V4z"/></svg></div></div>
+    <div class="top-bar"><div><div class="title">校园跑</div><div class="subtitle"><校区></div></div><div class="state-pill">空闲</div></div>
+    <div class="map-area"><div class="track"></div><div class="pin"></div><div class="state-pill">准备就绪</div></div>
+    <div class="bottom-panel">
+      <div class="metrics">
+        <div class="metric"><div class="value">00:00</div><div class="label">时长</div></div>
+        <div class="metric"><div class="value">0.00</div><div class="label">距离 km</div></div>
+        <div class="metric"><div class="value">—</div><div class="label">配速</div></div>
+        <div class="metric"><div class="value">0/5</div><div class="label">点位</div></div>
+      </div>
+      <button class="btn-primary"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>开始跑步</button>
+      <div class="secondary-line">未绑定老师，本次成绩不计入课程</div>
+    </div>
+    <div class="nav-bar">
+      <div class="nav-item active"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.49 5.48c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-3.6 13.9l1-4.4 2.1 2v6h2v-7.5l-2.1-2 .6-3c1.3 1.5 3.3 2.5 5.5 2.5v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1l-5.2 2.2v4.7h2v-3.4l1.8-.7-1.6 8.1-4.9-1-.4 2 7 1.4z"/></svg><span>跑步</span></div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg><span>我的</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ ONE (三星) ══════════ -->
+<div>
+  <div class="style-label">ONE · 三星 One UI</div>
+  <div class="frame one">
+    <div class="status-bar"><span>9:41</span><div class="right"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 17h20v2H2zm1.15-4.05L4 11.47l.85 1.48 1.13-1.13 1.13 1.13L8.25 10l1.14 1.47.84-1.48L12 11.47l1.15-1.48.85 1.48 1.13-1.13 1.13 1.13L18 10l1.15 1.47.84-1.48L21 11.47l.85 1.48 1.13-1.13 1.13 1.13z" opacity=".3"/><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.07 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0z"/></svg><svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 4h-3V2h-4v2H7v18h10V4z"/></svg></div></div>
+    <div class="top-bar"><div><div class="title">校园跑</div><div class="subtitle"><校区></div></div><div class="state-pill">空闲</div></div>
+    <div class="map-area"><div class="track"></div><div class="pin"></div><div class="state-pill">准备就绪</div></div>
+    <div class="bottom-panel">
+      <div class="metrics">
+        <div class="metric"><div class="value">00:00</div><div class="label">时长</div></div>
+        <div class="metric"><div class="value">0.00</div><div class="label">距离 km</div></div>
+        <div class="metric"><div class="value">—</div><div class="label">配速</div></div>
+        <div class="metric"><div class="value">0/5</div><div class="label">点位</div></div>
+      </div>
+      <button class="btn-primary"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>开始跑步</button>
+      <div class="secondary-line">未绑定老师，本次成绩不计入课程</div>
+    </div>
+    <div class="nav-bar">
+      <div class="nav-item active"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.49 5.48c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-3.6 13.9l1-4.4 2.1 2v6h2v-7.5l-2.1-2 .6-3c1.3 1.5 3.3 2.5 5.5 2.5v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1l-5.2 2.2v4.7h2v-3.4l1.8-.7-1.6 8.1-4.9-1-.4 2 7 1.4z"/></svg><span>跑步</span></div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg><span>我的</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ ORIGIN (vivo) ══════════ -->
+<div>
+  <div class="style-label">ORIGIN · vivo OriginOS</div>
+  <div class="frame origin">
+    <div class="status-bar"><span>9:41</span><div class="right"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 17h20v2H2zm1.15-4.05L4 11.47l.85 1.48 1.13-1.13 1.13 1.13L8.25 10l1.14 1.47.84-1.48L12 11.47l1.15-1.48.85 1.48 1.13-1.13 1.13 1.13L18 10l1.15 1.47.84-1.48L21 11.47l.85 1.48 1.13-1.13 1.13 1.13z" opacity=".3"/><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.07 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0z"/></svg><svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 4h-3V2h-4v2H7v18h10V4z"/></svg></div></div>
+    <div class="top-bar"><div><div class="title">校园跑</div><div class="subtitle"><校区></div></div><div class="state-pill">空闲</div></div>
+    <div class="map-area"><div class="track"></div><div class="pin"></div><div class="state-pill">准备就绪</div></div>
+    <div class="bottom-panel">
+      <div class="metrics">
+        <div class="metric"><div class="value">00:00</div><div class="label">时长</div></div>
+        <div class="metric"><div class="value">0.00</div><div class="label">距离 km</div></div>
+        <div class="metric"><div class="value">—</div><div class="label">配速</div></div>
+        <div class="metric"><div class="value">0/5</div><div class="label">点位</div></div>
+      </div>
+      <button class="btn-primary"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>开始跑步</button>
+      <div class="secondary-line">未绑定老师，本次成绩不计入课程</div>
+    </div>
+    <div class="nav-bar">
+      <div class="nav-item active"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.49 5.48c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-3.6 13.9l1-4.4 2.1 2v6h2v-7.5l-2.1-2 .6-3c1.3 1.5 3.3 2.5 5.5 2.5v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1l-5.2 2.2v4.7h2v-3.4l1.8-.7-1.6 8.1-4.9-1-.4 2 7 1.4z"/></svg><span>跑步</span></div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg><span>我的</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ COLOR (OPPO) ══════════ -->
+<div>
+  <div class="style-label">COLOR · OPPO ColorOS</div>
+  <div class="frame color">
+    <div class="status-bar"><span>9:41</span><div class="right"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 17h20v2H2zm1.15-4.05L4 11.47l.85 1.48 1.13-1.13 1.13 1.13L8.25 10l1.14 1.47.84-1.48L12 11.47l1.15-1.48.85 1.48 1.13-1.13 1.13 1.13L18 10l1.15 1.47.84-1.48L21 11.47l.85 1.48 1.13-1.13 1.13 1.13L18 10l1.15 1.47.84-1.48L21 11.47l.85 1.48 1.13-1.13 1.13 1.13z" opacity=".3"/><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.07 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0z"/></svg><svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 4h-3V2h-4v2H7v18h10V4z"/></svg></div></div>
+    <div class="top-bar"><div><div class="title">校园跑</div><div class="subtitle"><校区></div></div><div class="state-pill">空闲</div></div>
+    <div class="map-area"><div class="track"></div><div class="pin"></div><div class="state-pill">准备就绪</div></div>
+    <div class="bottom-panel">
+      <div class="metrics">
+        <div class="metric"><div class="value">00:00</div><div class="label">时长</div></div>
+        <div class="metric"><div class="value">0.00</div><div class="label">距离 km</div></div>
+        <div class="metric"><div class="value">—</div><div class="label">配速</div></div>
+        <div class="metric"><div class="value">0/5</div><div class="label">点位</div></div>
+      </div>
+      <button class="btn-primary"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>开始跑步</button>
+      <div class="secondary-line">未绑定老师，本次成绩不计入课程</div>
+    </div>
+    <div class="nav-bar">
+      <div class="nav-item active"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.49 5.48c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-3.6 13.9l1-4.4 2.1 2v6h2v-7.5l-2.1-2 .6-3c1.3 1.5 3.3 2.5 5.5 2.5v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1l-5.2 2.2v4.7h2v-3.4l1.8-.7-1.6 8.1-4.9-1-.4 2 7 1.4z"/></svg><span>跑步</span></div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg><span>我的</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ MATERIAL (默认) ══════════ -->
+<div>
+  <div class="style-label">MATERIAL · MD3 Expressive</div>
+  <div class="frame material">
+    <div class="status-bar"><span>9:41</span><div class="right"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 17h20v2H2zm1.15-4.05L4 11.47l.85 1.48 1.13-1.13 1.13 1.13L8.25 10l1.14 1.47.84-1.48L12 11.47l1.15-1.48.85 1.48 1.13-1.13 1.13 1.13L18 10l1.15 1.47.84-1.48L21 11.47l.85 1.48 1.13-1.13 1.13 1.13z" opacity=".3"/><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.07 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0z"/></svg><svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 4h-3V2h-4v2H7v18h10V4z"/></svg></div></div>
+    <div class="top-bar"><div><div class="title">校园跑</div><div class="subtitle"><校区></div></div><div class="state-pill">空闲</div></div>
+    <div class="map-area"><div class="track"></div><div class="pin"></div><div class="state-pill">准备就绪</div></div>
+    <div class="bottom-panel">
+      <div class="metrics">
+        <div class="metric"><div class="value">00:00</div><div class="label">时长</div></div>
+        <div class="metric"><div class="value">0.00</div><div class="label">距离 km</div></div>
+        <div class="metric"><div class="value">—</div><div class="label">配速</div></div>
+        <div class="metric"><div class="value">0/5</div><div class="label">点位</div></div>
+      </div>
+      <button class="btn-primary"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>开始跑步</button>
+      <div class="secondary-line">未绑定老师，本次成绩不计入课程</div>
+    </div>
+    <div class="nav-bar">
+      <div class="nav-item active"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.49 5.48c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-3.6 13.9l1-4.4 2.1 2v6h2v-7.5l-2.1-2 .6-3c1.3 1.5 3.3 2.5 5.5 2.5v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1l-5.2 2.2v4.7h2v-3.4l1.8-.7-1.6 8.1-4.9-1-.4 2 7 1.4z"/></svg><span>跑步</span></div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg><span>我的</span></div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
