@@ -6,10 +6,16 @@ import com.github.unidbg.linux.android.dvm.StringObject;
 import com.github.unidbg.linux.android.dvm.VM;
 import com.github.unidbg.linux.android.dvm.VaList;
 import com.github.unidbg.linux.android.dvm.api.ApplicationInfo;
+import com.github.unidbg.linux.android.dvm.array.ByteArray;
 import com.github.unidbg.linux.android.dvm.jni.ProxyDvmObject;
 
+import java.security.KeyFactory;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+
+import javax.crypto.Cipher;
 
 /**
  * JNI stubs for libnetseckit-4.2.4.so.
@@ -121,6 +127,72 @@ final class NetsecJni extends AbstractJni {
             }
         }
         return super.callStaticObjectMethodV(vm, dvmClass, signature, vaList);
+    }
+
+    /**
+     * poly.a.f(byte[] sig, byte[] expected, byte[] x509Key) as it appears in the
+     * dex of com.netease.NetSecKit.poly.a:
+     *
+     *   Cipher c = Cipher.getInstance("RSA/ECB/PKCS1Padding");
+     *   c.init(Cipher.DECRYPT_MODE, KeyFactory.getInstance("RSA")
+     *       .generatePublic(new X509EncodedKeySpec(x509Key)));
+     *   return Arrays.equals(c.doFinal(sig), expected) ? 1 : 0;
+     *
+     * The native decode worker calls this before it releases a server response,
+     * so the stub runs the same check rather than answering a constant: a
+     * hard-coded 1 would make the gate pass on every input and hide the real
+     * verification result the trace is after.
+     */
+    @Override
+    public int callStaticIntMethodV(BaseVM vm, DvmClass dvmClass, String signature, VaList vaList) {
+        if ("com/netease/NetSecKit/poly/a->f([B[B[B)I".equals(signature)) {
+            return rsaSignatureCheck(byteArray(vaList, 0), byteArray(vaList, 1), byteArray(vaList, 2));
+        }
+        return super.callStaticIntMethodV(vm, dvmClass, signature, vaList);
+    }
+
+    private static int rsaSignatureCheck(byte[] sig, byte[] expected, byte[] x509Key) {
+        System.out.printf("[jni] poly.a.f sig=%d expected=%d key=%d%n",
+                len(sig), len(expected), len(x509Key));
+        if (sig == null || expected == null || x509Key == null) {
+            System.out.println("[jni] poly.a.f -> 0 (null argument)");
+            return 0;
+        }
+        System.out.println("[jni] poly.a.f expected hex = " + hex(expected));
+        byte[] plain;
+        try {
+            Cipher cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding");
+            cipher.init(Cipher.DECRYPT_MODE,
+                    KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(x509Key)));
+            plain = cipher.doFinal(sig);
+        } catch (Exception e) {
+            System.out.println("[jni] poly.a.f -> 0 (" + e + ")");
+            return 0;
+        }
+        boolean equal = Arrays.equals(plain, expected);
+        System.out.println("[jni] poly.a.f sig plaintext hex = " + hex(plain) + (equal ? " (match)" : " (MISMATCH)"));
+        if (Boolean.getBoolean("netsec.f.force")) {
+            System.out.println("[jni] poly.a.f -> 1 (forced by -Dnetsec.f.force)");
+            return 1;
+        }
+        return equal ? 1 : 0;
+    }
+
+    private static byte[] byteArray(VaList vaList, int index) {
+        DvmObject<?> arg = vaList.getObjectArg(index);
+        return arg instanceof ByteArray ? ((ByteArray) arg).getValue() : null;
+    }
+
+    private static int len(byte[] value) {
+        return value == null ? -1 : value.length;
+    }
+
+    private static String hex(byte[] value) {
+        StringBuilder sb = new StringBuilder(value.length * 2);
+        for (byte b : value) {
+            sb.append(String.format("%02x", b & 0xff));
+        }
+        return sb.toString();
     }
 
     @Override
