@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.campusrun.client.data.model.RunStatus
 import com.campusrun.client.ui.theme.CampusMotion
+import com.campusrun.client.ui.theme.LocalCampusStyle
 
 /**
  * The one floating word on the map: 进行中 or 已暂停, and nothing else.
@@ -64,7 +65,9 @@ internal fun RunStatePill(
             shape = RoundedCornerShape(50),
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
             tonalElevation = 2.dp,
-            shadowElevation = 1.dp,
+            // The skin's card shadow: the pill floats over a moving map, which is the one place on
+            // the console where the shadow is doing real work rather than styling.
+            shadowElevation = LocalCampusStyle.current.cardShadow,
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
