@@ -4,6 +4,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -47,6 +48,8 @@ class CampusStyleTest {
         assertEquals(16.dp, tokens.listItemCornerRadius)
         assertEquals(0.dp, tokens.borderWidth)
         assertEquals(1.dp, tokens.panelElevation)
+        assertEquals(10.dp, tokens.cardGap)
+        assertEquals(2.dp, tokens.cardShadow)
         assertEquals(0.85f, tokens.motionScale)
         assertEquals(FontWeight.SemiBold, tokens.metricFontWeight)
     }
@@ -61,6 +64,8 @@ class CampusStyleTest {
         assertEquals(12.dp, tokens.listItemCornerRadius)
         assertEquals(0.75.dp, tokens.borderWidth)
         assertEquals(4.dp, tokens.panelElevation)
+        assertEquals(12.dp, tokens.cardGap)
+        assertEquals(4.dp, tokens.cardShadow)
         assertEquals(1.0f, tokens.motionScale)
         assertEquals(FontWeight.Medium, tokens.metricFontWeight)
     }
@@ -75,6 +80,8 @@ class CampusStyleTest {
         assertEquals(16.dp, tokens.listItemCornerRadius)
         assertEquals(0.dp, tokens.borderWidth)
         assertEquals(2.dp, tokens.panelElevation)
+        assertEquals(12.dp, tokens.cardGap)
+        assertEquals(3.dp, tokens.cardShadow)
         assertEquals(0.9f, tokens.motionScale)
         assertEquals(FontWeight.Medium, tokens.metricFontWeight)
     }
@@ -89,6 +96,8 @@ class CampusStyleTest {
         assertEquals(12.dp, tokens.listItemCornerRadius)
         assertEquals(0.dp, tokens.borderWidth)
         assertEquals(2.dp, tokens.panelElevation)
+        assertEquals(10.dp, tokens.cardGap)
+        assertEquals(2.dp, tokens.cardShadow)
         assertEquals(0.95f, tokens.motionScale)
         assertEquals(FontWeight.Medium, tokens.metricFontWeight)
     }
@@ -107,6 +116,8 @@ class CampusStyleTest {
         assertEquals(12.dp, tokens.listItemCornerRadius)
         assertEquals(0.dp, tokens.borderWidth)
         assertEquals(8.dp, tokens.panelElevation)
+        assertEquals(12.dp, tokens.cardGap)
+        assertEquals(6.dp, tokens.cardShadow)
         assertEquals(1.0f, tokens.motionScale)
         assertEquals(FontWeight.SemiBold, tokens.metricFontWeight)
     }
@@ -121,6 +132,30 @@ class CampusStyleTest {
         assertEquals(0.75.dp, styleTokensFor(OemStyle.ONE).cardOutlineWidth)
         listOf(OemStyle.HYPER, OemStyle.ORIGIN, OemStyle.COLOR, OemStyle.MATERIAL).forEach { style ->
             assertEquals("$style adds no stroke of its own", 1.dp, styleTokensFor(style).cardOutlineWidth)
+        }
+    }
+
+    /**
+     * The panel floats clear of the screen edge now, so its shadow is the skin's elevation lifted
+     * 1.5×, never a value of its own: HYPER stays the flattest, MATERIAL the deepest, and every one
+     * of them clears the page colour showing underneath. Cards keep a positive gap and a positive
+     * shadow on all five skins, because a zero on either puts the card back down on the page.
+     */
+    @Test
+    fun everyCardFloatsAndThePanelShadowIsTheSkinElevationLifted() {
+        val expected = mapOf(
+            OemStyle.HYPER to (1.5.dp to 2.dp),
+            OemStyle.ONE to (6.dp to 4.dp),
+            OemStyle.ORIGIN to (3.dp to 3.dp),
+            OemStyle.COLOR to (3.dp to 2.dp),
+            OemStyle.MATERIAL to (12.dp to 6.dp),
+        )
+        OemStyle.values().forEach { style ->
+            val tokens = styleTokensFor(style)
+            val (panelShadow, cardShadow) = expected.getValue(style)
+            assertEquals("$style panel shadow", panelShadow, tokens.floatingPanelElevation)
+            assertEquals("$style card shadow", cardShadow, tokens.cardShadow)
+            assertTrue("$style must leave a gap around a floating card", tokens.cardGap > 0.dp)
         }
     }
 }

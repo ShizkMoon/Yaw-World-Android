@@ -188,15 +188,48 @@ public final class FetchPointsCommand {
             return out;
         }
         GeoPoint anchor = fences.get(0).centroid();
+        String path = Endpoints.FIVE_POINTS_PREFIX + minDistance;
         JSONObject body = new JSONObject(true);
         body.put("longitude", anchor.longitude);
         body.put("latitude", anchor.latitude);
-        body.put("selectedUnid", Integer.toString(api.session().unid));
+        // An int, not a string: `CommonApiManager$requestFivePoint$1` puts `$unid` straight into
+        // the JSONObject, and `"selectedUnid":"<string>"` is what the 10137 sample carried.
+        body.put("selectedUnid", api.session().unid);
+        // `Utils.Oooo0o()` = `UUID.randomUUID().toString()`, generated per request. Empty is
+        // accepted: `uuid=""` with a true sign answered 10000 (probe u1,
+        // `analysis/findings/2026-10-30-run-points-probe-authed.md`).
         body.put("uuid", "");
+        // `mRunec`, the id of the live run session (`RunEndStartViewModel.getMRunec()`). Empty
+        // outside a run; probe k2 answered 10000 with it empty.
         body.put("runec", "");
-        body.put("runAreaId", 0);
-        body.put("sign", "");
-        String path = Endpoints.FIVE_POINTS_PREFIX + minDistance;
+        // `runAreaId` is `RunPolicy.runAreaId`, i.e. `runAreaModels.id`, or -1 when the school has
+        // no run area (`core/sport/OooOo.java:430`). This session's only area id is the fence id;
+        // the server ignores the field either way (probe k2/k3: -1 and 0 both answered 10000).
+        body.put("runAreaId", fences.get(0).id);
+        // `Utils.OooO0Oo(path)` = md5_lower_hex(("https://run.gxapp.iydsj.com" + path)
+        // .replace("https", "http") + getSecretKey(5)), salt from the signer:
+        // "2slhe02lsfiwowlcixisla_sls-_slaor" (`analysis/findings/2026-10-29-native-salt.md:10`).
+        // The server binds the digest to the path: an empty sign or another path's sign is 10137
+        // (probe k4/k5).
+        String sign;
+        try {
+            String signed = (Endpoints.BASE_URL + path).replace("https", "http")
+                    + api.signer().salt();
+            byte[] digest = java.security.MessageDigest.getInstance("MD5")
+                    .digest(signed.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                int v = b & 0xff;
+                if (v < 16) {
+                    hex.append('0');
+                }
+                hex.append(Integer.toHexString(v));
+            }
+            sign = hex.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("MD5 is unavailable", e);
+        }
+        body.put("sign", sign);
         try {
             JSONObject envelope = send("POST", path, body.toJSONString(), "fivepoints");
             JSONObject data = envelope.getJSONObject("data");
@@ -205,7 +238,8 @@ public final class FetchPointsCommand {
             JSONArray models = data == null ? null : data.getJSONArray("pointsResModels");
             System.out.println("fivePoints=" + (models == null ? 0 : models.size()) + " points");
         } catch (ApiException e) {
-            // Recorded, not fatal: `10137 请求不合法` is the expected answer for this body shape.
+            // Recorded, not fatal: a refusal here no longer means the body is malformed, so a
+            // 10137 now points at the sign (path binding) or at `validTime`.
             out.put("error", e.getMessage());
             write(pointsDir.resolve("fivePoints.error.txt"), e.getMessage());
             System.out.println("fivePoints refused: " + e.getMessage());

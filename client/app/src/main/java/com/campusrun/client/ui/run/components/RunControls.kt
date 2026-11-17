@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -385,6 +387,10 @@ private fun PrimaryButton(
         enabled = enabled,
         modifier = Modifier.fillMaxWidth().height(56.dp).testTag(tag),
         shape = style.buttonShape,
+        // The skin's own elevation, so a button floating on a card looks lifted in HyperOS light
+        // and MD3 deep. The hold bar below reads the same token: 开始, 暂停 and 继续 are one
+        // silhouette, shadow included.
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = style.panelElevation),
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(9.dp))
@@ -463,14 +469,19 @@ private fun HoldToFinishButton(
 
     val armed = phase == HoldPhase.Armed
     // Same token as the idle button above: 开始, 暂停 and 继续 must not change silhouette under a
-    // thumb that has already found the bar.
-    val shape = LocalCampusStyle.current.buttonShape
+    // thumb that has already found the bar, shadow included.
+    val style = LocalCampusStyle.current
+    val shape = style.buttonShape
     // Resolved in composition: colours are a theme read, not something `drawBehind` may do.
     val sweepColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(56.dp)
+            // The shadow is drawn before the clip, so it spreads outside the capsule instead of
+            // being trimmed away by it. `clip = false` keeps the following background from being
+            // rounded twice, which would halve the corner's own anti-aliasing.
+            .shadow(elevation = style.panelElevation, shape = shape, clip = false)
             .clip(shape)
             .background(MaterialTheme.colorScheme.primary)
             .semantics {
