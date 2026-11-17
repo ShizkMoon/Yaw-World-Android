@@ -12,6 +12,7 @@ Runs a stock JDK 21 and the unidbg jars in `lib/`; no Android device, no Gradle.
 | `src/SwsportEmu.java` | `SportJniUtils.getSecretKey(int)` for all 9 indexes |
 | `src/NetsecEmu.java` | netease NetSecKit encrypt/decrypt channels + symbol probe |
 | `src/NetsecJni.java` | `AbstractJni` with the Context/PackageManager/HashMap stubs both libs need |
+| `src/NetsecDecryptLab.java` | four hypotheses for the empty response decrypt (prewarm, wrapped Context, double decrypt, s as AES-256) |
 | `src/DeepknowEmu.java` | GeeTest GeeGuard `getExtraData` and `getPostParamForDeepknow` |
 | `src/SignService.java` | resident signer: `libswsport` + `libnetseckit` in one VM, stdio line-JSON |
 | `src/DeviceProfile.java` | fixed 20 field device profile the signer's plaintext is built from |
@@ -48,6 +49,7 @@ cd tools/unidbg
 ./run.sh swsport 5          # single index
 ./run.sh netsec             # encrypt channels against ../../apk/base.apk
 NETSEC_PROBE=1 ./run.sh netsec   # also call the 6 unprobed exports
+./run.sh netsec-lab         # response decrypt experiments, results in logs/netsec-decrypt-lab.txt
 ./run.sh deepknow campus
 ```
 

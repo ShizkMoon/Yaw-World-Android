@@ -51,6 +51,7 @@ import com.campusrun.client.data.run.track.UploadState
 import com.campusrun.client.ui.run.RunUiState
 import com.campusrun.client.ui.theme.CampusMotion
 import com.campusrun.client.ui.theme.LocalCampusStyle
+import com.campusrun.client.ui.theme.floatingSurface
 
 /**
  * The problem line — and only when there is a problem.
@@ -81,7 +82,7 @@ internal fun RunStatusStrip(
     if (!stripIsVisible(model, notice = null)) return
     // Floating over the map, a transparent SUCCESS/NORMAL strip would have no edge against the
     // basemap, and a 0.55-alpha container lets the roads read through its text. The floating card
-    // is opaque with the same tonal roles; the in-flow strip keeps its old wash.
+    // is opaque, on the token every floating layer shares; the in-flow strip keeps its old wash.
     val targetContainer = when (model.tone) {
         StripTone.ERROR ->
             if (floating) MaterialTheme.colorScheme.errorContainer
@@ -89,9 +90,9 @@ internal fun RunStatusStrip(
         StripTone.WARNING ->
             if (floating) MaterialTheme.colorScheme.secondaryContainer
             else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-        StripTone.SUCCESS -> if (floating) MaterialTheme.colorScheme.surface else Color.Transparent
+        StripTone.SUCCESS -> if (floating) MaterialTheme.colorScheme.floatingSurface else Color.Transparent
         StripTone.NORMAL ->
-            if (floating && model.loading) MaterialTheme.colorScheme.surface else Color.Transparent
+            if (floating && model.loading) MaterialTheme.colorScheme.floatingSurface else Color.Transparent
     }
     // The floating strip is a small card over the basemap: the skin's card shadow, because at this
     // size a per-skin 1 dp is invisible against a satellite tile and a 3 dp is already too soft.

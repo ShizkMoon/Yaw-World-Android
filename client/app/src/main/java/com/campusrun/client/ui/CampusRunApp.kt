@@ -80,6 +80,7 @@ import com.campusrun.client.ui.teacher.TeacherScreen
 import com.campusrun.client.ui.teacher.TeacherViewModel
 import com.campusrun.client.ui.theme.CampusMotion
 import com.campusrun.client.ui.theme.LocalCampusStyle
+import com.campusrun.client.ui.theme.floatingSurface
 import kotlinx.coroutines.launch
 
 @Composable
@@ -467,9 +468,10 @@ private fun FloatingNavBar(
             .navigationBarsPadding()
             .padding(horizontal = 24.dp, vertical = 12.dp),
         shape = RoundedCornerShape(50),
-        // surfaceContainerHigh, not surfaceContainer: the capsule is a raised layer over the page,
-        // so the selected item's primaryContainer needs a step between it and the bar to read.
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        // floatingSurface, not surfaceContainer: the capsule is a raised layer over the page, so the
+        // selected item's primaryContainer needs a step between it and the bar to read. It is the
+        // token every floating layer shares, which is why the map card and the panel match it.
+        color = MaterialTheme.colorScheme.floatingSurface,
         shadowElevation = LocalCampusStyle.current.panelElevation,
     ) {
         Row(

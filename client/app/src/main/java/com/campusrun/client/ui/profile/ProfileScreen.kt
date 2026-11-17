@@ -22,7 +22,6 @@ import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -55,9 +54,11 @@ import com.campusrun.client.data.profile.ProfileViewModel
 import com.campusrun.client.data.profile.SemesterSummary
 import com.campusrun.client.data.profile.TeacherCount
 import com.campusrun.client.ui.components.Avatar
+import com.campusrun.client.ui.components.CampusPrimaryButton
 import com.campusrun.client.ui.components.Hairline
 import com.campusrun.client.ui.theme.LocalCampusStyle
 import com.campusrun.client.ui.theme.cardOutlineWidth
+import com.campusrun.client.ui.theme.floatingSurface
 import java.util.Locale
 
 @Composable
@@ -152,12 +153,13 @@ fun ProfileScreen(
                 )
             },
             confirmButton = {
-                Button(
+                CampusPrimaryButton(
+                    text = "退出",
                     onClick = {
                         showSignOutDialog = false
                         onSignOut()
                     },
-                ) { Text("退出") }
+                )
             },
             dismissButton = {
                 TextButton(onClick = { showSignOutDialog = false }) { Text("取消") }
@@ -374,7 +376,7 @@ private fun ProfileActions(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(style.listItemCornerRadius),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.floatingSurface,
         border = BorderStroke(
             style.cardOutlineWidth,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
@@ -498,7 +500,7 @@ private fun SemesterCard(
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("semester_card"),
         shape = RoundedCornerShape(style.listItemCornerRadius),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.floatingSurface,
         border = BorderStroke(
             style.cardOutlineWidth,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),

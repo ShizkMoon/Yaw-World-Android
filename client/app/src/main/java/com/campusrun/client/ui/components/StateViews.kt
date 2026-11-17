@@ -15,7 +15,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SearchOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.campusrun.client.ui.theme.LocalCampusStyle
+import com.campusrun.client.ui.theme.floatingSurface
 
 @Composable
 fun LoadingState(
@@ -99,9 +99,7 @@ fun EmptyState(
         )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(18.dp))
-            Button(onClick = onAction) {
-                Text(actionLabel)
-            }
+            CampusPrimaryButton(text = actionLabel, onClick = onAction)
         }
     }
 }
@@ -144,11 +142,11 @@ fun ErrorState(
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(18.dp))
-        Button(onClick = onRetry) {
-            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("重试")
-        }
+        CampusPrimaryButton(
+            text = "重试",
+            icon = Icons.Rounded.Refresh,
+            onClick = onRetry,
+        )
     }
 }
 
@@ -159,7 +157,7 @@ fun DemoNotice(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.floatingSurface,
         shape = RoundedCornerShape(LocalCampusStyle.current.listItemCornerRadius),
     ) {
         Row(

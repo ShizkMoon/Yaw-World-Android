@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,7 +35,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -65,12 +65,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusrun.client.data.model.Teacher
 import com.campusrun.client.data.model.entity.ClassResModel
 import com.campusrun.client.ui.components.Avatar
+import com.campusrun.client.ui.components.CampusPrimaryButton
 import com.campusrun.client.ui.components.EmptyState
 import com.campusrun.client.ui.components.ErrorState
 import com.campusrun.client.ui.components.LoadingState
 import com.campusrun.client.ui.components.SectionHeading
 import com.campusrun.client.ui.theme.LocalCampusStyle
 import com.campusrun.client.ui.theme.cardOutlineWidth
+import com.campusrun.client.ui.theme.floatingPanelElevation
+import com.campusrun.client.ui.theme.floatingSurface
 
 /**
  * Second-level 我的老师 page: the existing teacher surface with a back affordance. The teacher
@@ -173,7 +176,7 @@ fun TeacherScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth().testTag("no_binding"),
                         shape = RoundedCornerShape(style.listItemCornerRadius),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        color = MaterialTheme.colorScheme.floatingSurface,
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),
@@ -328,7 +331,7 @@ private fun ReadOnlyNotice(reason: String?) {
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("writes_disabled_notice"),
         shape = RoundedCornerShape(LocalCampusStyle.current.listItemCornerRadius),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.floatingSurface,
     ) {
         Text(
             text = reason ?: "绑定/解绑暂未开放。",
@@ -350,6 +353,7 @@ private fun BoundTeacherCard(
         modifier = Modifier.fillMaxWidth().testTag("bound_teacher"),
         shape = RoundedCornerShape(LocalCampusStyle.current.listItemCornerRadius),
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+        shadowElevation = LocalCampusStyle.current.cardShadow,
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -421,6 +425,9 @@ private fun TeacherCard(
         shape = RoundedCornerShape(style.listItemCornerRadius),
         colors = CardDefaults.cardColors(containerColor = container),
         border = BorderStroke(style.cardOutlineWidth, borderColor),
+        // The same resting shadow as the profile cards and the bound card: the candidate list is
+        // a stack of cards on the page, not a table with hairlines between rows.
+        elevation = CardDefaults.cardElevation(defaultElevation = style.cardShadow),
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -496,9 +503,19 @@ private fun BindBar(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 8.dp,
+        modifier = modifier
+            // The binding bar floats the way the console's panel does: 16 dp of page colour on
+            // both sides and under it, and its own gesture inset, because the Scaffold zeroes the
+            // content insets and nobody else inside this screen claims the navigation bar for it.
+            // 16 dp is `PANEL_FLOAT_GAP` in `RunScreen.kt`; the number is repeated rather than
+            // imported because that constant belongs to the console and this is a second page
+            // agreeing with it, not reusing its geometry.
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+            .fillMaxWidth(),
+        shape = RoundedCornerShape(LocalCampusStyle.current.panelTopRadius),
+        color = MaterialTheme.colorScheme.floatingSurface,
+        shadowElevation = LocalCampusStyle.current.floatingPanelElevation,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
@@ -550,21 +567,17 @@ private fun BindBar(
                 }
             }
             Spacer(Modifier.width(12.dp))
-            Button(
+            CampusPrimaryButton(
+                text = when {
+                    !writesEnabled -> "未开放"
+                    isBinding -> "提交中"
+                    else -> "绑定"
+                },
+                icon = Icons.Rounded.Check,
                 onClick = onBind,
                 enabled = writesEnabled && !isBinding && (classes.size <= 1 || selectedClassId != null),
                 modifier = Modifier.testTag("confirm_teacher"),
-            ) {
-                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    when {
-                        !writesEnabled -> "未开放"
-                        isBinding -> "提交中"
-                        else -> "绑定"
-                    },
-                )
-            }
+            )
         }
     }
 }
