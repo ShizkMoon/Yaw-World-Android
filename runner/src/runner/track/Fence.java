@@ -30,7 +30,7 @@ public final class Fence {
     public final List<GeoPoint> bareBoundary;
 
     /** Metres per degree of latitude; the local metre frame uses the same value on both axes. */
-    private static final double METERS_PER_DEGREE = 111320.0;
+    private static final double METERS_PER_DEGREE = GeoPoint.METERS_PER_DEGREE;
 
     public Fence(int id, String name, List<GeoPoint> boundary, List<GeoPoint> bareBoundary) {
         this.id = id;
@@ -232,19 +232,6 @@ public final class Fence {
 
     /** Ray casting on the lat/lon plane; adequate at campus scale. */
     public boolean contains(GeoPoint point) {
-        boolean inside = false;
-        for (int i = 0, j = boundary.size() - 1; i < boundary.size(); j = i++) {
-            GeoPoint a = boundary.get(i);
-            GeoPoint b = boundary.get(j);
-            boolean straddles = (a.latitude > point.latitude) != (b.latitude > point.latitude);
-            if (straddles) {
-                double x = (b.longitude - a.longitude) * (point.latitude - a.latitude)
-                        / (b.latitude - a.latitude) + a.longitude;
-                if (point.longitude < x) {
-                    inside = !inside;
-                }
-            }
-        }
-        return inside;
+        return GeoPoint.ringContains(boundary, point);
     }
 }

@@ -36,6 +36,16 @@ if [ "${1:-}" = "build" ]; then
     exit 0
 fi
 
+if [ "${1:-}" = "selftest" ]; then
+    build
+    # No `exec` here: after the in-script build, a Git Bash `exec` of the Windows JVM does not
+    # inherit this shell's directory, so the relative classpath stops resolving.
+    "$JAVA" -cp 'runner/out;tools/unidbg/out;tools/unidbg/lib/*' \
+        -Dfile.encoding=UTF-8 \
+        runner.track.TrackParityTest
+    exit $?
+fi
+
 if [ ! -d runner/out ]; then
     build
 fi
