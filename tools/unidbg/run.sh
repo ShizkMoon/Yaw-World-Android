@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # unidbg 0.9.9 harness for the sports-world campus arm64 libs.
-# Usage: ./run.sh {build|swsport|netsec|deepknow} [args...]
+# Usage: ./run.sh {build|swsport|netsec|netsec-sweep|netsec-dec|netsec-decrypt|netsec-trace|netsec-probe|netsec-bypass|deepknow} [args...]
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,6 +11,7 @@ JAVAC="$JAVA_HOME/bin/javac"
 JAVA="$JAVA_HOME/bin/java"
 CP='out;lib/*;src'
 LIBS=../../analysis/libs/lib/arm64-v8a
+NSLIB="$LIBS/libnetseckit-4.2.4.so"
 APK=../../apk/base.apk
 
 build() {
@@ -35,14 +36,58 @@ case "${1:-}" in
         if [ -n "${NETSEC_PROBE:-}" ]; then
             PROBE=(-Dnetsec.probe=true)
         fi
-        "$JAVA" "${PROBE[@]}" -cp "$CP" NetsecEmu "$LIBS/libnetseckit-4.2.4.so" "${2:-$APK}" "${3:-{\"a\":1\}}"
+        "$JAVA" "${PROBE[@]}" -cp "$CP" NetsecEmu "$NSLIB" "${2:-$APK}" "${3:-{\"a\":1\}}"
+        ;;
+    netsec-sweep)
+        build
+        "$JAVA" -cp "$CP" NetsecEmu "$NSLIB" sweep "${2:-$APK}"
+        ;;
+    netsec-dec)
+        build
+        if [ "$#" -lt 2 ]; then
+            echo "usage: ./run.sh netsec-dec <envelope|@file>" >&2
+            exit 2
+        fi
+        "$JAVA" -cp "$CP" NetsecEmu "$NSLIB" dec "$2"
+        ;;
+    netsec-decrypt)
+        build
+        PROBE=()
+        if [ -n "${NETSEC_PROBE:-}" ]; then
+            PROBE=(-Dnetsec.probe=true)
+        fi
+        if [ -n "${NETSEC_TRACE:-}" ]; then
+            PROBE+=(-Dnetsec.trace=true)
+        fi
+        INPUT=()
+        if [ "$#" -ge 2 ] && [ -n "$2" ]; then
+            INPUT=("$2")
+        fi
+        "$JAVA" "${PROBE[@]}" -cp "$CP" NetsecDecrypt "$NSLIB" "$APK" "${INPUT[@]}"
+        ;;
+    netsec-trace)
+        build
+        if [ "$#" -lt 2 ]; then
+            echo "usage: ./run.sh netsec-trace <plaintext|@file>" >&2
+            exit 2
+        fi
+        TRACE_CODE="${NETSEC_TRACE_CODE:-false}"
+        "$JAVA" "-Dnetsec.traceCode=$TRACE_CODE" -cp "$CP" NetsecEmu "$NSLIB" trace "$2"
+        ;;
+    netsec-probe)
+        build
+        "$JAVA" -cp "$CP" NetsecEmu "$NSLIB" probe "${2:-{\"a\":1}}"
+        ;;
+    netsec-bypass)
+        build
+        "$JAVA" -cp "$CP" NetsecEmu "$NSLIB" bypass "${2:-{\"a\":1}}"
         ;;
     deepknow)
         build
         "$JAVA" -cp "$CP" DeepknowEmu "$LIBS/libdeepknow-lib.so" "${2:-campus}"
         ;;
     *)
-        echo "usage: ./run.sh {build|swsport|netsec|deepknow} [args...]" >&2
+        echo "usage: ./run.sh {build|swsport|netsec|netsec-sweep|netsec-dec|netsec-decrypt|netsec-trace|netsec-probe|netsec-bypass|deepknow} [args...]" >&2
         exit 2
         ;;
 esac
