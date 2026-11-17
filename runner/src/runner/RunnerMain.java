@@ -5,6 +5,7 @@ import runner.api.Endpoints;
 import runner.api.HttpDump;
 import runner.cmd.FetchPointsCommand;
 import runner.cmd.GetRecordCommand;
+import runner.cmd.LogoutCommand;
 import runner.cmd.GenRunCommand;
 import runner.cmd.LoginCommand;
 import runner.cmd.UploadCommand;
@@ -80,6 +81,8 @@ public final class RunnerMain {
                 return upload(args, dumpFor(args));
             case "get-record":
                 return getRecord(args, dumpFor(args));
+            case "logout":
+                return logout(dumpFor(args));
             case "e2e":
                 return e2e(args);
             case "help":
@@ -141,6 +144,11 @@ public final class RunnerMain {
         boolean printOnly = hasFlag(args, "--print-only");
         long wait = optionInt(args, "--wait", (int) UploadCommand.defaultPauseSeconds());
         return new UploadCommand(api, input, printOnly, wait).run();
+    }
+
+    private int logout(HttpDump dump) {
+        ApiClient api = authenticatedClient(dump);
+        return new LogoutCommand(api).run();
     }
 
     private int getRecord(String[] args, HttpDump dump) {
