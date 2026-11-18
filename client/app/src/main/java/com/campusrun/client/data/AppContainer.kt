@@ -84,10 +84,12 @@ class AppContainer(context: Context) {
     val deviceIdentity = DeviceIdentity(appContext)
 
     /**
-     * Encryption provider. RustCipher is always available (pure Rust impl);
-     * NeteaseCipher is kept as a debug-only fallback for comparison testing.
+     * Encryption provider. Prefer the official netseckit .so (byte-identical
+     * output); fall back to the Rust core when the .so is unavailable
+     * (x86_64 emulator ships no netseckit build).
      */
-    private val campusCipher: CampusCipher = RustCipher.get()
+    private val campusCipher: CampusCipher =
+        NeteaseCipher.get(appContext) ?: RustCipher.get()
 
     /** Debug builds can swap header/body values through overrides.json without a rebuild. */
     private val overrides: DebugOverrides? =
@@ -96,7 +98,7 @@ class AppContainer(context: Context) {
     private val api: SportsWorldApi? = if (isLive) {
         DiagnosticsLog.i(
             "AppContainer",
-            "headerSign enabled (Rust core)",
+            "headerSign enabled (" + (if (campusCipher is NeteaseCipher) "netseckit" else "Rust core") + ")",
         )
         runCatching {
             EndpointProbe.maybeLaunch(appContext, sessionStore, deviceIdentity, campusCipher as? NeteaseCipher)
@@ -104,7 +106,7 @@ class AppContainer(context: Context) {
         DiagnosticsStore.append(
             DiagnosticsStore.LEVEL_INFO,
             "Launch",
-            "Live 渠道装配完成 · headerSign=Rust core",
+            "Live 渠道装配完成 · headerSign=" + (if (campusCipher is NeteaseCipher) "netseckit" else "Rust core"),
         )
         ApiClientFactory.create(
             baseUrl = BuildConfig.SPORTS_WORLD_API_BASE_URL,

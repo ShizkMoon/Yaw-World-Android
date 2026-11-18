@@ -467,6 +467,13 @@ public final class NetsecEmu {
         return boot(so, hostApk, false);
     }
 
+    /**
+     * Stand-in consulted before the built-in resolution of /dev/urandom. Set it
+     * before booting; a null result from it falls through to the normal path.
+     * NetsecKRand uses it to hand the native a known random stream.
+     */
+    static IOResolver<AndroidFileIO> urandomResolver;
+
     /** Boot that loads libswsport.so first — the libnetseckit envelope only fills
      *  when libswsport's JNI_OnLoad has already run (proven by SignService). */
     static Emu bootWithSw(File so, File swsport, File hostApk) {
@@ -497,6 +504,7 @@ public final class NetsecEmu {
         final String sourceDir = System.getProperty("netsec.sourceDir",
                 "/data/app/" + PKG + "/base.apk");
         final File wifiMac = macFile();
+        final IOResolver<AndroidFileIO> custom = urandomResolver;
 
         Emu e = new Emu();
         e.emulator = AndroidEmulatorBuilder.for64Bit()
@@ -508,6 +516,12 @@ public final class NetsecEmu {
             @Override
             public FileResult<AndroidFileIO> resolve(Emulator<AndroidFileIO> emu, String pathname, int oflags) {
                 System.out.println("[io] open " + pathname + " flags=0x" + Integer.toHexString(oflags));
+                if (custom != null) {
+                    FileResult<AndroidFileIO> customResult = custom.resolve(emu, pathname, oflags);
+                    if (customResult != null) {
+                        return customResult;
+                    }
+                }
                 if (hostApk != null && (pathname.equals(sourceDir) || pathname.endsWith("base.apk"))) {
                     return FileResult.success(new SimpleFileIO(oflags, hostApk, pathname));
                 }

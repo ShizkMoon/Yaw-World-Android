@@ -250,13 +250,15 @@ async function measure() {
 async function dragWithMouse(m) {
   const startX = m.btnRect.x + m.btnRect.w / 2;
   const startY = m.btnRect.y + m.btnRect.h / 2;
-  // Use page.mouse — real browser input pipeline, not synthetic CDP events.
-  // GeeTest v4 tracks pointer timing; CDP events arrive with zero inter-event
-  // delay which the SDK flags as automation.
+  // CDP Input.dispatchMouseEvent: trusted events, instant dispatch.
+  // page.mouse.move goes through ego-browser's real input pipeline with cursor
+  // animation (~900ms/call) which blows the 9s drag budget — CDP is instant and
+  // we control pacing via explicit sleeps between moves.
   const send = async (type, x, y) => {
-    if (type === 'mousePressed') { await page.mouse.down(); return; }
-    if (type === 'mouseReleased') { await page.mouse.up(); return; }
-    if (type === 'mouseMoved') { await page.mouse.move(x, y); return; }
+    const params = { type: type === 'mousePressed' ? 'mousePressed'
+      : type === 'mouseReleased' ? 'mouseReleased' : 'mouseMoved',
+      x, y, button: 'left', clickCount: type === 'mouseMoved' ? 0 : 1 };
+    await page.cdp('Input.dispatchMouseEvent', params);
   };
   // Approach the handle in two short moves and settle on it: a press delivered while the panel is
   // still animating in is dropped by the SDK, and it shows up as a slice that never moves.
