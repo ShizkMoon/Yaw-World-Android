@@ -94,6 +94,75 @@ pub extern "C" fn campus_encrypt_debug(input: *const c_char) -> *mut c_char {
     }
 }
 
+/// Decrypt a {r,s,v} response envelope.
+/// Input JSON: {"r":"...","s":"...","v":"101"}
+/// Optional "config": {"block":"auto|type1|type2",
+///   "keyEncoding":"auto|hex32|raw16|ascii16|base64",
+///   "mode":"cbc|ecb","iv":"zero|key|head","unpad":true}
+/// Output JSON: {"ok":bool,"plaintext":string|null,"config":{...},"trace":{...}}
+/// A failed decrypt is still an object with "plaintext":null, so callers read a
+/// null field instead of handling a null pointer.
+#[no_mangle]
+pub extern "C" fn campus_decrypt(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&decrypt_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_decrypt, shared with the JNI `decryptEnvelope` export.
+pub fn decrypt_json(input: &str) -> String {
+    use crate::crypto::{decrypt_envelope_traced, AesMode, DecryptConfig, IvMode, KeyEncoding, Pkcs1Block};
+
+    let req: serde_json::Value = match serde_json::from_str(input) {
+        Ok(v) => v,
+        Err(e) => return err(&format!("invalid input: {e}")),
+    };
+    let r = req["r"].as_str().unwrap_or("");
+    let s = req["s"].as_str().unwrap_or("");
+    let v = match &req["v"] {
+        serde_json::Value::String(text) => text.clone(),
+        serde_json::Value::Number(n) => n.to_string(),
+        _ => "101".to_string(),
+    };
+
+    let mut cfg = DecryptConfig::default();
+    let over = &req["config"];
+    if let Some(block) = over["block"].as_str() {
+        cfg.block = Pkcs1Block::parse(block).unwrap_or(cfg.block);
+    }
+    if let Some(enc) = over["keyEncoding"].as_str() {
+        cfg.key_encoding = KeyEncoding::parse(enc).unwrap_or(cfg.key_encoding);
+    }
+    if let Some(mode) = over["mode"].as_str() {
+        cfg.mode = AesMode::parse(mode).unwrap_or(cfg.mode);
+    }
+    if let Some(iv) = over["iv"].as_str() {
+        cfg.iv = IvMode::parse(iv).unwrap_or(cfg.iv);
+    }
+    if let Some(unpad) = over["unpad"].as_bool() {
+        cfg.unpad = unpad;
+    }
+
+    let (plain, trace) = decrypt_envelope_traced(r, s, &v, &cfg);
+    let hit = plain.is_some();
+    let mut out = json!({
+        "ok": hit,
+        "plaintext": plain,
+        "config": {
+            "block": cfg.block.label(),
+            "keyEncoding": cfg.key_encoding.label(),
+            "mode": cfg.mode.label(),
+            "iv": cfg.iv.label(),
+            "unpad": cfg.unpad,
+        },
+    });
+    out["trace"] = serde_json::to_value(&trace).unwrap_or(serde_json::Value::Null);
+    out.to_string()
+}
+
 fn pairs(v: &serde_json::Value) -> Vec<(f64, f64)> {
     v.as_array().map(|a| a.iter().filter_map(|p| {
         Some((p[0].as_f64()?, p[1].as_f64()?))
@@ -116,4 +185,79 @@ fn cstr(s: &str) -> *mut c_char {
 
 fn err(msg: &str) -> String {
     json!({ "error": msg }).to_string()
+}
+#[cfg(test)]
+mod ffi_tests {
+    use super::*;
+
+    fn call(input: &str) -> String {
+        let c = CString::new(input).expect("no interior nul");
+        let p = campus_decrypt(c.as_ptr());
+        assert!(!p.is_null(), "campus_decrypt must always return JSON");
+        let out = unsafe { CStr::from_ptr(p) }.to_str().expect("utf-8").to_string();
+        campus_free(p);
+        out
+    }
+
+    #[test]
+    fn garbage_envelope_returns_structured_json() {
+        let out = call("{\"r\":\"test\",\"s\":\"test\",\"v\":\"101\"}");
+        let v: serde_json::Value = serde_json::from_str(&out).expect("json");
+        assert_eq!(v["ok"], json!(false));
+        assert!(v["plaintext"].is_null());
+        assert_eq!(v["trace"]["stage"], json!("pkcs1"));
+        assert_eq!(v["trace"]["version"], json!("101"));
+        assert_eq!(v["config"]["mode"], json!("cbc"));
+        assert_eq!(v["config"]["iv"], json!("zero"));
+        assert_eq!(v["config"]["block"], json!("auto"));
+        assert_eq!(v["config"]["keyEncoding"], json!("auto"));
+        assert_eq!(v["config"]["unpad"], json!(true));
+        assert!(v["trace"]["error"].as_str().unwrap().contains("block"));
+    }
+
+    #[test]
+    fn numeric_version_is_accepted() {
+        let out = call("{\"r\":\"test\",\"s\":\"test\",\"v\":101}");
+        let v: serde_json::Value = serde_json::from_str(&out).expect("json");
+        assert_eq!(v["trace"]["version"], json!("101"));
+        assert_eq!(v["trace"]["stage"], json!("pkcs1"));
+    }
+
+    #[test]
+    fn config_overrides_are_applied() {
+        let out = call("{\"r\":\"AA==\",\"s\":\"AA==\",\"v\":\"101\",\"config\":\
+                        {\"mode\":\"ecb\",\"iv\":\"key\",\"block\":\"type2\",\
+                         \"keyEncoding\":\"raw16\",\"unpad\":false}}");
+        let v: serde_json::Value = serde_json::from_str(&out).expect("json");
+        assert_eq!(v["config"]["mode"], json!("ecb"));
+        assert_eq!(v["config"]["iv"], json!("key"));
+        assert_eq!(v["config"]["block"], json!("type2"));
+        assert_eq!(v["config"]["keyEncoding"], json!("raw16"));
+        assert_eq!(v["config"]["unpad"], json!(false));
+        assert_eq!(v["trace"]["stage"], json!("pkcs1"));
+        assert_eq!(v["trace"]["block_type"], json!(""));
+    }
+
+    #[test]
+    fn unknown_version_reports_the_stage() {
+        let out = call("{\"r\":\"test\",\"s\":\"test\",\"v\":\"7\"}");
+        let v: serde_json::Value = serde_json::from_str(&out).expect("json");
+        assert_eq!(v["trace"]["stage"], json!("version"));
+        assert_eq!(v["ok"], json!(false));
+    }
+
+    #[test]
+    fn null_pointer_is_rejected() {
+        let p = campus_decrypt(std::ptr::null());
+        assert!(!p.is_null());
+        let out = unsafe { CStr::from_ptr(p) }.to_str().expect("utf-8").to_string();
+        campus_free(p);
+        assert!(out.contains("invalid input"));
+    }
+
+    #[test]
+    fn malformed_json_is_rejected() {
+        let out = call("not json");
+        assert!(out.contains("invalid input"));
+    }
 }
