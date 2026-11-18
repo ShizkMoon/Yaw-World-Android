@@ -2,6 +2,7 @@ package com.campusrun.client.data.auth
 
 import com.campusrun.client.data.api.ApiEnvelopes
 import com.campusrun.client.data.api.ApiException
+import com.campusrun.client.data.api.ErrorMessages
 import com.campusrun.client.data.api.DebugOverrides
 import com.campusrun.client.data.api.DeviceProfile
 import com.campusrun.client.data.api.SportsWorldApi
@@ -80,8 +81,11 @@ class RemoteAuthRepository(
                     }
 
                     is GeeTestOutcome.Failed -> {
-                        val reason = outcome.message.takeIf(String::isNotBlank) ?: "验证码未通过"
-                        return fail("验证失败：$reason")
+                        val reason = outcome.message.takeIf(String::isNotBlank)
+                            ?: "自动验证失败，请手动拖动滑块"
+                        // Every producer already writes a whole sentence; the prefix that used to be
+                        // added here made the line start with "验证失败：自动验证失败".
+                        return fail(reason)
                     }
 
                     is GeeTestOutcome.Completed -> {
@@ -175,7 +179,9 @@ class RemoteAuthRepository(
             _state.value = AuthState.SignedOut
             Result.failure(error)
         } catch (error: IOException) {
-            fail("网络请求失败：${error.message ?: "请检查 Base URL 和网络"}", error)
+            // The class of failure is the message; the resolver detail stays in the cause, where a
+            // log can read it and a person cannot be handed a hostname.
+            fail(ErrorMessages.NETWORK, error)
         } catch (error: Exception) {
             fail("登录失败：${error.message ?: error.javaClass.simpleName}", error)
         }

@@ -8,16 +8,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
 private val LightColors = lightColorScheme(
@@ -84,16 +80,13 @@ private val DarkColors = darkColorScheme(
     onErrorContainer = Color(0xFFFFDAD6),
 )
 
-private val AppShapes = Shapes(
-    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-    small = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-    medium = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-    large = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
-)
-
 /**
  * Theme follows the system setting; the client deliberately has no in-app theme switch.
+ *
+ * Shapes are M3's own scale: every radius the app draws comes from `MaterialTheme.shapes`, so a
+ * card, a button and a dialog cannot disagree about how round the app is. The expressive motion
+ * scheme is the one part of the theme the console tunes, because spring tempo is what makes an
+ * Expressive build read as Expressive rather than as stock Material 3.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -115,20 +108,12 @@ fun CampusRunTheme(content: @Composable () -> Unit) {
         }
     }
 
-    // The OEM skin is a device constant, so it is detected once per composition and then handed
-    // down as tokens: every control asks LocalCampusStyle for a radius, and no control has to know
-    // that five manufacturers exist.
-    val styleTokens = remember { styleTokensFor(OemStyleDetector.detect()) }
-
     // Material3 1.4.0 ships the expressive API publicly in bytecode but marks it internal in
     // Kotlin metadata; the file-level suppression keeps that dependency exception scoped here.
-    CompositionLocalProvider(LocalCampusStyle provides styleTokens) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            typography = CampusTypography,
-            shapes = AppShapes,
-            motionScheme = MotionScheme.expressive(),
-            content = content,
-        )
-    }
+    MaterialTheme(
+        colorScheme = colorScheme,
+        typography = CampusTypography,
+        motionScheme = MotionScheme.expressive(),
+        content = content,
+    )
 }

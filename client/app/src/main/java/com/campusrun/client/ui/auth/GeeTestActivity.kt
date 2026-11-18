@@ -33,17 +33,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -98,6 +102,10 @@ class GeeTestActivity : ComponentActivity() {
     private var resultSent = false
     private var autoSolve by mutableStateOf(true)
 
+    /** Debug builds can automate the slider; release always leaves the drag to the user. */
+    private val autoSolveAvailable: Boolean
+        get() = settings.automationAvailable
+
     private var pageWidthCss = 0f
     private var probeDumpOnReady = false
 
@@ -120,6 +128,7 @@ class GeeTestActivity : ComponentActivity() {
                     statusLine = statusLine,
                     attemptLabel = attemptLabel,
                     autoSolve = autoSolve,
+                    autoSolveAvailable = autoSolveAvailable,
                     onToggleAuto = ::applyAutoSolve,
                     onRetry = ::reloadChallenge,
                     onClose = ::finishCancelled,
@@ -276,6 +285,7 @@ class GeeTestActivity : ComponentActivity() {
 
     private fun onChallengeFailed(reason: String) {
         if (resultSent) return
+        DiagnosticsLog.i(TAG, "attempt ${retry.attempts} rejected: $reason auto=$autoSolve")
         cancelWatchdog()
         solving = false
         val step = GeeTestRetryMachine.onAttemptFailed(retry, autoSolve)
@@ -288,7 +298,7 @@ class GeeTestActivity : ComponentActivity() {
             failureMessage = if (retry.isManual) {
                 reason
             } else {
-                "$reason（已自动尝试 ${retry.attempts} 次，请手动拖动）"
+                "自动验证失败，请手动拖动滑块（$reason）"
             }
         }
     }
@@ -328,7 +338,12 @@ class GeeTestActivity : ComponentActivity() {
         val webView = activeWebView ?: return
         if (!result.bool("ok")) {
             val reason = result.stringValue("reason") ?: "measure-failed"
-            DiagnosticsLog.i(TAG, "measure unsupported: $reason")
+            DiagnosticsLog.i(
+                TAG,
+                "measure unsupported: $reason shape=${result.float("score")}" +
+                    " gap=${result.float("gapX").toInt()},${result.float("gapY").toInt()}" +
+                    " expectedY=${result.float("expectedY")} fill=${result.float("fill")}",
+            )
             when (reason) {
                 "canvas-tainted", "no-image-url" -> measureFromScreenshot()
                 else -> failAttempt("无法定位缺口（$reason）")
@@ -369,8 +384,10 @@ class GeeTestActivity : ComponentActivity() {
         val dx = GeeTestDrag.dragDistanceTo(targetCss, m.float("sliceX"), scale)
         DiagnosticsLog.i(
             TAG,
-            "attempt=${retry.attempts} notch=${m.float("notchLeft")} sliceX=${m.float("sliceX")} " +
-                "target=${"%.1f".format(targetCss)} dx=${dx.toInt()} score=${m.float("score")} " +
+            "attempt=${retry.attempts} gap=${m.float("gapX").toInt()},${m.float("gapY").toInt()}" +
+                " expectedY=${m.float("expectedY")} shape=${m.float("score")}" +
+                " fill=${m.float("fill")} notch=${m.float("notchLeft")} sliceX=${m.float("sliceX")} " +
+                "target=${"%.1f".format(targetCss)} dx=${dx.toInt()} " +
                 "scale=$scale start=$cx,$cy",
         )
         statusLine = "自动拖动中（第 ${retry.attempts} 次）"
@@ -660,6 +677,7 @@ private enum class ChallengePhase {
     Failed,
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GeeTestScreen(
     phase: ChallengePhase,
@@ -667,6 +685,7 @@ private fun GeeTestScreen(
     statusLine: String,
     attemptLabel: String,
     autoSolve: Boolean,
+    autoSolveAvailable: Boolean,
     onToggleAuto: (Boolean) -> Unit,
     onRetry: () -> Unit,
     onClose: () -> Unit,
@@ -683,22 +702,20 @@ private fun GeeTestScreen(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Surface(color = MaterialTheme.colorScheme.background) {
-                Row(
-                    modifier = Modifier
-                        .statusBarsPadding()
-                        .fillMaxWidth()
-                        .height(64.dp)
-                        .padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+            TopAppBar(
+                // A visible way out. The screen used to carry only a `BackHandler`, so the only
+                // exit was the system back gesture — a runner who had opened the challenge by
+                // accident had to know that.
+                navigationIcon = {
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier.testTag("geetest_close"),
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "关闭")
+                    }
+                },
+                title = {
+                    Column {
                         Text(
                             text = "安全验证",
                             style = MaterialTheme.typography.titleMedium,
@@ -710,8 +727,11 @@ private fun GeeTestScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                },
+                actions = {
                     StatusPill(
                         text = status,
+                        modifier = Modifier.padding(end = 12.dp),
                         containerColor = when {
                             phase == ChallengePhase.Failed -> MaterialTheme.colorScheme.errorContainer
                             else -> MaterialTheme.colorScheme.primaryContainer
@@ -721,8 +741,11 @@ private fun GeeTestScreen(
                             else -> MaterialTheme.colorScheme.onPrimaryContainer
                         },
                     )
-                }
-            }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
         },
     ) { padding ->
         Column(
@@ -731,40 +754,42 @@ private fun GeeTestScreen(
                 .padding(padding)
                 .testTag("geetest_screen"),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "自动完成滑块",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        text = statusLine.ifBlank {
-                            "失败会重试，最多 ${GeeTestRetryState.DEFAULT_MAX_ATTEMPTS} 次"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (autoSolveAvailable) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "自动完成滑块",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = statusLine.ifBlank {
+                                "失败会重试，最多 ${GeeTestRetryState.DEFAULT_MAX_ATTEMPTS} 次"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (attemptLabel.isNotBlank()) {
+                        Text(
+                            text = attemptLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("geetest_attempts"),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Switch(
+                        checked = autoSolve,
+                        onCheckedChange = onToggleAuto,
+                        modifier = Modifier.testTag("geetest_auto_switch"),
                     )
                 }
-                if (attemptLabel.isNotBlank()) {
-                    Text(
-                        text = attemptLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("geetest_attempts"),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                }
-                Switch(
-                    checked = autoSolve,
-                    onCheckedChange = onToggleAuto,
-                    modifier = Modifier.testTag("geetest_auto_switch"),
-                )
             }
 
             Box(modifier = Modifier.weight(1f)) {
@@ -776,7 +801,10 @@ private fun GeeTestScreen(
 
                 if (phase == ChallengePhase.Failed) {
                     Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                        // The page's own surface, not a 97%-opaque one: a scrim over a web view is a
+                        // colour nobody can name, and there is nothing behind it worth seeing
+                        // through.
+                        color = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         Column(
@@ -799,11 +827,19 @@ private fun GeeTestScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(22.dp))
-                            Button(onClick = onRetry) {
+                            // One primary, one way out: two equal buttons gave the eye no landing
+                            // point on the one screen where the wrong tap costs a whole attempt.
+                            Button(
+                                onClick = onRetry,
+                                modifier = Modifier.testTag("geetest_retry"),
+                            ) {
                                 Text("再试一次")
                             }
                             Spacer(Modifier.height(8.dp))
-                            Button(onClick = onClose) {
+                            TextButton(
+                                onClick = onClose,
+                                modifier = Modifier.testTag("geetest_back"),
+                            ) {
                                 Text("返回")
                             }
                         }

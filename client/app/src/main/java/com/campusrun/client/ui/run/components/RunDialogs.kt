@@ -7,8 +7,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -18,9 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.campusrun.client.data.model.RunStatus
-import com.campusrun.client.ui.components.CampusPrimaryButton
 import com.campusrun.client.ui.run.RunUiState
-import com.campusrun.client.ui.theme.LocalCampusStyle
 import com.campusrun.client.util.formatDistance
 import com.campusrun.client.util.formatTimer
 import kotlin.math.roundToInt
@@ -29,9 +28,9 @@ import kotlin.math.roundToInt
  * The two-stage finish dialog.
  *
  * It used to be three equal-weight text buttons, so the eye had no landing point and "放弃本次"
- * sat one thumb-width from "结束并保存". Now the primary is a [CampusPrimaryButton] on its own
- * row, and the two ways out ("继续跑", "放弃本次") are quiet text buttons underneath it — same tags,
- * same two-stage rule (放弃 still leads to its own confirmation), different weight.
+ * sat one thumb-width from "结束并保存". Now the primary is a full-width [Button] on its own row,
+ * and the two ways out ("继续跑", "放弃本次") are [TextButton]s underneath it: same tags, same
+ * two-stage rule (放弃 still leads to its own confirmation), different weight.
  */
 @Composable
 internal fun FinishRunDialog(
@@ -40,10 +39,8 @@ internal fun FinishRunDialog(
     onConfirm: () -> Unit,
     onAbandon: () -> Unit,
 ) {
-    val style = LocalCampusStyle.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(style.dialogCornerRadius),
         title = { Text("结束本次跑步？") },
         text = {
             Text(
@@ -59,14 +56,14 @@ internal fun FinishRunDialog(
             )
         },
         confirmButton = {
-            CampusPrimaryButton(
-                text = "结束并保存",
+            Button(
                 onClick = onConfirm,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
                     .testTag("confirm_finish"),
-            )
+            ) {
+                Text("结束并保存")
+            }
         },
         dismissButton = {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -76,18 +73,19 @@ internal fun FinishRunDialog(
                     horizontalArrangement = Arrangement.Start,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onDismiss) { Text("继续跑") }
+                    TextButton(onClick = onDismiss) {
+                        Text("继续跑")
+                    }
                     if (state.status == RunStatus.PAUSED) {
                         Spacer(Modifier.width(4.dp))
                         TextButton(
                             onClick = onAbandon,
                             modifier = Modifier.testTag("discard_from_finish"),
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
                         ) {
-                            Text(
-                                text = "放弃本次",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
+                            Text("放弃本次")
                         }
                     }
                 }
@@ -101,22 +99,25 @@ internal fun AbandonRunDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    val style = LocalCampusStyle.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(style.dialogCornerRadius),
         title = { Text("放弃本次跑步？") },
         text = { Text("放弃后本次记录不会保存。计时、距离和点位进度会清零。") },
         confirmButton = {
             TextButton(
                 onClick = onConfirm,
                 modifier = Modifier.testTag("confirm_abandon"),
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
             ) {
-                Text("放弃", color = MaterialTheme.colorScheme.error)
+                Text("放弃")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("继续跑") }
+            TextButton(onClick = onDismiss) {
+                Text("继续跑")
+            }
         },
     )
 }

@@ -7,14 +7,11 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,7 +49,7 @@ import com.campusrun.client.data.location.GeoMath
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.map.OfflineMapStyle
-import com.campusrun.client.ui.theme.LocalCampusStyle
+import com.campusrun.client.ui.theme.CampusMotion
 import com.campusrun.client.ui.theme.MotionBudget
 import com.campusrun.client.ui.theme.cameraDurationMs
 import org.maplibre.android.MapLibre
@@ -84,8 +81,6 @@ fun RunMapView(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    // `style` below is MapLibre's, so the skin's tokens read under their own name here.
-    val campusStyle = LocalCampusStyle.current
     val palette = if (dark) OfflineMapStyle.Palette.dark else OfflineMapStyle.Palette.light
     val template = remember(context) { readStyleTemplate(context) }
 
@@ -144,7 +139,7 @@ fun RunMapView(
         if (cameraMoving) {
             labelAlpha.snapTo(0f)
         } else {
-            labelAlpha.animateTo(1f, tween(durationMillis = LABEL_FADE_MS, easing = LinearEasing))
+            labelAlpha.animateTo(1f, CampusMotion.effects())
         }
     }
 
@@ -366,9 +361,9 @@ fun RunMapView(
         }
     }
     val ordinalColor = if (Color(palette.checkpointPending.parseColor()).luminance() > 0.5f) {
-        Color(0xFF141715)
+        MarkerInkOnLightMarker
     } else {
-        Color.White
+        MarkerInkOnDarkMarker
     }
     val tickColor = Color(palette.markerStroke.parseColor())
 
@@ -435,8 +430,10 @@ fun RunMapView(
                 .align(Alignment.BottomEnd)
                 .padding(6.dp)
                 .background(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-                    shape = RoundedCornerShape(campusStyle.listItemCornerRadius),
+                    // An opaque container: this plate carries text over a satellite tile, and a
+                    // 55%-transparent one let the basemap read through the glyphs.
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = MaterialTheme.shapes.small,
                 )
                 .padding(horizontal = 6.dp, vertical = 1.dp)
                 .testTag("map_attribution"),
@@ -542,8 +539,17 @@ private fun followsCamera(point: GeoPoint, fences: List<List<GeoPoint>>): Boolea
 private fun String.parseColor(): Int = runCatching { android.graphics.Color.parseColor(this) }
     .getOrDefault(android.graphics.Color.WHITE)
 
-/** Fade-back time for the checkpoint ordinals after the camera settles; a hard cut reads as a blink. */
-private const val LABEL_FADE_MS = 120
+/**
+ * Ink for a checkpoint number printed on a pale marker.
+ *
+ * A marker has no theme role: it is drawn over a basemap, not on the app's surface, so the number
+ * needs one of two inks that survive satellite imagery. Near-black rather than pure black, because
+ * a 2 dp marker stroke reads better against a soft dark than against a hole.
+ */
+private val MarkerInkOnLightMarker = Color(0xFF141715)
+
+/** White on a dark marker, for the same reason: the marker's fill comes from the map palette. */
+private val MarkerInkOnDarkMarker = Color.White
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTick(
     center: Offset,

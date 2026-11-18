@@ -13,11 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,8 +28,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.campusrun.client.data.model.RunStatus
 import com.campusrun.client.ui.theme.CampusMotion
-import com.campusrun.client.ui.theme.LocalCampusStyle
-import com.campusrun.client.ui.theme.floatingSurface
 
 /**
  * The one floating word on the map: 进行中 or 已暂停, and nothing else.
@@ -63,14 +61,12 @@ internal fun RunStatePill(
             scaleOut(CampusMotion.spatial(), targetScale = 0.88f),
     ) {
         Surface(
-            shape = RoundedCornerShape(50),
-            // The pill is a card over the map like the strip and the panel: one floating token, so
-            // the alpha now tints that container instead of the page surface.
-            color = MaterialTheme.colorScheme.floatingSurface.copy(alpha = 0.88f),
-            tonalElevation = 2.dp,
-            // The skin's card shadow: the pill floats over a moving map, which is the one place on
-            // the console where the shadow is doing real work rather than styling.
-            shadowElevation = LocalCampusStyle.current.cardShadow,
+            // M3's capsule, and M3's own container tone for a raised layer. The 3 dp shadow is the
+            // one place on the console where elevation does real work: the pill sits over a moving
+            // map, and its edge has to hold against whatever is drawn underneath.
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 3.dp,
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -104,12 +100,17 @@ internal fun runPill(status: RunStatus): RunPillModel? = when (status) {
 }
 
 /**
- * The most recent non-null model. Not a side effect: the write is idempotent for a given model, and
- * it is what lets an exit animation finish with a label after the state has already moved on.
+ * The most recent non-null model, kept so an exit animation can finish with a label after the state
+ * has already moved on.
+ *
+ * The write happens in a [SideEffect], after composition: assigning to state inside the composition
+ * body queues a recomposition from the frame it is already composing. The one-frame lag is
+ * invisible, because the only moment this value matters is the exit, and the exit is already
+ * holding the previous label.
  */
 @Composable
 private fun rememberLastPill(model: RunPillModel?): RunPillModel {
     var last by remember { mutableStateOf(model ?: RunPillModel("进行中", DotRole.PRIMARY)) }
-    if (model != null && model != last) last = model
+    SideEffect { if (model != null && model != last) last = model }
     return last
 }

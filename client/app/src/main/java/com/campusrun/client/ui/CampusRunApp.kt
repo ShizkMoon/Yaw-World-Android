@@ -1,40 +1,29 @@
 package com.campusrun.client.ui
 
 import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -44,17 +33,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -79,8 +64,6 @@ import com.campusrun.client.ui.run.RunViewModel
 import com.campusrun.client.ui.teacher.TeacherScreen
 import com.campusrun.client.ui.teacher.TeacherViewModel
 import com.campusrun.client.ui.theme.CampusMotion
-import com.campusrun.client.ui.theme.LocalCampusStyle
-import com.campusrun.client.ui.theme.floatingSurface
 import kotlinx.coroutines.launch
 
 @Composable
@@ -116,6 +99,7 @@ fun CampusRunApp(
     }
 }
 
+
 @Composable
 private fun SignedInApp(
     container: AppContainer,
@@ -135,8 +119,8 @@ private fun SignedInApp(
     )
     val selectedTeacher by container.selectedTeacherStore.selected.collectAsStateWithLifecycle()
     // The shell reads the run status for one reason: a live run owns the whole screen. While
-    // RUNNING or PAUSED the bottom navigation is hidden, which hands the map ~80 dp and, more
-    // importantly, removes the two taps that could leave the console mid-run.
+    // RUNNING or PAUSED the bottom navigation is hidden, which hands the map the bar's 80 dp and,
+    // more importantly, removes the two taps that could leave the console mid-run.
     val runStatus by runViewModel.uiState.collectAsStateWithLifecycle()
     val running = runStatus.status == RunStatus.RUNNING || runStatus.status == RunStatus.PAUSED
     val snackbarHostState = remember { SnackbarHostState() }
@@ -155,118 +139,109 @@ private fun SignedInApp(
         scope.launch { snackbarHostState.showSnackbar(message) }
     }
 
-    // There is no shell-level app bar any more. Each root page carries its own TopAppBar, so the
-    // campus name sits on 跑步 and 我的 keeps its page title — the product name and "第三方客户端"
-    // no longer take 64 dp off the top of a screen whose subject is the map.
+    // There is no shell-level app bar. Each root page carries its own TopAppBar, so the campus name
+    // sits on 跑步 and 我的 keeps its page title.
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            Column {
-            // A run in progress or paused has nowhere else to be: the bar slides away on the
-            // slow spatial spring, the map takes the freed height, and 结束 lives on the button
-            // instead of on a tab.
-            AnimatedVisibility(
-                visible = !running,
-                enter = expandVertically(CampusMotion.slowSpatial()) +
-                    fadeIn(CampusMotion.slowEffects()),
-                exit = shrinkVertically(CampusMotion.slowSpatial()) +
-                    fadeOut(CampusMotion.fastEffects()),
-            ) {
-                FloatingNavBar(
-                    selectedTab = selectedTab,
-                    onSelect = { tab -> navigateToTab(navController, tab, selectedTab, haptics) },
-                )
-            }
-            // The gesture inset used to be claimed by the runner's own panel only, and the panel
-            // is *inside* `Scaffold`'s content: the shell's `innerPadding.bottom` collapsed to 0
-            // with the bar hidden, so the panel's 12 dp `navigationBarsPadding` had nothing to pad
-            // against and the whole console sat one gesture-bar-height too low, with its button
-            // under the system pill. Reserve the inset here, where the bar used to reserve it, and
-            // only while the bar is gone — `FloatingNavBar` applies `navigationBarsPadding` itself,
-            // so reserving in both states would paint a second empty strip below the capsule.
             if (running) {
+                // The bar is the shell's only claim on the gesture inset, so hiding it while a run
+                // is live has to leave the strip reserved: the console's panel would otherwise
+                // land under the system pill.
                 Spacer(
                     Modifier
                         .fillMaxWidth()
                         .windowInsetsBottomHeight(WindowInsets.navigationBars),
                 )
-            }
+            } else {
+                // Stock M3 navigation: a docked `NavigationBar` with M3's own indicator, ripple,
+                // selected colours and 80 dp height. The pages end above it, because Scaffold
+                // hands its height down as content padding.
+                NavigationBar {
+                    MainTab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = {
+                                navigateToTab(navController, tab, selectedTab, haptics)
+                            },
+                            icon = { Icon(imageVector = tab.icon, contentDescription = null) },
+                            label = { Text(tab.label) },
+                            modifier = Modifier.testTag(tab.testTag),
+                        )
+                    }
+                }
             }
         },
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
-                    .padding(bottom = SNACKBAR_BOTTOM_INSET)
+                    // While the bar is up Scaffold puts the snackbar above it. While a run is live
+                    // there is no bar and the console's panel owns the bottom of the screen, so
+                    // the lift is the shell's, and only in that state.
+                    .padding(bottom = if (running) RUN_SNACKBAR_LIFT else 0.dp)
                     .testTag("snackbar_host"),
             )
         },
     ) { innerPadding ->
-        Box(
+        NavHost(
+            navController = navController,
+            startDestination = Routes.RUN,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                // The console panel pads itself by the gesture inset so its shadow reaches the
-                // screen edge. Without consuming the inset here that padding would be applied a
-                // second time, on top of the bar's reserved height, leaving a dead strip.
+                .padding(innerPadding),
+            enterTransition = { pageEnter() },
+            exitTransition = { pageExit() },
+            popEnterTransition = { pagePopEnter() },
+            popExitTransition = { pagePopExit() },
         ) {
-            NavHost(
-                navController = navController,
-                startDestination = Routes.RUN,
-                modifier = Modifier.fillMaxSize(),
-                enterTransition = { pageEnter() },
-                exitTransition = { pageExit() },
-                popEnterTransition = { pagePopEnter() },
-                popExitTransition = { pagePopExit() },
-            ) {
-                composable(Routes.RUN) {
-                    OpaquePage {
-                        RunScreen(
-                            viewModel = runViewModel,
-                            displayName = user.displayName,
-                            // Routed through profile on purpose: 老师绑定 lives under 我的, so a
-                            // runner who taps 去绑定 from the console and then presses system back
-                            // lands on 我的 rather than back on the console with nothing gained.
-                            onBindTeacher = {
-                                navController.navigate(Routes.PROFILE) {
-                                    launchSingleTop = true
-                                }
-                                navController.navigate(Routes.TEACHER) {
-                                    launchSingleTop = true
-                                }
-                            },
-                            onMessage = notify,
-                        )
-                    }
+            composable(Routes.RUN) {
+                OpaquePage {
+                    RunScreen(
+                        viewModel = runViewModel,
+                        displayName = user.displayName,
+                        // Routed through profile on purpose: 老师绑定 lives under 我的, so a runner
+                        // who taps 去绑定 from the console and then presses system back lands on
+                        // 我的 rather than back on the console with nothing gained.
+                        onBindTeacher = {
+                            navController.navigate(Routes.PROFILE) {
+                                launchSingleTop = true
+                            }
+                            navController.navigate(Routes.TEACHER) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onMessage = notify,
+                    )
                 }
+            }
 
-                composable(Routes.PROFILE) {
-                    OpaquePage {
-                        ProfileScreen(
-                            user = user,
-                            isLive = isLive,
-                            profileViewModel = profileViewModel,
-                            selectedTeacher = selectedTeacher,
-                            onChooseTeacher = {
-                                navController.navigate(Routes.TEACHER) {
-                                    launchSingleTop = true
-                                }
-                            },
-                            onSignOut = onSignOut,
-                        )
-                    }
+            composable(Routes.PROFILE) {
+                OpaquePage {
+                    ProfileScreen(
+                        user = user,
+                        isLive = isLive,
+                        profileViewModel = profileViewModel,
+                        selectedTeacher = selectedTeacher,
+                        onChooseTeacher = {
+                            navController.navigate(Routes.TEACHER) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onSignOut = onSignOut,
+                    )
                 }
+            }
 
-                composable(Routes.TEACHER) {
-                    OpaquePage {
-                        TeacherScreen(
-                            viewModel = teacherViewModel,
-                            onMessage = notify,
-                            onBack = { navController.popBackStack() },
-                        )
-                    }
+            composable(Routes.TEACHER) {
+                OpaquePage {
+                    TeacherScreen(
+                        viewModel = teacherViewModel,
+                        onMessage = notify,
+                        onBack = { navController.popBackStack() },
+                    )
                 }
             }
         }
@@ -427,11 +402,13 @@ private object Routes {
 }
 
 /**
- * N2 (smoke round 2): the snackbar was drawn at y≈1960–2130 over `run_panel`, hiding "开始定点跑" /
- * "完成" for the ~4 s it is visible. The host is lifted above the bottom bar plus a gap, so it
- * lands above the action panel instead of on it.
+ * How far the snackbar is lifted while a run is live.
+ *
+ * With the navigation bar showing, Scaffold places the snackbar above it and the shell adds
+ * nothing. With the bar hidden the console's panel sits at the bottom of the page instead, so the
+ * host is lifted by this much to land above the panel rather than on the 完成 button.
  */
-internal val SNACKBAR_BOTTOM_INSET = 96.dp
+internal val RUN_SNACKBAR_LIFT = 96.dp
 
 private enum class MainTab(
     val route: String,
@@ -441,112 +418,4 @@ private enum class MainTab(
 ) {
     RUN(Routes.RUN, "跑步", Icons.Rounded.DirectionsRun, "tab_run"),
     PROFILE(Routes.PROFILE, "我的", Icons.Rounded.Person, "tab_profile"),
-}
-
-/**
- * The shell's bottom navigation as a capsule that floats 24 dp off each side and 12 dp off the
- * bottom.
- *
- * M3's `NavigationBar` is a full-width slab welded to the bottom edge. The capsule keeps the same
- * slot and the same reserved height, but its rounded ends and the gap around it let the page read
- * as continuous underneath, which is the silhouette the console's map card (20–28 dp) already
- * speaks. Elevation comes from the skin ([LocalCampusStyle]'s `panelElevation`) instead of a
- * literal, so One UI keeps its 4 dp and HyperOS its 1 dp. The capsule shape itself is not a skin
- * token: it is the bar's design language on all five.
- */
-@Composable
-private fun FloatingNavBar(
-    selectedTab: MainTab,
-    onSelect: (MainTab) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            // `NavigationBar` claimed the gesture inset internally; the capsule has to claim it
-            // itself or the system pill sits on top of the lower edge.
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        shape = RoundedCornerShape(50),
-        // floatingSurface, not surfaceContainer: the capsule is a raised layer over the page, so the
-        // selected item's primaryContainer needs a step between it and the bar to read. It is the
-        // token every floating layer shares, which is why the map card and the panel match it.
-        color = MaterialTheme.colorScheme.floatingSurface,
-        shadowElevation = LocalCampusStyle.current.panelElevation,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            MainTab.entries.forEach { tab ->
-                FloatingNavItem(
-                    tab = tab,
-                    selected = selectedTab == tab,
-                    onClick = { onSelect(tab) },
-                )
-            }
-        }
-    }
-}
-
-/**
- * One tab inside the capsule: icon over label, on a `primaryContainer` pill while selected.
- *
- * The whole item is the tap target and the pill, not just the icon: `selectable` clips its ripple
- * to the capsule and publishes `Selected` plus `Role.Tab`, which is what `assertIsSelected()` and
- * TalkBack read. The label is the item's description, so the icon carries none and TalkBack does
- * not say "跑步, 跑步". Colours move on the effects spring, the critically damped family, so a tab
- * change cannot flash through a hue on its way to the target.
- *
- * The selected pair is onPrimaryContainer on primaryContainer (light #002018 on #B9F0D9 ≈ 12:1;
- * dark #A0F3D3 on #00513F ≈ 7:1), the contrast the M3 bar had.
- */
-@Composable
-private fun FloatingNavItem(
-    tab: MainTab,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    val container by animateColorAsState(
-        targetValue = if (selected) colors.primaryContainer else Color.Transparent,
-        animationSpec = CampusMotion.effects(),
-        label = "nav_item_container",
-    )
-    val content by animateColorAsState(
-        targetValue = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-        animationSpec = CampusMotion.effects(),
-        label = "nav_item_content",
-    )
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(container)
-            .selectable(
-                selected = selected,
-                role = Role.Tab,
-                onClick = onClick,
-            )
-            .testTag(tab.testTag)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(
-            imageVector = tab.icon,
-            contentDescription = null,
-            tint = content,
-            modifier = Modifier.size(23.dp),
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = tab.label,
-            color = content,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-        )
-    }
 }
