@@ -824,6 +824,39 @@ pub fn decrypt_envelope(r: &str, s: &str, v: &str) -> Option<String> {
     decrypt_envelope_traced(r, s, v, &DecryptConfig::default()).0
 }
 
+/// Decrypt `r` with a key obtained out of band: AES-128-CBC, all-zero IV, PKCS#7.
+///
+/// The response key is not carried by the envelope. libnetseckit derives it from the
+/// four keyData strings of the request wrapper (routine at 0x3b4b8 of
+/// libnetseckit-4.2.4.so), which the server recomputes from the same wrapper, so the
+/// caller supplies the result of that derivation. Verified against
+/// runner/logs/e2e-20261118-101902/01-policy.http.txt: key e4c8f88ae6e8cda6cae8f5fe7a793a41
+/// opens `r` to `{"data":"<base64 body>","timeStamp":...}`.
+///
+/// Returns None when the key does not open `r`; the plaintext check is that the
+/// result is UTF-8 and starts with `{`, so a wrong key fails instead of returning noise.
+pub fn decrypt_response_with_key(r: &str, key_hex: &str) -> Option<String> {
+    let key = hex_decode(key_hex)?;
+    if key.len() != 16 {
+        return None;
+    }
+    let ciphertext = ciphertext_bytes(r)?;
+    if ciphertext.is_empty() || ciphertext.len() % 16 != 0 {
+        return None;
+    }
+    let plain = aes_decrypt_blocks(&key, AesMode::Cbc, &[0u8; 16], &ciphertext, true)?;
+    let text = String::from_utf8(plain).ok()?;
+    // The AES layer carries {"data":"<base64 body>","timeStamp":N}; the channel
+    // returns the decoded body, which is what callers parse for "error"/"data".
+    let wrapper: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let body_b64 = wrapper.get("data")?.as_str()?;
+    let body = String::from_utf8(b64_decode_lenient(body_b64)?).ok()?;
+    if !body.trim_start().starts_with('{') {
+        return None;
+    }
+    Some(body)
+}
+
 #[cfg(test)]
 mod decrypt_tests {
     use super::*;
@@ -950,6 +983,19 @@ mod decrypt_tests {
         let (plain, trace) = decrypt_envelope_traced("test", "test", "99", &DecryptConfig::default());
         assert!(plain.is_none());
         assert_eq!(trace.stage, "version");
+    }
+
+    #[test]
+    fn explicit_key_decrypts_a_response_wrapper() {
+        use base64::{engine::general_purpose::STANDARD as B64, Engine};
+        let key = [0x11u8; 16];
+        let body = b"{\"error\":10000,\"data\":{\"policy\":1}}";
+        let wrapper = format!("{{\"data\":\"{}\",\"timeStamp\":1794968344195}}", B64.encode(body));
+        let key_hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
+        let r = B64.encode(aes128_cbc_encrypt(&key, &[0u8; 16], wrapper.as_bytes()));
+        assert_eq!(decrypt_response_with_key(&r, &key_hex).unwrap(), String::from_utf8_lossy(body));
+        assert!(decrypt_response_with_key(&r, &"22".repeat(16)).is_none());
+        assert!(decrypt_response_with_key(&r, "not-hex").is_none());
     }
 
     #[test]
