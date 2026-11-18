@@ -191,6 +191,39 @@ pub fn decrypt_with_key_json(input: &str) -> String {
     }
 }
 
+/// Decrypt a `{"r":..,"s":..,"v":101}` response using the key derived from
+/// the request wrapper's own keyData. One call does the whole response path:
+/// pull keyDataOne/Two/Three/Four out of the wrapper, run derive_response_key,
+/// and AES-decrypt `r` with the result (all-zero IV, PKCS#7).
+/// Input JSON: {"response":<rsv envelope>,"wrapper":<encrypt wrapper>}
+/// Output JSON: {"ok":true,"plaintext":"<body>"} or {"ok":false,"plaintext":null}
+pub fn decrypt_with_wrapper_json(input: &str) -> String {
+    let req: serde_json::Value = match serde_json::from_str(input) {
+        Ok(v) => v,
+        Err(e) => return err(&format!("invalid input: {e}")),
+    };
+    let response = &req["response"];
+    let wrapper = &req["wrapper"];
+    let r = response["r"].as_str().unwrap_or("");
+    let fields = ["keyDataOne", "keyDataTwo", "keyDataThree", "keyDataFour"];
+    let mut key_data = ["", "", "", ""];
+    for (slot, name) in key_data.iter_mut().zip(fields) {
+        match wrapper[name].as_str() {
+            Some(v) => *slot = v,
+            None => {
+                return json!({ "ok": false, "plaintext": serde_json::Value::Null,
+                               "error": format!("wrapper missing {name}") }).to_string()
+            }
+        }
+    }
+    let key = crate::crypto::derive_response_key(key_data[0], key_data[1], key_data[2], key_data[3]);
+    let key_hex = crate::crypto::hex_encode(&key);
+    match crate::crypto::decrypt_response_with_key(r, &key_hex) {
+        Some(plain) => json!({ "ok": true, "plaintext": plain }).to_string(),
+        None => json!({ "ok": false, "plaintext": serde_json::Value::Null }).to_string(),
+    }
+}
+
 /// Derive the AES key of a `{"r":..,"s":..,"v":101}` response from the four
 /// keyData strings of the request wrapper the server answered.
 /// Input JSON: {"one":"..","two":"..","three":"..","four":".."}

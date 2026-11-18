@@ -18,7 +18,9 @@ mod bridge {
         env.get_string(s).unwrap().into()
     }
 
-    /// Encrypt body -> {d,h,k,p,t} envelope JSON.
+    /// Encrypt body -> {"wrapper":..,"envelope":..} JSON. The wrapper
+    /// carries the keyData strings the server reuses to key its response, so
+    /// the caller keeps it for the matching decryptEnvelopeWithKey call.
     /// Java signature: String encryptEnvelope(String body, String channel)
     #[no_mangle]
     pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_encryptEnvelope(
@@ -29,9 +31,28 @@ mod bridge {
     ) -> jstring {
         let body_str = input_str(&mut env, &body);
         let channel_str = input_str(&mut env, &channel);
-        let env_obj = crate::crypto::encrypt_envelope(&body_str, &channel_str);
-        let json = crate::envelope::to_json(&env_obj);
+        let (_key, wrapper, env_obj) = crate::crypto::encrypt_envelope_debug(&body_str, &channel_str);
+        let json = format!(
+            "{{\"wrapper\":{},\"envelope\":{}}}",
+            serde_json::to_string(&wrapper).unwrap_or_else(|_| "null".into()),
+            crate::envelope::to_json(&env_obj)
+        );
         jstr(&mut env, &json)
+    }
+
+    /// Decrypt a {r,s,v} response with the request wrapper's keyData.
+    /// `requestJson` is {"response":<rsv envelope>,"wrapper":<encrypt wrapper>}.
+    /// Returns {"ok":..,"plaintext":..} or a structured failure.
+    /// Java signature: String decryptEnvelopeWithKey(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_decryptEnvelopeWithKey(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        let out = crate::ffi::decrypt_with_wrapper_json(&input);
+        jstr(&mut env, &out)
     }
 
     /// MD5 hex digest.
