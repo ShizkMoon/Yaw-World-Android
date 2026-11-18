@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # unidbg 0.9.9 harness for the sports-world campus arm64 libs.
-# Usage: ./run.sh {build|swsport|netsec|netsec-sweep|netsec-dec|netsec-decrypt|netsec-lab|netsec-encrypt-key|netsec-key-trace|netsec-table-dump|netsec-trace|netsec-probe|netsec-bypass|deepknow} [args...]
+# Usage: ./run.sh {build|swsport|netsec|netsec-sweep|netsec-dec|netsec-decrypt|netsec-lab|netsec-encrypt-key|netsec-key-trace|netsec-k-trace|netsec-k-wrap|netsec-k-rand|netsec-table-dump|netsec-trace|netsec-probe|netsec-bypass|deepknow} [args...]
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -87,6 +87,32 @@ case "${1:-}" in
         SWLIB="$LIBS/libswsport.so"
         "$JAVA" -cp "$CP" NetsecKeyTrace "$NSLIB" "$SWLIB" "${2:-$APK}" "${3:-{\"a\":1}}"
         ;;
+    netsec-k-trace)
+        build
+        SWLIB="$LIBS/libswsport.so"
+        "$JAVA" -cp "$CP" NetsecKTrace "$NSLIB" "$SWLIB" "${2:-$APK}" "${3:-{\"a\":1}}"
+        ;;
+    netsec-k-wrap)
+        build
+        SWLIB="$LIBS/libswsport.so"
+        WRAPFLAGS=()
+        if [ -n "${NETSEC_HEAP_KEY:-}" ]; then
+            WRAPFLAGS+=("-Dnetsec.heapKey=$NETSEC_HEAP_KEY")
+        fi
+        "$JAVA" "${WRAPFLAGS[@]}" -cp "$CP" NetsecKWrap "$NSLIB" "$SWLIB" "${2:-$APK}" "${3:-{\"a\":1}}"
+        ;;
+    netsec-k-rand)
+        build
+        SWLIB="$LIBS/libswsport.so"
+        RANDFLAGS=()
+        if [ -n "${NETSEC_RAND_SEED:-}" ]; then
+            RANDFLAGS+=("-Dnetsec.randSeed=$NETSEC_RAND_SEED")
+        fi
+        if [ -n "${NETSEC_RAND_VARY:-}" ]; then
+            RANDFLAGS+=("-Dnetsec.randVary=true")
+        fi
+        "$JAVA" "${RANDFLAGS[@]}" -cp "$CP" NetsecKRand "$NSLIB" "$SWLIB" "${2:-$APK}" "${3:-{\"a\":1}}"
+        ;;
     netsec-table-dump)
         build
         SWLIB="$LIBS/libswsport.so"
@@ -115,7 +141,7 @@ case "${1:-}" in
         "$JAVA" -cp "$CP" DeepknowEmu "$LIBS/libdeepknow-lib.so" "${2:-campus}"
         ;;
     *)
-        echo "usage: ./run.sh {build|swsport|netsec|netsec-sweep|netsec-dec|netsec-decrypt|netsec-lab|netsec-encrypt-key|netsec-key-trace|netsec-table-dump|netsec-trace|netsec-probe|netsec-bypass|deepknow} [args...]" >&2
+        echo "usage: ./run.sh {build|swsport|netsec|netsec-sweep|netsec-dec|netsec-decrypt|netsec-lab|netsec-encrypt-key|netsec-key-trace|netsec-k-trace|netsec-k-wrap|netsec-k-rand|netsec-table-dump|netsec-trace|netsec-probe|netsec-bypass|deepknow} [args...]" >&2
         exit 2
         ;;
 esac
