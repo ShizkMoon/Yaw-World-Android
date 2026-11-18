@@ -14,9 +14,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,14 +49,13 @@ import com.campusrun.client.ui.run.components.RunStatePill
 import com.campusrun.client.ui.run.components.RunStatusStrip
 import com.campusrun.client.ui.run.components.RunTopBar
 import com.campusrun.client.ui.run.components.StripAction
+import com.campusrun.client.ui.run.components.STATUS_STRIP_HEIGHT
 import com.campusrun.client.ui.run.components.secondaryNotice
 import com.campusrun.client.ui.run.components.statusStripModel
 import com.campusrun.client.ui.run.components.stripIsVisible
 import com.campusrun.client.ui.theme.CampusMotion
-import com.campusrun.client.ui.theme.LocalCampusStyle
 import com.campusrun.client.ui.theme.MotionBudget
-import com.campusrun.client.ui.theme.floatingPanelElevation
-import com.campusrun.client.ui.theme.floatingSurface
+import com.campusrun.client.ui.theme.PAGE_GUTTER
 
 /**
  * The live run console: an app bar with the campus, one card that is almost all map, and one bottom
@@ -206,9 +206,6 @@ fun RunScreen(
     // One rule, shared with the strip itself: a healthy run and a blocker already stated under the
     // button both render 0 dp, so the map gets the height instead.
     val showStrip = stripIsVisible(stripModel, secondaryNotice(uiState, teacher))
-    // The console's geometry is the only thing the OEM skin changes: both radii and the panel's
-    // shadow below come from these tokens, so no control in this file names a manufacturer.
-    val style = LocalCampusStyle.current
 
     Column(
         modifier = Modifier
@@ -223,29 +220,30 @@ fun RunScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                // A card gap of page colour under the app bar, the same one that separates the map
-                // from the panel: the map's top edge is a card edge now, and butting it against the
-                // title made it read as the page background clipped to a radius.
-                .padding(top = style.cardGap, start = 16.dp, end = 16.dp),
+                // 12 dp of page colour under the app bar: the map's top edge is a card edge now,
+                // and butting it against the title made it read as the page background clipped to
+                // a radius.
+                .padding(top = CARD_GAP, start = PAGE_GUTTER, end = PAGE_GUTTER),
         ) {
-            // 1. The map card, inside the 16 dp gutter, and everything that floats over it. A
+            // 1. The map card, inside the page gutter, and everything that floats over it. A
             //    Surface, not a clipped Box: the skin's card shadow is what separates the map from
             //    the page, and `clip` on a Box paints none. Its stack (the problem line, the pill)
             //    sits inside the Surface's content, so the map's height is what the column divides
             //    — a header above it would push the map down and duplicate the app bar's
             //    right-hand MoreVert. Until the status sheet merges with the anchored menu, the
             //    strip's chevron is the second way in.
-            Surface(
+            Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .testTag("campus_map"),
-                shape = RoundedCornerShape(style.mapCornerRadius),
-                color = MaterialTheme.colorScheme.floatingSurface,
-                shadowElevation = style.cardShadow,
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
             ) {
-                // `Surface` hands its content a plain scope; the overlays need `BoxScope` to align
-                // against the map, so the card's single child is the box that used to be here.
+                // The overlays need `BoxScope` to align against the map, so the card's single child
+                // is the box that holds them.
                 Box(modifier = Modifier.fillMaxSize()) {
                     RunMapView(
                         state = mapState,
@@ -259,7 +257,7 @@ fun RunScreen(
                         visible = showStrip,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(8.dp),
+                            .padding(MAP_OVERLAY_INSET),
                         onOpenSheet = { showStatusSheet = true },
                         onRetry = { action ->
                             when (action) {
@@ -273,31 +271,35 @@ fun RunScreen(
                     )
                     // 进行中 / 已暂停, top-left. The attribution pill already owns bottom-end. The
                     // problem strip is a 320 dp card across the top center, so while it is up the
-                    // state pill drops below it instead of sitting underneath its right edge.
+                    // state pill drops below it instead of sitting underneath its right edge. How
+                    // far below is the strip's own height plus its inset, read from the strip
+                    // rather than from a 60 dp somebody measured once.
                     RunStatePill(
                         status = uiState.status,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(start = 8.dp, top = if (showStrip) 60.dp else 8.dp),
+                            .padding(
+                                start = MAP_OVERLAY_INSET,
+                                top = if (showStrip) {
+                                    MAP_OVERLAY_INSET + STATUS_STRIP_HEIGHT
+                                } else {
+                                    MAP_OVERLAY_INSET
+                                },
+                            ),
                     )
                 }
             }
 
-            // 2. The bottom panel: the numbers, the one button, and at most one line. It is a
-            //    floating card, not a docked sheet: 16 dp of page colour on the sides (the gutter
-            //    the map above rides), the skin's card gap to the map, `PANEL_FLOAT_GAP` under it,
-            //    and all four corners rounded. The surface is `floatingSurface` rather than a
-            //    translucent one because nothing scrolls beneath it — the panel sits over the page
-            //    colour, where a 95%-opaque surface would read as a slightly muddied tint and no
-            //    glass. The map's own corners stay visible through the gap, which is what sells the
-            //    two cards as separate rather than stacked.
-            Surface(
+            // 2. The bottom panel: the numbers, the one button, and at most one line. An
+            //    `ElevatedCard`, the same control family as the map card above and the teacher
+            //    bind bar on 我的老师: 12 dp of page colour to the map, `PANEL_FLOAT_GAP` under it,
+            //    and `shapes.large` on all four corners. Scaffold has already reserved the
+            //    gesture inset in its bottom bar slot, so nothing here claims it a second time.
+            ElevatedCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = style.cardGap, bottom = PANEL_FLOAT_GAP),
-                shape = RoundedCornerShape(style.panelTopRadius),
-                color = MaterialTheme.colorScheme.floatingSurface,
-                shadowElevation = style.floatingPanelElevation,
+                    .padding(top = CARD_GAP, bottom = PANEL_FLOAT_GAP),
+                shape = MaterialTheme.shapes.large,
             ) {
                 // No gesture inset here: `Scaffold` already reserves `navigationBars` in its
                 // bottom bar slot while a run hides the tabs (see CampusRunApp). Padding by the
@@ -321,12 +323,12 @@ fun RunScreen(
                         onFinish = { openFinishDialog() },
                         onReset = viewModel::resetToIdle,
                         onBindTeacher = onBindTeacher,
-                        // The failed label says 点击重试 but has no room for the server's sentence;
-                        // the sheet has both the sentence and the real retry button.
+                        // The failure label says 点击重试 but has no room for the server's
+                        // sentence; the sheet has both the sentence and the real retry button.
                         onOpenUploadSheet = { showStatusSheet = true },
                         onRequestPermission = requestPermission,
                         onOpenSettings = openLocationSettings,
-                        modifier = Modifier.padding(top = 10.dp),
+                        modifier = Modifier.padding(top = CARD_GAP),
                     )
                 }
             }
@@ -384,13 +386,27 @@ fun RunScreen(
 }
 
 /**
+ * The gap between two cards on the console: the app bar to the map, the map to the panel.
+ *
+ * One number, because the two have to agree; 12 dp matches the list spacing on 我的 and 我的老师.
+ */
+internal val CARD_GAP = 12.dp
+
+/**
  * How far the bottom panel floats above the bottom of the page.
  *
  * This sits on top of the gesture inset the shell reserves in the `Scaffold` bottom bar, so the
- * card clears the system pill by this much. Not a skin token: every OEM's own bottom sheet docks
- * against the edge, so this distance is the one piece of the arrangement the app owns.
+ * card clears the system pill by this much.
  */
 internal val PANEL_FLOAT_GAP = 16.dp
+
+/**
+ * The inset between the map card's edge and anything floating on it.
+ *
+ * One number, because the strip and the state pill have to agree: the pill drops below the strip by
+ * the strip's height plus this gap, and a second hardcoded 8 dp is how the two drifted apart.
+ */
+internal val MAP_OVERLAY_INSET = 8.dp
 
 /**
  * The PAUSED / FINISHED veil over the map.

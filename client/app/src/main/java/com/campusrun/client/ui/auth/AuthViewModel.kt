@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.campusrun.client.data.AppContainer
+import com.campusrun.client.data.api.ErrorMessages
 import com.campusrun.client.data.auth.AuthRepository
 import com.campusrun.client.data.auth.GeeTestSolver
 import com.campusrun.client.data.diagnostics.DiagnosticsStore
@@ -33,7 +34,7 @@ class AuthViewModel(
         viewModelScope.launch {
             val result = repository.signIn(AuthCredentials(account = "demo", password = "demo"))
             note("演示登录", result)
-            result.onFailure { _error.value = it.message ?: "演示登录失败" }
+            result.onFailure { _error.value = ErrorMessages.forDisplay(it, "演示登录失败") }
         }
     }
 
@@ -51,7 +52,7 @@ class AuthViewModel(
                 geeTestSolver = geeTestSolver,
             )
             note("登录", result)
-            result.onFailure { _error.value = it.message ?: "登录失败" }
+            result.onFailure { _error.value = ErrorMessages.forDisplay(it, "登录失败") }
         }
     }
 

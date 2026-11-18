@@ -46,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -71,7 +70,6 @@ import com.campusrun.client.data.model.Teacher
 import com.campusrun.client.ui.run.RunUiState
 import com.campusrun.client.ui.run.RunViewModel
 import com.campusrun.client.ui.theme.CampusMotion
-import com.campusrun.client.ui.theme.LocalCampusStyle
 import com.campusrun.client.ui.theme.MotionBudget
 import com.campusrun.client.ui.theme.longPressThresholdMs
 import com.campusrun.client.util.UploadCopy
@@ -176,8 +174,13 @@ internal fun RunControls(
     }
 }
 
-/** Height of the secondary area, fixed so the primary control has a stable floor above it. */
-internal val SECONDARY_SLOT_HEIGHT = 40.dp
+/**
+ * Height of the secondary area, fixed so the primary control has a stable floor above it.
+ *
+ * 48 dp is M3's touch target, not 40 dp: the line carries a text button, and a button squeezed into
+ * a 40 dp row loses the only dimension that makes it reachable at arm's length.
+ */
+internal val SECONDARY_SLOT_HEIGHT = 48.dp
 
 /** The one thing under the button, or nothing. See [secondaryNotice] and [RunControls]. */
 internal data class SecondaryNotice(
@@ -280,15 +283,23 @@ private fun NoticeLine(
             SecondaryNotice.Kind.BIND_TEACHER -> TextButton(
                 onClick = onBindTeacher,
                 modifier = Modifier.testTag("bind_teacher_cta"),
-            ) { Text(notice.actionLabel ?: "去绑定") }
+            ) {
+                Text(notice.actionLabel ?: "去绑定")
+            }
+
             SecondaryNotice.Kind.PERMISSION -> TextButton(
                 onClick = if (notice.actionLabel == "去设置") onOpenSettings else onRequestPermission,
                 modifier = Modifier.testTag("secondary_permission"),
-            ) { Text(notice.actionLabel ?: "去允许") }
+            ) {
+                Text(notice.actionLabel ?: "去允许")
+            }
+
             SecondaryNotice.Kind.SERVICE_OFF -> TextButton(
                 onClick = onOpenSettings,
                 modifier = Modifier.testTag("secondary_settings"),
-            ) { Text("去设置") }
+            ) {
+                Text("去设置")
+            }
             SecondaryNotice.Kind.UPLOAD -> Unit
         }
     }
@@ -374,9 +385,6 @@ private fun PrimaryButton(
     enabled: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
-    // The skin owns the shape, and the hold bar below reads the same token: a 56 dp control a thumb
-    // has already found must not change silhouette when 开始 becomes 暂停.
-    val style = LocalCampusStyle.current
     Button(
         onClick = {
             // 开始/暂停/继续/完成 are the four decisions this screen is for; a confirm tick marks
@@ -385,12 +393,7 @@ private fun PrimaryButton(
             onClick()
         },
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().height(56.dp).testTag(tag),
-        shape = style.buttonShape,
-        // The card-family shadow, so a button on the console sits at the same height as the cards
-        // around it. The hold bar below reads the same token: 开始, 暂停 and 继续 are one
-        // silhouette, shadow included.
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = style.cardShadow),
+        modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MinHeight).testTag(tag),
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(9.dp))
@@ -468,20 +471,16 @@ private fun HoldToFinishButton(
     }
 
     val armed = phase == HoldPhase.Armed
-    // Same token as the idle button above: 开始, 暂停 and 继续 must not change silhouette under a
-    // thumb that has already found the bar, shadow included.
-    val style = LocalCampusStyle.current
-    val shape = style.buttonShape
+    // `ButtonDefaults.shape`: 开始 and 暂停 are the same button in two states, so the silhouette must
+    // not change when the console swaps this bar for a filled `Button`, or when a hold arms. A
+    // filled M3 button rests at 0 dp elevation, so this bar carries no shadow either.
+    val shape = ButtonDefaults.shape
     // Resolved in composition: colours are a theme read, not something `drawBehind` may do.
     val sweepColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
-            // The shadow is drawn before the clip, so it spreads outside the capsule instead of
-            // being trimmed away by it. `clip = false` keeps the following background from being
-            // rounded twice, which would halve the corner's own anti-aliasing.
-            .shadow(elevation = style.cardShadow, shape = shape, clip = false)
+            .height(ButtonDefaults.MinHeight)
             .clip(shape)
             .background(MaterialTheme.colorScheme.primary)
             .semantics {

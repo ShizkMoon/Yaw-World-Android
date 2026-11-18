@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.campusrun.client.data.AppContainer
+import com.campusrun.client.data.api.ErrorMessages
 import com.campusrun.client.data.diagnostics.DiagnosticsStore
 import com.campusrun.client.data.location.CachedRunZone
 import com.campusrun.client.data.location.CampusBasemapRepository
@@ -454,7 +455,7 @@ class RunViewModel(
                         // runner was complaining about.
                         val chain = error as? RunChainUnavailable
                         val sentence = chain?.let { it.pointsOnly() }
-                            ?: (error.message ?: "暂时拿不到点位")
+                            ?: ErrorMessages.forDisplay(error, "暂时拿不到点位")
                         val throttled = ThrottleText.looksThrottled(sentence)
                         val partial = chain?.partial ?: RunZoneData.EMPTY
                         val keepOld = shownZone?.takeIf { it.usable } != null ||
@@ -489,7 +490,7 @@ class RunViewModel(
                 _uiState.update {
                     it.copy(
                         zoneLoading = false,
-                        zoneError = error.message ?: "暂时拿不到点位",
+                        zoneError = ErrorMessages.forDisplay(error, "暂时拿不到点位"),
                         zoneStage = null,
                     )
                 }
@@ -636,7 +637,7 @@ class RunViewModel(
                             buildings = it.basemap?.areas?.count { area -> area.kind == "building" } ?: 0,
                             areas = it.basemap?.areas?.size ?: 0,
                             loading = false,
-                            error = error.message ?: "底图下载失败",
+                            error = ErrorMessages.forDisplay(error, "底图下载失败"),
                         ),
                     )
                 }

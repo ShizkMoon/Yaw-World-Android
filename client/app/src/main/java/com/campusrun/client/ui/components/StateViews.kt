@@ -1,7 +1,5 @@
 package com.campusrun.client.ui.components
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,26 +8,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.campusrun.client.ui.theme.LocalCampusStyle
-import com.campusrun.client.ui.theme.floatingSurface
 
 @Composable
 fun LoadingState(
@@ -73,8 +72,7 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Surface(
-            shape = RoundedCornerShape(LocalCampusStyle.current.listItemCornerRadius),
-            // 图标底板不是通知，用 High 与通知区分
+            shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Icon(
@@ -100,7 +98,9 @@ fun EmptyState(
         )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(18.dp))
-            CampusPrimaryButton(text = actionLabel, onClick = onAction)
+            Button(onClick = onAction) {
+                Text(actionLabel)
+            }
         }
     }
 }
@@ -119,7 +119,7 @@ fun ErrorState(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Surface(
-            shape = RoundedCornerShape(LocalCampusStyle.current.listItemCornerRadius),
+            shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.errorContainer,
         ) {
             Icon(
@@ -143,45 +143,85 @@ fun ErrorState(
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(18.dp))
-        CampusPrimaryButton(
-            text = "重试",
-            icon = Icons.Rounded.Refresh,
-            onClick = onRetry,
+        Button(onClick = onRetry) {
+            Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("重试")
+        }
+    }
+}
+
+/**
+ * The compact form of [LoadingState]: the row a card shows while the rest of it is already up.
+ *
+ * A card that is waiting for one field does not own the screen, so it must not draw the centred
+ * 44 dp block below. This row and [InlineRetry] are the pair for that case; [LoadingState],
+ * [EmptyState] and [ErrorState] are the trio for a page that has nothing else to show.
+ */
+@Composable
+fun InlineLoading(
+    label: String,
+    modifier: Modifier = Modifier,
+    contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(16.dp),
+            strokeWidth = 2.dp,
+            color = contentColor,
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = contentColor,
         )
     }
 }
 
+/**
+ * The compact form of [ErrorState]: one sentence and the action that retries it, inside a card.
+ *
+ * Same words as the page-sized error (a sentence, then 重试 with the refresh glyph), same
+ * [TextButton] as every other quiet action, so a card that failed and a page that failed are the
+ * same state at two sizes rather than two designs.
+ */
 @Composable
-fun DemoNotice(
-    text: String,
+fun InlineRetry(
+    message: String,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    messageTag: String? = null,
+    retryTag: String? = null,
+    messageColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    actionColor: Color? = null,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.floatingSurface,
-        shape = RoundedCornerShape(LocalCampusStyle.current.listItemCornerRadius),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    Column(modifier = modifier) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = messageColor,
+            modifier = messageTag?.let { Modifier.testTag(it) } ?: Modifier,
+        )
+        Spacer(Modifier.height(6.dp))
+        TextButton(
+            onClick = onRetry,
+            modifier = retryTag?.let { Modifier.testTag(it) } ?: Modifier,
+            colors = actionColor
+                ?.let { ButtonDefaults.textButtonColors(contentColor = it) }
+                ?: ButtonDefaults.textButtonColors(),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .padding(0.dp),
-            ) {
-                Surface(
-                    modifier = Modifier.size(7.dp),
-                    shape = MaterialTheme.shapes.extraSmall,
-                    color = MaterialTheme.colorScheme.secondary,
-                ) {}
-            }
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
             )
+            Spacer(Modifier.width(6.dp))
+            Text("重试")
         }
     }
 }

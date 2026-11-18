@@ -9,13 +9,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
@@ -33,6 +28,9 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Card
@@ -40,7 +38,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -56,6 +53,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -65,15 +64,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusrun.client.data.model.Teacher
 import com.campusrun.client.data.model.entity.ClassResModel
 import com.campusrun.client.ui.components.Avatar
-import com.campusrun.client.ui.components.CampusPrimaryButton
 import com.campusrun.client.ui.components.EmptyState
 import com.campusrun.client.ui.components.ErrorState
 import com.campusrun.client.ui.components.LoadingState
 import com.campusrun.client.ui.components.SectionHeading
-import com.campusrun.client.ui.theme.LocalCampusStyle
-import com.campusrun.client.ui.theme.cardOutlineWidth
-import com.campusrun.client.ui.theme.floatingPanelElevation
-import com.campusrun.client.ui.theme.floatingSurface
+import com.campusrun.client.ui.theme.PAGE_GUTTER
 
 /**
  * Second-level 我的老师 page: the existing teacher surface with a back affordance. The teacher
@@ -119,31 +114,34 @@ fun TeacherScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showUnbindDialog by remember { mutableStateOf(false) }
-    val style = LocalCampusStyle.current
+    val pendingTeacher = uiState.pendingTeacher
+    val bindBarVisible = pendingTeacher != null && pendingTeacher.id != uiState.boundTeacher?.id
+    // Measured, not computed. The bar's height depends on whether a class chip row is present and
+    // on the font scale the student runs, so the list's bottom tie is read from the bar once it has
+    // laid out; the 118/158 dp pair this replaced was two guesses that were wrong at fontScale 2.0.
+    val density = LocalDensity.current
+    var bindBarHeight by remember { mutableStateOf(0.dp) }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { onMessage(it) }
     }
 
-    // The Scaffold zeroes its content insets, so the navigation bar sits on top of the last row of
-    // the list unless this screen reserves it itself. Without it the 4th card's tag row was cut
-    // to a 10 px sliver at the bottom edge.
-    val navigationBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-
     Box(modifier = Modifier.fillMaxSize().testTag("teacher_screen")) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = 18.dp,
-                end = 18.dp,
-                top = 14.dp,
-                bottom = navigationBarInset + if (uiState.pendingTeacher != null &&
-                    uiState.pendingTeacher?.id != uiState.boundTeacher?.id
-                ) {
-                    // The confirm bar gains one chip row when a class has to be picked.
-                    if (uiState.pendingClasses.size > 1) 158.dp else 118.dp
+                // Page gutter, shared with 跑步 and 我的: 18 dp here made the cards jump 2 dp
+                // sideways on the way in from 我的.
+                start = PAGE_GUTTER,
+                end = PAGE_GUTTER,
+                top = 16.dp,
+                // Scaffold has already reserved the navigation bar's height, so the list only needs
+                // its own air under the last card; a floating bind bar is the one thing that can
+                // sit over the list, and it is measured rather than guessed.
+                bottom = if (bindBarVisible) {
+                    bindBarHeight + BIND_BAR_GAP
                 } else {
-                    28.dp
+                    24.dp
                 },
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -175,8 +173,8 @@ fun TeacherScreen(
                 if (bound == null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth().testTag("no_binding"),
-                        shape = RoundedCornerShape(style.listItemCornerRadius),
-                        color = MaterialTheme.colorScheme.floatingSurface,
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),
@@ -243,7 +241,6 @@ fun TeacherScreen(
                         }
                     },
                     singleLine = true,
-                    shape = MaterialTheme.shapes.small,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -283,10 +280,9 @@ fun TeacherScreen(
             }
         }
 
-        val pending = uiState.pendingTeacher
-        if (pending != null && pending.id != uiState.boundTeacher?.id) {
+        if (pendingTeacher != null && bindBarVisible) {
             BindBar(
-                pending = pending,
+                pending = pendingTeacher,
                 classes = uiState.pendingClasses,
                 selectedClassId = uiState.pendingClassId,
                 isBinding = uiState.isBinding,
@@ -294,7 +290,11 @@ fun TeacherScreen(
                 writesDisabledReason = uiState.writesDisabledReason,
                 onSelectClass = viewModel::selectClass,
                 onBind = viewModel::bindSelected,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                // Sits outside `BindBar`'s own padding, so the reported height is everything the
+                // bar covers at the bottom of the page, capsule clearance included.
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { bindBarHeight = with(density) { it.height.toDp() } },
             )
         }
     }
@@ -302,7 +302,6 @@ fun TeacherScreen(
     if (showUnbindDialog) {
         AlertDialog(
             onDismissRequest = { showUnbindDialog = false },
-            shape = RoundedCornerShape(style.dialogCornerRadius),
             title = { Text("解绑老师？") },
             text = { Text("解绑后本次成绩不会记入课程，跑步本身不受影响。") },
             confirmButton = {
@@ -312,10 +311,17 @@ fun TeacherScreen(
                         viewModel.unbind()
                     },
                     modifier = Modifier.testTag("confirm_unbind"),
-                ) { Text("解绑") }
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) {
+                    Text("解绑")
+                }
             },
             dismissButton = {
-                TextButton(onClick = { showUnbindDialog = false }) { Text("取消") }
+                TextButton(onClick = { showUnbindDialog = false }) {
+                    Text("取消")
+                }
             },
         )
     }
@@ -330,8 +336,8 @@ fun TeacherScreen(
 private fun ReadOnlyNotice(reason: String?) {
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("writes_disabled_notice"),
-        shape = RoundedCornerShape(LocalCampusStyle.current.listItemCornerRadius),
-        color = MaterialTheme.colorScheme.floatingSurface,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Text(
             text = reason ?: "绑定/解绑暂未开放。",
@@ -349,11 +355,14 @@ private fun BoundTeacherCard(
     writesEnabled: Boolean,
     onUnbind: () -> Unit,
 ) {
-    Surface(
+    Card(
         modifier = Modifier.fillMaxWidth().testTag("bound_teacher"),
-        shape = RoundedCornerShape(LocalCampusStyle.current.listItemCornerRadius),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-        shadowElevation = LocalCampusStyle.current.cardShadow,
+        shape = MaterialTheme.shapes.large,
+        // Solid primaryContainer, the same fill the identity panel on 我的 uses: "already bound" is
+        // one material, and the pending candidate is a tint of it.
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+        ),
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -382,10 +391,16 @@ private fun BoundTeacherCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            OutlinedButton(
+            // Destructive action, so it is error-red text in the same family as the other
+            // destructive control (放弃本次 in the finish dialog).
+            TextButton(
                 onClick = onUnbind,
                 enabled = writesEnabled && !isUnbinding,
                 modifier = Modifier.testTag("unbind_teacher"),
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
             ) {
                 Text(
                     when {
@@ -399,6 +414,15 @@ private fun BoundTeacherCard(
     }
 }
 
+/**
+ * How much of the primary container a pending candidate carries.
+ *
+ * A quarter: enough to see which row is armed, light enough that the name and the department keep
+ * their contrast. The bound card is solid `primaryContainer` and the identity panel on 我的 is 1.0,
+ * so "chosen" is one fill and "about to be chosen" is a tint of it.
+ */
+private const val PENDING_CONTAINER_ALPHA = 0.24f
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TeacherCard(
@@ -408,26 +432,29 @@ private fun TeacherCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val style = LocalCampusStyle.current
+    val colors = MaterialTheme.colorScheme
+    // Every candidate is one card; selection is carried by the tint and the outline below rather
+    // than by a different container, so a row does not change material when it is tapped. The tint
+    // is a quarter-strength primaryContainer, light enough that the name still reads at full
+    // contrast against the page.
     val container = if (isPending) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        colors.primaryContainer.copy(alpha = PENDING_CONTAINER_ALPHA)
     } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
+        colors.surfaceContainerHigh
     }
-    val borderColor = when {
-        isPending -> MaterialTheme.colorScheme.primary
-        isBound -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = style.hairlineAlpha)
+    // Selection and binding are edges: a card that is armed or already bound draws 1 dp of primary,
+    // and every other candidate takes Card's own empty border.
+    val border: BorderStroke? = when {
+        isPending -> BorderStroke(1.dp, colors.primary)
+        isBound -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.5f))
+        else -> null
     }
     Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().testTag("teacher_item_${teacher.id}"),
-        shape = RoundedCornerShape(style.listItemCornerRadius),
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = container),
-        border = BorderStroke(style.cardOutlineWidth, borderColor),
-        // The same resting shadow as the profile cards and the bound card: the candidate list is
-        // a stack of cards on the page, not a table with hairlines between rows.
-        elevation = CardDefaults.cardElevation(defaultElevation = style.cardShadow),
+        border = border,
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -473,11 +500,14 @@ private fun TeacherCard(
                     Spacer(Modifier.height(6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         teacher.tags.take(3).forEach { tag ->
-                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            // 12 sp is the smallest the type scale goes for readable body copy; the
+                            // chip is a label, so it takes `labelMedium` like every other label and
+                            // the shared floating container instead of a fourth surface token.
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                                 Text(
                                     text = tag,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -502,23 +532,22 @@ private fun BindBar(
     onBind: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    ElevatedCard(
         modifier = modifier
-            // The binding bar floats the way the console's panel does: 16 dp of page colour on
-            // both sides and under it, and its own gesture inset, because the Scaffold zeroes the
-            // content insets and nobody else inside this screen claims the navigation bar for it.
-            // 16 dp is `PANEL_FLOAT_GAP` in `RunScreen.kt`; the number is repeated rather than
-            // imported because that constant belongs to the console and this is a second page
-            // agreeing with it, not reusing its geometry.
-            .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+            // The binding bar floats over the list: the page gutter on both sides, and 16 dp of air
+            // above the bottom bar Scaffold has already reserved.
+            .padding(
+                start = PAGE_GUTTER,
+                end = PAGE_GUTTER,
+                bottom = 16.dp,
+            )
             .fillMaxWidth(),
-        shape = RoundedCornerShape(LocalCampusStyle.current.panelTopRadius),
-        color = MaterialTheme.colorScheme.floatingSurface,
-        shadowElevation = LocalCampusStyle.current.floatingPanelElevation,
+        shape = MaterialTheme.shapes.large,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+            // 16 / 12, the console panel's inner padding: the two are the same kind of floating
+            // panel and read as one family.
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -560,6 +589,8 @@ private fun BindBar(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 },
+                                // M3's own chip geometry: one control shape for everything the
+                                // bar holds, taken from the theme rather than spelled per chip.
                                 modifier = Modifier.testTag("class_chip_${cls.cid}"),
                             )
                         }
@@ -567,17 +598,34 @@ private fun BindBar(
                 }
             }
             Spacer(Modifier.width(12.dp))
-            CampusPrimaryButton(
-                text = when {
-                    !writesEnabled -> "未开放"
-                    isBinding -> "提交中"
-                    else -> "绑定"
-                },
-                icon = Icons.Rounded.Check,
+            Button(
                 onClick = onBind,
                 enabled = writesEnabled && !isBinding && (classes.size <= 1 || selectedClassId != null),
                 modifier = Modifier.testTag("confirm_teacher"),
-            )
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    when {
+                        !writesEnabled -> "未开放"
+                        isBinding -> "提交中"
+                        else -> "绑定"
+                    },
+                )
+            }
         }
     }
 }
+
+
+/**
+ * The air between the list's last card and the bind bar over it.
+ *
+ * The bar is 12 dp of panel padding away from the page edge, and the list has to stop short of the
+ * bar by the same amount, so the last card is not flush against a floating panel.
+ */
+private val BIND_BAR_GAP = 12.dp
