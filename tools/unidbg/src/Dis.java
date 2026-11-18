@@ -1,4 +1,5 @@
 import capstone.Capstone;
+import capstone.api.Instruction;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
@@ -39,13 +40,13 @@ public final class Dis {
             filled += n;
         }
         Capstone cs = new Capstone(Capstone.CS_ARCH_ARM64, Capstone.CS_MODE_ARM);
-        Capstone.CsInsn[] insns = cs.disasm(code, start, 0);
-        for (Capstone.CsInsn insn : insns) {
+        for (Instruction insn : cs.disasm(code, start, code.length / 4)) {
             StringBuilder hex = new StringBuilder();
-            for (byte b : insn.bytes) {
+            for (byte b : insn.getBytes()) {
                 hex.append(String.format("%02x", b));
             }
-            System.out.printf("%x: %-10s %-8s %s%n", insn.getAddress(), hex, insn.mnemonic, insn.opStr);
+            System.out.printf("%x: %-10s %-8s %s%n", insn.getAddress(), hex,
+                    insn.getMnemonic(), insn.getOpStr());
         }
         System.out.println("// bytes covered: " + filled + " of " + code.length);
     }
