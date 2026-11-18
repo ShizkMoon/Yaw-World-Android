@@ -1,6 +1,5 @@
 package com.campusrun.client.ui.profile
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,21 +13,23 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -54,12 +55,25 @@ import com.campusrun.client.data.profile.ProfileViewModel
 import com.campusrun.client.data.profile.SemesterSummary
 import com.campusrun.client.data.profile.TeacherCount
 import com.campusrun.client.ui.components.Avatar
-import com.campusrun.client.ui.components.CampusPrimaryButton
-import com.campusrun.client.ui.components.Hairline
-import com.campusrun.client.ui.theme.LocalCampusStyle
-import com.campusrun.client.ui.theme.cardOutlineWidth
-import com.campusrun.client.ui.theme.floatingSurface
+import com.campusrun.client.ui.components.InlineLoading
+import com.campusrun.client.ui.components.InlineRetry
+import com.campusrun.client.ui.theme.PAGE_GUTTER
 import java.util.Locale
+
+/**
+ * Alpha for every secondary line printed on `primaryContainer`. Composited over `#00513F` in the
+ * dark scheme it lands at 5.10:1, and over `#B9F0D9` in the light scheme at 7.33:1. The 0.70 and
+ * 0.62 alphas this replaced measured 4.45:1 and 3.85:1, both under the 4.5:1 floor for 12 sp text.
+ */
+private const val INK_SOFT = 0.78f
+
+/**
+ * Alpha of the divider inside the identity card: a line, not a second tone.
+ *
+ * It is a fraction of the card's own ink rather than a scheme colour, because `outlineVariant` on
+ * `primaryContainer` is the same value as the shadow and the line disappears.
+ */
+private const val INK_DIVIDER = 0.14f
 
 @Composable
 fun ProfileScreen(
@@ -76,7 +90,6 @@ fun ProfileScreen(
     // for the semester, so a refresh that landed between the two composed a card from one response
     // and a progress bar from another. `ProfileViewModel` pairs them; this reads the pair once.
     val snapshot = state.snapshot
-    val style = LocalCampusStyle.current
     val profileUser = snapshot?.user ?: ProfileUser(
         displayName = user.displayName,
         school = user.school,
@@ -84,64 +97,63 @@ fun ProfileScreen(
     )
 
     Column(modifier = Modifier.fillMaxSize()) {
-    ProfileTopBar()
-    LazyColumn(
-        modifier = Modifier.fillMaxWidth().weight(1f).testTag("profile_screen"),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 6.dp,
-            bottom = 30.dp,
-        ),
-        // The gap between two floating cards, from the skin: on a skin whose cards carry a heavy
-        // shadow the two need more page colour between them than on one that barely lifts.
-        verticalArrangement = Arrangement.spacedBy(style.cardGap),
-    ) {
-        item {
-            IdentityPanel(
-                user = profileUser,
-                isLive = isLive,
-                isLoading = state.isLoading && snapshot == null,
-                loadError = state.error,
-                userError = snapshot?.userError,
-                onRefresh = profileViewModel::refresh,
-            )
-        }
-
-        item {
-            Column {
-                Text(
-                    text = "本学期",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+        ProfileTopBar()
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f).testTag("profile_screen"),
+            contentPadding = PaddingValues(
+                start = PAGE_GUTTER,
+                end = PAGE_GUTTER,
+                // The first card sits the same distance below the bar as it does from the page's
+                // sides, and the last one clears the bottom bar Scaffold has already reserved.
+                top = PAGE_GUTTER,
+                bottom = 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                IdentityPanel(
+                    user = profileUser,
+                    isLive = isLive,
+                    isLoading = state.isLoading && snapshot == null,
+                    loadError = state.error,
+                    userError = snapshot?.userError,
+                    onRefresh = profileViewModel::refresh,
                 )
-                Spacer(Modifier.height(8.dp))
-                SemesterCard(
-                    semester = snapshot?.semester,
-                    isLoading = state.isLoading,
-                    error = snapshot?.semesterError,
-                    onRetry = profileViewModel::refresh,
+            }
+
+            item {
+                Column {
+                    Text(
+                        text = "本学期",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    SemesterCard(
+                        semester = snapshot?.semester,
+                        isLoading = state.isLoading,
+                        error = snapshot?.semesterError,
+                        onRetry = profileViewModel::refresh,
+                    )
+                }
+            }
+
+            item {
+                ProfileActions(
+                    selectedTeacher = selectedTeacher,
+                    teacherCount = snapshot?.teacherCount,
+                    teacherError = snapshot?.teacherError,
+                    onChooseTeacher = onChooseTeacher,
+                    onSignOut = { showSignOutDialog = true },
+                    isLive = isLive,
                 )
             }
         }
-
-        item {
-            ProfileActions(
-                selectedTeacher = selectedTeacher,
-                teacherCount = snapshot?.teacherCount,
-                teacherError = snapshot?.teacherError,
-                onChooseTeacher = onChooseTeacher,
-                onSignOut = { showSignOutDialog = true },
-                isLive = isLive,
-            )
-        }
-    }
     }
 
     if (showSignOutDialog) {
         AlertDialog(
             onDismissRequest = { showSignOutDialog = false },
-            shape = RoundedCornerShape(style.dialogCornerRadius),
             title = { Text(if (isLive) "退出登录？" else "退出演示账号？") },
             text = {
                 Text(
@@ -153,16 +165,19 @@ fun ProfileScreen(
                 )
             },
             confirmButton = {
-                CampusPrimaryButton(
-                    text = "退出",
+                Button(
                     onClick = {
                         showSignOutDialog = false
                         onSignOut()
                     },
-                )
+                ) {
+                    Text("退出")
+                }
             },
             dismissButton = {
-                TextButton(onClick = { showSignOutDialog = false }) { Text("取消") }
+                TextButton(onClick = { showSignOutDialog = false }) {
+                    Text("取消")
+                }
             },
         )
     }
@@ -195,16 +210,14 @@ private fun IdentityPanel(
     userError: String?,
     onRefresh: () -> Unit,
 ) {
-    val style = LocalCampusStyle.current
-    Surface(
+    Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(style.listItemCornerRadius),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        // No border on this one: the container colour is the identity, and the shadow is what
-        // lifts it off the page it now floats above.
-        shadowElevation = style.cardShadow,
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+        ),
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(
                     name = user.displayName,
@@ -230,7 +243,7 @@ private fun IdentityPanel(
                         Text(
                             text = identity,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = INK_SOFT),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("profile_identity"),
@@ -246,7 +259,7 @@ private fun IdentityPanel(
                             user.enrollmentYear?.takeIf(String::isNotBlank)?.let { "$it 级" },
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = INK_SOFT),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -255,30 +268,23 @@ private fun IdentityPanel(
 
             Spacer(Modifier.height(16.dp))
             HorizontalDivider(
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f),
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = INK_DIVIDER),
             )
             Spacer(Modifier.height(12.dp))
 
             when {
-                isLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "正在读取资料",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
-                    )
-                }
+                isLoading -> InlineLoading(
+                    label = "正在读取资料",
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
 
-                loadError != null -> Text(
-                    text = loadError,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.testTag("profile_load_error"),
+                loadError != null -> InlineRetry(
+                    message = loadError,
+                    onRetry = onRefresh,
+                    messageTag = "profile_load_error",
+                    retryTag = "retry_profile",
+                    messageColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    actionColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
 
                 else -> ProfileDetails(
@@ -287,7 +293,9 @@ private fun IdentityPanel(
                 )
             }
 
-            if (isLive) {
+            // 刷新资料 is this card's normal-case action; while the card is already showing the
+            // failure and its 重试, a second button for the same request would be one too many.
+            if (isLive && loadError == null) {
                 Spacer(Modifier.height(6.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(
@@ -295,11 +303,11 @@ private fun IdentityPanel(
                         modifier = Modifier.testTag("refresh_profile"),
                     ) {
                         Icon(
-                            Icons.Rounded.Refresh,
+                            imageVector = Icons.Rounded.Refresh,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text("刷新资料")
                     }
                 }
@@ -325,7 +333,7 @@ private fun ProfileDetails(
         Text(
             text = "资料暂未读取到",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = INK_SOFT),
         )
     } else {
         Column(
@@ -337,8 +345,10 @@ private fun ProfileDetails(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.62f),
-                        modifier = Modifier.width(52.dp),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = INK_SOFT),
+                        // A minimum, not a fixed column: at fontScale 2.0 a two-character Chinese label
+                        // wraps inside 52 dp instead of pushing the value off the card.
+                        modifier = Modifier.widthIn(min = 52.dp),
                     )
                     Text(
                         text = value,
@@ -357,7 +367,7 @@ private fun ProfileDetails(
         Text(
             text = userError,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = INK_SOFT),
             modifier = Modifier.testTag("user_error"),
         )
     }
@@ -372,16 +382,12 @@ private fun ProfileActions(
     onSignOut: () -> Unit,
     isLive: Boolean,
 ) {
-    val style = LocalCampusStyle.current
-    Surface(
+    Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(style.listItemCornerRadius),
-        color = MaterialTheme.colorScheme.floatingSurface,
-        border = BorderStroke(
-            style.cardOutlineWidth,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = style.hairlineAlpha),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
-        shadowElevation = style.cardShadow,
     ) {
         Column {
             ProfileActionRow(
@@ -398,7 +404,7 @@ private fun ProfileActions(
                 onClick = onChooseTeacher,
                 modifier = Modifier.testTag("profile_teacher_row"),
             )
-            Hairline(Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             ProfileActionRow(
                 icon = Icons.Rounded.Logout,
                 title = if (isLive) "退出登录" else "退出演示账号",
@@ -496,47 +502,23 @@ private fun SemesterCard(
     error: String?,
     onRetry: () -> Unit,
 ) {
-    val style = LocalCampusStyle.current
-    Surface(
+    Card(
         modifier = Modifier.fillMaxWidth().testTag("semester_card"),
-        shape = RoundedCornerShape(style.listItemCornerRadius),
-        color = MaterialTheme.colorScheme.floatingSurface,
-        border = BorderStroke(
-            style.cardOutlineWidth,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = style.hairlineAlpha),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
-        shadowElevation = style.cardShadow,
     ) {
-        Column(modifier = Modifier.padding(horizontal = 17.dp, vertical = 15.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             when {
-                isLoading && semester == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "正在读取学期数据",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                isLoading && semester == null -> InlineLoading(label = "正在读取学期数据")
 
-                semester == null -> {
-                    Text(
-                        text = error ?: "没有拿到学期数据",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("semester_error"),
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    TextButton(onClick = onRetry, modifier = Modifier.testTag("retry_semester")) {
-                        Icon(
-                            Icons.Rounded.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text("重试")
-                    }
-                }
+                semester == null -> InlineRetry(
+                    message = error ?: "没有拿到学期数据",
+                    onRetry = onRetry,
+                    messageTag = "semester_error",
+                    retryTag = "retry_semester",
+                )
 
                 else -> {
                     semester.semesterName?.let { name ->
@@ -576,7 +558,7 @@ private fun SemesterCard(
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-                    Hairline()
+                    HorizontalDivider()
                     Spacer(Modifier.height(11.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                         CountMetric("跑步次数", semester.runCount?.toString() ?: "—")

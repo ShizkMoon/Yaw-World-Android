@@ -16,15 +16,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.LocationOff
-import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -40,18 +39,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.campusrun.client.data.location.LocationState
 import com.campusrun.client.data.location.RunChainStage
+import com.campusrun.client.data.model.RunStatus
 import com.campusrun.client.data.run.track.UploadState
 import com.campusrun.client.ui.run.RunUiState
 import com.campusrun.client.ui.theme.CampusMotion
-import com.campusrun.client.ui.theme.LocalCampusStyle
-import com.campusrun.client.ui.theme.floatingSurface
+
+/**
+ * The height of the status strip that hangs over the top of the map.
+ *
+ * 48 dp for the action that sits on it, plus 2 dp of air above and below. The console places the
+ * map's overlays from this number rather than from its own copy of it.
+ */
+internal val STATUS_STRIP_HEIGHT = 52.dp
 
 /**
  * The problem line — and only when there is a problem.
@@ -79,22 +85,23 @@ internal fun RunStatusStrip(
 ) {
     val model = statusStripModel(state)
     if (!stripIsVisible(model, notice = null)) return
-    // Over the basemap a transparent SUCCESS/NORMAL strip would have no edge, and a 0.55-alpha
-    // container lets the roads read through its text, so the card is opaque on the token every
-    // floating layer shares.
+    // Over the basemap a transparent container would have no edge and a 0.55-alpha one lets the
+    // roads read through its text, so the card is opaque on the token every floating layer shares.
+    //
+    // Two tones reach this line: a problem, which owns its container, and a zone being re-fetched,
+    // which is the only NORMAL the visibility rule lets through. SUCCESS never gets here (a healthy
+    // run shows nothing), so neither a transparent container nor a success branch exists below.
     val targetContainer = when (model.tone) {
         StripTone.ERROR -> MaterialTheme.colorScheme.errorContainer
         StripTone.WARNING -> MaterialTheme.colorScheme.secondaryContainer
-        StripTone.SUCCESS -> MaterialTheme.colorScheme.floatingSurface
-        StripTone.NORMAL ->
-            if (model.loading) MaterialTheme.colorScheme.floatingSurface else Color.Transparent
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
-    // A small card over the basemap: the skin's card shadow, because at this size a per-skin 1 dp
-    // is invisible against a satellite tile and a 3 dp is already too soft.
+    // A small card over the basemap: one 3 dp shadow, the same one the state pill carries, because
+    // at this size a 1 dp edge is invisible against a satellite tile.
     val targetContent = when (model.tone) {
         StripTone.ERROR -> MaterialTheme.colorScheme.onErrorContainer
         StripTone.WARNING -> MaterialTheme.colorScheme.onSecondaryContainer
-        StripTone.SUCCESS, StripTone.NORMAL -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     // Colour only: `effects` is the critically-damped family, so the tint cannot flash through a
     // hue on its way to the target.
@@ -108,21 +115,18 @@ internal fun RunStatusStrip(
         animationSpec = CampusMotion.effects(),
         label = "strip_content",
     )
-    val iconTint = when {
-        model.tone == StripTone.SUCCESS -> MaterialTheme.colorScheme.primary
-        else -> content
-    }
-    val cardShadow = LocalCampusStyle.current.cardShadow
     Surface(
         onClick = onOpenSheet,
         modifier = modifier
             .widthIn(max = 320.dp)
-            .height(48.dp)
+            // The retry button is a 48 dp touch target; the strip leaves 2 dp above and below it.
+            .height(STATUS_STRIP_HEIGHT)
             .testTag("run_status_strip"),
-        shape = RoundedCornerShape(50),
+        shape = MaterialTheme.shapes.large,
         color = container,
-        shadowElevation = cardShadow,
-        tonalElevation = 2.dp,
+        // Shadow only. `tonalElevation` tints the container with M3's elevation overlay on top of
+        // the animated colour, so the strip never came to rest on the token it animated to.
+        shadowElevation = 3.dp,
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 4.dp),
@@ -150,7 +154,7 @@ internal fun RunStatusStrip(
                             imageVector = stripIcon(model.tone),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
-                            tint = iconTint,
+                            tint = content,
                         )
                     }
                 }
@@ -173,7 +177,7 @@ internal fun RunStatusStrip(
                 )
                 StripAction.RETRY_ZONE -> IconButton(
                     onClick = { onRetry(StripAction.RETRY_ZONE) },
-                    modifier = Modifier.size(44.dp).testTag("run_status_retry"),
+                    modifier = Modifier.size(48.dp).testTag("run_status_retry"),
                 ) {
                     Icon(
                         Icons.Rounded.Refresh,
@@ -185,22 +189,27 @@ internal fun RunStatusStrip(
                 StripAction.REQUEST_PERMISSION -> TextButton(
                     onClick = { onRetry(StripAction.REQUEST_PERMISSION) },
                     modifier = Modifier.testTag("run_status_retry"),
+                    colors = ButtonDefaults.textButtonColors(contentColor = content),
                 ) {
-                    Text("允许", color = content)
+                    Text("允许")
                 }
+
                 StripAction.OPEN_SETTINGS -> TextButton(
                     onClick = { onRetry(StripAction.OPEN_SETTINGS) },
                     modifier = Modifier.testTag("run_status_retry"),
+                    colors = ButtonDefaults.textButtonColors(contentColor = content),
                 ) {
-                    Text("设置", color = content)
+                    Text("设置")
                 }
+
                 // A confirmation, not an automatic swap: the points on the map stay put until the
                 // runner says they really are at a different campus.
                 StripAction.SWITCH_AREA -> TextButton(
                     onClick = { onRetry(StripAction.SWITCH_AREA) },
                     modifier = Modifier.testTag("run_status_switch_area"),
+                    colors = ButtonDefaults.textButtonColors(contentColor = content),
                 ) {
-                    Text("切换", color = content)
+                    Text("切换")
                 }
             }
         }
@@ -210,8 +219,8 @@ internal fun RunStatusStrip(
 private fun stripIcon(tone: StripTone): ImageVector = when (tone) {
     StripTone.ERROR -> Icons.Rounded.WarningAmber
     StripTone.WARNING -> Icons.Rounded.LocationOff
-    StripTone.SUCCESS -> Icons.Rounded.MyLocation
-    StripTone.NORMAL -> Icons.Rounded.Route
+    // NORMAL, the only other tone the strip draws: the zone is being re-fetched.
+    else -> Icons.Rounded.Route
 }
 
 /**
@@ -235,6 +244,8 @@ internal fun RunStatusSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        // `shape` is left at `BottomSheetDefaults.ExpandedShape`: 28 dp, which is this theme's
+        // `shapes.extraLarge`, on the two corners that show and square against the page edge.
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.testTag("run_status_sheet"),
     ) {
@@ -266,21 +277,18 @@ internal fun RunStatusSheet(
             // Not gated on a failure: a campus that was built while Overpass was rate-limiting (or
             // while it had no buildings imported) stays thin until someone asks again, and the old
             // build had no way to ask at all short of clearing app data.
-            TextButton(
+            SheetAction(
+                text = "重新下载底图",
+                icon = Icons.Rounded.Refresh,
                 onClick = onReloadBasemap,
                 modifier = Modifier.testTag("status_sheet_basemap_retry"),
-            ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("重新下载底图")
-            }
+            )
             if (state.outsideRunArea) {
-                TextButton(
+                SheetAction(
+                    text = "切换到当前跑区",
                     onClick = onSwitchArea,
                     modifier = Modifier.testTag("status_sheet_switch_area"),
-                ) {
-                    Text("切换到当前跑区")
-                }
+                )
             }
             SheetRow(
                 label = "上传",
@@ -292,7 +300,7 @@ internal fun RunStatusSheet(
             if (state.zoneError != null) {
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 10.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    color = MaterialTheme.colorScheme.outlineVariant,
                 )
                 Text(
                     text = state.zoneError,
@@ -307,25 +315,31 @@ internal fun RunStatusSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    TextButton(
+                    SheetAction(
+                        text = "重新加载跑区",
+                        icon = Icons.Rounded.Refresh,
                         onClick = onRetryZone,
                         modifier = Modifier.testTag("status_sheet_chain_retry"),
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("重新加载跑区")
-                    }
+                    )
                 }
             }
-            if (state.locationState is com.campusrun.client.data.location.LocationState.Failed ||
-                state.locationState == com.campusrun.client.data.location.LocationState.ServiceDisabled ||
+            if (state.locationState is LocationState.Failed ||
+                state.locationState == LocationState.ServiceDisabled ||
                 !state.permission.granted
             ) {
-                TextButton(
+                SheetAction(
+                    text = if (
+                        state.locationState ==
+                        LocationState.ServiceDisabled
+                    ) {
+                        "打开系统定位设置"
+                    } else {
+                        "允许定位"
+                    },
                     onClick = {
                         if (state.permission.granted &&
                             state.locationState ==
-                            com.campusrun.client.data.location.LocationState.ServiceDisabled
+                            LocationState.ServiceDisabled
                         ) {
                             onOpenSettings()
                         } else {
@@ -333,26 +347,16 @@ internal fun RunStatusSheet(
                         }
                     },
                     modifier = Modifier.testTag("status_sheet_location_action"),
-                ) {
-                    Text(
-                        if (state.locationState ==
-                            com.campusrun.client.data.location.LocationState.ServiceDisabled
-                        ) {
-                            "打开系统定位设置"
-                        } else {
-                            "允许定位"
-                        },
-                    )
-                }
+                )
             }
             if (state.mockFix || state.usedMockFix) {
                 Surface(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    shape = MaterialTheme.shapes.small,
+                    shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.errorContainer,
                 ) {
                     Text(
-                        text = if (state.status == com.campusrun.client.data.model.RunStatus.RUNNING) {
+                        text = if (state.status == RunStatus.RUNNING) {
                             "检测到模拟位置：轨迹不计入有效成绩。"
                         } else {
                             "当前定位来自模拟位置，成绩不会有效。"
@@ -364,24 +368,50 @@ internal fun RunStatusSheet(
                     )
                 }
             }
-            if (state.status == com.campusrun.client.data.model.RunStatus.FINISHED &&
+            if (state.status == RunStatus.FINISHED &&
                 state.uploadSupported &&
                 (state.upload == UploadState.REFUSED ||
                     (state.upload == UploadState.PENDING && state.uploadExhausted))
             ) {
-                TextButton(
+                SheetAction(
+                    text = "重试上传",
+                    icon = Icons.Rounded.Refresh,
                     onClick = onRetryUpload,
                     modifier = Modifier.testTag("sheet_upload_retry"),
-                ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("重试上传")
-                }
+                )
             }
-            TextButton(onClick = onCreate, modifier = Modifier.testTag("status_sheet_done")) {
-                Text("知道了")
-            }
+            SheetAction(
+                text = "知道了",
+                onClick = onCreate,
+                modifier = Modifier.testTag("status_sheet_done"),
+            )
         }
+    }
+}
+
+/**
+ * One sheet action: M3's quiet `TextButton`, with an optional leading glyph.
+ *
+ * The sheet lists seven actions and they are all the same weight — none of them is the page's
+ * primary, so none of them is a filled button.
+ */
+@Composable
+private fun SheetAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+) {
+    TextButton(onClick = onClick, modifier = modifier) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text)
     }
 }
 
@@ -395,7 +425,9 @@ private fun SheetRow(label: String, value: String) {
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(76.dp),
+            // A minimum, not a fixed column: at fontScale 2.0 a two-character Chinese label wraps
+            // inside 76 dp instead of widening the row.
+            modifier = Modifier.widthIn(min = 76.dp),
         )
         Text(
             text = value,
@@ -406,7 +438,7 @@ private fun SheetRow(label: String, value: String) {
 }
 
 private fun uploadSheetValue(state: RunUiState): String {
-    if (state.status != com.campusrun.client.data.model.RunStatus.FINISHED && state.upload == null) {
+    if (state.status != RunStatus.FINISHED && state.upload == null) {
         return "等待本次跑步结束"
     }
     val upload = uploadPresentation(state)

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.campusrun.client.data.AppContainer
+import com.campusrun.client.data.api.ErrorMessages
 import com.campusrun.client.data.model.Teacher
 import com.campusrun.client.data.model.TeacherBindingStatus
 import com.campusrun.client.data.model.entity.ClassResModel
@@ -111,7 +112,7 @@ class TeacherViewModel(
                             it.copy(
                                 isLoading = false,
                                 binding = status,
-                                error = error.message ?: "老师绑定读取失败",
+                                error = ErrorMessages.forDisplay(error, "老师绑定读取失败"),
                             )
                         }
                     }
@@ -119,7 +120,10 @@ class TeacherViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 _uiState.update {
-                    it.copy(isLoading = false, error = error.message ?: "老师绑定读取失败")
+                    it.copy(
+                        isLoading = false,
+                        error = ErrorMessages.forDisplay(error, "老师绑定读取失败"),
+                    )
                 }
             }
             runSearch(_uiState.value.query, debounce = false)
@@ -212,14 +216,14 @@ class TeacherViewModel(
                     }
                     .onFailure { error ->
                         _uiState.update { it.copy(isUnbinding = false) }
-                        _events.emit(error.message ?: "解绑没有完成")
+                        _events.emit(ErrorMessages.forDisplay(error, "解绑失败"))
                     }
             } catch (cancelled: CancellationException) {
                 _uiState.update { it.copy(isUnbinding = false) }
                 throw cancelled
             } catch (error: Exception) {
                 _uiState.update { it.copy(isUnbinding = false) }
-                _events.emit(error.message ?: "解绑没有完成")
+                _events.emit(ErrorMessages.forDisplay(error, "解绑失败"))
             }
         }
     }
@@ -236,12 +240,16 @@ class TeacherViewModel(
                         }
                     }
                     .onFailure { error ->
-                        _uiState.update { it.copy(error = error.message ?: "无法加载老师列表") }
+                        _uiState.update {
+                            it.copy(error = ErrorMessages.forDisplay(error, "无法加载老师列表"))
+                        }
                     }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                _uiState.update { it.copy(error = error.message ?: "无法加载老师列表") }
+                _uiState.update {
+                    it.copy(error = ErrorMessages.forDisplay(error, "无法加载老师列表"))
+                }
             }
         }
     }

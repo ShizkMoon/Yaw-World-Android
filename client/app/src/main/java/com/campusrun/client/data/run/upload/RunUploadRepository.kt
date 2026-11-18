@@ -1,5 +1,6 @@
 package com.campusrun.client.data.run.upload
 
+import com.campusrun.client.data.api.ErrorMessages
 import com.campusrun.client.data.diagnostics.LogCollector
 import com.google.gson.JsonParser
 import kotlin.math.abs
@@ -206,6 +207,10 @@ class RunUploadRepository(
      */
     internal fun describeStep(step: String, failure: UploadFailure?): String {
         if (failure == null) return step
+        // 401, throttling and a closed window have a sentence a runner can act on; the trace's
+        // `HTTP <code>: <body>` is for the log, not for the console.
+        val known = failure.httpStatus.takeIf { it > 0 }?.let(ErrorMessages::known)
+        if (known != null) return "$step：$known"
         val detail = buildString {
             if (failure.httpStatus > 0) append("HTTP ").append(failure.httpStatus)
             failure.serverMessage?.takeIf { it.isNotBlank() }?.let { message ->

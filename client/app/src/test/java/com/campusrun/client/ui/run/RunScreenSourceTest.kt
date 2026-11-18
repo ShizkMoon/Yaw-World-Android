@@ -127,15 +127,10 @@ class RunScreenSourceTest {
     }
 
     /**
-     * The panel is a card floating over the page, not a sheet docked to the bottom edge: a Surface
-     * with all four corners at the skin's panel radius, the skin's shadow lifted, the skin's card gap
-     * to the map above, and `PANEL_FLOAT_GAP` of page colour under it. The problem strip is a
-     * floating card too, rather than a band that would push the map down.
-     *
-     * Every value is the OEM skin's (`StyleTokens.panelTopRadius`, `floatingPanelElevation`,
-     * `cardGap`), so the assertion is on the token being read, not on the numbers the console used
-     * to hard-code. The one number that is the app's own is the float distance: every OEM's bottom
-     * sheet docks to the edge, so there is no skin to ask.
+     * The panel floats over the page as a Material 3 `ElevatedCard`: the console column stops
+     * `PANEL_FLOAT_GAP` above the bottom edge, `CARD_GAP` of page colour sits between the map and
+     * the card, and every corner is `MaterialTheme.shapes.large`. A hand-written radius or shadow
+     * here is how the old skin crept back in.
      *
      * The gesture inset is **not** the panel's. `Scaffold` reserves it in the bottom-bar slot while
      * a run hides the tabs (`CampusRunApp`), and the panel already sits inside that padding. The
@@ -145,27 +140,25 @@ class RunScreenSourceTest {
     @Test
     fun theBottomPanelFloatsAsACardAndDoesNotClaimTheGestureInsetTwice() {
         val screen = stripComments(sourceFiles().first { it.name == "RunScreen.kt" }.readText())
-        assertTrue("the panel is a Surface", screen.contains("Surface("))
         assertTrue(
-            "it carries the skin's shadow, lifted for a panel that no longer touches the edge",
-            screen.contains("shadowElevation = style.floatingPanelElevation"),
+            "the panel is an M3 card, not a bare Surface with a hand-drawn shadow",
+            screen.contains("ElevatedCard("),
         )
         assertTrue(
-            "all four corners come from one skin radius",
-            screen.contains("RoundedCornerShape(style.panelTopRadius)"),
+            "its corners come from the theme, not from a radius literal",
+            screen.contains("shape = MaterialTheme.shapes.large"),
         )
         assertFalse(
-            "a corner-by-corner radius means the card is docked again",
-            screen.contains("topStart") || screen.contains("bottomStart") ||
-                screen.contains("topEnd") || screen.contains("bottomEnd"),
+            "a radius literal on the run page is a second shape language",
+            screen.contains("RoundedCornerShape("),
         )
         assertTrue(
-            "the panel floats clear of the bottom edge",
+            "the float distance is the page's own, and it clears the gesture bar Scaffold reserved",
             screen.contains("bottom = PANEL_FLOAT_GAP"),
         )
         assertTrue(
-            "the gap to the map is the skin's card gap",
-            screen.contains("padding(top = style.cardGap, bottom = PANEL_FLOAT_GAP)"),
+            "the gap to the map is the console's card gap",
+            screen.contains("top = CARD_GAP"),
         )
         assertFalse(
             "the shell reserves the inset while the tabs are hidden; padding again doubles it",
@@ -196,8 +189,8 @@ class RunScreenSourceTest {
             strip.contains("floating: Boolean"),
         )
         assertTrue(
-            "the strip is the pill-width capsule over the map",
-            strip.contains("shape = RoundedCornerShape(50)"),
+            "the strip is a raised container in the same shape language as the cards",
+            strip.contains("shape = MaterialTheme.shapes.large"),
         )
         assertTrue(
             "the strip is composed inside the map's box, not in a band above it",

@@ -18,15 +18,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DirectionsRun
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +37,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,9 +56,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.campusrun.client.data.model.AuthState
-import com.campusrun.client.ui.components.CampusPrimaryButton
 import com.campusrun.client.ui.components.StatusPill
-import com.campusrun.client.ui.theme.LocalCampusStyle
 
 @Composable
 fun LoginScreen(
@@ -66,7 +67,6 @@ fun LoginScreen(
     onLiveSignIn: (String, String) -> Unit,
 ) {
     val isSigningIn = authState.isBusy()
-    val style = LocalCampusStyle.current
     val captchaStatus = when (authState) {
         AuthState.GeeTestRequired -> "需要验证" to "正在打开极验安全验证"
         AuthState.VerifyingCaptcha -> "正在验证" to "请在验证码窗口完成验证"
@@ -96,7 +96,7 @@ fun LoginScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.primary,
                 ) {
                     Icon(
@@ -166,7 +166,7 @@ fun LoginScreen(
 
             if (captchaStatus != null) {
                 Surface(
-                    shape = RoundedCornerShape(style.listItemCornerRadius),
+                    shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -191,48 +191,20 @@ fun LoginScreen(
 
             if (errorMessage != null) {
                 Spacer(Modifier.height(12.dp))
-                Surface(
-                    shape = RoundedCornerShape(style.listItemCornerRadius),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Text(
-                            text = if (errorMessage.startsWith("验证失败")) "验证失败" else "登录失败",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                        Text(
-                            text = errorMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                    }
-                }
+                LoginError(message = errorMessage)
             }
 
             Spacer(Modifier.height(16.dp))
-            DiagnosticsLog.i(
-                "LoginScreen",
-                "render canSubmit=$canSubmit isSigningIn=$isSigningIn account=${account.length} pw=${password.length}",
-            )
-            CampusPrimaryButton(
-                text = when {
-                    isSigningIn -> when (authState) {
-                        AuthState.GeeTestRequired -> "需要验证"
-                        AuthState.VerifyingCaptcha -> "正在验证"
-                        else -> "正在登录"
-                    }
-                    isLive -> "登录"
-                    else -> "进入演示模式"
-                },
-                icon = when {
-                    isSigningIn -> null
-                    isLive -> Icons.Rounded.Lock
-                    else -> Icons.Rounded.DirectionsRun
-                },
-                progress = isSigningIn,
+            // Outside the composition body on purpose: a log call in the body runs on every
+            // recomposition, and this screen recomposes on each keystroke of two fields.
+            LaunchedEffect(canSubmit, isSigningIn, account.length, password.length) {
+                DiagnosticsLog.i(
+                    "LoginScreen",
+                    "render canSubmit=$canSubmit isSigningIn=$isSigningIn account=${account.length} " +
+                        "pw=${password.length}",
+                )
+            }
+            Button(
                 onClick = {
                     DiagnosticsLog.i("LoginScreen", "login button clicked isLive=$isLive")
                     if (isLive) {
@@ -244,9 +216,36 @@ fun LoginScreen(
                 enabled = if (isLive) canSubmit else !isSigningIn,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
                     .testTag(if (isLive) "live_login" else "demo_login"),
-            )
+            ) {
+                if (isSigningIn) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                } else {
+                    Icon(
+                        imageVector = if (isLive) Icons.Rounded.Lock else Icons.Rounded.DirectionsRun,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    when {
+                        isSigningIn -> when (authState) {
+                            AuthState.GeeTestRequired -> "需要验证"
+                            AuthState.VerifyingCaptcha -> "正在验证"
+                            else -> "正在登录"
+                        }
+
+                        isLive -> "登录"
+                        else -> "进入演示模式"
+                    },
+                )
+            }
 
             Spacer(Modifier.height(12.dp))
             Text(
@@ -254,6 +253,50 @@ fun LoginScreen(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+/**
+ * The error banner: one heading, the reason underneath.
+ *
+ * The reason is the mapped sentence from `ErrorMessages` (an action, a device conflict or the
+ * server's code), so the line says what went wrong and what to do rather than repeating the
+ * heading. `errorContainer` is M3's own error surface, and the icon carries the urgency so the
+ * text does not have to.
+ */
+@Composable
+private fun LoginError(message: String) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.errorContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(
+                    text = "登录没有完成",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
         }
     }
 }
@@ -280,7 +323,6 @@ private fun LiveLoginForm(
     enabled: Boolean,
     onSubmit: () -> Unit,
 ) {
-    val style = LocalCampusStyle.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
             value = account,
@@ -291,7 +333,6 @@ private fun LiveLoginForm(
             label = { Text("账号 / 学号") },
             singleLine = true,
             enabled = enabled,
-            shape = RoundedCornerShape(style.listItemCornerRadius),
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Text,
                 imeAction = ImeAction.Next,
@@ -310,7 +351,6 @@ private fun LiveLoginForm(
             label = { Text("密码") },
             singleLine = true,
             enabled = enabled,
-            shape = RoundedCornerShape(style.listItemCornerRadius),
             visualTransformation = if (showPassword) {
                 VisualTransformation.None
             } else {
@@ -343,9 +383,8 @@ private fun LiveLoginForm(
 
 @Composable
 private fun ModeNotice(isLive: Boolean) {
-    val style = LocalCampusStyle.current
     Surface(
-        shape = RoundedCornerShape(style.listItemCornerRadius),
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
     ) {
