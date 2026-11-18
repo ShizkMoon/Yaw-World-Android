@@ -81,6 +81,7 @@ public final class SignService {
         DvmClass factory;
         DvmObject<?> context;
         String salt5;
+        com.github.unidbg.Module module;
     }
 
     private SignService() {
@@ -108,12 +109,46 @@ public final class SignService {
                 ENC_CH0 + "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;", e.context,
                 new StringObject(e.vm, b64));
         String envelope = unquote(stringValue(ret));
+        if (envelope != null && !envelope.isEmpty() && Boolean.getBoolean("netsec.keydump")) {
+            System.err.println("[keydata] " + keyData(e));
+        }
         if (envelope == null || envelope.isEmpty()) {
             throw new IllegalStateException("libnetseckit returned an empty envelope: the APK it "
                     + "parsed has no assets/pic_error_78219.png, which is the licence anchor "
                     + "(analysis/findings/2026-11-17-netseckit-validation.md §5)");
         }
         return envelope;
+    }
+
+    /**
+     * The four global keyData strings the response decrypt derives its AES key
+     * from (module+0x3ca708 holds four C-string pointers, refilled by every
+     * channel 0 encrypt). Only used by the -Dnetsec.keydump diagnostic.
+     */
+    public static String keyData(Emu e) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < 4; i++) {
+            long slot = e.module.base + 0x3ca708 + i * 8L;
+            long ptr = e.emulator.getMemory().pointer(slot) == null
+                    ? 0 : e.emulator.getMemory().pointer(slot).getLong(0);
+            String v = "";
+            if (ptr != 0) {
+                com.github.unidbg.pointer.UnidbgPointer p = e.emulator.getMemory().pointer(ptr);
+                if (p != null) {
+                    byte[] raw = p.getByteArray(0, 32);
+                    int n = 0;
+                    while (n < raw.length && raw[n] != 0) {
+                        n++;
+                    }
+                    v = new String(raw, 0, n, StandardCharsets.ISO_8859_1);
+                }
+            }
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append('"').append(v).append('"');
+        }
+        return sb.append(']').toString();
     }
 
     /**
@@ -221,6 +256,8 @@ public final class SignService {
             netsec.callJNI_OnLoad(e.emulator);
             e.context = e.vm.resolveClass("android/content/Context").newObject(null);
             e.factory = e.vm.resolveClass("com/netease/NetSecKit/factory/JNIFactory");
+
+            e.module = netsec.getModule();
 
             String key5 = stringValue(e.swsport.callStaticJniMethodObject(e.emulator,
                     "getSecretKey(I)Ljava/lang/String;", 5));

@@ -1,6 +1,7 @@
 package com.campusrun.client.data.api
 
 import com.campusrun.client.data.diagnostics.DiagnosticsLog
+import com.google.gson.JsonParser
 
 /**
  * Drop-in replacement for [NeteaseCipher] that uses the Rust campusrun-core
@@ -19,8 +20,21 @@ class RustCipher private constructor() : CampusCipher {
     /** Body encryption — same envelope format as headerSign. */
     override fun encryptBody(plain: String): String? = headerSign(plain)
 
-    /** Response decrypt — not yet implemented (RSA private key server-side). */
-    override fun decryptBody(cipherText: String): String? = null
+    /**
+     * Response decrypt via the Rust core. The core returns a JSON object
+     * `{"ok":bool,"plaintext":...}`; we surface the plaintext or null. Until
+     * the {r,s,v} algorithm is fully reversed this returns null and the
+     * response is passed through raw, matching official fallback behaviour.
+     */
+    override fun decryptBody(cipherText: String): String? = runCatching {
+        val out = JsonParser.parseString(NativeCore.decryptEnvelope(cipherText)).asJsonObject
+        out.get("plaintext")
+            ?.takeIf { it.isJsonPrimitive && !it.isJsonNull }
+            ?.asString
+            ?.takeIf(String::isNotEmpty)
+    }.onFailure { e ->
+        DiagnosticsLog.w(TAG, "decryptBody failed: " + e.message)
+    }.getOrNull()
 
     companion object {
         private const val TAG = "RustCipher"
