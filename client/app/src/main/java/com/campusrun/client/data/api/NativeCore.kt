@@ -6,15 +6,19 @@ object NativeCore {
         System.loadLibrary("campusrun_core")
     }
 
-    /** Encrypt body -> {d,h,k,p,t} envelope JSON. */
+    /**
+     * Encrypt body -> `{"wrapper":..,"envelope":..}` JSON. The wrapper holds the
+     * keyData strings the server reuses to key its {r,s,v} response; keep it and
+     * pass it back to [decryptEnvelopeWithKey].
+     */
     external fun encryptEnvelope(body: String, channel: String): String
 
     /**
-     * Decrypt a server {r,s,v} envelope. `envelopeJson` is the raw response
-     * body; returns the decrypted plaintext, or a JSON object describing the
-     * failure when the algorithm is not yet configured.
+     * Decrypt a {r,s,v} response using the request wrapper's keyData. `requestJson`
+     * is `{"response":<rsv envelope>,"wrapper":<encrypt wrapper>}`; returns
+     * `{"ok":..,"plaintext":..}` — plaintext is the response body when ok.
      */
-    external fun decryptEnvelope(envelopeJson: String): String
+    external fun decryptEnvelopeWithKey(requestJson: String): String
 
     /** MD5 hex digest. */
     external fun md5Hex(input: String): String
