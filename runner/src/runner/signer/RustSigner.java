@@ -12,6 +12,7 @@ public final class RustSigner implements SignerBackend {
 
     private interface Core extends Library {
         Pointer campus_encrypt_debug(String input);
+        Pointer campus_decrypt(String input);
         void campus_free(Pointer p);
     }
 
@@ -53,9 +54,76 @@ public final class RustSigner implements SignerBackend {
         }
     }
 
+    /**
+     * Opens a {@code {"r":..,"s":..,"v":101}} response envelope with the Rust
+     * core. Returns null when the core could not open it, which is also what it
+     * returns for a body that is not an envelope; the caller falls back to the
+     * raw text. The core's stage/diagnostic object goes to stderr.
+     */
     @Override
     public String decrypt(String cipherText) {
-        return null;
+        String r = field(cipherText, "r");
+        String s = field(cipherText, "s");
+        if (r == null || s == null) return null;
+        String v = field(cipherText, "v");
+        String input = "{\"r\":" + jsonEscape(r) + ",\"s\":" + jsonEscape(s)
+                + ",\"v\":" + jsonEscape(v == null ? "101" : v) + "}";
+        Pointer p = core.campus_decrypt(input);
+        try {
+            String out = p == null ? null : p.getString(0, "UTF-8");
+            if (out == null) return null;
+            String plain = field(out, "plaintext");
+            if (plain == null || plain.isEmpty()) {
+                System.err.println("[rust-dec] not opened: " + out);
+                return null;
+            }
+            System.err.println("[rust-dec] plaintext " + plain.length() + " chars");
+            return plain;
+        } finally {
+            if (p != null) core.campus_free(p);
+        }
+    }
+
+    /**
+     * Value of the first {@code "name":} member, unescaped. Quoted strings and
+     * bare tokens both come back as text; null when the member is absent.
+     */
+    private static String field(String json, String name) {
+        String marker = "\"" + name + "\":";
+        int i = json.indexOf(marker);
+        if (i < 0) return null;
+        i += marker.length();
+        while (i < json.length() && json.charAt(i) == ' ') i++;
+        if (i >= json.length()) return null;
+        if (json.charAt(i) == '"') {
+            StringBuilder out = new StringBuilder();
+            for (i++; i < json.length(); i++) {
+                char c = json.charAt(i);
+                if (c == '"') break;
+                if (c != '\\') {
+                    out.append(c);
+                    continue;
+                }
+                char e = json.charAt(++i);
+                switch (e) {
+                    case 'n': out.append('\n'); break;
+                    case 'r': out.append('\r'); break;
+                    case 't': out.append('\t'); break;
+                    case 'b': out.append('\b'); break;
+                    case 'f': out.append('\f'); break;
+                    case 'u':
+                        out.append((char) Integer.parseInt(json.substring(i + 1, i + 5), 16));
+                        i += 4;
+                        break;
+                    default: out.append(e);
+                }
+            }
+            return out.toString();
+        }
+        int start = i;
+        while (i < json.length() && json.charAt(i) != ',' && json.charAt(i) != '}') i++;
+        String bare = json.substring(start, i).trim();
+        return bare.isEmpty() || bare.equals("null") ? null : bare;
     }
 
     @Override
