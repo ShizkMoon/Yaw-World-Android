@@ -74,6 +74,9 @@ public final class SignService {
     private static final Object LOCK = new Object();
     private static Emu shared;
 
+    /** Guest scratch for responseKey: four 32-byte string slots, then a 16-byte key. */
+    private static com.github.unidbg.pointer.UnidbgPointer responseScratch;
+
     private static final class Emu {
         AndroidEmulator emulator;
         VM vm;
@@ -149,6 +152,48 @@ public final class SignService {
             sb.append('"').append(v).append('"');
         }
         return sb.append(']').toString();
+    }
+
+    /**
+     * AES-128 key the response channel derives from the four keyData strings of the
+     * request wrapper. Routine 0x3b4b8 of libnetseckit takes them as four C strings
+     * (each 8..12 bytes) and writes 16 bytes out; the response worker hands those 16
+     * bytes to the block cipher as the key, with an all-zero IV.
+     *
+     * The server recomputes the same key from the wrapper it received, which is why
+     * the response can be opened without any key material inside the envelope.
+     * Verified: keyData {"d301424a","17934f2a816","cd718c7879","425$W1/)Ms"} gives
+     * e4c8f88ae6e8cda6cae8f5fe7a793a41, which opens the policy response of
+     * runner/logs/e2e-20261118-101902 to {"data":"<base64 body>","timeStamp":...}.
+     */
+    public static String responseKey(String one, String two, String three, String four) {
+        Emu e = ensure();
+        String[] values = {one, two, three, four};
+        // 4 x 32-byte string slots, then 16 bytes of output: one allocation per VM.
+        com.github.unidbg.pointer.UnidbgPointer scratch;
+        synchronized (LOCK) {
+            if (responseScratch == null) {
+                responseScratch = e.emulator.getMemory().malloc(144, false).getPointer();
+            }
+            scratch = responseScratch;
+        }
+        long[] pointers = new long[4];
+        for (int i = 0; i < 4; i++) {
+            byte[] raw = values[i].getBytes(StandardCharsets.ISO_8859_1);
+            com.github.unidbg.pointer.UnidbgPointer p = scratch.share(i * 32L, raw.length + 1);
+            p.write(0, raw, 0, raw.length);
+            p.write(raw.length, new byte[]{0}, 0, 1);
+            pointers[i] = p.peer;
+        }
+        long outAddress = scratch.peer + 128;
+        e.emulator.eFunc(e.module.base + 0x3b4b8, pointers[0], pointers[1], pointers[2],
+                pointers[3], outAddress);
+        byte[] key = scratch.getByteArray(128, 16);
+        StringBuilder hex = new StringBuilder(32);
+        for (byte b : key) {
+            hex.append(String.format("%02x", b & 0xff));
+        }
+        return hex.toString();
     }
 
     /**

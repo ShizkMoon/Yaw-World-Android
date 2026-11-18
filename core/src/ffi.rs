@@ -163,6 +163,34 @@ pub fn decrypt_json(input: &str) -> String {
     out.to_string()
 }
 
+/// Decrypt a {r,s,v} response with a key the caller already derived (32 hex chars).
+/// Input JSON: {"r":"...","key":"<32 hex>"}
+/// Output JSON: {"ok":bool,"plaintext":string|null}
+/// The response key is not in the envelope; see crypto::decrypt_response_with_key.
+#[no_mangle]
+pub extern "C" fn campus_decrypt_with_key(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&decrypt_with_key_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_decrypt_with_key.
+pub fn decrypt_with_key_json(input: &str) -> String {
+    let req: serde_json::Value = match serde_json::from_str(input) {
+        Ok(v) => v,
+        Err(e) => return err(&format!("invalid input: {e}")),
+    };
+    let r = req["r"].as_str().unwrap_or("");
+    let key = req["key"].as_str().unwrap_or("");
+    match crate::crypto::decrypt_response_with_key(r, key) {
+        Some(plain) => json!({ "ok": true, "plaintext": plain }).to_string(),
+        None => json!({ "ok": false, "plaintext": serde_json::Value::Null }).to_string(),
+    }
+}
+
 fn pairs(v: &serde_json::Value) -> Vec<(f64, f64)> {
     v.as_array().map(|a| a.iter().filter_map(|p| {
         Some((p[0].as_f64()?, p[1].as_f64()?))

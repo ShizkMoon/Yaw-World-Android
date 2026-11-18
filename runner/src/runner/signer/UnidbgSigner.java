@@ -21,6 +21,7 @@ public final class UnidbgSigner implements SignerBackend {
     private final Method encrypt;
     private final Method decrypt;
     private final Method salt;
+    private final Method responseKey;
 
     public UnidbgSigner() {
         Class<?> service;
@@ -35,9 +36,12 @@ public final class UnidbgSigner implements SignerBackend {
             this.encrypt = service.getMethod("headerSign", String.class);
             this.decrypt = service.getMethod("decrypt", String.class);
             this.salt = service.getMethod("salt");
+            this.responseKey = service.getMethod("responseKey", String.class, String.class,
+                    String.class, String.class);
         } catch (NoSuchMethodException e) {
             throw new IllegalStateException(
-                    "tools/unidbg/src/SignService.java no longer exposes headerSign/decrypt/salt", e);
+                    "tools/unidbg/src/SignService.java no longer exposes "
+                            + "headerSign/decrypt/salt/responseKey", e);
         }
     }
 
@@ -54,6 +58,15 @@ public final class UnidbgSigner implements SignerBackend {
     @Override
     public String salt() {
         return (String) invoke(salt);
+    }
+
+    /**
+     * AES key the response channel derives from the four keyData strings of a request
+     * wrapper (netseckit routine 0x3b4b8). 32 lowercase hex chars, or null when the
+     * emulator refused the call.
+     */
+    public String responseKey(String one, String two, String three, String four) {
+        return (String) invoke(responseKey, one, two, three, four);
     }
 
     private static Object invoke(Method method, Object... args) {

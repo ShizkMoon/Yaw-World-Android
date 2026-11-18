@@ -13,10 +13,14 @@ public final class RustSigner implements SignerBackend {
     private interface Core extends Library {
         Pointer campus_encrypt_debug(String input);
         Pointer campus_decrypt(String input);
+        Pointer campus_decrypt_with_key(String input);
         void campus_free(Pointer p);
     }
 
     private final Core core;
+
+    /** Wrapper JSON of the most recent encrypt; its keyData fields seed the response key. */
+    private volatile String lastWrapper;
 
     public RustSigner() {
         String dir = System.getProperty("repo.root", ".");
@@ -34,21 +38,8 @@ public final class RustSigner implements SignerBackend {
                 System.err.println("[rust-dbg] " + out);
             }
             if (out == null) return null;
-            // extract envelope field
-            String marker = "\"envelope\":\"";
-            int i = out.indexOf(marker);
-            if (i < 0) return null;
-            i += marker.length();
-            StringBuilder env = new StringBuilder();
-            for (; i < out.length(); i++) {
-                char c = out.charAt(i);
-                if (c == 92) { env.append(c); env.append(out.charAt(++i)); continue; }
-                if (c == 34) break;
-                env.append(c);
-            }
-            // unescape
-            String raw = env.toString();
-            return raw.replace("\\\"", "\"").replace("\\\\", "\\");
+            lastWrapper = stringMember(out, "wrapper");
+            return stringMember(out, "envelope");
         } finally {
             if (p != null) core.campus_free(p);
         }
@@ -60,6 +51,62 @@ public final class RustSigner implements SignerBackend {
      * returns for a body that is not an envelope; the caller falls back to the
      * raw text. The core's stage/diagnostic object goes to stderr.
      */
+    /** Wrapper JSON of the most recent encrypt, or null before the first one. */
+    public String lastWrapper() {
+        return lastWrapper;
+    }
+
+    /**
+     * Opens a response with a key the caller already derived (32 hex chars).
+     * Returns null when the key does not open the payload.
+     */
+    public String decryptWithKey(String cipherText, String keyHex) {
+        String r = field(cipherText, "r");
+        if (r == null || keyHex == null) return null;
+        String input = "{\"r\":" + jsonEscape(r) + ",\"key\":" + jsonEscape(keyHex) + "}";
+        Pointer p = core.campus_decrypt_with_key(input);
+        try {
+            String out = p == null ? null : p.getString(0, "UTF-8");
+            return out == null ? null : field(out, "plaintext");
+        } finally {
+            if (p != null) core.campus_free(p);
+        }
+    }
+
+    /**
+     * Value of a string member of the core's debug object, unescaped. The core emits
+     * envelope/wrapper/sessionKey, each a JSON string with escaped quotes inside.
+     */
+    static String stringMember(String json, String name) {
+        String marker = "\"" + name + "\":\"";
+        int i = json.indexOf(marker);
+        if (i < 0) return null;
+        i += marker.length();
+        StringBuilder out = new StringBuilder();
+        for (; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c == 34) break;
+            if (c != 92) {
+                out.append(c);
+                continue;
+            }
+            char e = json.charAt(++i);
+            switch (e) {
+                case 'n': out.append((char) 10); break;
+                case 'r': out.append((char) 13); break;
+                case 't': out.append((char) 9); break;
+                case 'b': out.append((char) 8); break;
+                case 'f': out.append((char) 12); break;
+                case 'u':
+                    out.append((char) Integer.parseInt(json.substring(i + 1, i + 5), 16));
+                    i += 4;
+                    break;
+                default: out.append(e);
+            }
+        }
+        return out.toString();
+    }
+
     @Override
     public String decrypt(String cipherText) {
         String r = field(cipherText, "r");
