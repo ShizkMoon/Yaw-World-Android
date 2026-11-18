@@ -111,32 +111,9 @@ pub fn aes128_cbc_encrypt(key: &[u8; 16], iv: &[u8; 16], data: &[u8]) -> Vec<u8>
     buf
 }
 
-/// AES-128-CBC decrypt.
+/// AES-128-CBC decrypt with PKCS#7 padding.
 pub fn aes128_cbc_decrypt(key: &[u8; 16], iv: &[u8; 16], data: &[u8]) -> Option<Vec<u8>> {
-    use aes::cipher::generic_array::GenericArray;
-    use aes::cipher::{BlockDecrypt, KeyInit};
-    use aes::Aes128;
-
-    if data.is_empty() || data.len() % 16 != 0 {
-        return None;
-    }
-    let cipher = Aes128::new(GenericArray::from_slice(key));
-    let mut buf = data.to_vec();
-    let mut prev = *iv;
-    for block in buf.chunks_mut(16) {
-        let ct_block = block.to_vec();
-        let mut ga = *GenericArray::from_slice(block);
-        cipher.decrypt_block(&mut ga);
-        for (b, p) in ga.iter_mut().zip(prev.iter()) {
-            *b ^= p;
-        }
-        block.copy_from_slice(&ga);
-        prev.copy_from_slice(&ct_block);
-    }
-    let pad = *buf.last()? as usize;
-    if pad == 0 || pad > 16 { return None; }
-    buf.truncate(buf.len() - pad);
-    Some(buf)
+    aes_decrypt_blocks(key, AesMode::Cbc, iv, data, true)
 }
 
 /// RSA-1024 EME-PKCS1-v1_5 (block type 2) encrypt with the embedded key.
@@ -223,19 +200,11 @@ fn build_wrapper(body_b64: &str, session_key: &str) -> String {
         .unwrap_or_default()
         .as_secs() as i64;
 
-    // keyDataFour: junk prefix (0-3 chars) + key PREFIX slice (1-11 chars).
-    // Verified against official dumps: the key portion is always key[0..N],
-    // never an arbitrary offset — e.g. key "uPsP$!=E:ti"RO=y" → "9c19uPsP".
-    let junk_len = rng.gen_range(0..=3);
-    let junk: String = (0..junk_len)
-        .map(|_| loop {
-            let c = rng.gen_range(0x21u8..=0x7e);
-            if c != 0x22 && c != 0x5C { break c as char; }
-        })
-        .collect();
-    let key_len = rng.gen_range(1..=11).min(16);
-    let key_slice = &session_key[..key_len];
-    let key_data_four = format!("{}{}", junk, key_slice);
+    // keyDataFour: key PREFIX slice (fixed 11 chars to match observed official).
+    // Server-side key extraction likely requires enough key material to validate;
+    // a single-char prefix may fail intermittently. All observed official samples
+    // use exactly key[0:11] with no junk prefix.
+    let key_data_four = session_key[..11.min(session_key.len())].to_string();
 
     // keyDataOne/Two/Three: random hex strings, variable length
     // (observed 8-12 chars across official dumps, not fixed).
@@ -300,4 +269,696 @@ pub fn encrypt_envelope_debug(body: &str, channel: &str) -> (String, String, cra
         .unwrap_or_default();
     let k = B64.encode(&k_bytes);
     (session_key, wrapper_json, crate::envelope::build(&d, &h, &k, channel))
+}
+
+// ── {r,s,v} response decrypt ───────────────────────────────────────────
+//
+// The server answers with {"r":..,"s":..,"v":101}. `s` is base64 of the raw
+// output of an RSA-1024 private-key operation, so the client inverts it with
+// the public key it already holds (m = s^65537 mod n, RSA_MODULUS above) and
+// reads a PKCS#1 v1.5 block out of the 128-byte result. That block carries the
+// key material for `r`.
+//
+// Which padding layout and which key encoding the server uses is still open;
+// see analysis/findings/2026-11-18-netseckit-decrypt-prewarm.md. Each axis is a
+// knob here and Auto enumerates the candidates, so a confirmed answer only
+// means setting a knob, not rewriting this section.
+
+/// PKCS#1 v1.5 block layout expected inside the RSA block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pkcs1Block {
+    /// Try type 1, then type 2.
+    Auto,
+    /// `00 01 FF…FF 00 data` — the signature layout.
+    Type1,
+    /// `00 02 PS 00 data` — the encryption layout.
+    Type2,
+}
+
+impl Pkcs1Block {
+    pub fn label(self) -> &'static str {
+        match self {
+            Pkcs1Block::Auto => "auto",
+            Pkcs1Block::Type1 => "type1",
+            Pkcs1Block::Type2 => "type2",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "" | "auto" => Some(Pkcs1Block::Auto),
+            "type1" | "1" | "signature" => Some(Pkcs1Block::Type1),
+            "type2" | "2" | "encryption" => Some(Pkcs1Block::Type2),
+            _ => None,
+        }
+    }
+}
+
+/// How the PKCS#1 payload maps onto 16 AES key bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyEncoding {
+    /// Every encoding below, in this declaration order.
+    Auto,
+    /// 32 ASCII hex characters decoding to 16 bytes.
+    Hex32,
+    /// 16 raw bytes taken verbatim.
+    Raw16,
+    /// 16 printable ASCII characters, used as their UTF-8 bytes.
+    Ascii16,
+    /// Base64 text whose decoded value is 16 bytes.
+    Base64,
+}
+
+impl KeyEncoding {
+    pub fn label(self) -> &'static str {
+        match self {
+            KeyEncoding::Auto => "auto",
+            KeyEncoding::Hex32 => "hex32",
+            KeyEncoding::Raw16 => "raw16",
+            KeyEncoding::Ascii16 => "ascii16",
+            KeyEncoding::Base64 => "base64",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "" | "auto" => Some(KeyEncoding::Auto),
+            "hex32" | "hex" => Some(KeyEncoding::Hex32),
+            "raw16" | "raw" => Some(KeyEncoding::Raw16),
+            "ascii16" | "ascii" | "string" => Some(KeyEncoding::Ascii16),
+            "base64" | "b64" => Some(KeyEncoding::Base64),
+            _ => None,
+        }
+    }
+}
+
+/// AES construction applied to `r`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AesMode {
+    Cbc,
+    Ecb,
+}
+
+impl AesMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            AesMode::Cbc => "cbc",
+            AesMode::Ecb => "ecb",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "" | "cbc" => Some(AesMode::Cbc),
+            "ecb" => Some(AesMode::Ecb),
+            _ => None,
+        }
+    }
+}
+
+/// Initialisation vector for CBC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IvMode {
+    /// 16 zero bytes — the same IV the request envelope uses.
+    Zero,
+    /// The key repeated as the IV.
+    RepeatKey,
+    /// The first 16 ciphertext bytes; `r` then starts at byte 16.
+    CiphertextHead,
+}
+
+impl IvMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            IvMode::Zero => "zero",
+            IvMode::RepeatKey => "key",
+            IvMode::CiphertextHead => "head",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "" | "zero" => Some(IvMode::Zero),
+            "key" | "repeatkey" => Some(IvMode::RepeatKey),
+            "head" | "ciphertexthead" => Some(IvMode::CiphertextHead),
+            _ => None,
+        }
+    }
+}
+
+/// Knobs for one decrypt attempt.
+#[derive(Debug, Clone, Copy)]
+pub struct DecryptConfig {
+    pub block: Pkcs1Block,
+    pub key_encoding: KeyEncoding,
+    pub mode: AesMode,
+    pub iv: IvMode,
+    /// Strip PKCS#7 padding after the block decrypt.
+    pub unpad: bool,
+}
+
+impl Default for DecryptConfig {
+    /// CBC, IV of 16 zero bytes, PKCS#7 padding: the request envelope's
+    /// construction (`aes128_cbc_encrypt`) run backwards. The PKCS#1 layout and
+    /// the key encoding stay on Auto until the r-field algorithm is confirmed.
+    fn default() -> Self {
+        DecryptConfig {
+            block: Pkcs1Block::Auto,
+            key_encoding: KeyEncoding::Auto,
+            mode: AesMode::Cbc,
+            iv: IvMode::Zero,
+            unpad: true,
+        }
+    }
+}
+
+/// What one decrypt attempt saw. Serialised into the FFI output so a failed run
+/// says which stage stopped it.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct DecryptTrace {
+    /// `version`, `rsa`, `pkcs1`, `key`, `ciphertext`, `aes` or `ok`.
+    pub stage: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub version: String,
+    pub s_bytes: usize,
+    pub r_bytes: usize,
+    pub block_type: String,
+    /// First 12 bytes of the RSA output, hex — the block header as it landed.
+    pub block_prefix: String,
+    /// PKCS#1 payload bytes, hex.
+    pub payload_hex: String,
+    pub key_encoding: String,
+    pub key_hex: String,
+    pub mode: String,
+    pub iv: String,
+    /// One line per rejected candidate: `encoding/iv: reason`.
+    pub attempts: Vec<String>,
+}
+
+/// Base64 decode, tolerating a missing pad.
+fn b64_decode_lenient(s: &str) -> Option<Vec<u8>> {
+    use base64::engine::general_purpose::{STANDARD as B64, STANDARD_NO_PAD as B64NP};
+    use base64::Engine;
+
+    let t = s.trim();
+    if t.is_empty() {
+        return None;
+    }
+    B64.decode(t).ok().or_else(|| B64NP.decode(t).ok())
+}
+
+/// Hex decode, either case, even length only.
+fn hex_decode(s: &str) -> Option<Vec<u8>> {
+    let t = s.trim();
+    if t.is_empty() || t.len() % 2 != 0 || !t.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    (0..t.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&t[i..i + 2], 16).ok())
+        .collect()
+}
+
+/// `r` as ciphertext bytes: base64 first, hex if that fails.
+fn ciphertext_bytes(r: &str) -> Option<Vec<u8>> {
+    b64_decode_lenient(r).or_else(|| hex_decode(r))
+}
+
+/// The RSA public-key operation on `s`: 128 big-endian bytes of
+/// `s^65537 mod RSA_MODULUS`.
+pub fn rsa_public_block(s: &str) -> Option<Vec<u8>> {
+    use rsa::BigUint;
+
+    let raw = b64_decode_lenient(s)?;
+    if raw.is_empty() || raw.len() > 128 {
+        return None;
+    }
+    let c = BigUint::from_bytes_be(&raw);
+    let n = BigUint::from_bytes_be(&RSA_MODULUS);
+    let e = BigUint::from(65537u64);
+    if c >= n {
+        return None;
+    }
+    let m = c.modpow(&e, &n);
+    let be = m.to_bytes_be();
+    let keep = be.len().min(128);
+    let mut block = vec![0u8; 128 - keep];
+    block.extend_from_slice(&be[be.len() - keep..]);
+    Some(block)
+}
+
+/// Bytes between the first 0x00 separator and the end of the block.
+fn after_separator(rest: &[u8]) -> Option<Vec<u8>> {
+    let i = rest.iter().position(|b| *b == 0x00)?;
+    let data = &rest[i + 1..];
+    if data.is_empty() {
+        None
+    } else {
+        Some(data.to_vec())
+    }
+}
+
+/// Payload of a PKCS#1 v1.5 block, plus the layout that matched.
+pub fn pkcs1_payload(block: &[u8], kind: Pkcs1Block) -> Option<(Vec<u8>, Pkcs1Block)> {
+    fn try_kind(block: &[u8], kind: Pkcs1Block) -> Option<Vec<u8>> {
+        if block.len() < 3 || block[0] != 0x00 {
+            return None;
+        }
+        let matches = match kind {
+            Pkcs1Block::Type1 => block[1] == 0x01,
+            Pkcs1Block::Type2 => block[1] == 0x02,
+            Pkcs1Block::Auto => false,
+        };
+        if !matches {
+            return None;
+        }
+        after_separator(&block[2..])
+    }
+
+    match kind {
+        Pkcs1Block::Auto => {
+            for candidate in [Pkcs1Block::Type1, Pkcs1Block::Type2] {
+                if let Some(data) = try_kind(block, candidate) {
+                    return Some((data, candidate));
+                }
+            }
+            None
+        }
+        one => try_kind(block, one).map(|data| (data, one)),
+    }
+}
+
+/// AES key candidates for one PKCS#1 payload, deduplicated, in probe order.
+pub fn key_candidates(payload: &[u8], enc: KeyEncoding) -> Vec<(Vec<u8>, &'static str)> {
+    let mut out: Vec<(Vec<u8>, &'static str)> = Vec::new();
+    let ascii = std::str::from_utf8(payload).ok();
+
+    fn consider(
+        bytes: Option<Vec<u8>>,
+        label: &'static str,
+        out: &mut Vec<(Vec<u8>, &'static str)>,
+    ) {
+        if let Some(b) = bytes {
+            if b.len() == 16 && !out.iter().any(|(seen, _)| *seen == b) {
+                out.push((b, label));
+            }
+        }
+    }
+
+    let hex32 = || ascii.filter(|t| t.len() == 32).and_then(hex_decode);
+    let raw16 = || (payload.len() == 16).then(|| payload.to_vec());
+    let ascii16 = || {
+        ascii
+            .filter(|t| t.len() == 16 && t.bytes().all(|b| (0x20..0x7f).contains(&b)))
+            .map(|t| t.as_bytes().to_vec())
+    };
+    let base64 = || ascii.and_then(b64_decode_lenient).filter(|b| b.len() == 16);
+
+    match enc {
+        KeyEncoding::Hex32 => consider(hex32(), "hex32", &mut out),
+        KeyEncoding::Raw16 => consider(raw16(), "raw16", &mut out),
+        KeyEncoding::Ascii16 => consider(ascii16(), "ascii16", &mut out),
+        KeyEncoding::Base64 => consider(base64(), "base64", &mut out),
+        KeyEncoding::Auto => {
+            consider(hex32(), "hex32", &mut out);
+            consider(raw16(), "raw16", &mut out);
+            consider(ascii16(), "ascii16", &mut out);
+            consider(base64(), "base64", &mut out);
+        }
+    }
+    out
+}
+
+/// Strip PKCS#7 padding; None when the last block does not carry a valid pad.
+fn pkcs7_unpad(mut buf: Vec<u8>) -> Option<Vec<u8>> {
+    let pad = *buf.last()? as usize;
+    if pad == 0 || pad > 16 || pad > buf.len() {
+        return None;
+    }
+    if buf[buf.len() - pad..].iter().any(|b| *b as usize != pad) {
+        return None;
+    }
+    buf.truncate(buf.len() - pad);
+    Some(buf)
+}
+
+/// AES decrypt `data` with a 16-byte key. CBC chains on the previous ciphertext
+/// block; ECB does not. `unpad` strips PKCS#7 when set.
+pub fn aes_decrypt_blocks(
+    key: &[u8],
+    mode: AesMode,
+    iv: &[u8; 16],
+    data: &[u8],
+    unpad: bool,
+) -> Option<Vec<u8>> {
+    use aes::cipher::generic_array::GenericArray;
+    use aes::cipher::{BlockDecrypt, KeyInit};
+    use aes::Aes128;
+
+    if key.len() != 16 || data.is_empty() || data.len() % 16 != 0 {
+        return None;
+    }
+    let cipher = Aes128::new(GenericArray::from_slice(key));
+    let mut out = Vec::with_capacity(data.len());
+    let mut prev = *iv;
+    for chunk in data.chunks(16) {
+        let mut ga = *GenericArray::from_slice(chunk);
+        cipher.decrypt_block(&mut ga);
+        let mut plain = [0u8; 16];
+        for i in 0..16 {
+            let feed = match mode {
+                AesMode::Cbc => prev[i],
+                AesMode::Ecb => 0,
+            };
+            plain[i] = ga[i] ^ feed;
+        }
+        out.extend_from_slice(&plain);
+        prev.copy_from_slice(chunk);
+    }
+    if unpad {
+        pkcs7_unpad(out)
+    } else {
+        Some(out)
+    }
+}
+
+/// Text test for a candidate plaintext: at least 95 per cent printable ASCII.
+/// The response body is base64 JSON, so anything else is the wrong key.
+fn looks_like_text(buf: &[u8]) -> bool {
+    if buf.is_empty() {
+        return false;
+    }
+    let printable = buf
+        .iter()
+        .filter(|b| (0x20u8..0x7f).contains(*b) || **b == b'\n' || **b == b'\r' || **b == b'\t')
+        .count();
+    printable * 100 >= buf.len() * 95
+}
+
+/// IV and ciphertext body for one `IvMode`.
+fn effective_iv<'a>(mode: IvMode, key: &[u8], ct: &'a [u8]) -> Option<([u8; 16], &'a [u8])> {
+    match mode {
+        IvMode::Zero => Some(([0u8; 16], ct)),
+        IvMode::RepeatKey => {
+            let mut iv = [0u8; 16];
+            iv.copy_from_slice(&key[..16]);
+            Some((iv, ct))
+        }
+        IvMode::CiphertextHead if ct.len() > 16 => {
+            let mut iv = [0u8; 16];
+            iv.copy_from_slice(&ct[..16]);
+            Some((iv, &ct[16..]))
+        }
+        IvMode::CiphertextHead => None,
+    }
+}
+
+/// Decrypt `r` with the key recovered from `s`, returning the plaintext and the
+/// full trace. `v` is the envelope protocol version; only 101 is known.
+pub fn decrypt_envelope_traced(
+    r: &str,
+    s: &str,
+    v: &str,
+    cfg: &DecryptConfig,
+) -> (Option<String>, DecryptTrace) {
+    let mut trace = DecryptTrace {
+        version: v.to_string(),
+        mode: cfg.mode.label().to_string(),
+        iv: cfg.iv.label().to_string(),
+        ..Default::default()
+    };
+
+    // 1. Protocol version.
+    if !v.is_empty() && v != "101" {
+        trace.stage = "version".to_string();
+        trace.error = Some(format!("unknown envelope version {}", v));
+        return (None, trace);
+    }
+
+    // 2. RSA public-key operation on s.
+    trace.s_bytes = b64_decode_lenient(s).map(|b| b.len()).unwrap_or(0);
+    let block = match rsa_public_block(s) {
+        Some(b) => b,
+        None => {
+            trace.stage = "rsa".to_string();
+            trace.error = Some(format!(
+                "s is not a base64 RSA-1024 block ({} bytes decoded)",
+                trace.s_bytes
+            ));
+            return (None, trace);
+        }
+    };
+    trace.block_prefix = hex_encode(&block[..12.min(block.len())]);
+
+    // 3. PKCS#1 v1.5 block.
+    let (payload, kind) = match pkcs1_payload(&block, cfg.block) {
+        Some(hit) => hit,
+        None => {
+            trace.stage = "pkcs1".to_string();
+            trace.error = Some(format!(
+                "no {} block in RSA output {}",
+                cfg.block.label(),
+                trace.block_prefix
+            ));
+            return (None, trace);
+        }
+    };
+    trace.block_type = kind.label().to_string();
+    trace.payload_hex = hex_encode(&payload);
+
+    // 4. Key candidates from the payload.
+    let keys = key_candidates(&payload, cfg.key_encoding);
+    if keys.is_empty() {
+        trace.stage = "key".to_string();
+        trace.error = Some(format!(
+            "{} payload of {} bytes yields no 16-byte key",
+            cfg.key_encoding.label(),
+            payload.len()
+        ));
+        return (None, trace);
+    }
+    trace.key_encoding = keys[0].1.to_string();
+    trace.key_hex = hex_encode(&keys[0].0);
+
+    // 5. Ciphertext.
+    let ciphertext = match ciphertext_bytes(r) {
+        Some(c) => c,
+        None => {
+            trace.stage = "ciphertext".to_string();
+            trace.error = Some("r is neither base64 nor hex".to_string());
+            return (None, trace);
+        }
+    };
+    trace.r_bytes = ciphertext.len();
+    if ciphertext.len() % 16 != 0 {
+        trace.stage = "ciphertext".to_string();
+        trace.error = Some(format!(
+            "r is {} bytes, not a whole number of AES blocks",
+            ciphertext.len()
+        ));
+        return (None, trace);
+    }
+
+    // 6. Try each key.
+    for (key, encoding) in &keys {
+        let (iv, ct) = match effective_iv(cfg.iv, key, &ciphertext) {
+            Some(pair) => pair,
+            None => {
+                trace.attempts.push(format!(
+                    "{}/iv={}: ciphertext too short for a head IV",
+                    encoding,
+                    cfg.iv.label()
+                ));
+                continue;
+            }
+        };
+        let plain = match aes_decrypt_blocks(key, cfg.mode, &iv, ct, cfg.unpad) {
+            Some(p) => p,
+            None => {
+                trace.attempts.push(format!(
+                    "{}/iv={}: block decrypt or padding failed",
+                    encoding,
+                    cfg.iv.label()
+                ));
+                continue;
+            }
+        };
+        if !looks_like_text(&plain) {
+            trace.attempts.push(format!(
+                "{}/iv={}: plaintext is binary",
+                encoding,
+                cfg.iv.label()
+            ));
+            continue;
+        }
+        let text = match String::from_utf8(plain) {
+            Ok(t) => t,
+            Err(_) => {
+                trace.attempts.push(format!(
+                    "{}/iv={}: plaintext is not utf-8",
+                    encoding,
+                    cfg.iv.label()
+                ));
+                continue;
+            }
+        };
+        trace.stage = "ok".to_string();
+        trace.key_encoding = encoding.to_string();
+        trace.key_hex = hex_encode(key);
+        return (Some(text), trace);
+    }
+
+    trace.stage = "aes".to_string();
+    trace.error = Some(format!(
+        "no key candidate opened r under {}/iv={}",
+        cfg.mode.label(),
+        cfg.iv.label()
+    ));
+    (None, trace)
+}
+
+/// Decrypt a {r,s,v} response envelope. `Some` only when a candidate key
+/// produced textual plaintext.
+pub fn decrypt_envelope(r: &str, s: &str, v: &str) -> Option<String> {
+    decrypt_envelope_traced(r, s, v, &DecryptConfig::default()).0
+}
+
+#[cfg(test)]
+mod decrypt_tests {
+    use super::*;
+
+    fn block_of(kind: u8, payload: &[u8]) -> Vec<u8> {
+        let mut block = vec![0u8; 128];
+        block[0] = 0x00;
+        block[1] = kind;
+        let ps_end = 128 - payload.len() - 1;
+        for b in block[2..ps_end].iter_mut() {
+            *b = if kind == 0x01 { 0xff } else { 0x5a };
+        }
+        block[ps_end] = 0x00;
+        block[ps_end + 1..].copy_from_slice(payload);
+        block
+    }
+
+    #[test]
+    fn hex_and_base64_decode() {
+        assert_eq!(hex_decode("00FF10"), Some(vec![0x00, 0xff, 0x10]));
+        assert_eq!(hex_decode("abc"), None);
+        assert_eq!(b64_decode_lenient("dGVzdA=="), Some(b"test".to_vec()));
+        assert_eq!(b64_decode_lenient("dGVzdA"), Some(b"test".to_vec()));
+        assert_eq!(b64_decode_lenient(""), None);
+    }
+
+    #[test]
+    fn pkcs1_type1_payload() {
+        let payload = b"00112233445566778899aabbccddeeff";
+        let block = block_of(0x01, payload);
+        let (data, kind) = pkcs1_payload(&block, Pkcs1Block::Auto).expect("type1 payload");
+        assert_eq!(kind, Pkcs1Block::Type1);
+        assert_eq!(data, payload.to_vec());
+    }
+
+    #[test]
+    fn pkcs1_type2_payload() {
+        let payload = b"secret-key-bytes";
+        let block = block_of(0x02, payload);
+        let (data, kind) = pkcs1_payload(&block, Pkcs1Block::Auto).expect("type2 payload");
+        assert_eq!(kind, Pkcs1Block::Type2);
+        assert_eq!(data, payload.to_vec());
+        assert_eq!(pkcs1_payload(&block, Pkcs1Block::Type1), None);
+    }
+
+    #[test]
+    fn key_candidates_from_hex32_payload() {
+        let keys = key_candidates(b"00112233445566778899aabbccddeeff", KeyEncoding::Auto);
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].1, "hex32");
+        assert_eq!(hex_encode(&keys[0].0), "00112233445566778899aabbccddeeff");
+    }
+
+    #[test]
+    fn key_candidates_from_raw_and_ascii_payload() {
+        let raw = [0xde, 0xad, 0xbe, 0xef, 0x00, 0x01, 0x02, 0x03, 4, 5, 6, 7, 8, 9, 10, 11];
+        let keys = key_candidates(&raw, KeyEncoding::Raw16);
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].0, raw.to_vec());
+
+        let keys = key_candidates(b"0123456789abcdef", KeyEncoding::Ascii16);
+        assert_eq!(keys[0].1, "ascii16");
+        assert_eq!(keys[0].0, b"0123456789abcdef".to_vec());
+
+        assert!(key_candidates(b"short", KeyEncoding::Auto).is_empty());
+    }
+
+    #[test]
+    fn cbc_roundtrip_two_blocks() {
+        let key = [7u8; 16];
+        let iv = [0u8; 16];
+        let plain = b"{\"code\":200,\"data\":\"campus\"}";
+        let ct = aes128_cbc_encrypt(&key, &iv, plain);
+        assert_eq!(ct.len(), 32);
+        assert_eq!(
+            aes_decrypt_blocks(&key, AesMode::Cbc, &iv, &ct, true).unwrap(),
+            plain.to_vec()
+        );
+        assert_eq!(aes128_cbc_decrypt(&key, &iv, &ct).unwrap(), plain.to_vec());
+    }
+
+    #[test]
+    fn ecb_and_cbc_agree_on_the_first_block() {
+        let key = [3u8; 16];
+        let iv = [0u8; 16];
+        let plain = b"0123456789abcdef";
+        let ct = aes128_cbc_encrypt(&key, &iv, plain);
+        assert_eq!(
+            aes_decrypt_blocks(&key, AesMode::Ecb, &iv, &ct[..16], false).unwrap(),
+            plain.to_vec()
+        );
+    }
+
+    #[test]
+    fn padding_rejection() {
+        let key = [9u8; 16];
+        let iv = [0u8; 16];
+        let ct = aes128_cbc_encrypt(&key, &iv, b"short");
+        assert!(aes_decrypt_blocks(&[8u8; 16], AesMode::Cbc, &iv, &ct, true).is_none());
+        assert!(aes_decrypt_blocks(&key, AesMode::Cbc, &iv, &ct[..15], true).is_none());
+    }
+
+    #[test]
+    fn rsa_public_block_is_128_bytes() {
+        let block = rsa_public_block("dGVzdA==").expect("2^65537 mod n");
+        assert_eq!(block.len(), 128);
+        assert_eq!(block, rsa_public_block("dGVzdA==").unwrap());
+        assert!(rsa_public_block("").is_none());
+        assert!(rsa_public_block("!!not base64!!").is_none());
+    }
+
+    #[test]
+    fn garbage_envelope_stops_at_pkcs1() {
+        let (plain, trace) = decrypt_envelope_traced("test", "test", "101", &DecryptConfig::default());
+        assert!(plain.is_none());
+        assert_eq!(trace.stage, "pkcs1");
+        assert!(trace.error.is_some());
+        assert_eq!(trace.version, "101");
+        assert_eq!(trace.r_bytes, 0);
+    }
+
+    #[test]
+    fn unknown_version_is_refused() {
+        let (plain, trace) = decrypt_envelope_traced("test", "test", "99", &DecryptConfig::default());
+        assert!(plain.is_none());
+        assert_eq!(trace.stage, "version");
+    }
+
+    #[test]
+    fn ciphertext_length_is_checked_before_aes() {
+        let payload = b"00112233445566778899aabbccddeeff";
+        let block = block_of(0x01, payload);
+        let (data, _) = pkcs1_payload(&block, Pkcs1Block::Auto).unwrap();
+        let keys = key_candidates(&data, KeyEncoding::Auto);
+        assert_eq!(keys[0].1, "hex32");
+        assert!(aes_decrypt_blocks(&keys[0].0, AesMode::Cbc, &[0u8; 16], &[0u8; 15], true).is_none());
+    }
 }

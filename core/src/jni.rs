@@ -21,7 +21,7 @@ mod bridge {
     /// Encrypt body -> {d,h,k,p,t} envelope JSON.
     /// Java signature: String encryptEnvelope(String body, String channel)
     #[no_mangle]
-    pub extern "C" fn Java_com_campusrun_client_NativeCore_encryptEnvelope(
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_encryptEnvelope(
         mut env: JNIEnv,
         _class: JClass,
         body: JString,
@@ -37,7 +37,7 @@ mod bridge {
     /// MD5 hex digest.
     /// Java signature: String md5Hex(String input)
     #[no_mangle]
-    pub extern "C" fn Java_com_campusrun_client_NativeCore_md5Hex(
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_md5Hex(
         mut env: JNIEnv,
         _class: JClass,
         input: JString,
@@ -49,7 +49,7 @@ mod bridge {
     /// SHA-256 hex digest.
     /// Java signature: String sha256Hex(String input)
     #[no_mangle]
-    pub extern "C" fn Java_com_campusrun_client_NativeCore_sha256Hex(
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_sha256Hex(
         mut env: JNIEnv,
         _class: JClass,
         input: JString,
@@ -58,10 +58,25 @@ mod bridge {
         jstr(&mut env, &crate::crypto::sha256_hex(s.as_bytes()))
     }
 
+    /// Decrypt a {r,s,v} response envelope.
+    /// Takes the envelope JSON the server sent and returns the campus_decrypt
+    /// result object: {"ok":..,"plaintext":..,"config":..,"trace":..}.
+    /// Kotlin signature: String decryptEnvelope(String envelopeJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_decryptEnvelope(
+        mut env: JNIEnv,
+        _class: JClass,
+        envelope: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &envelope);
+        let out = crate::ffi::decrypt_json(&input);
+        jstr(&mut env, &out)
+    }
+
     /// Version string.
     /// Java signature: String version()
     #[no_mangle]
-    pub extern "C" fn Java_com_campusrun_client_NativeCore_version(
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_version(
         mut env: JNIEnv,
         _class: JClass,
     ) -> jstring {

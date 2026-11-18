@@ -11,6 +11,7 @@ import runner.cmd.LoginCommand;
 import runner.cmd.UploadCommand;
 import runner.device.DeviceProfile;
 import runner.session.Session;
+import runner.signer.HybridSigner;
 import runner.signer.RustSigner;
 import runner.signer.SignerBackend;
 import runner.signer.UnidbgSigner;
@@ -45,9 +46,12 @@ public final class RunnerMain {
     private RunnerMain(Path repoRoot, Path runnerRoot) {
         this.repoRoot = repoRoot;
         this.runnerRoot = runnerRoot;
-        this.signer = "rust".equals(System.getProperty("runner.signer"))
-                ? new RustSigner()
-                : new UnidbgSigner();
+        String backend = System.getProperty("runner.signer", "hybrid");
+        this.signer = switch (backend) {
+            case "rust" -> new RustSigner();
+            case "unidbg" -> new UnidbgSigner();
+            default -> new HybridSigner();
+        };
         this.defaultDevice = DeviceProfile.xiaomiM2012K11AC();
     }
 
