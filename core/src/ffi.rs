@@ -191,6 +191,40 @@ pub fn decrypt_with_key_json(input: &str) -> String {
     }
 }
 
+/// Derive the AES key of a `{"r":..,"s":..,"v":101}` response from the four
+/// keyData strings of the request wrapper the server answered.
+/// Input JSON: {"one":"..","two":"..","three":"..","four":".."}
+/// Output JSON: {"ok":true,"key":"<32 hex>"}, or {"ok":false,"key":null} when a
+/// field is missing.
+/// This is the pure-Rust port of libnetseckit routine 0x3b4b8, the last call the
+/// emulator still made on the response path.
+#[no_mangle]
+pub extern "C" fn campus_response_key(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&response_key_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_response_key, shared with the JNI bridge.
+pub fn response_key_json(input: &str) -> String {
+    let req: serde_json::Value = match serde_json::from_str(input) {
+        Ok(v) => v,
+        Err(e) => return err(&format!("invalid input: {e}")),
+    };
+    let mut fields = ["", "", "", ""];
+    for (slot, name) in fields.iter_mut().zip(["one", "two", "three", "four"]) {
+        match req[name].as_str() {
+            Some(v) => *slot = v,
+            None => return json!({ "ok": false, "key": serde_json::Value::Null }).to_string(),
+        }
+    }
+    let key = crate::crypto::derive_response_key(fields[0], fields[1], fields[2], fields[3]);
+    json!({ "ok": true, "key": crate::crypto::hex_encode(&key) }).to_string()
+}
+
 fn pairs(v: &serde_json::Value) -> Vec<(f64, f64)> {
     v.as_array().map(|a| a.iter().filter_map(|p| {
         Some((p[0].as_f64()?, p[1].as_f64()?))
@@ -287,5 +321,39 @@ mod ffi_tests {
     fn malformed_json_is_rejected() {
         let out = call("not json");
         assert!(out.contains("invalid input"));
+    }
+}
+
+#[cfg(test)]
+mod response_key_ffi_tests {
+    use super::*;
+
+    fn call(input: &str) -> serde_json::Value {
+        let c = CString::new(input).expect("no interior nul");
+        let p = campus_response_key(c.as_ptr());
+        assert!(!p.is_null(), "campus_response_key must always return JSON");
+        let out = unsafe { CStr::from_ptr(p) }.to_str().expect("utf-8").to_string();
+        campus_free(p);
+        serde_json::from_str(&out).expect("json")
+    }
+
+    #[test]
+    fn derives_the_key_of_a_recorded_wrapper() {
+        let v = call(r#"{"one":"d301424a","two":"17934f2a816","three":"cd718c7879","four":"425$W1/)Ms"}"#);
+        assert_eq!(v["ok"], json!(true));
+        assert_eq!(v["key"], json!("e4c8f88ae6e8cda6cae8f5fe7a793a41"));
+    }
+
+    #[test]
+    fn missing_field_reports_not_ok() {
+        let v = call("{\"one\":\"d301424a\",\"two\":\"17934f2a816\",\"three\":\"cd718c7879\"}");
+        assert_eq!(v["ok"], json!(false));
+        assert!(v["key"].is_null());
+    }
+
+    #[test]
+    fn malformed_input_is_rejected() {
+        let v = call("not json");
+        assert!(v["error"].is_string());
     }
 }

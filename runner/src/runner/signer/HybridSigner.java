@@ -1,26 +1,28 @@
 package runner.signer;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
- * Hybrid signer: Rust core for both directions, the official library only for the
- * response key derivation.
+ * Hybrid signer: Rust core for both directions, the official library only as a fallback.
  *
  * Requests go out as Rust-built {d,h,k,p,t} envelopes. Responses are {r,s,v} and carry
  * no key material: the server derives an AES-128 key (all-zero CBC IV) from the four
  * keyData strings of the request wrapper it received, and libnetseckit recomputes the
- * same key with routine 0x3b4b8. That routine is a table-driven transform over the four
- * strings, so it is called through the emulator instead of being reimplemented; the AES
- * decrypt itself runs in the Rust core (campus_decrypt_with_key).
+ * same key with routine 0x3b4b8. That routine is ported to Rust
+ * (crypto::derive_response_key, vectors in tools/kdf-vectors.txt), so the response path
+ * no longer needs the emulator: the key comes from the core and the AES decrypt runs in
+ * the core as well (campus_decrypt_with_key).
  *
  * Two envelopes leave per request (headerSign and body), each with its own keyData, and
  * the server keys the response off the headerSign one. The wrappers of the current
  * request are queued on encrypt and tried on decrypt, headerSign first.
  *
- * Which wrapper field maps onto which derivation argument is not documented, so the
- * first response of a process tries the 24 orderings and keeps the one that opens the
- * payload. Fallback: the full official decrypt path.
+ * Which wrapper field maps onto which derivation argument is not documented, so a
+ * response tries the declared order first and then the other 23; the one that opens the
+ * payload is remembered. libnetseckit under unidbg stays as the last resort, and every
+ * hit is logged with the derivation source so a run shows which one answered.
  */
 public final class HybridSigner implements SignerBackend {
 
@@ -32,6 +34,9 @@ public final class HybridSigner implements SignerBackend {
 
     /** Argument order that produced a readable plaintext; null until the first hit. */
     private volatile int[] keyOrder;
+
+    /** keyDataOne..Four in the order the wrapper names them. */
+    private static final int[] DECLARED_ORDER = {0, 1, 2, 3};
 
     @Override
     public String encrypt(String plain) {
@@ -71,45 +76,72 @@ public final class HybridSigner implements SignerBackend {
 
     /**
      * Opens the envelope with the key derived from one request wrapper. Null when the
-     * wrapper carries no keyData, the derivation fails, or every field ordering misses.
+     * wrapper carries no keyData or no derivation and field ordering opens the payload.
      */
     private String openWithDerivedKey(String cipherText, String wrapper) {
-        String[] keyData = {
-                RustSigner.stringMember(wrapper, "keyDataOne"),
-                RustSigner.stringMember(wrapper, "keyDataTwo"),
-                RustSigner.stringMember(wrapper, "keyDataThree"),
-                RustSigner.stringMember(wrapper, "keyDataFour"),
-        };
-        for (String value : keyData) {
-            if (value == null || value.isEmpty()) {
-                return null;
-            }
+        // Declared field order first, through the core's own derivation: that is the
+        // order the server keys its response off, so the common case is one derivation
+        // and one decrypt.
+        String plain = rust.decryptWithDerivedKey(cipherText, wrapper);
+        if (plain != null) {
+            keyOrder = DECLARED_ORDER;
+            System.err.println("[hybrid] response key from keyData declared order (rust kdf)");
+            return plain;
+        }
+
+        String[] keyData = RustSigner.keyDataOf(wrapper);
+        if (keyData == null) {
+            return null;
         }
 
         int[] known = keyOrder;
-        if (known != null) {
-            String plain = tryOrder(cipherText, keyData, known);
+        if (known != null && !Arrays.equals(known, DECLARED_ORDER)) {
+            plain = tryOrder(cipherText, keyData, known);
             if (plain != null) {
                 return plain;
             }
             keyOrder = null;
         }
         for (int[] order : permutations()) {
-            String plain = tryOrder(cipherText, keyData, order);
+            if (Arrays.equals(order, DECLARED_ORDER)) {
+                continue;  // tried above, through the core's own derivation
+            }
+            plain = tryOrder(cipherText, keyData, order);
             if (plain != null) {
                 keyOrder = order;
-                System.err.println("[hybrid] response key from keyData order "
-                        + orderLabel(keyData, order));
                 return plain;
             }
         }
         return null;
     }
 
+    /**
+     * Derives the response key for one field ordering and tries to open the envelope
+     * with it. The core's derivation answers first; libnetseckit under unidbg only runs
+     * when that key does not open the payload.
+     */
     private String tryOrder(String cipherText, String[] keyData, int[] order) {
-        String key = unidbg.responseKey(keyData[order[0]], keyData[order[1]],
-                keyData[order[2]], keyData[order[3]]);
-        return key == null ? null : rust.decryptWithKey(cipherText, key);
+        String one = keyData[order[0]];
+        String two = keyData[order[1]];
+        String three = keyData[order[2]];
+        String four = keyData[order[3]];
+        String label = orderLabel(keyData, order);
+
+        String key = rust.responseKey(one, two, three, four);
+        String plain = key == null ? null : rust.decryptWithKey(cipherText, key);
+        if (plain != null) {
+            System.err.println("[hybrid] response key from keyData order " + label + " (rust kdf)");
+            return plain;
+        }
+
+        key = unidbg.responseKey(one, two, three, four);
+        plain = key == null ? null : rust.decryptWithKey(cipherText, key);
+        if (plain != null) {
+            System.err.println("[hybrid] response key from keyData order " + label
+                    + " (unidbg kdf fallback)");
+            return plain;
+        }
+        return null;
     }
 
     private static String orderLabel(String[] keyData, int[] order) {

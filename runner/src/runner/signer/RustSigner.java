@@ -14,6 +14,7 @@ public final class RustSigner implements SignerBackend {
         Pointer campus_encrypt_debug(String input);
         Pointer campus_decrypt(String input);
         Pointer campus_decrypt_with_key(String input);
+        Pointer campus_response_key(String input);
         void campus_free(Pointer p);
     }
 
@@ -74,10 +75,69 @@ public final class RustSigner implements SignerBackend {
     }
 
     /**
+     * Key libnetseckit derives for a {@code {"r":..,"s":..,"v":101}} response: the
+     * pure-Rust port of routine 0x3b4b8 in the core (crypto::derive_response_key).
+     * Returns 32 lowercase hex characters, or null when the core refused the four
+     * strings (each has to be 8 to 12 characters) or the call failed.
+     */
+    public String responseKey(String one, String two, String three, String four) {
+        if (one == null || two == null || three == null || four == null) {
+            return null;
+        }
+        String input = "{\"one\":" + jsonEscape(one) + ",\"two\":" + jsonEscape(two)
+                + ",\"three\":" + jsonEscape(three) + ",\"four\":" + jsonEscape(four) + "}";
+        Pointer p = core.campus_response_key(input);
+        try {
+            String out = p == null ? null : p.getString(0, "UTF-8");
+            return out == null ? null : field(out, "key");
+        } finally {
+            if (p != null) core.campus_free(p);
+        }
+    }
+
+    /**
+     * Opens a response envelope with the key derived from one request wrapper, taking
+     * the four keyData fields in the order the wrapper declares them. Returns null when
+     * the wrapper carries no keyData or the derived key does not open the payload.
+     *
+     * The derivation runs in this process; no emulator is involved. HybridSigner calls
+     * this before it falls back to the other field orderings and to libnetseckit itself.
+     */
+    public String decryptWithDerivedKey(String cipherText, String wrapper) {
+        String[] keyData = keyDataOf(wrapper);
+        if (keyData == null) {
+            return null;
+        }
+        String key = responseKey(keyData[0], keyData[1], keyData[2], keyData[3]);
+        return key == null ? null : decryptWithKey(cipherText, key);
+    }
+
+    /**
+     * The four keyData strings of a wrapper in declaration order, or null when the
+     * wrapper carries no keyData at all (for example a body envelope of another shape).
+     */
+    static String[] keyDataOf(String wrapper) {
+        if (wrapper == null) {
+            return null;
+        }
+        String[] keyData = {
+                stringMember(wrapper, "keyDataOne"),
+                stringMember(wrapper, "keyDataTwo"),
+                stringMember(wrapper, "keyDataThree"),
+                stringMember(wrapper, "keyDataFour"),
+        };
+        for (String value : keyData) {
+            if (value == null || value.isEmpty()) {
+                return null;
+            }
+        }
+        return keyData;
+    }
+
+    /**
      * Value of a string member of the core's debug object, unescaped. The core emits
      * envelope/wrapper/sessionKey, each a JSON string with escaped quotes inside.
-     */
-    static String stringMember(String json, String name) {
+     */    static String stringMember(String json, String name) {
         String marker = "\"" + name + "\":\"";
         int i = json.indexOf(marker);
         if (i < 0) return null;
