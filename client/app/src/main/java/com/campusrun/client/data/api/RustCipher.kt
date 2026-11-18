@@ -6,6 +6,22 @@ import com.google.gson.JsonParser
 import java.util.ArrayDeque
 
 /**
+ * Reads one member of the JNI encrypt result as JSON text. The bridge emits
+ * `wrapper` and `envelope` as nested objects, but a build that stringifies the
+ * wrapper again hands it back as a JSON string, so both shapes are accepted:
+ * an object yields its own text, a string is unquoted.
+ */
+internal fun jsonMemberText(parent: JsonObject, name: String): String? {
+    val member = parent.get(name) ?: return null
+    if (member.isJsonNull) return null
+    return when {
+        member.isJsonObject -> member.asJsonObject.toString()
+        member.isJsonPrimitive -> member.asString.takeIf(String::isNotEmpty)
+        else -> null
+    }
+}
+
+/**
  * Pure-Rust cipher for the official {d,h,k,p,t} request and {r,s,v} response
  * envelopes. No official .so, no licence APK — the RSA public key, AES, the
  * wrapper format, and the response-key derivation are all reimplemented in
@@ -30,8 +46,10 @@ class RustCipher private constructor() : CampusCipher {
         val out = JsonParser.parseString(
             NativeCore.encryptEnvelope(plain, "0"),
         ).asJsonObject
-        val wrapper = out.getAsJsonPrimitive("wrapper")?.asString
-        val envelope = out.getAsJsonPrimitive("envelope")?.asString
+        // wrapper and envelope are nested objects on current builds; older ones
+        // hand back the wrapper as JSON text. jsonMemberText reads either shape.
+        val wrapper = jsonMemberText(out, "wrapper")
+        val envelope = jsonMemberText(out, "envelope")
         if (wrapper != null) {
             synchronized(pendingWrappers) {
                 pendingWrappers.addLast(wrapper)

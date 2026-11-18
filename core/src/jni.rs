@@ -18,6 +18,16 @@ mod bridge {
         env.get_string(s).unwrap().into()
     }
 
+    /// The core hands the wrapper over as JSON text. Splice it in as an object
+    /// so Kotlin reads `wrapper.keyDataOne` directly instead of a quoted string
+    /// that needs a second parse; quote it only if it is not valid JSON.
+    fn json_member(text: &str) -> String {
+        match serde_json::from_str::<serde_json::Value>(text) {
+            Ok(v) if v.is_object() => v.to_string(),
+            _ => serde_json::to_string(text).unwrap_or_else(|_| "null".into()),
+        }
+    }
+
     /// Encrypt body -> {"wrapper":..,"envelope":..} JSON. The wrapper
     /// carries the keyData strings the server reuses to key its response, so
     /// the caller keeps it for the matching decryptEnvelopeWithKey call.
@@ -34,7 +44,7 @@ mod bridge {
         let (_key, wrapper, env_obj) = crate::crypto::encrypt_envelope_debug(&body_str, &channel_str);
         let json = format!(
             "{{\"wrapper\":{},\"envelope\":{}}}",
-            serde_json::to_string(&wrapper).unwrap_or_else(|_| "null".into()),
+            json_member(&wrapper),
             crate::envelope::to_json(&env_obj)
         );
         jstr(&mut env, &json)
