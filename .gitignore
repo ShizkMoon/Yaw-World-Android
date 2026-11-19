@@ -68,3 +68,6 @@ runner/secrets.local.properties
 runner/state/
 runner/logs/
 runner/out/
+
+# unidbg: 脱壳临时 zip 与运行产物，单文件上百 MB 不入库
+tools/unidbg/tmp/
