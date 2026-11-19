@@ -218,6 +218,7 @@ internal class FakeSportsWorldApi : SportsWorldApi {
     override suspend fun geeValidate(body: RequestBody): Response<ResponseBody> = unsupported()
     override suspend fun login(authorization: String, body: RequestBody): Response<ResponseBody> = unsupported()
     override suspend fun homePageBaseUserInfo(uid: String): Response<ResponseBody> = unsupported()
+    override suspend fun logout(body: RequestBody): Response<ResponseBody> = unsupported()
     override suspend fun userInfo(): Response<ResponseBody> = unsupported()
     override suspend fun studentClass(): Response<ResponseBody> = unsupported()
     override suspend fun cancelStudentClass(): Response<ResponseBody> = unsupported()

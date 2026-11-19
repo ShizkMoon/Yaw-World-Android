@@ -187,6 +187,7 @@ class ProfileSemesterRepositoryTest {
             unsupported()
 
         override suspend fun homePageBaseUserInfo(uid: String): Response<ResponseBody> = unsupported()
+        override suspend fun logout(body: RequestBody): Response<ResponseBody> = unsupported()
         override suspend fun studentClass(): Response<ResponseBody> = unsupported()
         override suspend fun cancelStudentClass(): Response<ResponseBody> = unsupported()
         override suspend fun chooseStudentClass(body: RequestBody): Response<ResponseBody> = unsupported()
