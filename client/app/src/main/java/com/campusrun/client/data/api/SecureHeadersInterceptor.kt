@@ -108,8 +108,13 @@ class SecureHeadersInterceptor(
 
         // The official client feeds a java.util.HashMap to Gson, so the signed JSON follows
         // hash order rather than insertion order. Reproduce that exactly.
-        cipher?.headerSign(gson.toJson(signMap))?.let { sign ->
-            request = request.newBuilder().header("headerSign", sign).build()
+        cipher?.headerSign(gson.toJson(signMap))?.let { sealed ->
+            request = request.newBuilder()
+                .header("headerSign", sealed.envelope)
+                // The response key comes from this wrapper, so it has to ride with the request:
+                // the decrypt side reads it back off `response.request`.
+                .tag(RequestSeal::class.java, RequestSeal(headerWrapper = sealed.wrapper))
+                .build()
         }
         return chain.proceed(request)
     }
