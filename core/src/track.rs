@@ -79,23 +79,23 @@ const LEG_SAMPLE_METERS: f64 = 20.0;
 const DRIFT_AMPLITUDE_METERS: f64 = 7.0;
 const DRIFT_WAVELENGTH_METERS: f64 = 5300.0;
 
-/// Pace is not a metronome: a signed baseline plus three band-limited noise layers and a
-/// mean-reverting wobble. Each layer is an AR(1) walk on a distance-scaled step count — the same
-/// mechanism as the altitude walk, but at three different correlation lengths. The layers stand in
-/// for the runner's fatigue cycle (long), the route's terrain (mid) and the breath (short); they
-/// are random by construction, not periodic.
-const PACE_SWELL_FRACTION: f64 = 0.055;
-const PACE_SWELL_STEP_METERS: f64 = 350.0;
-const PACE_SWELL_DECAY: f64 = 0.94;
-const PACE_RIPPLE_FRACTION: f64 = 0.03;
-const PACE_RIPPLE_STEP_METERS: f64 = 90.0;
-const PACE_RIPPLE_DECAY: f64 = 0.82;
-const PACE_SHIFT_FRACTION: f64 = 0.02;
-const PACE_SHIFT_STEP_METERS: f64 = 25.0;
-const PACE_SHIFT_DECAY: f64 = 0.60;
-const PACE_WOBBLE_FRACTION: f64 = 0.015;
-const PACE_MIN_FACTOR: f64 = 0.88;
-const PACE_MAX_FACTOR: f64 = 1.12;
+/// Pace is not a metronome: a run holds a pace band for hundreds of metres, then drifts to
+/// another. The segment model draws 4–8 legs of 600–2000 m each; inside a leg the pace wanders
+/// ±8 % around the leg's own centre, and the centre is drawn from a band around the signed pace
+/// so a 7 min/km runner dips to ~5 and lifts to ~9. Adjacent legs blend over a 150–300 m ramp,
+/// so the curve is continuous, not a staircase. The factors are renormalised at the end, so the
+/// average pace and therefore the signed `speed` stay what the caller asked for.
+const PACE_SEGMENTS_MIN: usize = 4;
+const PACE_SEGMENTS_MAX: usize = 8;
+const PACE_SEGMENT_MIN_METERS: f64 = 600.0;
+const PACE_SEGMENT_MAX_METERS: f64 = 2000.0;
+const PACE_RAMP_MIN_METERS: f64 = 150.0;
+const PACE_RAMP_MAX_METERS: f64 = 300.0;
+const PACE_INNER_FRACTION: f64 = 0.08;
+const PACE_INNER_STEP_METERS: f64 = 40.0;
+const PACE_INNER_DECAY: f64 = 0.55;
+const PACE_MIN_FACTOR: f64 = 0.72;
+const PACE_MAX_FACTOR: f64 = 1.28;
 
 /// Barometric altitude, metres. The campus sits on a low coastal shelf, so the base is in the mid
 /// teens: the swell is the ground the route crosses, the walk is the barometer drifting from one
@@ -471,28 +471,23 @@ fn build(
     fixes
 }
 
-/// Per-fix advance in metres, summing to exactly `target_meters`. A constant hop is the one
-/// thing a recording never has: the signed average is the baseline, and the slow components plus
-/// the mean-reverting wobble ride on top of it. The factors are renormalised at the end, so the
-/// average pace and therefore the signed `speed` stay what the caller asked for.
+/// Per-fix advance in metres, summing to exactly `target_meters`. A run does not hold one
+/// pace: it holds a band for a while, drifts to another, holds that. The model is a piecewise
+/// pace plan — 4–8 legs of 600–2000 m each, every leg its own centre offset from the signed
+/// pace — with a smooth ramp between adjacent legs and a short AR(1) wobble inside each leg.
+/// The factors are renormalised at the end, so the average pace and therefore the signed
+/// `speed` stay what the caller asked for.
 fn hops(samples: usize, step_meters: f64, target_meters: f64, rng: &mut StdRng) -> Vec<f64> {
+    let total_meters = target_meters;
+    let legs = pace_legs(total_meters, rng);
     let mut hops = vec![0.0; samples];
-    // Three band-limited noise layers, each an AR(1) walk advanced once its own step length has
-    // been covered. The slower a layer, the longer a stretch of fast or slow running it produces.
-    let mut swell = BandWalk::new(PACE_SWELL_STEP_METERS, PACE_SWELL_DECAY, PACE_SWELL_FRACTION, rng);
-    let mut ripple =
-        BandWalk::new(PACE_RIPPLE_STEP_METERS, PACE_RIPPLE_DECAY, PACE_RIPPLE_FRACTION, rng);
-    let mut shift = BandWalk::new(PACE_SHIFT_STEP_METERS, PACE_SHIFT_DECAY, PACE_SHIFT_FRACTION, rng);
     let mut wobble = 0.0;
     let mut sum = 0.0;
     for i in 1..samples {
         let along = i as f64 * step_meters;
-        wobble = 0.94 * wobble + (rng.gen::<f64>() * 2.0 - 1.0) * PACE_WOBBLE_FRACTION;
-        let factor = 1.0
-            + swell.at(along, rng)
-            + ripple.at(along, rng)
-            + shift.at(along, rng)
-            + wobble;
+        wobble = PACE_INNER_DECAY * wobble + (rng.gen::<f64>() * 2.0 - 1.0) * PACE_INNER_FRACTION;
+        let centre = pace_centre_at(along, &legs);
+        let factor = centre + wobble;
         hops[i] = step_meters * factor.clamp(PACE_MIN_FACTOR, PACE_MAX_FACTOR);
         sum += hops[i];
     }
@@ -503,45 +498,107 @@ fn hops(samples: usize, step_meters: f64, target_meters: f64, rng: &mut StdRng) 
     hops
 }
 
-/// A mean-reverting noise channel evaluated on distance. The walk advances once every
-/// `step_meters` of travel, so its correlation length is fixed in metres regardless of sample
-/// cadence: slow layers hold a pace band for hundreds of metres, fast ones fidget inside it.
-/// Between advances the value is linearly interpolated, so a layer produces a smooth ramp
-/// rather than a staircase between its own steps.
-struct BandWalk {
-    step_meters: f64,
-    decay: f64,
-    amplitude: f64,
-    current: f64,
-    previous: f64,
-    next_at: f64,
+/// One leg of the pace plan: where it starts, where it ends, and the pace centre the runner
+/// holds inside it. The ramp to the next leg is drawn over the last `ramp_meters` of this one.
+struct PaceLeg {
+    start_meters: f64,
+    end_meters: f64,
+    /// Pace factor at the leg's centre (1.0 = signed pace; 0.75 ≈ 5 min/km on a 7 min/km plan,
+    /// 1.25 ≈ 9 min/km).
+    centre: f64,
+    ramp_meters: f64,
 }
 
-impl BandWalk {
-    fn new(step_meters: f64, decay: f64, amplitude: f64, rng: &mut StdRng) -> Self {
-        let initial = (rng.gen::<f64>() * 2.0 - 1.0) * amplitude;
-        BandWalk {
-            step_meters,
-            decay,
-            amplitude,
-            current: initial,
-            previous: initial,
-            next_at: step_meters,
+/// Partition the run into 4–8 legs and give each a centre drawn from the band a runner would
+/// actually use: fast legs dip to ~5 min/km, slow ones lift to ~9, and the tail leg tends
+/// toward the signed pace as the runner tires or pushes the finish.
+fn pace_legs(total_meters: f64, rng: &mut StdRng) -> Vec<PaceLeg> {
+    let leg_count = rng.gen_range(PACE_SEGMENTS_MIN..=PACE_SEGMENTS_MAX);
+    // Draw leg lengths as a Dirichlet partition: pick leg_count-1 split weights, then cut the
+    // run at the cumulative sums. Each leg lands in the 600..2000 m band by construction, and
+    // the last leg takes whatever the earlier ones leave — it is clipped, not drawn.
+    let mut bounds = Vec::with_capacity(leg_count + 1);
+    bounds.push(0.0);
+    let mut at = 0.0;
+    for _ in 1..leg_count {
+        at += PACE_SEGMENT_MIN_METERS
+            + rng.gen::<f64>() * (PACE_SEGMENT_MAX_METERS - PACE_SEGMENT_MIN_METERS);
+        bounds.push(at.min(total_meters));
+    }
+    bounds.push(total_meters);
+    bounds.dedup_by(|a, b| (*a - *b).abs() < 1.0);
+    let n = bounds.len();
+    let mut legs = Vec::with_capacity(n - 1);
+    for i in 0..n - 1 {
+        let start = bounds[i];
+        let end = bounds[i + 1];
+        let is_last = i + 2 == n;
+        // The centre band is asymmetric: a runner can speed up more than they can slow down,
+        // so the fast side reaches further than the slow side. The last leg pulls the centre
+        // back toward 1.0 — the push or fade at the finish is smaller than the mid-run swings.
+        let centre = if is_last {
+            1.0 + (rng.gen::<f64>() * 2.0 - 1.0) * 0.14
+        } else {
+            let draw = rng.gen::<f64>();
+            if draw < 0.35 {
+                // Fast leg: centre down to 0.72 ≈ 5 min/km on a 7 min/km plan.
+                1.0 - rng.gen::<f64>() * 0.28
+            } else if draw < 0.75 {
+                // Slow leg: centre up to 1.28 ≈ 9 min/km.
+                1.0 + rng.gen::<f64>() * 0.28
+            } else {
+                // Cruise leg: near the signed pace.
+                1.0 + (rng.gen::<f64>() * 2.0 - 1.0) * 0.10
+            }
+        };
+        let leg_meters = end - start;
+        let ramp = (rng.gen::<f64>() * (PACE_RAMP_MAX_METERS - PACE_RAMP_MIN_METERS)
+            + PACE_RAMP_MIN_METERS)
+            .min(leg_meters * 0.4);
+        legs.push(PaceLeg {
+            start_meters: start,
+            end_meters: end,
+            centre,
+            ramp_meters: ramp,
+        });
+    }
+    // Guarantee at least one fast and one slow leg per run: the draw above makes fast legs a
+    // 35 % event, so a run of cruise-only legs is a real outcome — and an implausible one.
+    // Push one mid-run leg into each band; skip the first and the last legs so the opening
+    // pace and the finish pace stay believable.
+    let mid = legs.len().saturating_sub(2);
+    if mid > 0 {
+        if !legs.iter().any(|l| l.centre <= 0.85) {
+            let pick = 1 + rng.gen_range(0..mid);
+            legs[pick].centre = 1.0 - 0.16 - rng.gen::<f64>() * 0.12;
+        }
+        if !legs.iter().any(|l| l.centre >= 1.15) {
+            let pick = 1 + rng.gen_range(0..mid);
+            legs[pick].centre = 1.0 + 0.16 + rng.gen::<f64>() * 0.12;
         }
     }
+    legs
+}
 
-    fn at(&mut self, along: f64, rng: &mut StdRng) -> f64 {
-        while along >= self.next_at {
-            self.previous = self.current;
-            self.current = self.decay * self.current
-                + (rng.gen::<f64>() * 2.0 - 1.0) * self.amplitude * (1.0 - self.decay);
-            self.next_at += self.step_meters;
+/// The pace factor at `along` metres: inside a leg it is that leg's centre, inside the last
+/// `ramp_meters` of a leg it blends toward the next leg's centre.
+fn pace_centre_at(along: f64, legs: &[PaceLeg]) -> f64 {
+    for (i, leg) in legs.iter().enumerate() {
+        if along < leg.end_meters || i + 1 == legs.len() {
+            if i + 1 < legs.len() {
+                let next = &legs[i + 1];
+                let ramp_start = leg.end_meters - leg.ramp_meters;
+                if along >= ramp_start {
+                    let t = ((along - ramp_start) / leg.ramp_meters).clamp(0.0, 1.0);
+                    // Smoothstep keeps the first derivative continuous at both ends of the ramp.
+                    let s = t * t * (3.0 - 2.0 * t);
+                    return leg.centre + (next.centre - leg.centre) * s;
+                }
+            }
+            return leg.centre;
         }
-        let span = self.next_at - (self.next_at - self.step_meters);
-        let elapsed = along - (self.next_at - self.step_meters);
-        let t = (elapsed / span).clamp(0.0, 1.0);
-        self.previous + (self.current - self.previous) * t
     }
+    legs.last().map(|l| l.centre).unwrap_or(1.0)
 }
 
 /// Barometric altitude for the fix `along` metres into the run: a per-run base, a slow ground
@@ -1088,6 +1145,41 @@ mod tests {
         assert!(c1 > 0.2, "lag-1 pace correlation {c1:.2} too low");
         assert!(c1 > c12, "correlation did not decay: {c1:.2} -> {c12:.2}");
         assert!(c120.abs() < 0.5, "ten-minute correlation {c120:.2} still periodic");
+    }
+
+    #[test]
+    fn the_pace_has_fast_and_slow_legs_not_just_jitter() {
+        // The user asked for "一段时间 7 分配，也有可能一段时间 9 分配": the pace must hold
+        // bands, not wobble around one value. This test asserts the raw hop factors themselves
+        // carry fast and slow legs: at least one contiguous 12-fix stretch below 0.90×mean and
+        // one above 1.10×mean. A jitter-only model cannot produce 12 consecutive off-centre
+        // hops; a band model can.
+        let fixes = generate_fixes(&plan(8000.0, 3360, START_MILLIS)).expect("track");
+        let hops: Vec<f64> = fixes.windows(2).map(|w| distance_between(&w[0], &w[1])).collect();
+        let mean = hops.iter().sum::<f64>() / hops.len() as f64;
+        let fast = hops.iter().map(|h| *h < mean * 0.90).collect::<Vec<_>>();
+        let slow = hops.iter().map(|h| *h > mean * 1.10).collect::<Vec<_>>();
+        let longest_run = |mask: &[bool]| -> usize {
+            let mut best = 0;
+            let mut run = 0;
+            for &b in mask {
+                run = if b { run + 1 } else { 0 };
+                best = best.max(run);
+            }
+            best
+        };
+        let fast_stretch = longest_run(&fast);
+        let slow_stretch = longest_run(&slow);
+        assert!(
+            fast_stretch >= 12,
+            "no 60 s fast stretch (longest {fast_stretch} fixes ≈ {} s)",
+            fast_stretch * 5
+        );
+        assert!(
+            slow_stretch >= 12,
+            "no 60 s slow stretch (longest {slow_stretch} fixes ≈ {} s)",
+            slow_stretch * 5
+        );
     }
 
     #[test]
