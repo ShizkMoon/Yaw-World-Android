@@ -175,19 +175,20 @@ class ProfileMappingTest {
 
         val summary = ProfileMapping.semester(info, goalKm = 60.0, semesterName = null)
 
-        assertEquals(42.3, summary.distanceKm, 1e-9)
+        // The card counts the graded distance (`semesterValidDis`), not `semesterDis` = 42.3 km.
+        assertEquals(38.6, summary.distanceKm, 1e-9)
         assertEquals(38.6, summary.validKm!!, 1e-9)
         assertEquals(60.0, summary.goalKm!!, 1e-9)
         assertEquals(18, summary.runCount)
         assertEquals(15, summary.validCount)
-        // 42.3 / 60 = 70.5% -> 70
-        assertEquals(70, summary.progressPercent)
+        // 38.6 / 60 = 64.3% -> 64
+        assertEquals(64, summary.progressPercent)
         assertEquals("2026-2027 学年第一学期", summary.semesterName)
     }
 
     @Test
     fun semesterWithoutGoalHasNoProgressBar() {
-        val info = gson.fromJson("""{"semesterDis": 1000}""", SingleSemesterRunInfo::class.java)
+        val info = gson.fromJson("""{"semesterValidDis": 1000}""", SingleSemesterRunInfo::class.java)
 
         val summary = ProfileMapping.semester(info, goalKm = null)
 
