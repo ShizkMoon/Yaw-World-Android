@@ -7,6 +7,7 @@ import com.campusrun.client.data.api.DebugOverrides
 import com.campusrun.client.data.api.DeviceProfile
 import com.campusrun.client.data.api.SportsWorldApi
 import com.campusrun.client.data.api.string
+import com.campusrun.client.data.diagnostics.DiagnosticsLog
 import com.campusrun.client.data.model.AuthCredentials
 import com.campusrun.client.data.model.AuthState
 import com.campusrun.client.data.model.CampusUser
@@ -21,6 +22,7 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 
@@ -188,12 +190,50 @@ class RemoteAuthRepository(
     }
 
     override suspend fun signOut() {
+        releaseServerSession()
         sessionStore.clear()
         _state.value = AuthState.SignedOut
+    }
+
+    /**
+     * Tells `api/v6/user/logout` the session is over before the token is dropped.
+     *
+     * The account is single-device. Clearing only the local session leaves the server holding
+     * this one, and every other device is then refused with error=10121 until it expires —
+     * measured 2026-11-19: the emulator's session blocked the operator's phone for the full
+     * hour. Best effort: a slow or failing server must not trap the user in a signed-in state,
+     * so the call is bounded and its failure only goes to the log.
+     */
+    private suspend fun releaseServerSession() {
+        if (sessionStore.session.value == null) return
+        val body = "{}".toRequestBody("application/json;charset=utf-8".toMediaType())
+        val attempt = withTimeoutOrNull(LOGOUT_TIMEOUT_MILLIS) {
+            runCatching { ApiEnvelopes.read(api.logout(body)) }
+        }
+        when {
+            attempt == null ->
+                DiagnosticsLog.w(TAG, "server logout timed out; clearing the local session anyway")
+            attempt.isSuccess -> DiagnosticsLog.i(
+                TAG,
+                "server logout error=${attempt.getOrNull()?.code} message=${attempt.getOrNull()?.message}",
+            )
+            else -> DiagnosticsLog.w(
+                TAG,
+                "server logout failed; clearing the local session anyway",
+                attempt.exceptionOrNull(),
+            )
+        }
     }
 
     private fun fail(message: String, cause: Throwable? = null): Result<CampusUser> {
         _state.value = AuthState.SignedOut
         return Result.failure(ApiException(message, cause = cause))
+    }
+
+    private companion object {
+        const val TAG = "AuthRepo"
+
+        /** Long enough for one round trip, short enough that signing out never feels stuck. */
+        const val LOGOUT_TIMEOUT_MILLIS = 5_000L
     }
 }
