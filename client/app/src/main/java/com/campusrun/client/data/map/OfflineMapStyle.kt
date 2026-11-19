@@ -47,6 +47,8 @@ object OfflineMapStyle {
     const val CHECKPOINT_NEXT = "run-checkpoint-next"
     const val ACCURACY = "run-accuracy"
     const val RUNNER = "run-runner"
+    const val WAYPOINT_PATH = "run-waypoint-path"
+    const val WAYPOINT_NODE = "run-waypoint-node"
 
     val BASEMAP_SOURCE_IDS: List<String> = listOf(
         GREEN, GROUND, WATER, BUILDING, RESTRICTED, STREAM, ROAD, SERVICE, FOOTPATH, CAMPUS,
@@ -54,6 +56,7 @@ object OfflineMapStyle {
 
     val RUN_SOURCE_IDS: List<String> = listOf(
         FENCE, TRACK, CHECKPOINT_PASSED, CHECKPOINT_PENDING, CHECKPOINT_NEXT, ACCURACY, RUNNER,
+        WAYPOINT_PATH, WAYPOINT_NODE,
     )
 
     val SOURCE_IDS: List<String> = BASEMAP_SOURCE_IDS + RUN_SOURCE_IDS
@@ -71,6 +74,8 @@ object OfflineMapStyle {
         val nextCheckpoint: CheckpointState? = null,
         val track: List<GeoPoint> = emptyList(),
         val fences: List<List<GeoPoint>> = emptyList(),
+        /** Points picked on the map, in visit order: one line through them and one node each. */
+        val waypoints: List<GeoPoint> = emptyList(),
     )
 
     /**
@@ -139,6 +144,10 @@ object OfflineMapStyle {
         val accuracy = run.accuracyMeters?.takeIf { it.isFinite() && it > 0f }
             ?.let { run.runner?.let { center -> accuracyFeature(center, it) } }
         val runner = run.runner?.let(::pointFeature)
+        // The picked points are a line only from the second one on; the node layer still draws the
+        // single first pick, which is the only feedback that the tap landed.
+        val waypointPath = lineFeature(run.waypoints, JsonObject())
+        val waypointNodes = run.waypoints.filter { it.isValid }.mapNotNull(::pointFeature)
 
         return linkedMapOf(
             GREEN to collection(green),
@@ -158,6 +167,8 @@ object OfflineMapStyle {
             CHECKPOINT_NEXT to collection(listOfNotNull(next)),
             ACCURACY to collection(listOfNotNull(accuracy)),
             RUNNER to collection(listOfNotNull(runner)),
+            WAYPOINT_PATH to collection(listOfNotNull(waypointPath)),
+            WAYPOINT_NODE to collection(waypointNodes),
         )
     }
 
@@ -241,6 +252,10 @@ object OfflineMapStyle {
         },
         fillLayer(FENCE, palette.fenceFill, 0.10f, palette.fenceStroke),
         lineLayer(TRACK, palette.track, 4.5f, 1f),
+        // The picked route is a plan, not a recorded path: thinner than the live track and in its
+        // own colour, so a glance cannot mistake one for the other.
+        lineLayer(WAYPOINT_PATH, palette.waypointLine, 3f, 0.9f),
+        circleLayer(WAYPOINT_NODE, palette.waypointNode, 1f, palette.markerStroke),
         circleLayer(CHECKPOINT_PASSED, palette.checkpointPassed, 0.4f, palette.markerStroke),
         circleLayer(CHECKPOINT_PENDING, palette.checkpointPending, 1f, palette.markerStroke),
         // The ring sits on top of every marker and under nothing: it is the "go here" cue and must
@@ -468,6 +483,8 @@ object OfflineMapStyle {
         val runnerStroke: String,
         val accuracyFill: String,
         val accuracyStroke: String,
+        val waypointLine: String,
+        val waypointNode: String,
     ) {
         companion object {
             val light = Palette(
@@ -495,6 +512,8 @@ object OfflineMapStyle {
                 runnerStroke = "#FFFFFF",
                 accuracyFill = "#E0563C",
                 accuracyStroke = "#B23A2E",
+                waypointLine = "#1D4ED8",
+                waypointNode = "#2563EB",
             )
 
             val dark = Palette(
@@ -522,6 +541,8 @@ object OfflineMapStyle {
                 runnerStroke = "#101613",
                 accuracyFill = "#FF7A5C",
                 accuracyStroke = "#FF7A5C",
+                waypointLine = "#93C5FD",
+                waypointNode = "#60A5FA",
             )
         }
     }

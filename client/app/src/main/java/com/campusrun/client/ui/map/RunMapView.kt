@@ -48,6 +48,7 @@ import com.campusrun.client.BuildConfig
 import com.campusrun.client.data.location.GeoMath
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.location.CampusRoads
+import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.map.OfflineMapStyle
 import com.campusrun.client.ui.theme.CampusMotion
 import com.campusrun.client.ui.theme.MotionBudget
@@ -77,6 +78,13 @@ import org.maplibre.android.style.sources.GeoJsonSource
 fun RunMapView(
     state: RunMapState,
     modifier: Modifier = Modifier,
+    /**
+     * Called with the tapped point, already tagged GCJ-02, which is the datum the map draws in.
+     *
+     * Null (the default) leaves the map read-only: the listener is registered but returns false, so
+     * a tap costs nothing and the run console's behaviour is unchanged.
+     */
+    onMapTap: ((GeoPoint) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -132,6 +140,7 @@ fun RunMapView(
     var cameraIdleToken by remember { mutableIntStateOf(0) }
     val labelAlpha = remember { Animatable(1f) }
     val latestState by rememberUpdatedState(state)
+    val latestTap = rememberUpdatedState(onMapTap)
 
     // Keyed on the generation, not on the boolean: `cameraMoving` is already false when the idle
     // callback runs, so a `LaunchedEffect(cameraMoving)` would never fade back in.
@@ -194,6 +203,17 @@ fun RunMapView(
                 isTiltGesturesEnabled = false
                 isZoomGesturesEnabled = true
                 isScrollGesturesEnabled = true
+            }
+            // A tap is "pick this point" only when the caller asked for taps. Returning true
+            // consumes it, which is also what stops the camera from doing anything with it.
+            mapLibre.addOnMapClickListener { latLng ->
+                val onTap = latestTap.value
+                if (onTap == null) {
+                    false
+                } else {
+                    onTap(GeoPoint(latLng.latitude, latLng.longitude, CoordinateSystem.GCJ02))
+                    true
+                }
             }
             // Only a hand-driven move hides the ordinals: a run's follow-ease is a move too, and
             // hiding the numbers once a second during a run would remove exactly the label the
@@ -280,6 +300,7 @@ fun RunMapView(
         state.nextCheckpoint,
         state.track,
         state.fences,
+        state.waypoints,
     ) {
         val loaded = style ?: return@LaunchedEffect
         val run = OfflineMapStyle.RunLayers(
@@ -289,6 +310,7 @@ fun RunMapView(
             track = state.track,
             fences = state.fences,
             nextCheckpoint = state.nextCheckpoint,
+            waypoints = state.waypoints,
         )
         val features = OfflineMapStyle.sourceFeatures(null, run)
         OfflineMapStyle.RUN_SOURCE_IDS.forEach { id ->
@@ -366,6 +388,22 @@ fun RunMapView(
         MarkerInkOnDarkMarker
     }
     val tickColor = Color(palette.markerStroke.parseColor())
+    // The picked points are numbered too, but by Compose: the style carries no `text-field`, so
+    // MapLibre has no glyph cache to draw a digit with.
+    val waypointLabels = remember(cameraTick, state.waypoints, map, style) {
+        val mapLibre = map ?: return@remember emptyList()
+        state.waypoints.mapIndexedNotNull { index, point ->
+            val screen = runCatching {
+                mapLibre.projection.toScreenLocation(point.toLatLng())
+            }.getOrNull() ?: return@mapIndexedNotNull null
+            WaypointLabel(offset = Offset(screen.x, screen.y), ordinal = index + 1)
+        }
+    }
+    val waypointInk = if (Color(palette.waypointNode.parseColor()).luminance() > 0.5f) {
+        MarkerInkOnLightMarker
+    } else {
+        MarkerInkOnDarkMarker
+    }
 
     Box(
         modifier = modifier
@@ -384,7 +422,14 @@ fun RunMapView(
         // changes. The run screen recomposes once a second for the timer, and a fresh lambda every
         // second would invalidate this layer every second; `labelAlpha.value` is read inside the
         // draw phase, so the pan fade still repaints without a recomposition.
-        val onDraw: DrawScope.() -> Unit = remember(labels, tickColor, ordinalColor, textMeasurer) {
+        val onDraw: DrawScope.() -> Unit = remember(
+            labels,
+            waypointLabels,
+            tickColor,
+            ordinalColor,
+            waypointInk,
+            textMeasurer,
+        ) {
             {
                 val alpha = labelAlpha.value
                 if (alpha > 0f) {
@@ -411,6 +456,22 @@ fun RunMapView(
                                 ),
                             )
                         }
+                    }
+                    waypointLabels.forEach { label ->
+                        val layout = textMeasurer.measure(
+                            text = label.ordinal.toString(),
+                            style = TextStyle(
+                                fontSize = 10.sp,
+                                color = waypointInk.copy(alpha = alpha),
+                            ),
+                        )
+                        drawText(
+                            textLayoutResult = layout,
+                            topLeft = Offset(
+                                label.offset.x - layout.size.width / 2f,
+                                label.offset.y - layout.size.height / 2f,
+                            ),
+                        )
                     }
                 }
             }
@@ -445,6 +506,12 @@ private data class CheckpointLabel(
     val offset: Offset,
     val ordinal: Int,
     val passed: Boolean,
+)
+
+/** One picked point's ordinal, projected to screen space for the Compose text layer. */
+private data class WaypointLabel(
+    val offset: Offset,
+    val ordinal: Int,
 )
 
 /**

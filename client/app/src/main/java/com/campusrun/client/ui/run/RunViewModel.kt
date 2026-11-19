@@ -13,7 +13,6 @@ import com.campusrun.client.data.location.CachedRunZone
 import com.campusrun.client.data.location.CampusBasemapRepository
 import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.location.CheckpointRepository
-import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.DefaultLocationProvider
 import com.campusrun.client.data.location.GeoMath
 import com.campusrun.client.data.location.GeoPoint
@@ -37,14 +36,11 @@ import com.campusrun.client.data.run.track.CheckpointState
 import com.campusrun.client.data.run.track.CheckpointTracker
 import com.campusrun.client.data.run.track.CHECKPOINT_RADIUS_METERS
 import com.campusrun.client.data.run.track.SavedRun
-import com.campusrun.client.data.run.track.SpeedPerTenSec
-import com.campusrun.client.data.run.track.StepsPerTenSec
-import com.campusrun.client.data.run.track.TEN_SECOND_INTERVAL_MILLIS
+import com.campusrun.client.data.run.track.TrackFabricator
 import com.campusrun.client.data.run.track.TrackRecordsHealth
 import com.campusrun.client.data.run.track.TrackSample
 import com.campusrun.client.data.run.track.RunTrackStore
 import com.campusrun.client.data.run.track.UploadState
-import com.campusrun.client.data.run.track.analysisQueueNum
 import com.campusrun.client.data.run.upload.RunFivePoint
 import com.campusrun.client.data.run.upload.RunUploadQueue
 import com.campusrun.client.data.run.upload.UploadContext
@@ -56,9 +52,6 @@ import com.campusrun.client.data.teacher.SelectedTeacherStore
 import com.campusrun.client.data.teacher.TeacherRepository
 import java.time.LocalDateTime
 import java.util.Random
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -941,144 +934,34 @@ class RunViewModel(
 
         val totalDistanceMeters = 8_000.0
         val totalDurationMillis = 3_360_000L
-        val sampleIntervalMillis = 5_000L
-        val sampleCount = (totalDurationMillis / sampleIntervalMillis).toInt() + 1
         val stopEpochMillis = System.currentTimeMillis()
         val startEpochMillis = stopEpochMillis - totalDurationMillis
         val endedAt = nowDateTime()
         val startedAt = endedAt.minusSeconds(totalDurationMillis / 1000L)
 
-        // An inset copy of the fence, so every fabricated fix is strictly inside it.
-        val centroid = GeoMath.centroid(ring)
-        val inset = ring.map { vertex ->
-            GeoPoint(
-                latitude = vertex.latitude + (centroid.latitude - vertex.latitude) * FENCE_INSET,
-                longitude = vertex.longitude + (centroid.longitude - vertex.longitude) * FENCE_INSET,
-                system = CoordinateSystem.GCJ02,
-            )
-        }
-        // Cumulative arc length of the inset ring. The walk below is parameterised by metres along
-        // the loop rather than by vertex, so a fence shorter than 8 km simply laps.
-        val arcStarts = DoubleArray(inset.size)
-        var perimeterMeters = 0.0
-        for (index in inset.indices) {
-            arcStarts[index] = perimeterMeters
-            perimeterMeters += GeoMath.distanceMeters(inset[index], inset[(index + 1) % inset.size])
-        }
-        if (perimeterMeters < 100.0) {
+        // The walk lives in `TrackFabricator`: the record page reuses it when the Rust core cannot
+        // generate a track, so the 5-second cadence, the lateral wander and the two 10-second row
+        // arrays have one implementation instead of two that drift apart.
+        val fabricated = TrackFabricator.fabricate(
+            TrackFabricator.Plan(
+                distanceMeters = totalDistanceMeters,
+                durationMillis = totalDurationMillis,
+                fenceRing = ring,
+                startEpochMillis = startEpochMillis,
+                stepFrequency = DEBUG_STEP_FREQUENCY,
+                timeIntervalSeconds = launch.timeIntervalSeconds,
+                random = Random(startEpochMillis),
+            ),
+        ).getOrElse { failure ->
+            DiagnosticsLog.w(RUN_TAG, "debug-inject fabricate failed: ${failure.message}")
             _events.tryEmit("跑区围栏太小，无法注入调试记录")
             return
         }
-
-        val random = Random(startEpochMillis)
-        val strideMeters = totalDistanceMeters / (sampleCount - 1)
-        val baseSpeed = totalDistanceMeters / (totalDurationMillis / 1000.0)
-        val samples = ArrayList<TrackSample>(sampleCount)
-        var segment = 0
-        for (index in 0 until sampleCount) {
-            var arc = strideMeters * index
-            if (arc >= perimeterMeters) arc %= perimeterMeters
-            if (arc < arcStarts[segment]) segment = 0
-            while (segment + 1 < inset.size && arcStarts[segment + 1] <= arc) segment++
-            val from = inset[segment]
-            val to = inset[(segment + 1) % inset.size]
-            val segmentMeters = GeoMath.distanceMeters(from, to)
-            val along = if (segmentMeters <= 0.0) {
-                0.0
-            } else {
-                ((arc - arcStarts[segment]) / segmentMeters).coerceIn(0.0, 1.0)
-            }
-            val baseLatitude = from.latitude + (to.latitude - from.latitude) * along
-            val baseLongitude = from.longitude + (to.longitude - from.longitude) * along
-
-            // Lateral wobble: ±0.9 m perpendicular to the direction of travel, a slow sinusoid plus
-            // noise. Wide enough that the trajectory is not a straight line, narrow enough to stay
-            // inside the inset.
-            val perpendicularBearing = GeoMath.bearingDegrees(from, to) + 90.0
-            val lateralMeters = 0.9 * sin(2 * PI * index / 16.0) + (random.nextDouble() - 0.5) * 0.6
-            val latitude = baseLatitude +
-                lateralMeters * cos(Math.toRadians(perpendicularBearing)) / METERS_PER_DEGREE_LATITUDE
-            val longitude = baseLongitude +
-                lateralMeters * sin(Math.toRadians(perpendicularBearing)) /
-                (METERS_PER_DEGREE_LATITUDE * cos(Math.toRadians(baseLatitude)).coerceAtLeast(0.01))
-
-            // Reported speed follows the pace with an AR(1) wobble; nothing pauses, so no sample
-            // opens a new pace segment.
-            val previousSpeed = samples.lastOrNull()?.speedMetersPerSecond?.toDouble() ?: baseSpeed
-            val speed = (
-                baseSpeed +
-                    0.88 * (previousSpeed - baseSpeed) +
-                    (random.nextDouble() - 0.5) * 0.24 * baseSpeed
-                ).coerceIn(0.5, 4.0).toFloat()
-
-            // Ellipsoidal height: the campus is flat, so this is a slow wander around 16 m plus noise.
-            val altitude = ALTITUDE_BASE_METERS +
-                4.2 * sin(2 * PI * index / (sampleCount / 2.3)) +
-                1.5 * sin(2 * PI * index / (sampleCount / 10.5)) +
-                (random.nextDouble() - 0.5) * 0.7
-
-            samples.add(
-                TrackSample(
-                    point = GeoPoint(
-                        latitude = latitude,
-                        longitude = longitude,
-                        system = CoordinateSystem.GCJ02,
-                        altitudeMeters = altitude,
-                    ),
-                    timestampMillis = startEpochMillis + index * sampleIntervalMillis,
-                    accuracyMeters = 4.2f + random.nextFloat() * 13.7f,
-                    altitudeMeters = altitude,
-                    // The first three fixes are pinned high: the official app's scoring rejects a
-                    // run whose early points look like a network fix.
-                    satellites = if (index < 3) 16 else 9 + random.nextInt(9),
-                    provider = "gps",
-                    speedMetersPerSecond = speed,
-                    rowType = when (index) {
-                        0 -> TrackSample.TYPE_START
-                        sampleCount - 1 -> TrackSample.TYPE_FINISH
-                        else -> TrackSample.TYPE_VALID
-                    },
-                ),
-            )
-        }
-
-        // 10-second windows: one step row and one speed row each, both keyed by the same window and
-        // the same `queueNum`, which is what keeps the two arrays row-aligned.
-        val windowCount = (totalDurationMillis / TEN_SECOND_INTERVAL_MILLIS).toInt()
-        val windowMeters = DoubleArray(windowCount)
-        for (index in 1 until samples.size) {
-            val elapsed = samples[index].timestampMillis - startEpochMillis
-            val window = ((elapsed - 1) / TEN_SECOND_INTERVAL_MILLIS).toInt().coerceIn(0, windowCount - 1)
-            windowMeters[window] += GeoMath.distanceMeters(samples[index - 1].point, samples[index].point)
-        }
-        val stepRows = ArrayList<StepsPerTenSec>(windowCount)
-        val speedRows = ArrayList<SpeedPerTenSec>(windowCount)
-        var totalSteps = 0
-        for (window in 0 until windowCount) {
-            val windowStart = window * TEN_SECOND_INTERVAL_MILLIS
-            val windowEnd = windowStart + TEN_SECOND_INTERVAL_MILLIS
-            val stepsNum = (STEPS_PER_TEN_SECONDS + random.nextGaussian() * 1.8).toInt().coerceAtLeast(20)
-            totalSteps += stepsNum
-            val queueNum = analysisQueueNum(windowEnd / 1000L, launch.timeIntervalSeconds)
-            stepRows.add(
-                StepsPerTenSec(
-                    stepsNum = stepsNum,
-                    beginTime = startEpochMillis + windowStart,
-                    endTime = startEpochMillis + windowEnd,
-                    flag = startEpochMillis,
-                    queueNum = queueNum,
-                ),
-            )
-            speedRows.add(
-                SpeedPerTenSec(
-                    distance = windowMeters[window],
-                    beginTime = startEpochMillis + windowStart,
-                    endTime = startEpochMillis + windowEnd,
-                    flag = startEpochMillis,
-                    queueNum = queueNum,
-                ),
-            )
-        }
+        val samples = fabricated.samples
+        val stepRows = fabricated.stepsPerTenSec
+        val speedRows = fabricated.speedPerTenSec
+        val totalSteps = fabricated.totalSteps
+        val perimeterMeters = fabricated.routeMeters
 
         // `launch.checkpoints` and the tracker are index-aligned (the tracker is built from that
         // list), which is also how the official `FivePoint.position` is read: the 0-based index
@@ -1412,20 +1295,10 @@ class RunViewModel(
         private const val PACE_WINDOW_MILLIS = 60_000L
 
         /**
-         * How far the debug record's path is pulled toward the fence centroid, as a fraction of
-         * each vertex's distance to it. Large enough that the ±0.9 m lateral wobble cannot cross
-         * the fence, small enough that the loop is not a dot.
+         * Steps per minute of the debug record: 204, i.e. 34 per 10-second window at the 7'00"
+         * pace the fabricated 8 km is built on.
          */
-        private const val FENCE_INSET = 0.15
-
-        /** Metres per degree of latitude; good to a few centimetres at campus latitudes. */
-        private const val METERS_PER_DEGREE_LATITUDE = 111_320.0
-
-        /** Starting ellipsoidal height for the debug record's altitude wander, in metres. */
-        private const val ALTITUDE_BASE_METERS = 16.0
-
-        /** Steps per 10-second window for the debug record: 204 steps/min at a 7 min/km pace. */
-        private const val STEPS_PER_TEN_SECONDS = 34
+        private const val DEBUG_STEP_FREQUENCY = 204
 
         /** Prefix of the manual-retry lines in DiagnosticsStore, so one grep finds them all. */
         const val RETRY_TAG = "RetryUpload"

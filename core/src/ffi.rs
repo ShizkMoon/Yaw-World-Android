@@ -25,24 +25,17 @@ pub extern "C" fn campus_free(s: *mut c_char) {
 
 /// Generate a run track.
 /// Input JSON: {"distanceMeters":2000,"durationSeconds":900,"startMillis":123,
-///              "checkpoints":[[lat,lon],...],"polygon":[[lat,lon],...]}
-/// Output JSON: {"samples":[TrackSample,...]}
+///              "checkpoints":[[lat,lon],...],"polygon":[[lat,lon],...],
+///              "pathWaypoints":[[lat,lon],...]}
+/// Output JSON: {"samples":[TrackSample,...]} in the official allLocJson row shape, or
+/// {"error":..} when the plan cannot produce a track. Same generator as the JNI genRunTrack.
 #[no_mangle]
 pub extern "C" fn campus_gen_track(input: *const c_char) -> *mut c_char {
     unsafe {
-        let req = match parse(input) {
-            Some(v) => v,
-            None => return cstr(&err("invalid input")),
-        };
-        let plan = crate::track::RunPlan {
-            distance_meters: req["distanceMeters"].as_f64().unwrap_or(2000.0),
-            duration_seconds: req["durationSeconds"].as_i64().unwrap_or(900),
-            start_millis: req["startMillis"].as_i64().unwrap_or(0),
-            checkpoints: pairs(&req["checkpoints"]),
-            polygon: pairs(&req["polygon"]),
-        };
-        let samples = crate::track::generate(&plan);
-        cstr(&json!({ "samples": samples }).to_string())
+        match str_of(input) {
+            Some(s) => cstr(&crate::track::legacy_json(s)),
+            None => cstr(&err("invalid input")),
+        }
     }
 }
 
@@ -256,12 +249,6 @@ pub fn response_key_json(input: &str) -> String {
     }
     let key = crate::crypto::derive_response_key(fields[0], fields[1], fields[2], fields[3]);
     json!({ "ok": true, "key": crate::crypto::hex_encode(&key) }).to_string()
-}
-
-fn pairs(v: &serde_json::Value) -> Vec<(f64, f64)> {
-    v.as_array().map(|a| a.iter().filter_map(|p| {
-        Some((p[0].as_f64()?, p[1].as_f64()?))
-    }).collect()).unwrap_or_default()
 }
 
 fn parse(p: *const c_char) -> Option<serde_json::Value> {

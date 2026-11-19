@@ -96,7 +96,7 @@ pub fn aes128_cbc_encrypt(key: &[u8; 16], iv: &[u8; 16], data: &[u8]) -> Vec<u8>
     let cipher = Aes128::new(GenericArray::from_slice(key));
     let mut buf = data.to_vec();
     let pad = 16 - (buf.len() % 16);
-    buf.extend(std::iter::repeat(pad as u8).take(pad));
+    buf.extend(std::iter::repeat_n(pad as u8, pad));
 
     let mut prev = *iv;
     for block in buf.chunks_mut(16) {
@@ -127,7 +127,7 @@ pub fn rsa_encrypt_pubkey(_der_pubkey: &[u8], plaintext: &[u8]) -> Option<Vec<u8
     // Verified by unidbg urandom hook — 6 calls, all modpow hits.
     let n = &BigUint::from_bytes_be(&RSA_MODULUS);
     let e = &BigUint::from(65537u64);
-    let key_bytes = (n.bits() + 7) / 8;
+    let key_bytes = n.bits().div_ceil(8);
 
     // EME-PKCS1-v1_5 block type 2: 00 02 || PS(k-3-D) || 00 || D
     let mut rng = rand::thread_rng();
@@ -471,7 +471,7 @@ fn b64_decode_lenient(s: &str) -> Option<Vec<u8>> {
 /// Hex decode, either case, even length only.
 fn hex_decode(s: &str) -> Option<Vec<u8>> {
     let t = s.trim();
-    if t.is_empty() || t.len() % 2 != 0 || !t.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if t.is_empty() || !t.len().is_multiple_of(2) || !t.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     (0..t.len())
@@ -616,7 +616,7 @@ pub fn aes_decrypt_blocks(
     use aes::cipher::{BlockDecrypt, KeyInit};
     use aes::Aes128;
 
-    if key.len() != 16 || data.is_empty() || data.len() % 16 != 0 {
+    if key.len() != 16 || data.is_empty() || !data.len().is_multiple_of(16) {
         return None;
     }
     let cipher = Aes128::new(GenericArray::from_slice(key));
@@ -938,7 +938,7 @@ pub fn derive_response_key(one: &str, two: &str, three: &str, four: &str) -> [u8
         fold_key_data(four),
     ]));
     let mut key = [0u8; 16];
-    for (chunk, word) in key.chunks_exact_mut(4).zip(words) {
+    for (chunk, word) in key.as_chunks_mut::<4>().0.iter_mut().zip(words) {
         chunk.copy_from_slice(&word.to_le_bytes());
     }
     key
