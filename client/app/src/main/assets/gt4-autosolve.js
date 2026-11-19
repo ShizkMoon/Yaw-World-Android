@@ -3,8 +3,8 @@
  *
  * Responsibility split (see docs/18-geetest-automation.md):
  *   - JS owns image work: read background/slice `background-image`, rebuild them in canvases,
- *     locate the notch by correlating the slice's opaque mask with background darkness, and
- *     report the slider handle geometry.
+ *     match the slice's silhouette against the background's dark fills on the slice's own row,
+ *     and report the slider handle geometry.
  *   - Native owns input: the drag must arrive as a real MotionEvent because the GeeTest SDK
  *     ignores untrusted pointer events. `solve()` still exists for desktop debugging only.
  *   - When the canvas is tainted (no CORS on the image host) measure() reports it and the host
@@ -17,7 +17,20 @@
         return;
     }
 
-    var VERSION = 1;
+    var VERSION = 2;
+
+    /** Box-blur radius (image px) defining the local background the notch fill is measured against. */
+    var BLUR_RADIUS = 18;
+    /** How far below local background a pixel must sit to count as fill, as a fraction of 255. */
+    var DARK_CAP = 0.25;
+    /** Binarization level on the capped darkness map, 0..1 of DARK_CAP. */
+    var BIN_LEVEL = 0.15;
+    /** Rows either side of the slice's row that the notch search visits. */
+    var ROW_WINDOW = 26;
+    /** Score penalty per image px of distance from the slice's row. */
+    var ROW_PENALTY = 0.004;
+    /** Shape (Jaccard) score below which the match is reported as weak. */
+    var MIN_SHAPE = 0.42;
 
     /** CSS viewport width the page laid its captcha out for. */
     var pageWidthAtLoad = window.innerWidth;
@@ -95,58 +108,143 @@
         return minX === slice.w ? 0 : minX;
     }
 
-    /** Correlates the slice mask against background darkness; returns the notch top-left. */
-    function locateNotch(bg, slice) {
+    function clampIndex(value, low, high) {
+        return value < low ? low : value > high ? high : value;
+    }
+
+    /** Separable box blur over the luma plane: the local background a flat fill is measured against. */
+    function boxBlur(src, w, h, radius) {
+        var tmp = new Float32Array(w * h);
+        var out = new Float32Array(w * h);
+        var win = radius * 2 + 1;
+        var x, y, sum;
+        for (y = 0; y < h; y++) {
+            var row = y * w;
+            sum = 0;
+            for (x = -radius; x <= radius; x++) {
+                sum += src[row + clampIndex(x, 0, w - 1)];
+            }
+            for (x = 0; x < w; x++) {
+                tmp[row + x] = sum / win;
+                sum += src[row + clampIndex(x + radius + 1, 0, w - 1)]
+                    - src[row + clampIndex(x - radius, 0, w - 1)];
+            }
+        }
+        for (x = 0; x < w; x++) {
+            sum = 0;
+            for (y = -radius; y <= radius; y++) {
+                sum += tmp[clampIndex(y, 0, h - 1) * w + x];
+            }
+            for (y = 0; y < h; y++) {
+                out[y * w + x] = sum / win;
+                sum += tmp[clampIndex(y + radius + 1, 0, h - 1) * w + x]
+                    - tmp[clampIndex(y - radius, 0, h - 1) * w + x];
+            }
+        }
+        return out;
+    }
+
+    /** Sum of [bin] inside a rect, via an integral image built with stride (w + 1). */
+    function rectSum(ii, stride, x, y, rw, rh) {
+        return ii[(y + rh) * stride + x + rw] - ii[y * stride + x + rw]
+            - ii[(y + rh) * stride + x] + ii[y * stride + x];
+    }
+
+    /**
+     * Locates the notch: the one blob whose silhouette is the slice's own, on the slice's own row.
+     *
+     * GeeTest v4 draws the hole as a flat dark copy of the piece, and plants two or three decoy
+     * silhouettes in the picture — rotated or mirrored copies of the same shape. Averaging
+     * darkness inside the mask cannot separate them: a decoy is exactly as dark as the hole, so
+     * the old metric followed whichever blob was darkest and, on pictures where the darkest thing
+     * was the picture's own subject, drifted to the origin (`gap-at-origin`). Two cues do separate
+     * them. Shape: the mask must overlap the blob with the same outline, which a rotated copy
+     * fails. Row: the SDK parks the piece at the hole's own y, so anything on another row is a
+     * decoy by construction.
+     *
+     * @param expectedY hole row in image px (slice tile offset / image scale), or null to search
+     *   the whole picture
+     */
+    function locateNotch(bg, slice, expectedY) {
         var W = bg.w, H = bg.h, sw = slice.w, sh = slice.h;
         if (sw >= W || sh >= H) {
             return null;
         }
-        var dark = new Float32Array(W * H);
+        var luma = new Float32Array(W * H);
         var i, j;
         for (j = 0, i = 0; j < W * H; j++, i += 4) {
-            dark[j] = 255 - (0.299 * bg.data[i] + 0.587 * bg.data[i + 1] + 0.114 * bg.data[i + 2]);
+            luma[j] = 0.299 * bg.data[i] + 0.587 * bg.data[i + 1] + 0.114 * bg.data[i + 2];
         }
-        var mask = new Uint8Array(sw * sh);
+        var blur = boxBlur(luma, W, H, BLUR_RADIUS);
+        // How far a pixel sits below its local background, capped: a high-contrast object in the
+        // picture (a lamp post, a horizon) must not outweigh the hole's flat fill.
+        var dark = new Float32Array(W * H);
+        var bin = new Uint8Array(W * H);
+        var ii = new Int32Array((W + 1) * (H + 1));
+        var stride = W + 1;
+        for (var y0 = 0; y0 < H; y0++) {
+            var run = 0;
+            for (var x0 = 0; x0 < W; x0++) {
+                var idx = y0 * W + x0;
+                var d = (blur[idx] - luma[idx]) / 255;
+                d = d > DARK_CAP ? DARK_CAP : d < 0 ? 0 : d;
+                dark[idx] = d;
+                var on = d / DARK_CAP >= BIN_LEVEL ? 1 : 0;
+                bin[idx] = on;
+                run += on;
+                ii[(y0 + 1) * stride + x0 + 1] = ii[y0 * stride + x0 + 1] + run;
+            }
+        }
+
+        var offsetsX = new Int32Array(sw * sh);
+        var offsetsY = new Int32Array(sw * sh);
         var area = 0;
         for (j = 0, i = 3; j < sw * sh; j++, i += 4) {
-            mask[j] = slice.data[i] >= 128 ? 1 : 0;
-            area += mask[j];
+            if (slice.data[i] >= 128) {
+                offsetsX[area] = j % sw;
+                offsetsY[area] = (j - j % sw) / sw;
+                area += 1;
+            }
         }
         if (area < 300) {
             return null;
         }
 
-        var scoreAt = function (x0, y0) {
-            var inside = 0, nInside = 0, outside = 0, nOutside = 0;
-            for (var yy = 0; yy < sh; yy++) {
-                var row = (y0 + yy) * W + x0;
-                var mrow = yy * sw;
-                for (var xx = 0; xx < sw; xx++) {
-                    var v = dark[row + xx];
-                    if (mask[mrow + xx]) { inside += v; nInside++; } else { outside += v; nOutside++; }
-                }
-            }
-            return nInside && nOutside ? inside / nInside - outside / nOutside : -1e9;
-        };
-
-        var best = { score: -1e9, x: 0, y: 0 };
-        for (var y = 0; y + sh <= H; y += 2) {
+        var hasRow = typeof expectedY === 'number' && isFinite(expectedY)
+            && expectedY > -8 && expectedY < H;
+        var rowY = hasRow ? Math.round(expectedY) : 0;
+        var yFrom = hasRow ? Math.max(0, rowY - ROW_WINDOW) : 0;
+        var yTo = hasRow ? Math.min(H - sh, rowY + ROW_WINDOW) : H - sh;
+        var best = { shape: -1e9, x: 0, y: 0 };
+        for (var y = yFrom; y <= yTo; y++) {
+            var rowPenalty = hasRow ? ROW_PENALTY * Math.abs(y - expectedY) : 0;
             for (var x = 0; x + sw <= W; x++) {
-                var s = scoreAt(x, y);
-                if (s > best.score) {
-                    best = { score: s, x: x, y: y };
+                var inter = 0;
+                for (var k = 0; k < area; k++) {
+                    if (bin[(y + offsetsY[k]) * W + x + offsetsX[k]]) {
+                        inter += 1;
+                    }
+                }
+                var union = area + rectSum(ii, stride, x, y, sw, sh) - inter;
+                var shape = union > 0 ? inter / union : 0;
+                if (shape - rowPenalty > best.shape) {
+                    best = { shape: shape - rowPenalty, x: x, y: y, raw: shape };
                 }
             }
         }
-        for (var ry = Math.max(0, best.y - 2); ry <= Math.min(H - sh, best.y + 2); ry++) {
-            for (var rx = Math.max(0, best.x - 2); rx <= Math.min(W - sw, best.x + 2); rx++) {
-                var rs = scoreAt(rx, ry);
-                if (rs > best.score) {
-                    best = { score: rs, x: rx, y: ry };
-                }
-            }
+        var inside = 0;
+        for (var m = 0; m < area; m++) {
+            inside += dark[(best.y + offsetsY[m]) * W + best.x + offsetsX[m]];
         }
-        return { x: best.x, y: best.y, score: best.score, area: area };
+        return {
+            x: best.x,
+            y: best.y,
+            shape: best.raw,
+            score: best.shape,
+            area: area,
+            fill: inside / area,
+            expectedY: hasRow ? expectedY : null,
+        };
     }
 
     function waitForElement(name, timeoutMs) {
@@ -346,16 +444,26 @@
                         result.tainted = bg.reason || slice.reason;
                         return result;
                     }
-                    var notch = locateNotch(bg, slice);
+                    var imageScale = bgRect.w / bg.w;
+                    // The SDK parks the piece at the notch's own row, so the tile's offset from the
+                    // background's top, divided by the image scale, is the row to look on.
+                    var expectedY = (rectOf(sliceEl).y - bgRect.y) / imageScale;
+                    var notch = locateNotch(bg, slice, expectedY);
                     if (!notch) {
                         result.reason = 'no-notch';
                         return result;
                     }
                     result.gapImgX = notch.x;
-                    result.score = Math.round(notch.score * 10) / 10;
+                    result.gapImgY = notch.y;
+                    result.expectedY = notch.expectedY == null
+                        ? null
+                        : Math.round(notch.expectedY * 10) / 10;
+                    result.fill = Math.round(notch.fill * 1000) / 1000;
+                    // 0..100 so it reads like the old darkness score in logs
+                    result.score = Math.round(notch.shape * 1000) / 10;
                     result.maskArea = notch.area;
                     result.imgW = bg.w;
-                    result.scale = bgRect.w / bg.w;
+                    result.scale = imageScale;
                     // The slice rides glyphX CSS px ahead of the button origin; the notch is where the
                     // glyph's left edge must land, so the handle travels gap - glyphX, not gap.
                     var glyphImgX = sliceGlyphLeft(slice);
@@ -366,7 +474,8 @@
                     // Measured in page CSS px, independent of how the slice image is scaled inside.
                     result.notchLeft = bgRect.x + result.scale * notch.x;
                     result.needDx = result.notchLeft - rectOf(sliceEl).x;
-                    if (notch.score < (opts.minScore || 18)) {
+                    var minShape = opts.minShape != null ? opts.minShape : MIN_SHAPE;
+                    if (notch.shape < minShape) {
                         result.reason = 'weak-match';
                     } else if (notch.x < 4) {
                         result.reason = 'gap-at-origin';
@@ -388,6 +497,9 @@
                     ok: !!final.ok,
                     reason: final.reason || null,
                     gapX: final.gapImgX,
+                    gapY: final.gapImgY,
+                    expectedY: final.expectedY == null ? null : final.expectedY,
+                    fill: final.fill == null ? null : final.fill,
                     dx: final.dx == null ? null : Math.round(final.dx * 10) / 10,
                     needDx: final.needDx == null ? null : Math.round(final.needDx * 10) / 10,
                     notchLeft: final.notchLeft == null ? null : Math.round(final.notchLeft * 10) / 10,

@@ -34,9 +34,9 @@ import com.campusrun.client.ui.theme.CampusMotion
 /**
  * One dominant number, two quiet ones.
  *
- * 距离 is what the runner glances at, so it is the only large value: `displayMedium` (45 sp) with
- * tabular figures, so the digits keep their width as the number changes and the km unit — a
- * separate `titleMedium` node at the value's baseline — does not shift left and right every second.
+ * 距离 is what the runner glances at, so it is the only large value: `displayMedium` with tabular
+ * figures, so the digits keep their width as the number changes and the km unit, a separate
+ * `titleMedium` node at the value's baseline, does not shift left and right every second.
  * That value-first arrangement, with the unit as its own small node, is OpenTracks' `stats_unit`
  * row; ours keeps its own type scale.
  *

@@ -22,6 +22,7 @@ import com.campusrun.client.data.run.upload.RunUploadQueue
 import com.campusrun.client.data.run.upload.RunUploader
 import com.campusrun.client.data.run.upload.UploadContext
 import com.campusrun.client.data.run.upload.UploadResult
+import com.campusrun.client.data.session.UserSession
 import com.campusrun.client.data.teacher.SelectedTeacherStore
 import com.campusrun.client.ui.location.FakeLocationSource
 import com.campusrun.client.ui.location.FakePermissionGate
@@ -151,6 +152,47 @@ class RunViewModelUploadTest {
         return store.runs.single()
     }
 
+    /**
+     * The debug entry is not a local-only shortcut: the fabricated record reaches the real queue
+     * and comes out of the uploader as the packet input, so 结束并保存 on a phone that never moved
+     * exercises sign, encrypt, OBS PUT and `save/record`.
+     */
+    @Test
+    fun emptyTrackFinishReachesTheUploaderWithTheInjectedRecord() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val store = FakeUploadStore()
+            val uploader = ImmediateUploader(UploadResult.Uploaded())
+            val queue = queue(uploader, store)
+            val harness = viewModel(store, queue) {
+                UserSession(
+                    token = "token",
+                    uid = 42,
+                    account = "20230001",
+                    displayName = "同学",
+                    school = "江城大学",
+                    unid = "3001",
+                )
+            }
+            val viewModel = harness.viewModel
+            advanceUntilIdle()
+
+            viewModel.startRun()
+            runCurrent()
+            assertEquals(0, viewModel.uiState.value.samples.size)
+
+            viewModel.debugInjectAndFinish()
+            advanceUntilIdle()
+
+            assertEquals(1, uploader.calls)
+            val input = uploader.inputs.single()
+            assertEquals(8_000.0, input.distanceMeters, 0.0)
+            assertEquals(673, input.samples.size)
+            assertEquals(42, input.uid)
+            assertEquals(3001, input.unid)
+            assertTrue(store.runs.single().id.startsWith("debug-"))
+            assertEquals(UploadState.UPLOADED, viewModel.uiState.value.upload)
+        }
+
     private fun queue(uploader: RunUploader, store: FakeUploadStore): RunUploadQueue =
         RunUploadQueue(
             uploader = uploader,
@@ -167,7 +209,11 @@ class RunViewModelUploadTest {
 
     private class Harness(val viewModel: RunViewModel, val source: FakeLocationSource)
 
-    private fun viewModel(store: FakeUploadStore, queue: RunUploadQueue): Harness {
+    private fun viewModel(
+        store: FakeUploadStore,
+        queue: RunUploadQueue,
+        uploadSession: () -> UserSession? = { null },
+    ): Harness {
         val source = FakeLocationSource()
         val viewModel = RunViewModel(
             trackStore = store,
@@ -180,6 +226,7 @@ class RunViewModelUploadTest {
             nowMillis = { nowMillis },
             nowDateTime = { start },
             uploadQueue = queue,
+            uploadSession = uploadSession,
         )
         return Harness(viewModel, source)
     }
@@ -208,8 +255,12 @@ class RunViewModelUploadTest {
         var calls = 0
             private set
 
+        /** Every input the queue handed over, in order; the packet fields are read from here. */
+        val inputs = mutableListOf<RunReportInput>()
+
         override suspend fun upload(input: RunReportInput): UploadResult {
             calls++
+            inputs += input
             return result
         }
     }

@@ -13,6 +13,7 @@ import com.campusrun.client.data.location.CachedRunZone
 import com.campusrun.client.data.location.CampusBasemapRepository
 import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.location.CheckpointRepository
+import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.DefaultLocationProvider
 import com.campusrun.client.data.location.GeoMath
 import com.campusrun.client.data.location.GeoPoint
@@ -36,10 +37,15 @@ import com.campusrun.client.data.run.track.CheckpointState
 import com.campusrun.client.data.run.track.CheckpointTracker
 import com.campusrun.client.data.run.track.CHECKPOINT_RADIUS_METERS
 import com.campusrun.client.data.run.track.SavedRun
+import com.campusrun.client.data.run.track.SpeedPerTenSec
+import com.campusrun.client.data.run.track.StepsPerTenSec
+import com.campusrun.client.data.run.track.TEN_SECOND_INTERVAL_MILLIS
 import com.campusrun.client.data.run.track.TrackRecordsHealth
 import com.campusrun.client.data.run.track.TrackSample
 import com.campusrun.client.data.run.track.RunTrackStore
 import com.campusrun.client.data.run.track.UploadState
+import com.campusrun.client.data.run.track.analysisQueueNum
+import com.campusrun.client.data.run.upload.RunFivePoint
 import com.campusrun.client.data.run.upload.RunUploadQueue
 import com.campusrun.client.data.run.upload.UploadContext
 import com.campusrun.client.data.session.UserSession
@@ -49,6 +55,10 @@ import com.campusrun.client.data.model.TeacherBindingStatus
 import com.campusrun.client.data.teacher.SelectedTeacherStore
 import com.campusrun.client.data.teacher.TeacherRepository
 import java.time.LocalDateTime
+import java.util.Random
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -892,6 +902,282 @@ class RunViewModel(
         locationProvider.start()
     }
 
+    /**
+     * Debug entry: fabricates a complete 8 km / 56 min record inside the loaded fence and pushes it
+     * through the same append-then-enqueue path a real finish takes.
+     *
+     * Why: the live chain (sign, encrypt, OBS PUT, `save/record`) can only be exercised with a
+     * finished run, and a run without a single GNSS fix produces an empty track that the queue
+     * refuses to send. 结束并保存 therefore routes an empty-track finish here, so a phone sitting on
+     * a desk can still walk the chain end to end. A track that is not empty finishes normally;
+     * this is the empty-track branch only.
+     *
+     * The record has the same shape [RunSessionController] builds: GCJ-02 samples at the official
+     * 5 s cadence inside the fence, 10-second step/speed rows carrying the rule's `timeInterval`
+     * segment numbers, the checkpoint set with its visit flags, and every policy field copied from
+     * the launch this run started with. The server signs all of it.
+     */
+    fun debugInjectAndFinish() {
+        val state = _uiState.value
+        if (state.status != RunStatus.RUNNING && state.status != RunStatus.PAUSED) return
+        // Real fixes exist: this was a normal finish, not an injection.
+        if (controller.state.value.samples.isNotEmpty()) {
+            finishRun()
+            return
+        }
+        val launch = launchOf(state)
+        val zone = shownZone?.takeIf { it.usable }?.zone ?: state.zone
+        val ring = (zone.fence?.boundary ?: zone.zone?.boundary).orEmpty()
+        if (ring.size < 3) {
+            _events.tryEmit("没有跑区围栏，无法注入调试记录")
+            return
+        }
+
+        // End the live session without writing its (empty) record: `abandon` is the only exit that
+        // neither appends a row nor starts an upload, so the fabricated record below is the only
+        // one this tap leaves in 跑步记录.
+        if (controller.state.value.status == RunSessionStatus.RUNNING) controller.pause()
+        if (controller.state.value.live) controller.abandon()
+
+        val totalDistanceMeters = 8_000.0
+        val totalDurationMillis = 3_360_000L
+        val sampleIntervalMillis = 5_000L
+        val sampleCount = (totalDurationMillis / sampleIntervalMillis).toInt() + 1
+        val stopEpochMillis = System.currentTimeMillis()
+        val startEpochMillis = stopEpochMillis - totalDurationMillis
+        val endedAt = nowDateTime()
+        val startedAt = endedAt.minusSeconds(totalDurationMillis / 1000L)
+
+        // An inset copy of the fence, so every fabricated fix is strictly inside it.
+        val centroid = GeoMath.centroid(ring)
+        val inset = ring.map { vertex ->
+            GeoPoint(
+                latitude = vertex.latitude + (centroid.latitude - vertex.latitude) * FENCE_INSET,
+                longitude = vertex.longitude + (centroid.longitude - vertex.longitude) * FENCE_INSET,
+                system = CoordinateSystem.GCJ02,
+            )
+        }
+        // Cumulative arc length of the inset ring. The walk below is parameterised by metres along
+        // the loop rather than by vertex, so a fence shorter than 8 km simply laps.
+        val arcStarts = DoubleArray(inset.size)
+        var perimeterMeters = 0.0
+        for (index in inset.indices) {
+            arcStarts[index] = perimeterMeters
+            perimeterMeters += GeoMath.distanceMeters(inset[index], inset[(index + 1) % inset.size])
+        }
+        if (perimeterMeters < 100.0) {
+            _events.tryEmit("跑区围栏太小，无法注入调试记录")
+            return
+        }
+
+        val random = Random(startEpochMillis)
+        val strideMeters = totalDistanceMeters / (sampleCount - 1)
+        val baseSpeed = totalDistanceMeters / (totalDurationMillis / 1000.0)
+        val samples = ArrayList<TrackSample>(sampleCount)
+        var segment = 0
+        for (index in 0 until sampleCount) {
+            var arc = strideMeters * index
+            if (arc >= perimeterMeters) arc %= perimeterMeters
+            if (arc < arcStarts[segment]) segment = 0
+            while (segment + 1 < inset.size && arcStarts[segment + 1] <= arc) segment++
+            val from = inset[segment]
+            val to = inset[(segment + 1) % inset.size]
+            val segmentMeters = GeoMath.distanceMeters(from, to)
+            val along = if (segmentMeters <= 0.0) {
+                0.0
+            } else {
+                ((arc - arcStarts[segment]) / segmentMeters).coerceIn(0.0, 1.0)
+            }
+            val baseLatitude = from.latitude + (to.latitude - from.latitude) * along
+            val baseLongitude = from.longitude + (to.longitude - from.longitude) * along
+
+            // Lateral wobble: ±0.9 m perpendicular to the direction of travel, a slow sinusoid plus
+            // noise. Wide enough that the trajectory is not a straight line, narrow enough to stay
+            // inside the inset.
+            val perpendicularBearing = GeoMath.bearingDegrees(from, to) + 90.0
+            val lateralMeters = 0.9 * sin(2 * PI * index / 16.0) + (random.nextDouble() - 0.5) * 0.6
+            val latitude = baseLatitude +
+                lateralMeters * cos(Math.toRadians(perpendicularBearing)) / METERS_PER_DEGREE_LATITUDE
+            val longitude = baseLongitude +
+                lateralMeters * sin(Math.toRadians(perpendicularBearing)) /
+                (METERS_PER_DEGREE_LATITUDE * cos(Math.toRadians(baseLatitude)).coerceAtLeast(0.01))
+
+            // Reported speed follows the pace with an AR(1) wobble; nothing pauses, so no sample
+            // opens a new pace segment.
+            val previousSpeed = samples.lastOrNull()?.speedMetersPerSecond?.toDouble() ?: baseSpeed
+            val speed = (
+                baseSpeed +
+                    0.88 * (previousSpeed - baseSpeed) +
+                    (random.nextDouble() - 0.5) * 0.24 * baseSpeed
+                ).coerceIn(0.5, 4.0).toFloat()
+
+            // Ellipsoidal height: the campus is flat, so this is a slow wander around 16 m plus noise.
+            val altitude = ALTITUDE_BASE_METERS +
+                4.2 * sin(2 * PI * index / (sampleCount / 2.3)) +
+                1.5 * sin(2 * PI * index / (sampleCount / 10.5)) +
+                (random.nextDouble() - 0.5) * 0.7
+
+            samples.add(
+                TrackSample(
+                    point = GeoPoint(
+                        latitude = latitude,
+                        longitude = longitude,
+                        system = CoordinateSystem.GCJ02,
+                        altitudeMeters = altitude,
+                    ),
+                    timestampMillis = startEpochMillis + index * sampleIntervalMillis,
+                    accuracyMeters = 4.2f + random.nextFloat() * 13.7f,
+                    altitudeMeters = altitude,
+                    // The first three fixes are pinned high: the official app's scoring rejects a
+                    // run whose early points look like a network fix.
+                    satellites = if (index < 3) 16 else 9 + random.nextInt(9),
+                    provider = "gps",
+                    speedMetersPerSecond = speed,
+                    rowType = when (index) {
+                        0 -> TrackSample.TYPE_START
+                        sampleCount - 1 -> TrackSample.TYPE_FINISH
+                        else -> TrackSample.TYPE_VALID
+                    },
+                ),
+            )
+        }
+
+        // 10-second windows: one step row and one speed row each, both keyed by the same window and
+        // the same `queueNum`, which is what keeps the two arrays row-aligned.
+        val windowCount = (totalDurationMillis / TEN_SECOND_INTERVAL_MILLIS).toInt()
+        val windowMeters = DoubleArray(windowCount)
+        for (index in 1 until samples.size) {
+            val elapsed = samples[index].timestampMillis - startEpochMillis
+            val window = ((elapsed - 1) / TEN_SECOND_INTERVAL_MILLIS).toInt().coerceIn(0, windowCount - 1)
+            windowMeters[window] += GeoMath.distanceMeters(samples[index - 1].point, samples[index].point)
+        }
+        val stepRows = ArrayList<StepsPerTenSec>(windowCount)
+        val speedRows = ArrayList<SpeedPerTenSec>(windowCount)
+        var totalSteps = 0
+        for (window in 0 until windowCount) {
+            val windowStart = window * TEN_SECOND_INTERVAL_MILLIS
+            val windowEnd = windowStart + TEN_SECOND_INTERVAL_MILLIS
+            val stepsNum = (STEPS_PER_TEN_SECONDS + random.nextGaussian() * 1.8).toInt().coerceAtLeast(20)
+            totalSteps += stepsNum
+            val queueNum = analysisQueueNum(windowEnd / 1000L, launch.timeIntervalSeconds)
+            stepRows.add(
+                StepsPerTenSec(
+                    stepsNum = stepsNum,
+                    beginTime = startEpochMillis + windowStart,
+                    endTime = startEpochMillis + windowEnd,
+                    flag = startEpochMillis,
+                    queueNum = queueNum,
+                ),
+            )
+            speedRows.add(
+                SpeedPerTenSec(
+                    distance = windowMeters[window],
+                    beginTime = startEpochMillis + windowStart,
+                    endTime = startEpochMillis + windowEnd,
+                    flag = startEpochMillis,
+                    queueNum = queueNum,
+                ),
+            )
+        }
+
+        // `launch.checkpoints` and the tracker are index-aligned (the tracker is built from that
+        // list), which is also how the official `FivePoint.position` is read: the 0-based index
+        // into its own list.
+        val tracked = checkpointTracker.all
+        val fivePoints = launch.checkpoints.mapIndexed { index, checkpoint ->
+            RunFivePoint(
+                id = checkpoint.id,
+                name = checkpoint.name,
+                gcj02 = checkpoint.gcj02,
+                isFixed = checkpoint.isFixed,
+                passed = tracked.getOrNull(index)?.passed == true,
+                position = index,
+            )
+        }
+
+        val session = uploadSession()
+        // `RunLaunch.unid` is -1 in this client (the campus comes from the session), so the row is
+        // stamped with the session's school id, which is the value `save/record` would have posted.
+        val unid = launch.unid.takeIf { it >= 0 } ?: session?.unid?.toIntOrNull() ?: -1
+        val run = SavedRun(
+            id = "debug-${startEpochMillis}",
+            startedAt = startedAt,
+            endedAt = endedAt,
+            startedAtEpochMillis = startEpochMillis,
+            calibratedStartEpochMillis = startEpochMillis,
+            stoppedAtEpochMillis = stopEpochMillis,
+            durationMillis = totalDurationMillis,
+            distanceMeters = totalDistanceMeters.toInt(),
+            checkpointsPassed = fivePoints.count { it.passed },
+            checkpointsTotal = fivePoints.size,
+            coachName = launch.teacherName,
+            zoneName = launch.zoneName,
+            samples = samples,
+            stepsPerTenSec = stepRows,
+            speedPerTenSec = speedRows,
+            totalSteps = totalSteps,
+            unid = unid,
+            fivePoints = fivePoints,
+            geoFencesJson = launch.geoFencesJson,
+            runAreaId = launch.runAreaId,
+            freedomElectronicFence = launch.freedomElectronicFence,
+            sequential = launch.sequential,
+            complete = true,
+        )
+
+        val saveError = runCatching { trackStore.append(run) }
+            .exceptionOrNull()
+            ?.let { it.message ?: "记录保存失败" }
+        val queue = uploadQueue
+        if (saveError == null && queue != null && session != null) {
+            queue.enqueue(
+                run,
+                UploadContext(
+                    uid = session.uid,
+                    unid = unid,
+                    selDistance = launch.selDistance,
+                    policy = launch.policy,
+                    selMinRunTimeSeconds = launch.selMinRunTimeSeconds,
+                    timeIntervalSeconds = launch.timeIntervalSeconds,
+                    unqualifiedRate = launch.unqualifiedRate,
+                    stepBottom = launch.stepBottom,
+                    intervalStepModel = launch.intervalStepModel,
+                    speedStandard = launch.speedStandard,
+                    teacherName = launch.teacherName,
+                    unauthorized = uploadUnauthorized(),
+                ),
+            )
+        }
+        DiagnosticsLog.i(
+            RUN_TAG,
+            "debug-inject distance=${run.distanceMeters} samples=${run.samples.size} " +
+                "steps=${run.totalSteps} rows=${run.stepsPerTenSec.size} " +
+                "fence=${perimeterMeters.toInt()}m saved=${saveError == null} error=$saveError",
+        )
+
+        _uiState.update {
+            it.copy(
+                status = RunStatus.FINISHED,
+                elapsedMillis = totalDurationMillis,
+                distanceMeters = totalDistanceMeters,
+                averagePaceSecondsPerKm = paceFor(totalDistanceMeters, totalDurationMillis),
+                currentPaceSecondsPerKm = 0.0,
+                checkpointsPassed = run.checkpointsPassed,
+                checkpointsTotal = run.checkpointsTotal,
+                samples = if (saveError == null) run.samples else it.samples,
+                accuracyMeters = null,
+                lastRun = if (saveError == null) run else it.lastRun,
+                upload = run.upload?.state,
+                uploadMessage = run.upload?.message,
+                uploadExhausted = false,
+            )
+        }
+        // The queue may publish its first attempt before the copy above lands.
+        syncUploadState()
+        if (saveError != null) _events.tryEmit(saveError)
+        refreshSavedRuns()
+    }
+
     fun resetToIdle() {
         if (_uiState.value.status != RunStatus.FINISHED) return
         controller.reset()
@@ -1124,6 +1410,22 @@ class RunViewModel(
 
     companion object {
         private const val PACE_WINDOW_MILLIS = 60_000L
+
+        /**
+         * How far the debug record's path is pulled toward the fence centroid, as a fraction of
+         * each vertex's distance to it. Large enough that the ±0.9 m lateral wobble cannot cross
+         * the fence, small enough that the loop is not a dot.
+         */
+        private const val FENCE_INSET = 0.15
+
+        /** Metres per degree of latitude; good to a few centimetres at campus latitudes. */
+        private const val METERS_PER_DEGREE_LATITUDE = 111_320.0
+
+        /** Starting ellipsoidal height for the debug record's altitude wander, in metres. */
+        private const val ALTITUDE_BASE_METERS = 16.0
+
+        /** Steps per 10-second window for the debug record: 204 steps/min at a 7 min/km pace. */
+        private const val STEPS_PER_TEN_SECONDS = 34
 
         /** Prefix of the manual-retry lines in DiagnosticsStore, so one grep finds them all. */
         const val RETRY_TAG = "RetryUpload"

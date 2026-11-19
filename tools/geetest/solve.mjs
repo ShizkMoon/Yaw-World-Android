@@ -68,7 +68,7 @@ const attempts = Math.max(1, Number(args.attempts) || 4);
 // The notch correlation's own confidence: every challenge that solved scored ≥67, and the misses
 // that the measurement can be blamed for sat at 50-61. A weak match reloads instead of spending a
 // drag on a wrong candidate.
-const minScore = Number(args.minScore) || 65;
+const minScore = Number(args.minScore) || 42;
 const settleTimeoutMs = Number(args.settleTimeoutMs) || 15000;
 const dragTimeoutMs = Number(args.dragTimeoutMs) || 9000;
 const resultTimeoutMs = Number(args.resultTimeoutMs) || 9000;
