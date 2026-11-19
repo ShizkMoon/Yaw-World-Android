@@ -3,7 +3,6 @@ package com.campusrun.client.data.api
 import com.campusrun.client.data.diagnostics.DiagnosticsLog
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import java.util.ArrayDeque
 
 /**
  * Reads one member of the JNI encrypt result as JSON text. The bridge emits
@@ -29,57 +28,55 @@ internal fun jsonMemberText(parent: JsonObject, name: String): String? {
  *
  * The response key is not carried in the envelope: the server derives an
  * AES-128 key from the four keyData strings of the request's encrypt wrapper
- * and reuses it to encrypt the reply. We therefore keep the wrapper of each
- * encrypt call (headerSign first, then body, matching HybridSigner) and feed it
- * back to the core on decrypt so the same key can be recomputed.
+ * and reuses it to encrypt the reply. So every encrypt call hands its wrapper
+ * back to [SealedEnvelope] and the caller stores it on the request
+ * ([RequestSeal]); the decrypt side receives it again with the response.
  */
 class RustCipher private constructor() : CampusCipher {
 
-    /** Wrappers of the most recent encrypt calls, oldest first. */
-    private val pendingWrappers = ArrayDeque<String>()
+    override fun headerSign(plain: String): SealedEnvelope? = seal(plain)
 
-    /**
-     * Encrypts and returns the {d,h,k,p,t} envelope, queueing the wrapper that
-     * produced it for the matching response decrypt. Null on failure.
-     */
-    override fun headerSign(plain: String): String? = runCatching {
+    /** Body encryption — same envelope format as headerSign. */
+    override fun encryptBody(plain: String): SealedEnvelope? = seal(plain)
+
+    private fun seal(plain: String): SealedEnvelope? = runCatching {
         val out = JsonParser.parseString(
             NativeCore.encryptEnvelope(plain, "0"),
         ).asJsonObject
         // wrapper and envelope are nested objects on current builds; older ones
         // hand back the wrapper as JSON text. jsonMemberText reads either shape.
-        val wrapper = jsonMemberText(out, "wrapper")
-        val envelope = jsonMemberText(out, "envelope")
-        if (wrapper != null) {
-            synchronized(pendingWrappers) {
-                pendingWrappers.addLast(wrapper)
-                while (pendingWrappers.size > MAX_PENDING) pendingWrappers.removeFirst()
-            }
-        }
-        envelope?.takeIf(String::isNotEmpty)
+        val envelope = jsonMemberText(out, "envelope")?.takeIf(String::isNotEmpty)
+        if (envelope == null) return@runCatching null
+        SealedEnvelope(envelope = envelope, wrapper = jsonMemberText(out, "wrapper"))
     }.onFailure { e ->
         DiagnosticsLog.w(TAG, "headerSign failed: " + e.message)
     }.getOrNull()
 
-    /** Body encryption — same envelope format as headerSign. */
-    override fun encryptBody(plain: String): String? = headerSign(plain)
-
     /**
-     * Decrypt a {r,s,v} response with the key derived from a queued request
-     * wrapper. Tries each wrapper the process produced since the last decrypt,
-     * headerSign first; surfaces the plaintext body or null (raw passthrough).
+     * Decrypt a {r,s,v} response with the key derived from one of the request's wrappers.
+     * The headerSign wrapper is the one the server uses; the body wrapper is tried second
+     * because an endpoint that signs nothing still has to be openable. Null means "hand the
+     * raw text through", which is what the official client does for plain responses.
      */
-    override fun decryptBody(cipherText: String): String? {
+    override fun decryptBody(cipherText: String, wrappers: List<String>): String? {
         val rsv = runCatching { JsonParser.parseString(cipherText).asJsonObject }
             .getOrNull() ?: return null
         if (!rsv.has("r")) return null
-        val wrappers: List<String> = synchronized(pendingWrappers) {
-            pendingWrappers.toList().also { pendingWrappers.clear() }
+        if (wrappers.isEmpty()) {
+            DiagnosticsLog.w(TAG, "no request wrapper for this response: " + cipherText.take(120))
+            return null
         }
-        for (wrapper in wrappers) {
+        wrappers.forEachIndexed { index, wrapper ->
             val plain = tryDecrypt(rsv, wrapper)
-            if (plain != null) return plain
+            if (plain != null) {
+                DiagnosticsLog.i(TAG, "decrypted with wrapper #$index of ${wrappers.size}")
+                return plain
+            }
         }
+        DiagnosticsLog.w(
+            TAG,
+            "no wrapper opened the response (tried ${wrappers.size}): " + cipherText.take(120),
+        )
         return null
     }
 
@@ -102,7 +99,6 @@ class RustCipher private constructor() : CampusCipher {
 
     companion object {
         private const val TAG = "RustCipher"
-        private const val MAX_PENDING = 4
 
         @Volatile
         private var cached: RustCipher? = null

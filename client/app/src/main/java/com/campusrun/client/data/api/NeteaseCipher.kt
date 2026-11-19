@@ -23,16 +23,22 @@ class NeteaseCipher private constructor(
     private val decrypt: Method,
     private val instance: Any,
 ) : CampusCipher {
-    /** Returns null when the SDK declined to initialise (e.g. licence file missing). */
-    override fun headerSign(plain: String): String? = runCatching {
+    /**
+     * Returns null when the SDK declined to initialise (e.g. licence file missing).
+     *
+     * No wrapper: this SDK decrypts symmetrically, so [CryptoBodyInterceptor] has nothing to
+     * hand back on the response side, and the `{r,s,v}` key derivation is RustCore's job.
+     */
+    override fun headerSign(plain: String): SealedEnvelope? = runCatching {
         (encrypt.invoke(instance, plain, 0) as String).ifEmpty { null }
+            ?.let { SealedEnvelope(envelope = it) }
     }.onFailure { logHeaderSignFailure(it) }.getOrNull()
 
     /** Body encryption for non-NORMAL_URL endpoints. */
-    override fun encryptBody(plain: String): String? = headerSign(plain)
+    override fun encryptBody(plain: String): SealedEnvelope? = headerSign(plain)
 
     /** Returns null when the payload is not something the SDK can open. */
-    override fun decryptBody(cipherText: String): String? = runCatching {
+    override fun decryptBody(cipherText: String, wrappers: List<String>): String? = runCatching {
         (decrypt.invoke(instance, cipherText, 0) as String).ifEmpty { null }
     }.onFailure { cipherLogger.log(Log.WARN, TAG, oneLine("decryptBody failed", it), null) }.getOrNull()
 

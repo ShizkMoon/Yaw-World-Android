@@ -138,7 +138,7 @@ class NeteaseCipherLogTest {
     fun headerSignSucceedingLogsNothing() {
         val cipher = newCipherInstance()
 
-        assertEquals("plain", cipher.headerSign("plain"))
+        assertEquals("plain", cipher.headerSign("plain")?.envelope)
 
         assertEquals("the success path must stay silent", 0, lines.size)
     }
