@@ -1,8 +1,8 @@
 //! Run track generation — port of runner/src/runner/track/TrackGenerator.java.
 //!
 //! Produces the track the official client records: one GPS fix every five seconds, path length
-//! equal to the requested distance, elapsed equal to the requested duration, every fix inside the
-//! fence, and a fix within 25 m of every mandatory checkpoint.
+//! within 50 m of the requested distance, elapsed equal to the requested duration, every fix inside
+//! the fence, and a fix within 25 m of every mandatory checkpoint.
 //!
 //! The route is the checkpoints in nearest-neighbour order (or the fence ring when the server sent
 //! no checkpoints), plus any waypoints the runner picked on the map, which are inserted into the
@@ -12,10 +12,14 @@
 //!
 //! Values that a recording never carries as constants are drawn instead: the per-fix advance
 //! carries a slow swell, a ripple, a shift and a mean-reverting wobble (normalised so the summed
-//! advance is exactly the signed distance), the altitude carries a ground swell, a ripple and
-//! receiver jitter around a campus baseline, and accuracy, satellites and the GPS status jitter per
-//! fix. One `StdRng` seeded from the plan's own numbers drives all of it, so the same arguments
-//! always give the same track.
+//! advance is exactly the recorded length, the signed distance plus a draw inside 50 m), the
+//! altitude carries a ground swell, a mean-reverting walk and receiver jitter around a campus
+//! baseline, and accuracy, satellites and the GPS status jitter per fix. One `StdRng` seeded from
+//! the plan's own numbers drives all of it, so the same arguments always give the same track.
+//!
+//! The recorded length is not the requested distance: an 8000 m plan records 7950..8050 m, drawn
+//! once per plan, because a recording that ends on the round number the form asked for is the one
+//! thing a real one never does.
 //!
 //! Two deliberate differences from the Java version, both required by the caller:
 //! - the seed chain is the Java one, but the generator is `StdRng` rather than `java.util.Random`,
@@ -87,14 +91,18 @@ const PACE_MIN_FACTOR: f64 = 0.88;
 const PACE_MAX_FACTOR: f64 = 1.12;
 
 /// Barometric altitude, metres. The campus sits on a low coastal shelf, so the base is in the mid
-/// teens, the swell and the ripple are the ground and the weather, the jitter is the receiver.
+/// teens: the swell is the ground the route crosses, the walk is the barometer drifting from one
+/// fix to the next, and the jitter is the receiver.
 const ALTITUDE_BASE_METERS: f64 = 16.0;
 const ALTITUDE_BASE_SPREAD_METERS: f64 = 2.5;
-const ALTITUDE_SWELL_METERS: f64 = 4.2;
-const ALTITUDE_SWELL_WAVELENGTH_METERS: f64 = 1450.0;
-const ALTITUDE_RIPPLE_METERS: f64 = 1.5;
-const ALTITUDE_RIPPLE_WAVELENGTH_METERS: f64 = 320.0;
+const ALTITUDE_LOW_SWELL: f64 = 3.5;
+const ALTITUDE_LOW_WAVELENGTH: f64 = 2400.0;
+const ALTITUDE_WALK_STEP: f64 = 1.1;
 const ALTITUDE_JITTER_METERS: f64 = 0.35;
+
+/// How far the recorded length may sit from the requested one, metres. A run ends on a fractional
+/// metre count, so the posted `totalDis` is the plan's distance plus a draw inside this band.
+const RECORDED_LENGTH_SPREAD_METERS: f64 = 50.0;
 
 /// The radius the client accepts a fix for a mandatory point within, metres.
 pub const CHECKPOINT_RADIUS_METERS: f64 = 25.0;
@@ -200,16 +208,19 @@ pub fn generate_fixes(plan: &RunPlan) -> Result<Vec<TrackFix>, String> {
 
     // The signed totals are the body's, but the recorded polyline is what the server's ten-second
     // windows add up, and a curved loop loses a fraction of a percent to the chords that join two
-    // fixes. Stretch every advance by the measured shortfall; repeat until it is inside 0.1 %.
+    // fixes. Stretch every advance by the measured shortfall; repeat until it is inside 0.1 % of
+    // the recorded length. That length is fixed once, before the first pass, so all three passes
+    // aim at the same number.
+    let target = recorded_target(plan);
     let mut step_scale = 1.0;
-    let mut fixes = build(&ring, &loop_points, loop_length, plan, step_scale);
+    let mut fixes = build(&ring, &loop_points, loop_length, plan, step_scale, target);
     for _ in 0..3 {
         let recorded = path_length(&fixes);
-        if recorded <= 0.0 || (recorded - plan.distance_meters).abs() <= plan.distance_meters * 0.001 {
+        if recorded <= 0.0 || (recorded - target).abs() <= target * 0.001 {
             break;
         }
-        step_scale *= plan.distance_meters / recorded;
-        fixes = build(&ring, &loop_points, loop_length, plan, step_scale);
+        step_scale *= target / recorded;
+        fixes = build(&ring, &loop_points, loop_length, plan, step_scale, target);
     }
     Ok(fixes)
 }
@@ -352,26 +363,37 @@ fn seed(plan: &RunPlan) -> u64 {
         .wrapping_add(plan.distance_meters.round() as u64)
 }
 
-/// One pass over the plan. `step_scale` stretches every per-fix advance; the caller uses it to
-/// bring the recorded polyline onto the signed distance without touching the route.
+/// The length the recorded polyline is aimed at: the plan's distance plus a draw inside
+/// ±`RECORDED_LENGTH_SPREAD_METERS`. The draw is the first value of the same `seed(plan)` stream
+/// `build` walks, so it is the same for every pass of a plan and differs between plans.
+fn recorded_target(plan: &RunPlan) -> f64 {
+    let mut rng = StdRng::seed_from_u64(seed(plan));
+    plan.distance_meters + rng.gen::<f64>() * 2.0 * RECORDED_LENGTH_SPREAD_METERS
+        - RECORDED_LENGTH_SPREAD_METERS
+}
+
+/// One pass over the plan. `step_scale` stretches every per-fix advance and `target_meters` is the
+/// length the pass is aimed at; the caller uses the two to bring the recorded polyline onto the
+/// target without touching the route.
 fn build(
     ring: &[Pt],
     loop_points: &[Pt],
     loop_length: f64,
     plan: &RunPlan,
     step_scale: f64,
+    target_meters: f64,
 ) -> Vec<TrackFix> {
     let mut rng = StdRng::seed_from_u64(seed(plan));
     let samples = (plan.duration_seconds / (SAMPLE_INTERVAL_MILLIS / 1000) + 1) as usize;
     let speed = plan.distance_meters / plan.duration_seconds as f64;
     let step_meters = speed * (SAMPLE_INTERVAL_MILLIS as f64 / 1000.0) * step_scale;
-    let hops = hops(samples, step_meters, plan.distance_meters * step_scale, &mut rng);
+    let hops = hops(samples, step_meters, target_meters * step_scale, &mut rng);
     let drift_phase_north = rng.gen::<f64>() * TAU;
     let drift_phase_east = rng.gen::<f64>() * TAU;
     let altitude_base = ALTITUDE_BASE_METERS
         + (rng.gen::<f64>() * 2.0 - 1.0) * ALTITUDE_BASE_SPREAD_METERS;
-    let altitude_phase_swell = rng.gen::<f64>() * TAU;
-    let altitude_phase_ripple = rng.gen::<f64>() * TAU;
+    let altitude_phase_low = rng.gen::<f64>() * TAU;
+    let mut altitude_walk = rng.gen::<f64>() * 6.0 - 3.0;
 
     let mut fixes = Vec::with_capacity(samples);
     let mut travelled = 0.0f64;
@@ -399,8 +421,8 @@ fn build(
         let altitude = altitude_meters(
             travelled,
             altitude_base,
-            altitude_phase_swell,
-            altitude_phase_ripple,
+            &mut altitude_walk,
+            altitude_phase_low,
             &mut rng,
         );
         fixes.push(TrackFix {
@@ -414,8 +436,8 @@ fn build(
             row_type: 0,
             t: plan.start_millis + i as i64 * SAMPLE_INTERVAL_MILLIS,
             gps_status,
-            // The recorded advance is `step_scale` times the signed one; report the signed
-            // distance so the last row's `totalDis` is the distance the body posts.
+            // The recorded advance is `step_scale` times the target; report it at the target's own
+            // scale so the last row's `totalDis` is the recorded length itself.
             travelled: travelled / step_scale,
         });
         // `hops[i]` is the advance from fix i-1 to fix i, so fix i is followed by `hops[i + 1]`.
@@ -442,11 +464,11 @@ fn build(
     fixes
 }
 
-/// Per-fix advance in metres, summing to exactly `distance_meters`. A constant hop is the one
+/// Per-fix advance in metres, summing to exactly `target_meters`. A constant hop is the one
 /// thing a recording never has: the signed average is the baseline, and the slow components plus
 /// the mean-reverting wobble ride on top of it. The factors are renormalised at the end, so the
 /// average pace and therefore the signed `speed` stay what the caller asked for.
-fn hops(samples: usize, step_meters: f64, distance_meters: f64, rng: &mut StdRng) -> Vec<f64> {
+fn hops(samples: usize, step_meters: f64, target_meters: f64, rng: &mut StdRng) -> Vec<f64> {
     let mut hops = vec![0.0; samples];
     let phase_swell = rng.gen::<f64>() * TAU;
     let phase_ripple = rng.gen::<f64>() * TAU;
@@ -464,7 +486,7 @@ fn hops(samples: usize, step_meters: f64, distance_meters: f64, rng: &mut StdRng
         hops[i] = step_meters * factor.clamp(PACE_MIN_FACTOR, PACE_MAX_FACTOR);
         sum += hops[i];
     }
-    let scale = if sum > 0.0 { distance_meters / sum } else { 1.0 };
+    let scale = if sum > 0.0 { target_meters / sum } else { 1.0 };
     for i in 1..samples {
         hops[i] *= scale;
     }
@@ -472,17 +494,20 @@ fn hops(samples: usize, step_meters: f64, distance_meters: f64, rng: &mut StdRng
 }
 
 /// Barometric altitude for the fix `along` metres into the run: a per-run base, a slow ground
-/// swell, a shorter ripple and per-fix receiver jitter. One decimal, the resolution `bdA` carries.
+/// swell, a mean-reverting walk and per-fix receiver jitter. The walk is the barometer's own
+/// drift (it holds its last reading and moves a little), the swell is the ground the route
+/// crosses. One decimal, the resolution `bdA` carries.
 fn altitude_meters(
     along: f64,
     base: f64,
-    phase_swell: f64,
-    phase_ripple: f64,
+    walk: &mut f64,
+    phase_low: f64,
     rng: &mut StdRng,
 ) -> f64 {
+    *walk = 0.92 * *walk + (rng.gen::<f64>() * 2.0 - 1.0) * ALTITUDE_WALK_STEP;
     let value = base
-        + ALTITUDE_SWELL_METERS * (TAU * along / ALTITUDE_SWELL_WAVELENGTH_METERS + phase_swell).sin()
-        + ALTITUDE_RIPPLE_METERS * (TAU * along / ALTITUDE_RIPPLE_WAVELENGTH_METERS + phase_ripple).sin()
+        + ALTITUDE_LOW_SWELL * (TAU * along / ALTITUDE_LOW_WAVELENGTH + phase_low).sin()
+        + *walk
         + (rng.gen::<f64>() * 2.0 - 1.0) * ALTITUDE_JITTER_METERS;
     round1(value)
 }
@@ -834,15 +859,45 @@ mod tests {
     }
 
     #[test]
-    fn recorded_length_matches_the_signed_distance() {
+    fn the_recorded_length_is_the_drawn_target() {
         for (distance, duration) in [(8000.0, 3360), (2000.0, 900), (4300.0, 1800)] {
-            let fixes = generate_fixes(&plan(distance, duration, START_MILLIS)).expect("track");
+            let plan = plan(distance, duration, START_MILLIS);
+            let target = recorded_target(&plan);
+            let fixes = generate_fixes(&plan).expect("track");
             let recorded = path_length(&fixes);
             assert!(
-                (recorded - distance).abs() <= distance * 0.01,
-                "distance {distance}: recorded {recorded}"
+                (recorded - target).abs() <= target * 0.002,
+                "distance {distance}: recorded {recorded}, target {target}"
+            );
+            let posted = round2(fixes.last().expect("last").travelled);
+            assert!(
+                (posted - target).abs() <= 0.01,
+                "distance {distance}: posted {posted}, target {target}"
+            );
+            assert!(
+                (target - distance).abs() <= RECORDED_LENGTH_SPREAD_METERS,
+                "distance {distance}: target {target} left the spread"
             );
         }
+    }
+
+    #[test]
+    fn the_posted_total_is_not_the_requested_distance() {
+        let mut totals = Vec::new();
+        for step in 0..8 {
+            let fixes = generate_fixes(&plan(8000.0, 3360, START_MILLIS + step * 1000))
+                .expect("track");
+            let total = round2(fixes.last().expect("last").travelled);
+            assert!(
+                (total - 8000.0).abs() <= RECORDED_LENGTH_SPREAD_METERS,
+                "total {total} left the spread"
+            );
+            assert!((total / 1000.0).fract() != 0.0, "total {total} is a whole kilometre");
+            totals.push(total);
+        }
+        let distinct: std::collections::HashSet<i64> =
+            totals.iter().map(|t| (t * 100.0) as i64).collect();
+        assert_eq!(distinct.len(), totals.len(), "totals {totals:?} repeat");
     }
 
     #[test]
@@ -905,13 +960,31 @@ mod tests {
     }
 
     #[test]
-    fn the_altitude_has_relief() {
+    fn the_altitude_walks() {
         let fixes = generate_fixes(&plan(8000.0, 3360, START_MILLIS)).expect("track");
         let altitudes: Vec<f64> = fixes.iter().map(|f| f.alt).collect();
         let lowest = altitudes.iter().copied().fold(f64::MAX, f64::min);
         let highest = altitudes.iter().copied().fold(f64::MIN, f64::max);
-        assert!(lowest > 8.0 && highest < 26.0, "altitude {lowest}..{highest}");
-        assert!(highest - lowest > 2.0, "altitude range {lowest}..{highest}");
+        // The campus shelf: wide enough for the walk's swings, tight enough to catch a runaway.
+        assert!(lowest > 4.0 && highest < 32.0, "altitude {lowest}..{highest}");
+        // The walk carries most of the relief, so the sequence is neither flat nor the two-tone
+        // sine the swell-and-ripple shape drew.
+        let mean = altitudes.iter().sum::<f64>() / altitudes.len() as f64;
+        let variance = altitudes
+            .iter()
+            .map(|a| (a - mean) * (a - mean))
+            .sum::<f64>()
+            / altitudes.len() as f64;
+        assert!(variance > 2.0, "altitude variance {variance:.2}");
+        // One fix is five seconds of barometer: it moves a little, never in a jump.
+        let deltas: Vec<f64> = altitudes.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
+        let mean_delta = deltas.iter().sum::<f64>() / deltas.len() as f64;
+        let biggest = deltas.iter().fold(0.0f64, |acc, d| acc.max(*d));
+        assert!(
+            (0.2..1.5).contains(&mean_delta),
+            "mean altitude step {mean_delta:.2} m"
+        );
+        assert!(biggest < 3.0, "biggest altitude step {biggest:.2} m");
         let distinct = altitudes
             .iter()
             .map(|a| (a * 10.0) as i64)
@@ -949,7 +1022,7 @@ mod tests {
         assert!(fixes
             .iter()
             .all(|f| ring_contains(&ring, &Pt { lat: f.lat, lon: f.lng })));
-        assert!((path_length(&fixes) - 8000.0).abs() <= 80.0);
+        assert!((path_length(&fixes) - recorded_target(&with)).abs() <= 16.0);
         for (lat, lon) in checkpoints() {
             let checkpoint = Pt { lat, lon };
             let nearest = fixes
@@ -1011,7 +1084,12 @@ mod tests {
         assert_eq!(rows[0]["coorType"], serde_json::json!("gcj02"));
         assert_eq!(rows.last().expect("last")["totalTime"], serde_json::json!(900));
         let total = rows.last().expect("last")["totalDis"].as_f64().expect("totalDis");
-        assert!((total - 2000.0).abs() <= 0.5, "totalDis {total}");
+        let target = recorded_target(&plan(2000.0, 900, START_MILLIS));
+        assert!((total - target).abs() <= 0.01, "totalDis {total}, target {target}");
+        assert!(
+            (total - 2000.0).abs() <= RECORDED_LENGTH_SPREAD_METERS,
+            "totalDis {total}"
+        );
     }
 
     #[test]
