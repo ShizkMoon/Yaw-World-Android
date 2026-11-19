@@ -28,10 +28,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.roundToInt
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -190,7 +192,15 @@ class RecordGenViewModelTest {
             val (metres, seconds) = eightKilometresAtSeven
             assertEquals("gen-${now - seconds * 1_000}", run.id)
             assertEquals("gen-${now - seconds * 1_000}", state.runId)
-            assertEquals(metres, run.distanceMeters)
+            // The saved distance is the track's own length, not the form's 8 km: the core draws a
+            // recorded length inside 50 m of the request, and these three canned fixes are ~294 m.
+            // The packet spreads this value across the rows, so both sides read the same number;
+            // the row keeps the fractional metres the samples produce, with no rounding.
+            val recorded = parseTrackSamples(CORE_SAMPLES)
+                .zipWithNext { a, b -> GeoMath.distanceMeters(a.point, b.point) }
+                .sum()
+            assertEquals(recorded.roundToInt(), run.distanceMeters)
+            assertNotEquals(metres, run.distanceMeters)
             assertEquals(seconds * 1_000, run.durationMillis)
             assertEquals(now - seconds * 1_000, run.startedAtEpochMillis)
             assertEquals(now, run.stoppedAtEpochMillis)

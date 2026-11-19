@@ -450,6 +450,13 @@ class RecordGenViewModel(
                 position = index,
             )
         }
+        // The row's distance is the trajectory's own length, not the form's number. The core draws
+        // a recorded length inside 50 m of the request (a real run never ends on the round figure
+        // the form was filled with), and the packet spreads this value across the rows, so reading
+        // it back off the samples is what keeps the saved row and the uploaded `totalDis` in step.
+        val recordedMeters = track.samples.zipWithNext { a, b ->
+            GeoMath.distanceMeters(a.point, b.point)
+        }.sum()
         val run = SavedRun(
             id = "gen-${request.startMillis}",
             startedAt = localDateTimeOf(request.startMillis),
@@ -458,7 +465,7 @@ class RecordGenViewModel(
             calibratedStartEpochMillis = request.startMillis,
             stoppedAtEpochMillis = request.stopMillis,
             durationMillis = request.durationSeconds * 1000L,
-            distanceMeters = request.distanceMeters.roundToInt(),
+            distanceMeters = recordedMeters.roundToInt(),
             checkpointsPassed = fivePoints.size,
             checkpointsTotal = fivePoints.size,
             coachName = teacherName,
