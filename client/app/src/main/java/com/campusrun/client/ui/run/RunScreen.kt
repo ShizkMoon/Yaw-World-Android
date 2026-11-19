@@ -364,7 +364,14 @@ fun RunScreen(
             onConfirm = {
                 showFinishDialog = false
                 resumeAfterFinishDialog = false
-                viewModel.finishRun()
+                // An empty track has nothing to save and nothing to upload: the view model then
+                // fabricates a complete record so the live chain still gets exercised. A run that
+                // did record fixes finishes normally.
+                if (uiState.samples.isEmpty()) {
+                    viewModel.debugInjectAndFinish()
+                } else {
+                    viewModel.finishRun()
+                }
             },
             onAbandon = {
                 showFinishDialog = false

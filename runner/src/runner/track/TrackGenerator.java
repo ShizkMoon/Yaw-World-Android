@@ -17,10 +17,12 @@ import java.util.Set;
  * numbers come from one `Random` seeded from the plan's start time, so the same arguments always
  * produce the same track. `PointFilter` encodes the filter those values are scored by.
  *
- * Consecutive fixes are not collinear: a lateral offset (a smooth sinusoid along the path plus a
- * per-fix jitter) moves each fix up to about 1.2 m off the ideal line. The offset is dropped
- * whenever it would leave the inset ring it was generated in, so the wander can never push a fix
- * out of the fence.
+ * Consecutive fixes are not collinear: a lateral offset (a slow per-lap drift, a sinusoid along
+ * the path and a per-fix jitter) moves each fix off the ideal line by a few metres. The offset is
+ * dropped whenever it would leave the inset ring it was generated in, so the wander can never push
+ * a fix out of the fence. The legs between checkpoints are arcs rather than chords, and the per-fix
+ * advance, the altitude and the step window all drift, because a recorded run carries none of the
+ * constants a formula would.
  *
  * What this deliberately does not model: the client's rejection state machine (`type = -1` for
  * accuracy failures, `type = 7` for a hop under the pace gate, segment restarts). A generated track
@@ -63,13 +65,54 @@ public final class TrackGenerator {
     /** One fix in this many reports a status other than GPS_ACCURACY_GOOD, as a real receiver does. */
     private static final int GPS_STATUS_SLIP_EVERY = 20;
 
-    /** Lateral wander: smooth amplitude along the path plus per-fix jitter, metres. */
+    /** Lateral wander: two smooth position channels plus per-fix jitter, metres. */
     private static final double WANDER_AMPLITUDE_METERS = 0.9;
     private static final double WANDER_WAVELENGTH_METERS = 80.0;
+    private static final double WANDER_EAST_WAVELENGTH_METERS = 97.0;
     private static final double WANDER_JITTER_METERS = 0.3;
 
-    /** Synthesised altitude, metres. The campus is flat; `totalAscent` then comes out 0. */
-    private static final double ALTITUDE_METERS = 0.0;
+    /**
+     * Route shape. Two checkpoints are joined by a shallow arc rather than a straight chord,
+     * because a runner follows the road between them; the bow is drawn per run and capped as a
+     * fraction of the leg so a short leg does not turn into a hairpin. A much longer lateral drift
+     * then moves each lap a few metres off the previous one, so four laps are not four copies of
+     * the same polygon.
+     */
+    private static final double LEG_BEND_MIN_METERS = 6.0;
+    private static final double LEG_BEND_MAX_METERS = 20.0;
+    private static final double LEG_BEND_MAX_SHARE = 0.08;
+    private static final double LEG_SAMPLE_METERS = 20.0;
+    private static final double DRIFT_AMPLITUDE_METERS = 7.0;
+    private static final double DRIFT_WAVELENGTH_METERS = 5300.0;
+
+    /**
+     * Pace is not a metronome. The signed average is the baseline, and a slow swell, a ripple, a
+     * shorter shift and a mean-reverting wobble ride on top of it. The per-fix advances are
+     * normalised to the signed distance afterwards, so `totalDis` and `speed` stay exact.
+     */
+    private static final double PACE_SWELL_FRACTION = 0.055;
+    private static final double PACE_SWELL_WAVELENGTH_METERS = 1750.0;
+    private static final double PACE_RIPPLE_FRACTION = 0.03;
+    private static final double PACE_RIPPLE_WAVELENGTH_METERS = 540.0;
+    private static final double PACE_SHIFT_FRACTION = 0.02;
+    private static final double PACE_SHIFT_WAVELENGTH_METERS = 155.0;
+    private static final double PACE_WOBBLE_FRACTION = 0.015;
+    private static final double PACE_MIN_FACTOR = 0.88;
+    private static final double PACE_MAX_FACTOR = 1.12;
+
+    /**
+     * Barometric altitude, metres. The campus sits on a low coastal shelf, so the base is in the
+     * mid teens and the run-to-run offset is the day's pressure. The swell and the ripple are the
+     * ground and the weather; the jitter is the receiver. Peak to peak stays near 12 m, which is
+     * what `totalAscent` reports for a lap course on flat ground.
+     */
+    private static final double ALTITUDE_BASE_METERS = 16.0;
+    private static final double ALTITUDE_BASE_SPREAD_METERS = 2.5;
+    private static final double ALTITUDE_SWELL_METERS = 4.2;
+    private static final double ALTITUDE_SWELL_WAVELENGTH_METERS = 1450.0;
+    private static final double ALTITUDE_RIPPLE_METERS = 1.5;
+    private static final double ALTITUDE_RIPPLE_WAVELENGTH_METERS = 320.0;
+    private static final double ALTITUDE_JITTER_METERS = 0.35;
 
     private TrackGenerator() {
     }
@@ -97,29 +140,59 @@ public final class TrackGenerator {
                     "duration " + durationSeconds + " s is under the " + MIN_DURATION_SECONDS
                             + " s completion gate");
         }
-        List<GeoPoint> loop = closedLoop(ring, checkpoints);
+        Random setup = new Random(seed(startMillis, distanceMeters, durationSeconds));
+        List<GeoPoint> tour = closedLoop(ring, checkpoints);
+        List<GeoPoint> loop = smoothLoop(curvedLoop(tour, ring, setup));
         double loopLength = polylineLength(loop);
         if (loopLength <= 0) {
             throw new IllegalStateException("fence ring has zero length");
         }
 
-        long samples = durationSeconds / (SAMPLE_INTERVAL_MILLIS / 1000) + 1;
-        double speed = distanceMeters / durationSeconds;
-        double stepMeters = speed * (SAMPLE_INTERVAL_MILLIS / 1000.0);
-        Random random = new Random(seed(startMillis, distanceMeters, durationSeconds));
+        // The signed totals are the body's, but the recorded polyline is what the server's
+        // ten-second windows add up, and a curved loop loses a fraction of a percent to the
+        // chords that join two fixes. One measured correction closes that gap, so the windows sum
+        // to the same distance the body posts.
+        List<TrackSample> track = build(
+                ring, loop, loopLength, distanceMeters, durationSeconds, startMillis, 1.0);
+        double recorded = TrackSample.pathLength(track);
+        if (recorded > 0 && Math.abs(recorded - distanceMeters) > distanceMeters * 0.001) {
+            track = build(ring, loop, loopLength, distanceMeters, durationSeconds, startMillis,
+                    distanceMeters / recorded);
+        }
+        return track;
+    }
 
-        List<TrackSample> track = new ArrayList<>((int) samples);
+    /**
+     * One pass over the plan. [stepScale] stretches every per-fix advance; the caller uses it to
+     * bring the recorded polyline onto the signed distance without touching the route.
+     */
+    private static List<TrackSample> build(
+            List<GeoPoint> ring,
+            List<GeoPoint> loop,
+            double loopLength,
+            double distanceMeters,
+            long durationSeconds,
+            long startMillis,
+            double stepScale) {
+        Random random = new Random(seed(startMillis, distanceMeters, durationSeconds));
+        int samples = (int) (durationSeconds / (SAMPLE_INTERVAL_MILLIS / 1000) + 1);
+        double speed = distanceMeters / durationSeconds;
+        double stepMeters = speed * (SAMPLE_INTERVAL_MILLIS / 1000.0) * stepScale;
+        double[] hops = hops(samples, stepMeters, distanceMeters * stepScale, random);
+        double driftPhaseNorth = random.nextDouble() * 2 * Math.PI;
+        double driftPhaseEast = random.nextDouble() * 2 * Math.PI;
+        double altitudeBase = ALTITUDE_BASE_METERS
+                + (random.nextDouble() * 2 - 1) * ALTITUDE_BASE_SPREAD_METERS;
+        double altitudePhaseSwell = random.nextDouble() * 2 * Math.PI;
+        double altitudePhaseRipple = random.nextDouble() * 2 * Math.PI;
+
+        List<TrackSample> track = new ArrayList<>(samples);
         double travelled = 0;
         for (int i = 0; i < samples; i++) {
             long timestamp = startMillis + i * SAMPLE_INTERVAL_MILLIS;
-            // The last fix lands exactly on the signed totals rather than one step past them, the
-            // way the official app forces its closing row onto `totalDis` / `totalTime`.
-            if (i == samples - 1) {
-                travelled = distanceMeters;
-            }
             double along = travelled % loopLength;
             GeoPoint ideal = pointAt(loop, loopLength, along);
-            GeoPoint at = wander(ring, loop, loopLength, along, ideal, random);
+            GeoPoint at = wander(ring, travelled, ideal, random, driftPhaseNorth, driftPhaseEast);
             boolean startFix = i == 0;
             double accuracy = startFix
                     ? START_ACCURACY_METERS
@@ -131,12 +204,108 @@ public final class TrackGenerator {
             int gpsStatus = startFix || random.nextInt(GPS_STATUS_SLIP_EVERY) != 0
                     ? GPS_ACCURACY_GOOD
                     : random.nextBoolean() ? 0 : 2;
+            double altitude = altitudeMeters(
+                    travelled, altitudeBase, altitudePhaseSwell, altitudePhaseRipple, random);
             track.add(new TrackSample(
-                    timestamp, at, accuracy, satellites, ALTITUDE_METERS,
+                    timestamp, at, accuracy, satellites, altitude,
                     gpsStatus, LOCATION_TYPE_GPS));
-            travelled += stepMeters;
+            // `hops[i]` is the advance from fix i-1 to fix i, so fix i is followed by `hops[i + 1]`.
+            travelled += i + 1 < samples ? hops[i + 1] : 0;
         }
         return track;
+    }
+
+    /**
+     * Per-fix advance in metres, summing to exactly [distanceMeters]. A constant hop is the one
+     * thing a recording never has: the signed average is the baseline, and the slow components
+     * plus the mean-reverting wobble ride on top of it. The factors are renormalised at the end,
+     * so the average pace and therefore the signed `speed` stay what the caller asked for.
+     */
+    private static double[] hops(
+            int samples, double stepMeters, double distanceMeters, Random random) {
+        double[] hops = new double[samples];
+        double phaseSwell = random.nextDouble() * 2 * Math.PI;
+        double phaseRipple = random.nextDouble() * 2 * Math.PI;
+        double phaseShift = random.nextDouble() * 2 * Math.PI;
+        double wobble = 0;
+        double sum = 0;
+        for (int i = 1; i < samples; i++) {
+            double along = i * stepMeters;
+            // A first-order mean-reverting walk, so a slow patch is followed by a faster one
+            // instead of the pace wandering off in one direction for the whole run.
+            wobble = 0.94 * wobble + (random.nextDouble() * 2 - 1) * PACE_WOBBLE_FRACTION;
+            double factor = 1.0
+                    + PACE_SWELL_FRACTION * Math.sin(
+                            2 * Math.PI * along / PACE_SWELL_WAVELENGTH_METERS + phaseSwell)
+                    + PACE_RIPPLE_FRACTION * Math.sin(
+                            2 * Math.PI * along / PACE_RIPPLE_WAVELENGTH_METERS + phaseRipple)
+                    + PACE_SHIFT_FRACTION * Math.sin(
+                            2 * Math.PI * along / PACE_SHIFT_WAVELENGTH_METERS + phaseShift)
+                    + wobble;
+            hops[i] = stepMeters
+                    * Math.min(PACE_MAX_FACTOR, Math.max(PACE_MIN_FACTOR, factor));
+            sum += hops[i];
+        }
+        double scale = sum > 0 ? distanceMeters / sum : 1.0;
+        for (int i = 1; i < samples; i++) {
+            hops[i] *= scale;
+        }
+        return hops;
+    }
+
+    /**
+     * Barometric altitude for the fix [along] metres into the run: a per-run base, a slow ground
+     * swell, a shorter ripple and per-fix receiver jitter. One decimal, which is the resolution
+     * `MyLocation.bdA` carries.
+     */
+    private static double altitudeMeters(
+            double along,
+            double base,
+            double phaseSwell,
+            double phaseRipple,
+            Random random) {
+        double value = base
+                + ALTITUDE_SWELL_METERS * Math.sin(
+                        2 * Math.PI * along / ALTITUDE_SWELL_WAVELENGTH_METERS + phaseSwell)
+                + ALTITUDE_RIPPLE_METERS * Math.sin(
+                        2 * Math.PI * along / ALTITUDE_RIPPLE_WAVELENGTH_METERS + phaseRipple)
+                + (random.nextDouble() * 2 - 1) * ALTITUDE_JITTER_METERS;
+        return round1(value);
+    }
+
+    /**
+     * Replaces every straight leg of [tour] with a shallow arc. The bow is drawn per run, capped as
+     * a share of the leg, and dropped wherever it would leave [ring]; the ring here is the caller's
+     * inset fence, so a kept vertex is inside the fence. Each leg starts on its checkpoint, which
+     * is what keeps every mandatory point on the path.
+     */
+    private static List<GeoPoint> curvedLoop(List<GeoPoint> tour, List<GeoPoint> ring, Random random) {
+        List<GeoPoint> out = new ArrayList<>();
+        for (int i = 0; i < tour.size(); i++) {
+            GeoPoint a = tour.get(i);
+            GeoPoint b = tour.get((i + 1) % tour.size());
+            double leg = GeoPoint.distanceMeters(a, b);
+            if (leg <= 0) {
+                continue;
+            }
+            double bend = Math.min(
+                    LEG_BEND_MIN_METERS
+                            + random.nextDouble() * (LEG_BEND_MAX_METERS - LEG_BEND_MIN_METERS),
+                    leg * LEG_BEND_MAX_SHARE)
+                    * (random.nextBoolean() ? 1 : -1);
+            int steps = Math.max(2, (int) Math.round(leg / LEG_SAMPLE_METERS));
+            double bearing = Math.toRadians(GeoPoint.bearingDegrees(a, b));
+            double north = Math.cos(bearing + Math.PI / 2);
+            double east = Math.sin(bearing + Math.PI / 2);
+            for (int s = 0; s < steps; s++) {
+                double t = (double) s / steps;
+                GeoPoint point = GeoPoint.lerp(a, b, t);
+                double lateral = bend * Math.sin(Math.PI * t);
+                GeoPoint moved = GeoPoint.offsetMeters(point, north * lateral, east * lateral);
+                out.add(GeoPoint.ringContains(ring, moved) ? moved : point);
+            }
+        }
+        return out;
     }
 
     /**
@@ -149,29 +318,59 @@ public final class TrackGenerator {
     }
 
     /**
-     * [ideal] displaced sideways by a smooth sinusoid along the path plus a per-fix jitter, so two
-     * consecutive fixes do not sit on one straight line. The displacement is dropped when it would
-     * leave [ring], which is the polygon the caller already inset from the fence: a fix inside the
-     * inset ring is inside the fence, whatever the wander did.
+     * [ideal] displaced by two smooth position channels, one per axis, each the sum of a long
+drift and a short wander, plus per-fix jitter. Both channels are functions of the distance run
+     * so far, so the offset is continuous across lap wraps and across corners; a lateral offset
+     * along the local normal is not, because the normal turns with the path and would move the fix
+     * by ten metres in one five-second step. The offset is reduced, and finally dropped, where it
+     * would leave [ring], the polygon the caller already inset from the fence.
      */
     private static GeoPoint wander(
             List<GeoPoint> ring,
-            List<GeoPoint> loop,
-            double loopLength,
-            double along,
+            double travelled,
             GeoPoint ideal,
-            Random random) {
-        double phase = 2 * Math.PI * along / WANDER_WAVELENGTH_METERS;
-        double lateral = WANDER_AMPLITUDE_METERS * Math.sin(phase)
+            Random random,
+            double phaseNorth,
+            double phaseEast) {
+        double north = DRIFT_AMPLITUDE_METERS
+                        * Math.sin(2 * Math.PI * travelled / DRIFT_WAVELENGTH_METERS + phaseNorth)
+                + WANDER_AMPLITUDE_METERS
+                        * Math.sin(2 * Math.PI * travelled / WANDER_WAVELENGTH_METERS
+                                + phaseNorth * 1.7)
                 + (random.nextDouble() * 2 - 1) * WANDER_JITTER_METERS;
-        GeoPoint heading = pointAt(loop, loopLength, (along + 1.0) % loopLength);
-        double bearing = Math.toRadians(GeoPoint.bearingDegrees(ideal, heading));
-        // Left normal of the direction of travel; the sign only picks which side of the path the
-        // wander favours, and both are equally plausible for a real receiver.
-        double north = lateral * Math.cos(bearing + Math.PI / 2);
-        double east = lateral * Math.sin(bearing + Math.PI / 2);
-        GeoPoint moved = GeoPoint.offsetMeters(ideal, north, east);
-        return GeoPoint.ringContains(ring, moved) ? moved : ideal;
+        double east = DRIFT_AMPLITUDE_METERS
+                        * Math.sin(2 * Math.PI * travelled / DRIFT_WAVELENGTH_METERS + phaseEast)
+                + WANDER_AMPLITUDE_METERS
+                        * Math.sin(2 * Math.PI * travelled / WANDER_EAST_WAVELENGTH_METERS
+                                + phaseEast * 1.3)
+                + (random.nextDouble() * 2 - 1) * WANDER_JITTER_METERS;
+        // Halving rather than dropping the offset keeps this fix near the previous one; a hard
+        // fallback would move the fix by the whole offset at once.
+        for (double share : new double[] {1.0, 0.5}) {
+            GeoPoint moved = GeoPoint.offsetMeters(ideal, north * share, east * share);
+            if (GeoPoint.ringContains(ring, moved)) {
+                return moved;
+            }
+        }
+        return ideal;
+    }
+
+    /**
+     * One Chaikin pass over the closed loop. The arcs already bend each leg, but the joins between
+     * them and the arcs' own twenty-metre chords leave kinks that make the ideal position jump when
+     * a fix crosses one. Halving every edge rounds those joins, which is also what a runner does at
+     * a corner. A checkpoint ends up a few metres inside the rounded corner, well within the 25 m
+     * the client accepts.
+     */
+    private static List<GeoPoint> smoothLoop(List<GeoPoint> loop) {
+        List<GeoPoint> out = new ArrayList<>(loop.size() * 2);
+        for (int i = 0; i < loop.size(); i++) {
+            GeoPoint a = loop.get(i);
+            GeoPoint b = loop.get((i + 1) % loop.size());
+            out.add(GeoPoint.lerp(a, b, 0.25));
+            out.add(GeoPoint.lerp(a, b, 0.75));
+        }
+        return out;
     }
 
     private static double round1(double value) {

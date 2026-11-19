@@ -42,6 +42,14 @@ public final class RunBodyBuilder {
     /** Metres per step at jogging pace; the step sensor is not available to the runner. */
     private static final double STRIDE_METERS = 0.70;
 
+    /**
+     * Cadence wobbles from window to window the way stride length does. The pedometer cannot be
+     * read here, so the stride is drawn per window around `STRIDE_METERS`. Keeping the draw
+     * independent of the window's distance stops the step series from being a copy of the pace
+     * series; a real runner's cadence does not track pace one for one over ten seconds.
+     */
+    private static final double STRIDE_WOBBLE = 0.04;
+
     private static final ZoneId BEIJING = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter GAIN_TIME =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(BEIJING);
@@ -266,13 +274,28 @@ public final class RunBodyBuilder {
             double distance = distanceBetween(plan.samples, from, to);
             TenSecond window = new TenSecond();
             window.distance = distance;
-            window.stepsNum = (int) Math.round(distance / STRIDE_METERS);
+            window.stepsNum = (int) Math.round(distance / strideMeters(plan.startMillis, i));
             window.beginTime = from;
             window.endTime = to;
             window.id = i;
             windows.add(window);
         }
         return windows;
+    }
+
+    /**
+     * Stride length for one ten-second window, uniform within ±`STRIDE_WOBBLE` of the nominal and
+     * deterministic in the run's start time and the window index.
+     */
+    static double strideMeters(long startMillis, int window) {
+        long h = startMillis * 0x9E3779B97F4A7C15L + (long) window * 0xBF58476D1CE4E5B9L;
+        h ^= h >>> 30;
+        h *= 0xBF58476D1CE4E5B9L;
+        h ^= h >>> 27;
+        h *= 0x94D049BB133111EBL;
+        h ^= h >>> 31;
+        double unit = (h >>> 11) * 0x1.0p-53;
+        return STRIDE_METERS * (1.0 + STRIDE_WOBBLE * (unit * 2 - 1));
     }
 
     /** Path length covered inside [from, to), interpolated at both ends. */
