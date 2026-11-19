@@ -55,13 +55,32 @@ class ProfileSemesterRepositoryTest {
     }
 
     @Test
-    fun mileageIsTheSemesterDistanceInKilometres() = runTest {
+    fun mileageIsTheSemesterValidDistanceInKilometres() = runTest {
         val api = ScriptedApi()
         val summary = repository(api).load().getOrThrow().semester!!
 
+        // The live capture has semesterDis == semesterValidDis == 6168, so this pins the value;
+        // mileageCountsOnlyTheGradedDistance below separates the two fields.
         assertEquals(6.168, summary.distanceKm, 1e-9)
         assertEquals(3, summary.runCount)
         assertEquals("2026-2027-1", summary.semesterName)
+    }
+
+    @Test
+    fun mileageCountsOnlyTheGradedDistance() = runTest {
+        val api = ScriptedApi(
+            summary = envelope(
+                """{"semesterCount":5,"semesterDis":8200,"semesterValidCount":4,"semesterValidDis":6168,"sname":"2026-2027-1"}""",
+            ),
+        )
+        val summary = repository(api).load().getOrThrow().semester!!
+
+        // 8.2 km run, 6.168 km graded: the card shows the graded number and its percentage.
+        assertEquals(6.168, summary.distanceKm, 1e-9)
+        assertEquals(6.168, summary.validKm!!, 1e-9)
+        assertEquals(5, summary.runCount)
+        assertEquals(4, summary.validCount)
+        assertEquals(6, summary.progressPercent)
     }
 
     @Test

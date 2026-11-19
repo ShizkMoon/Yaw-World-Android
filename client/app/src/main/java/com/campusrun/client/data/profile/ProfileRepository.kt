@@ -64,7 +64,10 @@ data class TeacherCount(
 )
 
 data class SemesterSummary(
-    /** Kilometres run this semester, as the server reports them. */
+    /**
+     * 计入成绩里程（公里），服务端字段是 `semesterValidDis`（米）。学期的总里程 `semesterDis`
+     * 不在这个对象里：卡片的大数字和进度条只认计入成绩的那部分。
+     */
     val distanceKm: Double,
     /** Target kilometres, null when the server did not send a goal. */
     val goalKm: Double?,
@@ -72,7 +75,7 @@ data class SemesterSummary(
     val validCount: Int?,
     /** Percent 0–100, computed locally when a goal exists. */
     val progressPercent: Int?,
-    /** Valid kilometres this semester, when the server reports them separately. */
+    /** Same value as [distanceKm] when mapped from `semesterValidDis`; null when the caller has none. */
     val validKm: Double? = null,
     /** The semester's name as the server sends it (`SingleSemesterRunInfo.sname` / `SemesterInfo.sname`). */
     val semesterName: String? = null,
@@ -138,10 +141,17 @@ object ProfileMapping {
     )
 
     /**
-     * `SingleSemesterRunInfo` holds four ints; the two distances are metres.
+     * `SingleSemesterRunInfo` holds four ints; the two distances (`semesterDis`, `semesterValidDis`)
+     * are metres.
+     *
+     * The card counts the graded distance only: `distanceKm` and `validKm` both come from
+     * `semesterValidDis / 1000.0`, and the progress bar divides that by the goal. `semesterDis` (all
+     * kilometres this semester, valid or not) is deliberately dropped. docs/16 §3.2 and docs/24
+     * `recordssummary/semester` agree on the two fields, and the graded one is what the school
+     * scores.
      *
      * Unit caveat: docs/16 §3.2 records the field names as static-only, so "metres" rests on the
-     * sibling fields (`semesterValidDis` ≤ `semesterDis`, same convention as `RunHistoryBean.totalDis`
+     * sibling convention (`semesterValidDis` ≤ `semesterDis`, same as `RunHistoryBean.totalDis`
      * which the adapter renders as a distance). A km-scale value would render 60 000 km instead of
      * 60 km — visible, not silent, and listed as unconfirmed in docs/22.
      */
@@ -150,13 +160,13 @@ object ProfileMapping {
         goalKm: Double? = null,
         semesterName: String? = null,
     ): SemesterSummary = SemesterSummary(
-        distanceKm = info.semesterDis / 1000.0,
+        distanceKm = info.semesterValidDis / 1000.0,
         goalKm = goalKm,
         runCount = info.semesterCount,
         validCount = info.semesterValidCount,
         progressPercent = goalKm
             ?.takeIf { it > 0.0 }
-            ?.let { goal -> ((info.semesterDis / 1000.0 / goal) * 100).toInt().coerceIn(0, 100) },
+            ?.let { goal -> ((info.semesterValidDis / 1000.0 / goal) * 100).toInt().coerceIn(0, 100) },
         validKm = info.semesterValidDis / 1000.0,
         semesterName = info.sname?.takeIf(String::isNotBlank)
             ?: semesterName?.takeIf(String::isNotBlank),
@@ -510,7 +520,8 @@ class DemoProfileRepository(
             distanceKm = km,
             goalKm = 60.0,
             runCount = runs,
-            validCount = null,
+            // 演示账户把本地里程全部算作计入里程，次数同理。
+            validCount = runs,
         ).copy(validKm = km, semesterName = "演示学期")
         return Result.success(ProfileSnapshot(user = user, semester = summary))
     }

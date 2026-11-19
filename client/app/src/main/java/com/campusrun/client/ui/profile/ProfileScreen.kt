@@ -563,13 +563,14 @@ private fun SemesterCard(
                     Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                         CountMetric("跑步次数", semester.runCount?.toString() ?: "—")
                         CountMetric("有效次数", semester.validCount?.toString() ?: "—")
-                        if (semester.runCount != null && semester.runCount > 0) {
+                        // 每有效一次的平均计入里程：分子是计入成绩里程，所以分母用有效次数。
+                        semester.validCount?.takeIf { it > 0 }?.let { validCount ->
                             CountMetric(
                                 "平均",
                                 String.format(
                                     Locale.ROOT,
                                     "%.2f km",
-                                    semester.distanceKm / semester.runCount,
+                                    semester.distanceKm / validCount,
                                 ),
                             )
                         }
