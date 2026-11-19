@@ -223,6 +223,34 @@ class RemoteAuthRepositoryTest {
         assertNull(sessions.saved)
     }
 
+    @Test
+    fun signOutTellsTheServerBeforeDroppingTheToken() = runTest {
+        val api = FakeSportsWorldApi()
+        val sessions = FakeSessionRepository()
+        val repository = repository(api, sessions)
+        assertTrue(repository.signIn(credentials(), solver()).isSuccess)
+
+        repository.signOut()
+
+        assertEquals(listOf("checkGeeUse", "login", "logout"), api.calls.map { it.endpoint })
+        assertNull("the local session is gone either way", sessions.saved)
+    }
+
+    @Test
+    fun aRefusedLogoutStillClearsTheLocalSession() = runTest {
+        val api = FakeSportsWorldApi(
+            logoutResponse = """{"error":10101,"message":"未登录"}""".toResponse(),
+        )
+        val sessions = FakeSessionRepository()
+        val repository = repository(api, sessions)
+        assertTrue(repository.signIn(credentials(), solver()).isSuccess)
+
+        repository.signOut()
+
+        assertEquals("logout", api.calls.last().endpoint)
+        assertNull(sessions.saved)
+    }
+
     private fun repository(
         api: SportsWorldApi,
         sessions: FakeSessionRepository = FakeSessionRepository(),
@@ -255,6 +283,7 @@ class RemoteAuthRepositoryTest {
         private val loginResponse: Response<ResponseBody> = envelopeResponse(
             """{"token":"test-token","uid":7,"nickname":"Tester","schoolName":"Test University","studentNo":"S01"}""",
         ),
+        private val logoutResponse: Response<ResponseBody> = envelopeResponse("\"ok\""),
     ) : SportsWorldApi {
         val calls = mutableListOf<RecordedCall>()
 
@@ -277,6 +306,10 @@ class RemoteAuthRepositoryTest {
         }
 
         override suspend fun homePageBaseUserInfo(uid: String): Response<ResponseBody> = unsupported()
+        override suspend fun logout(body: RequestBody): Response<ResponseBody> {
+            calls += RecordedCall("logout", body.asJson())
+            return logoutResponse
+        }
         override suspend fun userInfo(): Response<ResponseBody> = unsupported()
         override suspend fun studentClass(): Response<ResponseBody> = unsupported()
         override suspend fun cancelStudentClass(): Response<ResponseBody> = unsupported()

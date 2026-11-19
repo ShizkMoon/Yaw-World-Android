@@ -172,6 +172,7 @@ class ProfileDegradationTest {
         override suspend fun semesterRunSummary(body: RequestBody): Response<ResponseBody> = summary
         override suspend fun userInfo(): Response<ResponseBody> = userInfo
         override suspend fun homePageBaseUserInfo(uid: String): Response<ResponseBody> = baseUserInfo
+        override suspend fun logout(body: RequestBody): Response<ResponseBody> = unsupported()
 
         override suspend fun checkGeeUse(body: RequestBody): Response<ResponseBody> = unsupported()
         override suspend fun geeValidate(body: RequestBody): Response<ResponseBody> = unsupported()

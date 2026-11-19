@@ -33,6 +33,15 @@ interface SportsWorldApi {
         @Body body: RequestBody,
     ): Response<ResponseBody>
 
+    /**
+     * Ends the server-side session. The account is single-device: until the server is told, the
+     * next device to sign in is refused with error=10121 until the session expires.
+     */
+    @POST(ConfirmedEndpoints.LOGOUT)
+    suspend fun logout(
+        @Body body: RequestBody,
+    ): Response<ResponseBody>
+
     @GET(ConfirmedEndpoints.USER_HOME_PAGE)
     suspend fun homePageBaseUserInfo(
         @Query("uid") uid: String,
