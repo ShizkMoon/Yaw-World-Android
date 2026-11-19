@@ -12,6 +12,7 @@ import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.CoordinateTransforms
 import com.campusrun.client.data.location.DefaultLocationProvider
 import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.location.GeoMath
 import com.campusrun.client.data.location.LocationFix
 import com.campusrun.client.data.location.LocationPermission
 import com.campusrun.client.data.location.LocationState
@@ -26,6 +27,7 @@ import com.campusrun.client.data.model.Teacher
 import com.campusrun.client.data.model.TeacherBindingStatus
 import com.campusrun.client.data.run.track.RunTrackStore
 import com.campusrun.client.data.run.track.SavedRun
+import com.campusrun.client.data.run.track.TrackSample
 import com.campusrun.client.data.teacher.SelectedTeacherStore
 import com.campusrun.client.data.teacher.TeacherRepository
 import com.campusrun.client.ui.location.FakeLocationSource
@@ -125,6 +127,94 @@ class RunViewModelTest {
             assertEquals(RunStatus.IDLE, viewModel.uiState.value.status)
             assertEquals(0L, viewModel.uiState.value.elapsedMillis)
             assertEquals(0.0, viewModel.uiState.value.distanceMeters, 0.0)
+        }
+
+    /**
+     * 结束并保存 on a run that never got a fix takes the debug path: one complete record is
+     * fabricated (8 km, 56 min, 5 s samples inside the fence, 336 ten-second rows, the checkpoint
+     * set) and goes through the same `append` a real finish uses. [FakeTrackStore.appendCalls]
+     * being exactly 1 is the load-bearing assertion: the live session's empty record must not be
+     * written alongside it.
+     */
+    @Test
+    fun emptyTrackFinishInjectsOneCompleteRecord() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val source = FakeLocationSource()
+            val store = FakeTrackStore()
+            val viewModel = newViewModel(now = { 0L }, source = source, store = store)
+            advanceUntilIdle()
+
+            viewModel.startRun()
+            assertEquals(RunStatus.RUNNING, viewModel.uiState.value.status)
+            assertEquals(0, viewModel.uiState.value.samples.size)
+
+            viewModel.debugInjectAndFinish()
+            advanceUntilIdle()
+
+            assertEquals(1, store.appendCalls)
+            val run = store.runs.single()
+            assertEquals(8_000, run.distanceMeters)
+            assertEquals(3_360_000L, run.durationMillis)
+            assertEquals(673, run.samples.size)
+            assertEquals(5_000L, run.samples[1].timestampMillis - run.samples[0].timestampMillis)
+            assertEquals(TrackSample.TYPE_START, run.samples.first().rowType)
+            assertEquals(TrackSample.TYPE_FINISH, run.samples.last().rowType)
+            assertTrue(
+                "every fabricated fix must sit inside the fence",
+                run.samples.all { GeoMath.contains(it.point, TestGeo.zone.boundary) },
+            )
+            // The rows are what the upload signs: same window, same flag, one per 10 seconds.
+            assertEquals(336, run.stepsPerTenSec.size)
+            assertEquals(336, run.speedPerTenSec.size)
+            assertEquals(run.stepsPerTenSec.sumOf { it.stepsNum }, run.totalSteps)
+            assertTrue(
+                run.stepsPerTenSec.zip(run.speedPerTenSec).all { (step, speed) ->
+                    step.beginTime == speed.beginTime &&
+                        step.endTime == speed.endTime &&
+                        step.flag == run.startedAtEpochMillis &&
+                        speed.flag == run.startedAtEpochMillis
+                },
+            )
+            assertEquals(2, run.fivePoints.size)
+            assertEquals(listOf(0, 1), run.fivePoints.map { it.position })
+            assertEquals(0, run.checkpointsPassed)
+            assertEquals(2, run.checkpointsTotal)
+            assertTrue(run.complete)
+            assertEquals(run.startedAtEpochMillis + 3_360_000L, run.stoppedAtEpochMillis)
+            assertTrue(
+                "the speed rows must add up to the record's distance",
+                run.speedPerTenSec.sumOf { it.distance } in 7_600.0..8_400.0,
+            )
+
+            val finished = viewModel.uiState.value
+            assertEquals(RunStatus.FINISHED, finished.status)
+            assertEquals(run.id, finished.lastRun?.id)
+            assertEquals(8_000.0, finished.distanceMeters, 0.0)
+            assertEquals(673, finished.samples.size)
+        }
+
+    /** A run that did record fixes finishes normally; the injection is the empty-track branch only. */
+    @Test
+    fun debugInjectionStepsAsideWhenATrackExists() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            var now = 0L
+            val source = FakeLocationSource()
+            val store = FakeTrackStore()
+            val viewModel = newViewModel(now = { now }, source = source, store = store)
+            advanceUntilIdle()
+
+            viewModel.startRun()
+            now = 5_000
+            source.emit(fixAt(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02), atMillis = now))
+            runCurrent()
+
+            viewModel.debugInjectAndFinish()
+            advanceUntilIdle()
+
+            assertEquals(1, store.appendCalls)
+            assertEquals(1, store.runs.single().samples.size)
+            assertNotEquals(8_000, store.runs.single().distanceMeters)
+            assertEquals(RunStatus.FINISHED, viewModel.uiState.value.status)
         }
 
     /**
