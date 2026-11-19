@@ -79,13 +79,20 @@ const LEG_SAMPLE_METERS: f64 = 20.0;
 const DRIFT_AMPLITUDE_METERS: f64 = 7.0;
 const DRIFT_WAVELENGTH_METERS: f64 = 5300.0;
 
-/// Pace is not a metronome: a signed baseline plus a swell, a ripple, a shift and a wobble.
+/// Pace is not a metronome: a signed baseline plus three band-limited noise layers and a
+/// mean-reverting wobble. Each layer is an AR(1) walk on a distance-scaled step count — the same
+/// mechanism as the altitude walk, but at three different correlation lengths. The layers stand in
+/// for the runner's fatigue cycle (long), the route's terrain (mid) and the breath (short); they
+/// are random by construction, not periodic.
 const PACE_SWELL_FRACTION: f64 = 0.055;
-const PACE_SWELL_WAVELENGTH_METERS: f64 = 1750.0;
+const PACE_SWELL_STEP_METERS: f64 = 350.0;
+const PACE_SWELL_DECAY: f64 = 0.94;
 const PACE_RIPPLE_FRACTION: f64 = 0.03;
-const PACE_RIPPLE_WAVELENGTH_METERS: f64 = 540.0;
+const PACE_RIPPLE_STEP_METERS: f64 = 90.0;
+const PACE_RIPPLE_DECAY: f64 = 0.82;
 const PACE_SHIFT_FRACTION: f64 = 0.02;
-const PACE_SHIFT_WAVELENGTH_METERS: f64 = 155.0;
+const PACE_SHIFT_STEP_METERS: f64 = 25.0;
+const PACE_SHIFT_DECAY: f64 = 0.60;
 const PACE_WOBBLE_FRACTION: f64 = 0.015;
 const PACE_MIN_FACTOR: f64 = 0.88;
 const PACE_MAX_FACTOR: f64 = 1.12;
@@ -470,18 +477,21 @@ fn build(
 /// average pace and therefore the signed `speed` stay what the caller asked for.
 fn hops(samples: usize, step_meters: f64, target_meters: f64, rng: &mut StdRng) -> Vec<f64> {
     let mut hops = vec![0.0; samples];
-    let phase_swell = rng.gen::<f64>() * TAU;
-    let phase_ripple = rng.gen::<f64>() * TAU;
-    let phase_shift = rng.gen::<f64>() * TAU;
+    // Three band-limited noise layers, each an AR(1) walk advanced once its own step length has
+    // been covered. The slower a layer, the longer a stretch of fast or slow running it produces.
+    let mut swell = BandWalk::new(PACE_SWELL_STEP_METERS, PACE_SWELL_DECAY, PACE_SWELL_FRACTION, rng);
+    let mut ripple =
+        BandWalk::new(PACE_RIPPLE_STEP_METERS, PACE_RIPPLE_DECAY, PACE_RIPPLE_FRACTION, rng);
+    let mut shift = BandWalk::new(PACE_SHIFT_STEP_METERS, PACE_SHIFT_DECAY, PACE_SHIFT_FRACTION, rng);
     let mut wobble = 0.0;
     let mut sum = 0.0;
     for i in 1..samples {
         let along = i as f64 * step_meters;
         wobble = 0.94 * wobble + (rng.gen::<f64>() * 2.0 - 1.0) * PACE_WOBBLE_FRACTION;
         let factor = 1.0
-            + PACE_SWELL_FRACTION * (TAU * along / PACE_SWELL_WAVELENGTH_METERS + phase_swell).sin()
-            + PACE_RIPPLE_FRACTION * (TAU * along / PACE_RIPPLE_WAVELENGTH_METERS + phase_ripple).sin()
-            + PACE_SHIFT_FRACTION * (TAU * along / PACE_SHIFT_WAVELENGTH_METERS + phase_shift).sin()
+            + swell.at(along, rng)
+            + ripple.at(along, rng)
+            + shift.at(along, rng)
             + wobble;
         hops[i] = step_meters * factor.clamp(PACE_MIN_FACTOR, PACE_MAX_FACTOR);
         sum += hops[i];
@@ -491,6 +501,47 @@ fn hops(samples: usize, step_meters: f64, target_meters: f64, rng: &mut StdRng) 
         hops[i] *= scale;
     }
     hops
+}
+
+/// A mean-reverting noise channel evaluated on distance. The walk advances once every
+/// `step_meters` of travel, so its correlation length is fixed in metres regardless of sample
+/// cadence: slow layers hold a pace band for hundreds of metres, fast ones fidget inside it.
+/// Between advances the value is linearly interpolated, so a layer produces a smooth ramp
+/// rather than a staircase between its own steps.
+struct BandWalk {
+    step_meters: f64,
+    decay: f64,
+    amplitude: f64,
+    current: f64,
+    previous: f64,
+    next_at: f64,
+}
+
+impl BandWalk {
+    fn new(step_meters: f64, decay: f64, amplitude: f64, rng: &mut StdRng) -> Self {
+        let initial = (rng.gen::<f64>() * 2.0 - 1.0) * amplitude;
+        BandWalk {
+            step_meters,
+            decay,
+            amplitude,
+            current: initial,
+            previous: initial,
+            next_at: step_meters,
+        }
+    }
+
+    fn at(&mut self, along: f64, rng: &mut StdRng) -> f64 {
+        while along >= self.next_at {
+            self.previous = self.current;
+            self.current = self.decay * self.current
+                + (rng.gen::<f64>() * 2.0 - 1.0) * self.amplitude * (1.0 - self.decay);
+            self.next_at += self.step_meters;
+        }
+        let span = self.next_at - (self.next_at - self.step_meters);
+        let elapsed = along - (self.next_at - self.step_meters);
+        let t = (elapsed / span).clamp(0.0, 1.0);
+        self.previous + (self.current - self.previous) * t
+    }
 }
 
 /// Barometric altitude for the fix `along` metres into the run: a per-run base, a slow ground
@@ -1007,6 +1058,36 @@ mod tests {
         }
         let slipped = fixes[1..].iter().filter(|f| f.gps_status != GPS_ACCURACY_GOOD).count();
         assert!(slipped > 0, "no fix reported a slipped GPS status");
+    }
+
+
+    #[test]
+    fn pace_autocorrelation_decays_like_a_runner_not_a_metronome() {
+        // A real pace trace is autocorrelated: the next 20 s looks like the last, but the shape
+        // two minutes later is not periodic. The sinusoid version failed this on lag 40+ (the
+        // correlation came back up instead of decaying to zero).
+        let fixes = generate_fixes(&plan(8000.0, 3360, START_MILLIS)).expect("track");
+        let hops: Vec<f64> = fixes.windows(2).map(|w| distance_between(&w[0], &w[1])).collect();
+        let n = hops.len();
+        let mean = hops.iter().sum::<f64>() / n as f64;
+        let var = hops.iter().map(|h| (h - mean).powi(2)).sum::<f64>() / n as f64;
+        let corr = |lag: usize| -> f64 {
+            hops.iter()
+                .take(n - lag)
+                .enumerate()
+                .map(|(i, h)| (h - mean) * (hops[i + lag] - mean))
+                .sum::<f64>()
+                / ((n - lag) as f64 * var)
+        };
+        let c1 = corr(1);
+        let c12 = corr(12);
+        let c120 = corr(120);
+        // 5 s samples: lag 1 ≈ same effort, lag 12 ≈ a minute later, lag 120 ≈ ten minutes on.
+        // 5 s samples: lag 1 is the next fix (GPS noise caps it at ~0.4), lag 12 is a minute
+        // later, lag 120 is ten minutes on.
+        assert!(c1 > 0.2, "lag-1 pace correlation {c1:.2} too low");
+        assert!(c1 > c12, "correlation did not decay: {c1:.2} -> {c12:.2}");
+        assert!(c120.abs() < 0.5, "ten-minute correlation {c120:.2} still periodic");
     }
 
     #[test]

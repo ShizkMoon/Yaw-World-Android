@@ -119,6 +119,7 @@ object TrackFabricator {
             return Result.failure(IllegalArgumentException("duration is shorter than one sample"))
         }
         val random = plan.random
+        var altitudeWalk = (random.nextDouble() - 0.5) * 4.0
         // Parameterised by metres along the loop rather than by vertex, so a route shorter than the
         // requested distance simply laps.
         val strideMeters = plan.distanceMeters / (sampleCount - 1)
@@ -161,11 +162,10 @@ object TrackFabricator {
                     (random.nextDouble() - 0.5) * 0.24 * baseSpeed
                 ).coerceIn(0.5, 4.0).toFloat()
 
-            // Ellipsoidal height: the campus is flat, so this is a slow wander plus noise.
-            val altitude = ALTITUDE_BASE_METERS +
-                4.2 * sin(2 * PI * index / (sampleCount / 2.3)) +
-                1.5 * sin(2 * PI * index / (sampleCount / 10.5)) +
-                (random.nextDouble() - 0.5) * 0.7
+            // Ellipsoidal height: a slow random walk, not a sinusoid — the barometer holds its
+            // last reading and drifts, with a per-fix jitter on top.
+            altitudeWalk = 0.93 * altitudeWalk + (random.nextDouble() - 0.5) * 1.4
+            val altitude = ALTITUDE_BASE_METERS + altitudeWalk + (random.nextDouble() - 0.5) * 0.5
 
             samples.add(
                 TrackSample(
@@ -247,10 +247,16 @@ object TrackFabricator {
         val stepRows = ArrayList<StepsPerTenSec>(windowCount)
         val speedRows = ArrayList<SpeedPerTenSec>(windowCount)
         var totalSteps = 0
+        // Cadence wanders within ±8 SPM of the base the same way pace wanders in the core: a slow
+        // AR(1) walk holds a step band for a minute or two, a fast one adds the per-window fidget.
+        var cadenceWalk = 0.0
         for (window in 0 until windowCount) {
             val windowStart = window * TEN_SECOND_INTERVAL_MILLIS
             val windowEnd = windowStart + TEN_SECOND_INTERVAL_MILLIS
-            val stepsNum = (stepsPerTen + random.nextGaussian() * 1.8).toInt().coerceAtLeast(20)
+            cadenceWalk = 0.90 * cadenceWalk + (random.nextDouble() * 2.0 - 1.0) * 1.2
+            val stepsNum = (stepsPerTen + cadenceWalk / 6.0 + random.nextGaussian() * 1.5)
+                .toInt()
+                .coerceAtLeast(20)
             totalSteps += stepsNum
             val queueNum = analysisQueueNum(windowEnd / 1000L, timeIntervalSeconds)
             stepRows.add(
