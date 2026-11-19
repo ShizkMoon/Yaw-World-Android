@@ -1,0 +1,511 @@
+package com.campusrun.client.ui.record
+
+import com.campusrun.client.MainDispatcherRule
+import com.campusrun.client.data.location.CachedRunZone
+import com.campusrun.client.data.location.CheckpointRepository
+import com.campusrun.client.data.location.CoordinateSystem
+import com.campusrun.client.data.location.GeoMath
+import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.location.RunZoneCache
+import com.campusrun.client.data.location.RunZoneData
+import com.campusrun.client.data.run.RunMode
+import com.campusrun.client.data.run.RunPolicy
+import com.campusrun.client.data.run.track.RunTrackStore
+import com.campusrun.client.data.run.track.RunUploadStateStore
+import com.campusrun.client.data.run.track.SavedRun
+import com.campusrun.client.data.run.track.UploadState
+import com.campusrun.client.data.run.upload.RunReportInput
+import com.campusrun.client.data.run.upload.RunUploadQueue
+import com.campusrun.client.data.run.upload.RunUploader
+import com.campusrun.client.data.run.upload.UploadResult
+import com.campusrun.client.data.session.UserSession
+import com.campusrun.client.data.teacher.SelectedTeacherStore
+import com.campusrun.client.ui.location.TestGeo
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * The record page's plan → record plumbing: what it reads the run area from, what it does with the
+ * taps, and which of the two generators every outcome ends up going through.
+ *
+ * The generators' own shape is covered by `TrackFabricatorTest`; here the fabricated numbers are
+ * only read as "a full-length record came back", and the core is fed canned `samples` answers
+ * because the real core is a .so the JVM test cannot load — which is exactly the branch the page
+ * has to survive.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class RecordGenViewModelTest {
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val now = 1_760_000_000_000L
+    private val eightKilometresAtSeven = 8_000 to 3_360L
+
+    // ---- run area ---------------------------------------------------------
+
+    @Test
+    fun aStoredRunAreaIsPaintedWithoutAskingTheServer() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val points = FakePoints(Result.success(zoneData()))
+            val cache = FakeZoneCache(listOf(CachedRunZone(savedAtMillis = now, zone = zoneData())))
+            val viewModel = viewModel(points = points, cache = cache)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(0, points.loads)
+            assertEquals(TestGeo.zone.name, state.zoneName)
+            assertEquals(2, state.checkpoints.size)
+            assertEquals(listOf(1, 2), state.checkpoints.map { it.order })
+            assertTrue(state.fences.single().size >= 3)
+            assertFalse(state.loading)
+            assertTrue(state.canGenerate)
+        }
+
+    @Test
+    fun anEmptyCacheAsksTheRepositoryOnceAndKeepsItsAnswer() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val points = FakePoints(Result.success(zoneData()))
+            val viewModel = viewModel(points = points, cache = FakeZoneCache(emptyList()))
+            advanceUntilIdle()
+
+            assertEquals(1, points.loads)
+            assertEquals(2, viewModel.uiState.value.checkpoints.size)
+            assertNull(viewModel.uiState.value.loadError)
+        }
+
+    @Test
+    fun aFailedLoadKeepsWhatTheCacheAlreadyShowed() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // The repository is only asked when 重新加载 forces it, and then it fails.
+            val points = FakePoints(Result.failure(IllegalStateException("校园区接口超时")))
+            val cache = FakeZoneCache(listOf(CachedRunZone(savedAtMillis = now, zone = zoneData())))
+            val viewModel = viewModel(points = points, cache = cache)
+            advanceUntilIdle()
+
+            viewModel.loadZone(force = true)
+            advanceUntilIdle()
+
+            assertEquals(1, points.loads)
+            assertEquals("校园区接口超时", viewModel.uiState.value.loadError)
+            assertEquals(2, viewModel.uiState.value.checkpoints.size)
+        }
+
+    @Test
+    fun thePageAsksForTheRunAreaOnceHoweverOftenItIsComposed() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val points = FakePoints(Result.success(zoneData()))
+            val viewModel = viewModel(points = points, cache = FakeZoneCache(emptyList()))
+            advanceUntilIdle()
+            assertEquals(1, points.loads)
+
+            // A second entry into 记录, a rotation, a recomposition: all of them call ensureZone.
+            viewModel.ensureZone()
+            viewModel.ensureZone()
+            advanceUntilIdle()
+
+            assertEquals(1, points.loads)
+            assertEquals(2, viewModel.uiState.value.checkpoints.size)
+        }
+
+    @Test
+    fun aFailedLoadIsNotRetriedByTheNextComposition() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // A failed load already spent its point request; re-asking on every entry would spend
+            // the whole quota. Only 重新加载 does that.
+            val points = FakePoints(Result.failure(IllegalStateException("校园区接口超时")))
+            val viewModel = viewModel(points = points, cache = FakeZoneCache(emptyList()))
+            advanceUntilIdle()
+
+            viewModel.ensureZone()
+            advanceUntilIdle()
+
+            assertEquals(1, points.loads)
+        }
+
+    // ---- picking ----------------------------------------------------------
+
+    @Test
+    fun tapsAccumulateAndUndoRemovesOnlyTheLastOne() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            viewModel.addWaypoint(GeoPoint(30.0040, 120.0040))
+            viewModel.addWaypoint(GeoPoint(30.0060, 120.0060))
+            viewModel.addWaypoint(GeoPoint(30.0020, 120.0080))
+            assertEquals(3, viewModel.uiState.value.waypoints.size)
+
+            viewModel.undoWaypoint()
+            assertEquals(2, viewModel.uiState.value.waypoints.size)
+            assertEquals(30.0060, viewModel.uiState.value.waypoints.last().latitude, 1e-9)
+
+            viewModel.clearWaypoints()
+            assertTrue(viewModel.uiState.value.waypoints.isEmpty())
+        }
+
+    @Test
+    fun aTapOutsideTheFenceIsRefusedAndOneInsideIsKept() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            // 30.05 / 120.05 is a kilometre off the demo square's corner.
+            viewModel.addWaypoint(GeoPoint(30.0500, 120.0500, CoordinateSystem.GCJ02))
+            assertTrue(viewModel.uiState.value.waypoints.isEmpty())
+            assertEquals(RecordGenViewModel.OUTSIDE_FENCE, viewModel.uiState.value.message)
+
+            viewModel.addWaypoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+            assertEquals(1, viewModel.uiState.value.waypoints.size)
+            assertNull(viewModel.uiState.value.message)
+        }
+
+    // ---- generating -------------------------------------------------------
+
+    @Test
+    fun coreSamplesBecomeARecordThatVisitedEveryPoint() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val store = FakeTrackStore()
+            val viewModel = viewModel(store = store, generate = { CORE_SAMPLES })
+            advanceUntilIdle()
+
+            viewModel.generate()
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(RecordGenPhase.SAVED, state.phase)
+            val run = store.runs.single()
+            val (metres, seconds) = eightKilometresAtSeven
+            assertEquals("gen-${now - seconds * 1_000}", run.id)
+            assertEquals("gen-${now - seconds * 1_000}", state.runId)
+            assertEquals(metres, run.distanceMeters)
+            assertEquals(seconds * 1_000, run.durationMillis)
+            assertEquals(now - seconds * 1_000, run.startedAtEpochMillis)
+            assertEquals(now, run.stoppedAtEpochMillis)
+            assertTrue(run.complete)
+            // Three canned fixes: the page must not invent a longer track out of them.
+            assertEquals(3, run.samples.size)
+            assertEquals(5, run.samples.first().rowType)
+            assertEquals(6, run.samples.last().rowType)
+            // Every mandatory point was visited, in the server's order.
+            assertEquals(2, run.fivePoints.size)
+            assertEquals(2, run.checkpointsPassed)
+            assertEquals(2, run.checkpointsTotal)
+            assertEquals(listOf(0, 1), run.fivePoints.map { it.position })
+            assertTrue(run.fivePoints.all { it.passed })
+            assertEquals(listOf(11, 12), run.fivePoints.map { it.id })
+            // Three fixes spread over the whole run clock, one row per 10-second window of it.
+            assertEquals(336, run.stepsPerTenSec.size)
+            assertEquals(336, run.speedPerTenSec.size)
+            assertEquals(run.stepsPerTenSec.sumOf { it.stepsNum }, run.totalSteps)
+        }
+
+    @Test
+    fun aCoreThatIsNotInTheApkFallsBackToTheFabricator() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val store = FakeTrackStore()
+            val viewModel = viewModel(
+                store = store,
+                generate = { throw UnsatisfiedLinkError("genRunTrack") },
+            )
+            advanceUntilIdle()
+
+            viewModel.generate()
+            advanceUntilIdle()
+
+            assertEquals(RecordGenPhase.SAVED, viewModel.uiState.value.phase)
+            val run = store.runs.single()
+            val (_, seconds) = eightKilometresAtSeven
+            // 5 s fixes over the whole run clock, the same count the Kotlin walk has always made.
+            assertEquals((seconds * 1_000 / 5_000).toInt() + 1, run.samples.size)
+            assertEquals(673, run.samples.size)
+            assertEquals(336, run.stepsPerTenSec.size)
+            assertEquals(336, run.speedPerTenSec.size)
+            assertTrue(run.samples.all { it.rowType == 0 || it.rowType == 5 || it.rowType == 6 })
+            assertTrue(run.samples.first().point.isValid)
+        }
+
+    @Test
+    fun aPlanTheCoreRefusesAlsoFallsBackToTheFabricator() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val store = FakeTrackStore()
+            val viewModel = viewModel(
+                store = store,
+                generate = { """{"error":"polygon has fewer than 3 vertices"}""" },
+            )
+            advanceUntilIdle()
+
+            viewModel.generate()
+            advanceUntilIdle()
+
+            assertEquals(RecordGenPhase.SAVED, viewModel.uiState.value.phase)
+            assertEquals(673, store.runs.single().samples.size)
+        }
+
+    @Test
+    fun aCoreAnswerThatCoversADifferentClockFallsBackToTheFabricator() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // Three fixes 10 s apart against a 56-minute plan. The saved row would carry a duration
+            // the fixes never covered, so the answer is treated as a refused plan.
+            val store = FakeTrackStore()
+            val viewModel = viewModel(store = store, generate = { TEN_SECOND_CORE_ANSWER })
+            advanceUntilIdle()
+
+            viewModel.generate()
+            advanceUntilIdle()
+
+            assertEquals(RecordGenPhase.SAVED, viewModel.uiState.value.phase)
+            assertEquals(673, store.runs.single().samples.size)
+        }
+
+    @Test
+    fun theFabricatedWalkCoversEveryCheckpointAndEveryPickedPoint() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val store = FakeTrackStore()
+            val viewModel = viewModel(
+                store = store,
+                generate = { throw UnsatisfiedLinkError("genRunTrack") },
+            )
+            advanceUntilIdle()
+
+            val from = GeoPoint(30.0020, 120.0070, CoordinateSystem.GCJ02)
+            val to = GeoPoint(30.0080, 120.0030, CoordinateSystem.GCJ02)
+            viewModel.addWaypoint(from)
+            viewModel.addWaypoint(to)
+            viewModel.generate()
+            advanceUntilIdle()
+
+            // The saved row marks all four points visited, so all four must be on the walked route.
+            // The fence corners are 150 m inside these, which is what tells the two walks apart.
+            val samples = store.runs.single().samples.map { it.point }
+            val route = TestGeo.zone.checkpoints.map { it.gcj02 } + listOf(from, to)
+            route.forEach { vertex ->
+                val nearest = samples.minOf { GeoMath.distanceMeters(it, vertex) }
+                assertTrue("vertex=$vertex nearest=%.1f m".format(nearest), nearest <= 10.0)
+            }
+        }
+
+    @Test
+    fun aLengthNoRunnerCanChooseIsClampedIntoTheUploadGate() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            viewModel.setDistanceKm(0.01f)
+            viewModel.setPaceSecondsPerKm(30)
+            val state = viewModel.uiState.value
+
+            assertEquals(RecordGenViewModel.MIN_DISTANCE_KM, state.distanceKm, 1e-6f)
+            assertEquals(RecordGenViewModel.MIN_PACE_SECONDS, state.paceSecondsPerKm)
+            // 0.5 km at 3'30"/km: 105 s and 500 m, above the queue's 30 s / 100 m gate.
+            assertEquals(105L, state.durationSeconds)
+            assertTrue(state.distanceMeters >= 100)
+        }
+
+    // ---- saving and uploading ---------------------------------------------
+
+    @Test
+    fun withoutASessionTheRecordIsSavedAndNothingIsQueued() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val store = FakeStoreWithUploads()
+            val uploader = GatedUploader()
+            val queue = queue(uploader, store)
+            val viewModel = viewModel(store = store, queue = queue, generate = { CORE_SAMPLES })
+            advanceUntilIdle()
+
+            viewModel.generate()
+            advanceUntilIdle()
+
+            assertEquals(RecordGenPhase.SAVED, viewModel.uiState.value.phase)
+            assertEquals("没有登录会话，记录只落盘", viewModel.uiState.value.message)
+            assertNull(viewModel.uiState.value.uploadState)
+            assertNull(queue.taskOf(store.runs.single().id))
+            assertEquals(0, uploader.calls)
+        }
+
+    @Test
+    fun aQueuedRecordIsReportedFromTheQueueAndNotFromTheTap() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val store = FakeStoreWithUploads()
+            val uploader = GatedUploader()
+            val queue = queue(uploader, store)
+            val viewModel = viewModel(
+                store = store,
+                queue = queue,
+                session = session(),
+                generate = { CORE_SAMPLES },
+            )
+            advanceUntilIdle()
+
+            viewModel.generate()
+            advanceUntilIdle()
+
+            val run = store.runs.single()
+            assertEquals("已落盘并进入上传队列", viewModel.uiState.value.message)
+            assertEquals(UploadState.PENDING, viewModel.uiState.value.uploadState)
+            assertEquals(1, uploader.calls)
+            // The snapshot is on disk before the request: that is the queue's own contract.
+            assertEquals(UploadState.PENDING, store.readRun(run.id)?.upload?.state)
+            assertEquals(3001, run.unid)
+
+            uploader.gate.complete(UploadResult.Uploaded())
+            advanceUntilIdle()
+
+            assertEquals(UploadState.UPLOADED, viewModel.uiState.value.uploadState)
+        }
+
+    // ---- fixtures ---------------------------------------------------------
+
+    private fun zoneData(): RunZoneData = RunZoneData(
+        zone = TestGeo.zone,
+        checkpoints = TestGeo.zone.checkpoints,
+        isDemo = false,
+        policy = RunPolicy(
+            policy = RunMode.SEQUENCE.policyValue,
+            mode = RunMode.SEQUENCE,
+            minDistanceMeters = 2_000,
+            minRunTimeSeconds = 600,
+            timeIntervalSeconds = 10,
+            areas = emptyList(),
+        ),
+    )
+
+    private fun session() = UserSession(
+        token = "t",
+        uid = 42,
+        account = "13800000000",
+        displayName = "跑者",
+        school = "江城大学",
+        unid = "3001",
+    )
+
+    private fun viewModel(
+        store: RunTrackStore = FakeTrackStore(),
+        points: FakePoints = FakePoints(Result.success(zoneData())),
+        cache: RunZoneCache? = null,
+        queue: RunUploadQueue? = null,
+        session: UserSession? = null,
+        generate: (String) -> String = { error("the core must not be called") },
+    ) = RecordGenViewModel(
+        trackStore = store,
+        checkpointRepository = points,
+        selectedTeacherStore = SelectedTeacherStore(),
+        zoneCache = cache,
+        uploadQueue = queue,
+        uploadSession = { session },
+        uploadUnauthorized = { 0 },
+        locationAnchor = { null },
+        nowMillis = { now },
+        computeDispatcher = mainDispatcherRule.dispatcher,
+        generateTrack = generate,
+        // What `RecordGenScreen`'s LaunchedEffect does on the page's first composition.
+    ).also { it.ensureZone() }
+
+    private fun queue(uploader: RunUploader, store: FakeStoreWithUploads): RunUploadQueue =
+        RunUploadQueue(
+            uploader = uploader,
+            store = store,
+            scope = CoroutineScope(SupervisorJob() + mainDispatcherRule.dispatcher),
+            contextFor = { null },
+            clock = { now },
+            uuid = { "0b7c1f7e-8a2b-4c1d-9e3f-2a5b6c7d8e9f" },
+            backoffMillis = listOf(1L),
+            pause = {},
+        )
+
+    private class FakePoints(private val data: Result<RunZoneData>) : CheckpointRepository {
+        var loads = 0
+            private set
+
+        override val policy: RunPolicy? = null
+
+        override suspend fun load(anchor: GeoPoint?): Result<RunZoneData> {
+            loads++
+            return data
+        }
+    }
+
+    private class FakeZoneCache(private val entries: List<CachedRunZone>) : RunZoneCache {
+        override suspend fun read(): List<CachedRunZone> = entries
+
+        override suspend fun write(entry: CachedRunZone) = Unit
+
+        override suspend fun clear() = Unit
+    }
+
+    private open class FakeTrackStore : RunTrackStore {
+        private val signal = MutableStateFlow(0)
+        override val changes: StateFlow<Int> = signal.asStateFlow()
+        val runs = mutableListOf<SavedRun>()
+
+        override fun read(): List<SavedRun> = runs.toList()
+
+        override fun append(run: SavedRun): List<SavedRun> {
+            runs += run
+            signal.value += 1
+            return runs.toList()
+        }
+
+        override fun clear() {
+            runs.clear()
+        }
+    }
+
+    private class FakeStoreWithUploads : FakeTrackStore(), RunUploadStateStore {
+        override fun readRun(id: String): SavedRun? = runs.firstOrNull { it.id == id }
+
+        override fun replace(run: SavedRun): SavedRun? {
+            val index = runs.indexOfFirst { it.id == run.id }
+            if (index >= 0) runs[index] = run else runs += run
+            return run
+        }
+    }
+
+    private class GatedUploader : RunUploader {
+        val gate = CompletableDeferred<UploadResult>()
+        var calls = 0
+            private set
+
+        override suspend fun upload(input: RunReportInput): UploadResult {
+            calls++
+            return gate.await()
+        }
+    }
+
+    private companion object {
+        /**
+         * Three fixes as `NativeCore.genRunTrack` words them: start/valid/finish, already inside the
+         * demo square, spanning the 56-minute clock the page plans (8 km at 7'00"/km). A core answer
+         * whose span disagrees with that clock is rejected as a broken plan, so the canned answer
+         * has to cover it.
+         */
+        const val CORE_SAMPLES = """
+            {"samples":[
+              {"lat":30.0010,"lng":120.0010,"alt":16.4,"acc":6.2,"speed":2.4,"sats":15,"type":5,"t":1759996640000},
+              {"lat":30.0020,"lng":120.0020,"alt":16.1,"acc":7.8,"speed":2.3,"sats":11,"type":0,"t":1759998320000},
+              {"lat":30.0030,"lng":120.0030,"alt":16.7,"acc":5.9,"speed":2.5,"sats":12,"type":6,"t":1760000000000}
+            ]}
+        """
+
+        /** The same three fixes 5 s apart: a span the 56-minute plan cannot accept. */
+        const val TEN_SECOND_CORE_ANSWER = """
+            {"samples":[
+              {"lat":30.0010,"lng":120.0010,"alt":16.4,"acc":6.2,"speed":2.4,"sats":15,"type":5,"t":1759996640000},
+              {"lat":30.0020,"lng":120.0020,"alt":16.1,"acc":7.8,"speed":2.3,"sats":11,"type":0,"t":1759996645000},
+              {"lat":30.0030,"lng":120.0030,"alt":16.7,"acc":5.9,"speed":2.5,"sats":12,"type":6,"t":1759996650000}
+            ]}
+        """
+    }
+}

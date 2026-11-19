@@ -89,6 +89,22 @@ mod bridge {
         jstr(&mut env, &crate::crypto::sha256_hex(s.as_bytes()))
     }
 
+    /// Generate a run track for a fence and its mandatory checkpoints.
+    /// `inputJson` is {"distanceMeters":8000,"durationSeconds":3360,"startMillis":..,
+    /// "checkpoints":[[lat,lng],..],"polygon":[[lat,lng],..],"pathWaypoints":[[lat,lng],..]},
+    /// all GCJ-02. Returns {"samples":[{"lat","lng","alt","acc","speed","sats","type","t"}]},
+    /// or {"error":..} when the plan cannot produce a track.
+    /// Java signature: String genRunTrack(String inputJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_genRunTrack(
+        mut env: JNIEnv,
+        _class: JClass,
+        input: JString,
+    ) -> jstring {
+        let input_json = input_str(&mut env, &input);
+        jstr(&mut env, &crate::track::generate_json(&input_json))
+    }
+
     /// Decrypt a {r,s,v} response envelope.
     /// Takes the envelope JSON the server sent and returns the campus_decrypt
     /// result object: {"ok":..,"plaintext":..,"config":..,"trace":..}.

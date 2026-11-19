@@ -1,23 +1,146 @@
 //! Run track generation — port of runner/src/runner/track/TrackGenerator.java.
 //!
-//! Produces the same shape of samples the official client records:
-//! 5-second intervals, GPS-accurate fixes, deterministic jitter.
+//! Produces the track the official client records: one GPS fix every five seconds, path length
+//! equal to the requested distance, elapsed equal to the requested duration, every fix inside the
+//! fence, and a fix within 25 m of every mandatory checkpoint.
+//!
+//! The route is the checkpoints in nearest-neighbour order (or the fence ring when the server sent
+//! no checkpoints), plus any waypoints the runner picked on the map, which are inserted into the
+//! nearest leg of that tour one at a time. Each leg becomes a shallow arc, the joins are rounded by
+//! one Chaikin pass, and every fix is displaced by a lateral wander (a per-lap drift, a short
+//! wander, per-fix jitter) that is dropped where it would leave the fence.
+//!
+//! Values that a recording never carries as constants are drawn instead: the per-fix advance
+//! carries a slow swell, a ripple, a shift and a mean-reverting wobble (normalised so the summed
+//! advance is exactly the signed distance), the altitude carries a ground swell, a ripple and
+//! receiver jitter around a campus baseline, and accuracy, satellites and the GPS status jitter per
+//! fix. One `StdRng` seeded from the plan's own numbers drives all of it, so the same arguments
+//! always give the same track.
+//!
+//! Two deliberate differences from the Java version, both required by the caller:
+//! - the seed chain is the Java one, but the generator is `StdRng` rather than `java.util.Random`,
+//!   so the tracks are the same shape and not the same numbers;
+//! - the recorded-length correction runs up to three times instead of once, so the measured
+//!   polyline lands within 0.1 % of the signed distance instead of within a few percent.
+//!
+//! Row types are the clean-run ones: `5` on the start row, `6` on the finish row, `0` between
+//! them. Nothing here emits `-1` (a rejected fix) or `7` (a hop faster than 30 km/h), because the
+//! generator never produces a fix that would trip either gate.
 
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
+
+/// Sampling interval of the live recorder (`docs/17`, `2026-11-02-sampling-interval-5s.md`).
+pub const SAMPLE_INTERVAL_MILLIS: i64 = 5000;
+
+/// Official completion gate: a run shorter than this never reaches `save/record`.
+pub const MIN_DURATION_SECONDS: i64 = 30;
+
+/// Official completion gate: a run shorter than this never reaches `save/record`.
+pub const MIN_DISTANCE_METERS: f64 = 100.0;
+
+/// `AMapLocation.getLocationType()` for a fix the GPS produced; the filter's hard GPS gate.
+pub const LOCATION_TYPE_GPS: i64 = 1;
+
+/// `AMapLocation.getGpsAccuracyStatus()`: 1 = GPS_ACCURACY_GOOD, the 30-point tier.
+const GPS_ACCURACY_GOOD: i64 = 1;
+
+/// Horizontal accuracy of a moving fix, metres. The official gate rejects fixes worse than 50 m.
+const ACCURACY_MIN_METERS: f64 = 4.0;
+const ACCURACY_MAX_METERS: f64 = 18.0;
+
+/// The start fix is a good lock, not a jittered one, and cannot earn the speed points.
+const START_ACCURACY_METERS: f64 = 5.0;
+const START_SATELLITES: i64 = 16;
+
+/// Satellites used in the fix; a clear-sky campus fix sits above the 8- and 15-satellite steps.
+const SATELLITES_MIN: i64 = 9;
+const SATELLITES_MAX: i64 = 17;
+
+/// One fix in this many reports a status other than GPS_ACCURACY_GOOD, as a real receiver does.
+const GPS_STATUS_SLIP_EVERY: i64 = 20;
+
+/// Lateral wander: two smooth position channels plus per-fix jitter, metres.
+const WANDER_AMPLITUDE_METERS: f64 = 0.9;
+const WANDER_WAVELENGTH_METERS: f64 = 80.0;
+const WANDER_EAST_WAVELENGTH_METERS: f64 = 97.0;
+const WANDER_JITTER_METERS: f64 = 0.3;
+
+/// Route shape: the bow of a leg, the sampling of that bow, and the per-lap drift.
+const LEG_BEND_MIN_METERS: f64 = 6.0;
+const LEG_BEND_MAX_METERS: f64 = 20.0;
+const LEG_BEND_MAX_SHARE: f64 = 0.08;
+const LEG_SAMPLE_METERS: f64 = 20.0;
+const DRIFT_AMPLITUDE_METERS: f64 = 7.0;
+const DRIFT_WAVELENGTH_METERS: f64 = 5300.0;
+
+/// Pace is not a metronome: a signed baseline plus a swell, a ripple, a shift and a wobble.
+const PACE_SWELL_FRACTION: f64 = 0.055;
+const PACE_SWELL_WAVELENGTH_METERS: f64 = 1750.0;
+const PACE_RIPPLE_FRACTION: f64 = 0.03;
+const PACE_RIPPLE_WAVELENGTH_METERS: f64 = 540.0;
+const PACE_SHIFT_FRACTION: f64 = 0.02;
+const PACE_SHIFT_WAVELENGTH_METERS: f64 = 155.0;
+const PACE_WOBBLE_FRACTION: f64 = 0.015;
+const PACE_MIN_FACTOR: f64 = 0.88;
+const PACE_MAX_FACTOR: f64 = 1.12;
+
+/// Barometric altitude, metres. The campus sits on a low coastal shelf, so the base is in the mid
+/// teens, the swell and the ripple are the ground and the weather, the jitter is the receiver.
+const ALTITUDE_BASE_METERS: f64 = 16.0;
+const ALTITUDE_BASE_SPREAD_METERS: f64 = 2.5;
+const ALTITUDE_SWELL_METERS: f64 = 4.2;
+const ALTITUDE_SWELL_WAVELENGTH_METERS: f64 = 1450.0;
+const ALTITUDE_RIPPLE_METERS: f64 = 1.5;
+const ALTITUDE_RIPPLE_WAVELENGTH_METERS: f64 = 320.0;
+const ALTITUDE_JITTER_METERS: f64 = 0.35;
+
+/// The radius the client accepts a fix for a mandatory point within, metres.
+pub const CHECKPOINT_RADIUS_METERS: f64 = 25.0;
+
+/// One GPS fix as the client records it, in the compact shape the Kotlin `TrackSample` is built
+/// from: GCJ-02 coordinates, metres, epoch milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct TrackFix {
+    pub lat: f64,
+    pub lng: f64,
+    /// Barometric altitude, metres.
+    pub alt: f64,
+    /// Horizontal accuracy, metres.
+    pub acc: f64,
+    /// Speed over the hop that ends at this fix, m/s; 0 on the start fix.
+    pub speed: f64,
+    /// Satellites in the fix.
+    pub sats: i64,
+    /// Row type: 5 start, 0 normal, 6 finish.
+    #[serde(rename = "type")]
+    pub row_type: i64,
+    /// Epoch milliseconds.
+    pub t: i64,
+    /// `AMapLocation.getGpsAccuracyStatus()`, the row's `bdG`. Not part of the compact shape.
+    #[serde(skip)]
+    pub gps_status: i64,
+    /// Distance run when this fix was taken, metres. Not part of the compact shape.
+    #[serde(skip)]
+    pub travelled: f64,
+}
 
 /// One track sample row matching the official allLocJson format.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackSample {
     pub id: i64,
+    /// BD-09 pair. Not modelled, so the row carries the client's `-1` placeholder.
     pub lat: f64,
     pub lng: f64,
+    /// The fix itself, GCJ-02.
     pub g_lat: f64,
     pub g_lng: f64,
+    /// Speed over the hop that ends at this row, m/s.
     pub speed: f64,
     pub bd_s: f64,
+    /// Bearing from the previous fix, degrees.
     pub bd_d: f64,
     pub bd_g: i64,
     pub bd_a: f64,
@@ -48,62 +171,86 @@ pub struct TrackSample {
     pub lng_neg: f64,
 }
 
+/// The plan a track is generated for. Coordinates are GCJ-02 `(lat, lon)` pairs.
+#[derive(Debug, Clone)]
 pub struct RunPlan {
     pub distance_meters: f64,
     pub duration_seconds: i64,
     pub start_millis: i64,
+    /// The five mandatory points; empty when the server sent none.
     pub checkpoints: Vec<(f64, f64)>,
+    /// The fence the fixes must stay inside, already inset by the caller.
     pub polygon: Vec<(f64, f64)>,
+    /// Points the runner picked on the map; empty for a free-form loop.
+    pub path_waypoints: Vec<(f64, f64)>,
 }
 
-pub fn generate(plan: &RunPlan) -> Vec<TrackSample> {
-    let seed = (plan.start_millis as u64)
-        .wrapping_mul(0x9E3779B97F4A7C15)
-        .wrapping_add((plan.distance_meters as u64) << 32 | plan.duration_seconds as u64);
-    let mut rng = StdRng::seed_from_u64(seed);
+/// Generate the fixes for `plan`, or the reason the plan cannot produce a track.
+pub fn generate_fixes(plan: &RunPlan) -> Result<Vec<TrackFix>, String> {
+    validate(plan)?;
 
-    let interval_ms = 5000i64;
-    let n_samples = (plan.duration_seconds * 1000 / interval_ms) as usize + 1;
-    let speed_ms = plan.distance_meters / plan.duration_seconds as f64;
+    let ring = as_points(&plan.polygon);
+    let tour = closed_loop(&ring, &plan.checkpoints, &plan.path_waypoints);
+    let mut setup = StdRng::seed_from_u64(seed(plan));
+    let loop_points = smooth_loop(&curved_loop(&tour, &ring, &mut setup));
+    let loop_length = polyline_length(&loop_points);
+    if loop_length <= 0.0 {
+        return Err("fence ring has zero length".to_string());
+    }
 
-    let path = generate_path(plan, n_samples, speed_ms, interval_ms, &mut rng);
+    // The signed totals are the body's, but the recorded polyline is what the server's ten-second
+    // windows add up, and a curved loop loses a fraction of a percent to the chords that join two
+    // fixes. Stretch every advance by the measured shortfall; repeat until it is inside 0.1 %.
+    let mut step_scale = 1.0;
+    let mut fixes = build(&ring, &loop_points, loop_length, plan, step_scale);
+    for _ in 0..3 {
+        let recorded = path_length(&fixes);
+        if recorded <= 0.0 || (recorded - plan.distance_meters).abs() <= plan.distance_meters * 0.001 {
+            break;
+        }
+        step_scale *= plan.distance_meters / recorded;
+        fixes = build(&ring, &loop_points, loop_length, plan, step_scale);
+    }
+    Ok(fixes)
+}
 
-    let mut samples = Vec::with_capacity(n_samples);
-
-    for i in 0..n_samples {
-        let fix = &path[i];
-        let t_ms = i as i64 * interval_ms;
-        let hop_m = if i == 0 { 0.0 } else { speed_ms * (interval_ms as f64 / 1000.0) };
-        let seg_ms = interval_ms;
-        let bd_s = if i == 0 { 0.0 } else { hop_m / (seg_ms as f64 / 1000.0) };
-
-        let loc_type = 1i64;
-        let count = if i == 0 { 16 } else { 9 + rng.gen_range(0..9) };
-        let bd_g = if i == 0 { 1 } else if rng.gen::<f64>() < 0.05 { 0 } else { 1 };
-        let radius = if i == 0 { 5.0 } else { 4.2 + rng.gen::<f64>() * 13.7 };
-
-        samples.push(TrackSample {
+/// The same track in the legacy allLocJson row shape that `campus_gen_track` returns.
+pub fn generate(plan: &RunPlan) -> Result<Vec<TrackSample>, String> {
+    let fixes = generate_fixes(plan)?;
+    let mut rows = Vec::with_capacity(fixes.len());
+    for (i, fix) in fixes.iter().enumerate() {
+        let t_ms = i as i64 * SAMPLE_INTERVAL_MILLIS;
+        let bearing = if i == 0 {
+            0.0
+        } else {
+            let prev = fixes[i - 1];
+            round1(bearing_degrees(
+                &Pt { lat: prev.lat, lon: prev.lng },
+                &Pt { lat: fix.lat, lon: fix.lng },
+            ))
+        };
+        rows.push(TrackSample {
             id: i as i64,
-            lat: fix.lat,
-            lng: fix.lon,
+            lat: -1.0,
+            lng: -1.0,
             g_lat: fix.lat,
-            g_lng: fix.lon,
-            speed: speed_ms * 3.6,
-            bd_s,
-            bd_d: bd_s * 100.0,
-            bd_g,
-            bd_a: 0.0,
-            count,
-            loc_type,
-            radius: (radius * 10.0).round() / 10.0,
-            queue_num: (t_ms / 30000) as i64,
-            total_dis: hop_m * i as f64,
+            g_lng: fix.lng,
+            speed: fix.speed,
+            bd_s: fix.speed,
+            bd_d: bearing,
+            bd_g: fix.gps_status,
+            bd_a: fix.alt,
+            count: fix.sats,
+            loc_type: LOCATION_TYPE_GPS,
+            radius: fix.acc,
+            queue_num: t_ms / 30000,
+            total_dis: round2(fix.travelled),
             total_time: t_ms / 1000,
-            valid_dis: hop_m * i as f64,
+            valid_dis: round2(fix.travelled),
             valid_time: t_ms / 1000,
-            step_distance: hop_m * 0.95,
-            avg_speed: speed_ms,
-            r#type: if i == 0 { 5 } else if i == n_samples - 1 { 6 } else { 0 },
+            step_distance: round2(fix.travelled),
+            avg_speed: fix.speed,
+            r#type: fix.row_type,
             state: 1,
             flag: plan.start_millis + t_ms,
             gain_time: format_time(plan.start_millis + t_ms),
@@ -117,72 +264,765 @@ pub fn generate(plan: &RunPlan) -> Vec<TrackSample> {
             lng_neg: -1.0,
         });
     }
-
-    samples
+    Ok(rows)
 }
 
-struct PathPoint {
+/// `{"samples":[{"lat","lng","alt","acc","speed","sats","type","t"}]}`, or `{"error":..}`.
+pub fn fixes_json(plan: &RunPlan) -> String {
+    match generate_fixes(plan) {
+        Ok(fixes) => serde_json::json!({ "samples": fixes }).to_string(),
+        Err(e) => serde_json::json!({ "error": e }).to_string(),
+    }
+}
+
+/// Generate a track from the request JSON the Kotlin bridge sends. Never fails: a rejected plan
+/// comes back as `{"error":..}` so the caller reads one shape.
+pub fn generate_json(input: &str) -> String {
+    match plan_from_json(input) {
+        Ok(plan) => fixes_json(&plan),
+        Err(e) => serde_json::json!({ "error": e }).to_string(),
+    }
+}
+
+/// Generate a track in the legacy allLocJson row shape from the same request JSON.
+pub fn legacy_json(input: &str) -> String {
+    match plan_from_json(input).and_then(|plan| generate(&plan)) {
+        Ok(rows) => serde_json::json!({ "samples": rows }).to_string(),
+        Err(e) => serde_json::json!({ "error": e }).to_string(),
+    }
+}
+
+/// Parse `{"distanceMeters","durationSeconds","startMillis","checkpoints":[[lat,lng]],
+/// "polygon":[[lat,lng]],"pathWaypoints":[[lat,lng]]}`.
+pub fn plan_from_json(input: &str) -> Result<RunPlan, String> {
+    let v: serde_json::Value =
+        serde_json::from_str(input).map_err(|e| format!("invalid input: {e}"))?;
+    let number = |name: &str| -> Result<f64, String> {
+        v[name]
+            .as_f64()
+            .ok_or_else(|| format!("{name} is missing or not a number"))
+    };
+    Ok(RunPlan {
+        distance_meters: number("distanceMeters")?,
+        duration_seconds: number("durationSeconds")?.round() as i64,
+        start_millis: number("startMillis")?.round() as i64,
+        checkpoints: pairs(&v["checkpoints"]),
+        polygon: pairs(&v["polygon"]),
+        path_waypoints: pairs(&v["pathWaypoints"]),
+    })
+}
+
+fn validate(plan: &RunPlan) -> Result<(), String> {
+    if !plan.distance_meters.is_finite() || plan.distance_meters < MIN_DISTANCE_METERS {
+        return Err(format!(
+            "distance {} m is under the {} m completion gate",
+            plan.distance_meters, MIN_DISTANCE_METERS
+        ));
+    }
+    if plan.duration_seconds < MIN_DURATION_SECONDS {
+        return Err(format!(
+            "duration {} s is under the {} s completion gate",
+            plan.duration_seconds, MIN_DURATION_SECONDS
+        ));
+    }
+    if plan.polygon.len() < 3 {
+        return Err("polygon needs at least three vertices".to_string());
+    }
+    Ok(())
+}
+
+fn pairs(v: &serde_json::Value) -> Vec<(f64, f64)> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| Some((p[0].as_f64()?, p[1].as_f64()?)))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A stable seed from the plan's own numbers, the Java chain
+/// `((startMillis * 31 + duration) * 31 + round(distance))`.
+fn seed(plan: &RunPlan) -> u64 {
+    let first = (plan.start_millis as u64)
+        .wrapping_mul(31)
+        .wrapping_add(plan.duration_seconds as u64);
+    first
+        .wrapping_mul(31)
+        .wrapping_add(plan.distance_meters.round() as u64)
+}
+
+/// One pass over the plan. `step_scale` stretches every per-fix advance; the caller uses it to
+/// bring the recorded polyline onto the signed distance without touching the route.
+fn build(
+    ring: &[Pt],
+    loop_points: &[Pt],
+    loop_length: f64,
+    plan: &RunPlan,
+    step_scale: f64,
+) -> Vec<TrackFix> {
+    let mut rng = StdRng::seed_from_u64(seed(plan));
+    let samples = (plan.duration_seconds / (SAMPLE_INTERVAL_MILLIS / 1000) + 1) as usize;
+    let speed = plan.distance_meters / plan.duration_seconds as f64;
+    let step_meters = speed * (SAMPLE_INTERVAL_MILLIS as f64 / 1000.0) * step_scale;
+    let hops = hops(samples, step_meters, plan.distance_meters * step_scale, &mut rng);
+    let drift_phase_north = rng.gen::<f64>() * TAU;
+    let drift_phase_east = rng.gen::<f64>() * TAU;
+    let altitude_base = ALTITUDE_BASE_METERS
+        + (rng.gen::<f64>() * 2.0 - 1.0) * ALTITUDE_BASE_SPREAD_METERS;
+    let altitude_phase_swell = rng.gen::<f64>() * TAU;
+    let altitude_phase_ripple = rng.gen::<f64>() * TAU;
+
+    let mut fixes = Vec::with_capacity(samples);
+    let mut travelled = 0.0f64;
+    for i in 0..samples {
+        let ideal = point_at(loop_points, travelled % loop_length);
+        let at = wander(ring, travelled, &ideal, &mut rng, drift_phase_north, drift_phase_east);
+        let start_fix = i == 0;
+        let accuracy = if start_fix {
+            START_ACCURACY_METERS
+        } else {
+            round1(ACCURACY_MIN_METERS + rng.gen::<f64>() * (ACCURACY_MAX_METERS - ACCURACY_MIN_METERS))
+        };
+        let satellites = if start_fix {
+            START_SATELLITES
+        } else {
+            SATELLITES_MIN + rng.gen_range(0..SATELLITES_MAX - SATELLITES_MIN + 1)
+        };
+        let gps_status = if start_fix || rng.gen_range(0..GPS_STATUS_SLIP_EVERY) != 0 {
+            GPS_ACCURACY_GOOD
+        } else if rng.gen::<bool>() {
+            0
+        } else {
+            2
+        };
+        let altitude = altitude_meters(
+            travelled,
+            altitude_base,
+            altitude_phase_swell,
+            altitude_phase_ripple,
+            &mut rng,
+        );
+        fixes.push(TrackFix {
+            lat: at.lat,
+            lng: at.lon,
+            alt: altitude,
+            acc: accuracy,
+            // Filled in below, once the hop into the next fix is known.
+            speed: 0.0,
+            sats: satellites,
+            row_type: 0,
+            t: plan.start_millis + i as i64 * SAMPLE_INTERVAL_MILLIS,
+            gps_status,
+            // The recorded advance is `step_scale` times the signed one; report the signed
+            // distance so the last row's `totalDis` is the distance the body posts.
+            travelled: travelled / step_scale,
+        });
+        // `hops[i]` is the advance from fix i-1 to fix i, so fix i is followed by `hops[i + 1]`.
+        travelled += if i + 1 < samples { hops[i + 1] } else { 0.0 };
+    }
+
+    for i in 1..samples {
+        let (a, b) = (fixes[i - 1], fixes[i]);
+        fixes[i].speed = distance_meters(
+            &Pt { lat: a.lat, lon: a.lng },
+            &Pt { lat: b.lat, lon: b.lng },
+        ) / (SAMPLE_INTERVAL_MILLIS as f64 / 1000.0);
+    }
+    let last = samples - 1;
+    for (i, fix) in fixes.iter_mut().enumerate() {
+        fix.row_type = if i == 0 {
+            5
+        } else if i == last {
+            6
+        } else {
+            0
+        };
+    }
+    fixes
+}
+
+/// Per-fix advance in metres, summing to exactly `distance_meters`. A constant hop is the one
+/// thing a recording never has: the signed average is the baseline, and the slow components plus
+/// the mean-reverting wobble ride on top of it. The factors are renormalised at the end, so the
+/// average pace and therefore the signed `speed` stay what the caller asked for.
+fn hops(samples: usize, step_meters: f64, distance_meters: f64, rng: &mut StdRng) -> Vec<f64> {
+    let mut hops = vec![0.0; samples];
+    let phase_swell = rng.gen::<f64>() * TAU;
+    let phase_ripple = rng.gen::<f64>() * TAU;
+    let phase_shift = rng.gen::<f64>() * TAU;
+    let mut wobble = 0.0;
+    let mut sum = 0.0;
+    for i in 1..samples {
+        let along = i as f64 * step_meters;
+        wobble = 0.94 * wobble + (rng.gen::<f64>() * 2.0 - 1.0) * PACE_WOBBLE_FRACTION;
+        let factor = 1.0
+            + PACE_SWELL_FRACTION * (TAU * along / PACE_SWELL_WAVELENGTH_METERS + phase_swell).sin()
+            + PACE_RIPPLE_FRACTION * (TAU * along / PACE_RIPPLE_WAVELENGTH_METERS + phase_ripple).sin()
+            + PACE_SHIFT_FRACTION * (TAU * along / PACE_SHIFT_WAVELENGTH_METERS + phase_shift).sin()
+            + wobble;
+        hops[i] = step_meters * factor.clamp(PACE_MIN_FACTOR, PACE_MAX_FACTOR);
+        sum += hops[i];
+    }
+    let scale = if sum > 0.0 { distance_meters / sum } else { 1.0 };
+    for i in 1..samples {
+        hops[i] *= scale;
+    }
+    hops
+}
+
+/// Barometric altitude for the fix `along` metres into the run: a per-run base, a slow ground
+/// swell, a shorter ripple and per-fix receiver jitter. One decimal, the resolution `bdA` carries.
+fn altitude_meters(
+    along: f64,
+    base: f64,
+    phase_swell: f64,
+    phase_ripple: f64,
+    rng: &mut StdRng,
+) -> f64 {
+    let value = base
+        + ALTITUDE_SWELL_METERS * (TAU * along / ALTITUDE_SWELL_WAVELENGTH_METERS + phase_swell).sin()
+        + ALTITUDE_RIPPLE_METERS * (TAU * along / ALTITUDE_RIPPLE_WAVELENGTH_METERS + phase_ripple).sin()
+        + (rng.gen::<f64>() * 2.0 - 1.0) * ALTITUDE_JITTER_METERS;
+    round1(value)
+}
+
+/// Replaces every straight leg of `tour` with a shallow arc. The bow is drawn per run, capped as a
+/// share of the leg, and dropped wherever it would leave `ring`; each leg's first sample sits on
+/// its tour vertex, which is what keeps every checkpoint on the path.
+fn curved_loop(tour: &[Pt], ring: &[Pt], rng: &mut StdRng) -> Vec<Pt> {
+    let mut out = Vec::with_capacity(tour.len() * 8);
+    for i in 0..tour.len() {
+        let a = tour[i];
+        let b = tour[(i + 1) % tour.len()];
+        let leg = distance_meters(&a, &b);
+        if leg <= 0.0 {
+            continue;
+        }
+        let bend = (LEG_BEND_MIN_METERS
+            + rng.gen::<f64>() * (LEG_BEND_MAX_METERS - LEG_BEND_MIN_METERS))
+            .min(leg * LEG_BEND_MAX_SHARE)
+            * if rng.gen::<bool>() { 1.0 } else { -1.0 };
+        let steps = ((leg / LEG_SAMPLE_METERS).round() as usize).max(2);
+        let bearing = bearing_degrees(&a, &b).to_radians();
+        let north = (bearing + FRAC_PI_2).cos();
+        let east = (bearing + FRAC_PI_2).sin();
+        for s in 0..steps {
+            let t = s as f64 / steps as f64;
+            let point = lerp(&a, &b, t);
+            let lateral = bend * (PI * t).sin();
+            let moved = offset_meters(&point, north * lateral, east * lateral);
+            out.push(if ring_contains(ring, &moved) { moved } else { point });
+        }
+    }
+    out
+}
+
+/// One Chaikin pass over the closed loop. Halving every edge rounds the joins between two arcs,
+/// which is also what a runner does at a corner; a checkpoint ends up a few metres inside the
+/// rounded corner, well within the 25 m the client accepts.
+fn smooth_loop(loop_points: &[Pt]) -> Vec<Pt> {
+    let mut out = Vec::with_capacity(loop_points.len() * 2);
+    for i in 0..loop_points.len() {
+        let a = loop_points[i];
+        let b = loop_points[(i + 1) % loop_points.len()];
+        out.push(lerp(&a, &b, 0.25));
+        out.push(lerp(&a, &b, 0.75));
+    }
+    out
+}
+
+/// `ideal` displaced by two smooth position channels, one per axis, each the sum of a long drift
+/// and a short wander, plus per-fix jitter. Both channels are functions of the distance run so far,
+/// so the offset is continuous across lap wraps and corners. The offset is halved, and finally
+/// dropped, where it would leave `ring`.
+fn wander(
+    ring: &[Pt],
+    travelled: f64,
+    ideal: &Pt,
+    rng: &mut StdRng,
+    phase_north: f64,
+    phase_east: f64,
+) -> Pt {
+    let north = DRIFT_AMPLITUDE_METERS * (TAU * travelled / DRIFT_WAVELENGTH_METERS + phase_north).sin()
+        + WANDER_AMPLITUDE_METERS
+            * (TAU * travelled / WANDER_WAVELENGTH_METERS + phase_north * 1.7).sin()
+        + (rng.gen::<f64>() * 2.0 - 1.0) * WANDER_JITTER_METERS;
+    let east = DRIFT_AMPLITUDE_METERS * (TAU * travelled / DRIFT_WAVELENGTH_METERS + phase_east).sin()
+        + WANDER_AMPLITUDE_METERS
+            * (TAU * travelled / WANDER_EAST_WAVELENGTH_METERS + phase_east * 1.3).sin()
+        + (rng.gen::<f64>() * 2.0 - 1.0) * WANDER_JITTER_METERS;
+    // Halving rather than dropping the offset keeps this fix near the previous one; a hard
+    // fallback would move the fix by the whole offset at once.
+    for share in [1.0, 0.5] {
+        let moved = offset_meters(ideal, north * share, east * share);
+        if ring.len() < 3 || ring_contains(ring, &moved) {
+            return moved;
+        }
+    }
+    *ideal
+}
+
+/// The path the run follows. With checkpoints the loop is the checkpoints in nearest-neighbour
+/// order closed back on itself; waypoints the runner picked are inserted into the nearest leg of
+/// that tour, because a hand-drawn path is only an extra set of hints about where the run goes.
+/// Without checkpoints the loop is the fence itself.
+fn closed_loop(ring: &[Pt], checkpoints: &[(f64, f64)], waypoints: &[(f64, f64)]) -> Vec<Pt> {
+    let (primary, extras) = if checkpoints.is_empty() {
+        (as_points(waypoints), Vec::new())
+    } else {
+        (as_points(checkpoints), as_points(waypoints))
+    };
+    if primary.is_empty() {
+        return open_ring(ring);
+    }
+    let anchor = ring.first().copied().unwrap_or(primary[0]);
+    let mut tour = order_checkpoints(&primary, anchor);
+    for waypoint in extras {
+        let at = nearest_segment(&tour, &waypoint);
+        tour.insert(at + 1, waypoint);
+    }
+    tour
+}
+
+/// Nearest neighbour from `from`, so consecutive legs are as short as possible.
+fn order_checkpoints(checkpoints: &[Pt], from: Pt) -> Vec<Pt> {
+    let mut remaining = checkpoints.to_vec();
+    let mut ordered = Vec::with_capacity(remaining.len());
+    let mut cursor = from;
+    while !remaining.is_empty() {
+        let mut best = 0;
+        let mut best_distance = f64::MAX;
+        for (i, point) in remaining.iter().enumerate() {
+            let d = distance_meters(&cursor, point);
+            if d < best_distance {
+                best_distance = d;
+                best = i;
+            }
+        }
+        cursor = remaining.remove(best);
+        ordered.push(cursor);
+    }
+    ordered
+}
+
+/// Index of the leg of `tour` closest to `point`; the waypoint is inserted after it.
+fn nearest_segment(tour: &[Pt], point: &Pt) -> usize {
+    let mut best = 0;
+    let mut best_distance = f64::MAX;
+    for i in 0..tour.len() {
+        let d = segment_distance_meters(&tour[i], &tour[(i + 1) % tour.len()], point);
+        if d < best_distance {
+            best_distance = d;
+            best = i;
+        }
+    }
+    best
+}
+
+/// Metres between `point` and the segment `a`-`b`, in the local metre frame of `a`.
+fn segment_distance_meters(a: &Pt, b: &Pt, point: &Pt) -> f64 {
+    let project = |p: &Pt| {
+        (
+            (p.lat - a.lat) * METERS_PER_DEGREE,
+            (p.lon - a.lon) * a.lat.to_radians().cos() * METERS_PER_DEGREE,
+        )
+    };
+    let (bx, by) = project(b);
+    let (px, py) = project(point);
+    let length_squared = bx * bx + by * by;
+    let t = if length_squared <= 0.0 {
+        0.0
+    } else {
+        ((px * bx + py * by) / length_squared).clamp(0.0, 1.0)
+    };
+    let (dx, dy) = (px - bx * t, py - by * t);
+    (dx * dx + dy * dy).sqrt()
+}
+
+fn polyline_length(loop_points: &[Pt]) -> f64 {
+    let mut total = 0.0;
+    for i in 0..loop_points.len() {
+        total += distance_meters(&loop_points[i], &loop_points[(i + 1) % loop_points.len()]);
+    }
+    total
+}
+
+/// Length of the recorded polyline, which is what the server's ten-second windows add up.
+fn path_length(fixes: &[TrackFix]) -> f64 {
+    let mut total = 0.0;
+    for i in 1..fixes.len() {
+        total += distance_meters(
+            &Pt { lat: fixes[i - 1].lat, lon: fixes[i - 1].lng },
+            &Pt { lat: fixes[i].lat, lon: fixes[i].lng },
+        );
+    }
+    total
+}
+
+/// Point at `along` metres around the closed polyline `loop_points`.
+fn point_at(loop_points: &[Pt], along: f64) -> Pt {
+    let mut remaining = along;
+    for i in 0..loop_points.len() {
+        let a = loop_points[i];
+        let b = loop_points[(i + 1) % loop_points.len()];
+        let leg = distance_meters(&a, &b);
+        if leg <= 0.0 {
+            continue;
+        }
+        if remaining <= leg {
+            return lerp(&a, &b, remaining / leg);
+        }
+        remaining -= leg;
+    }
+    loop_points.first().copied().unwrap_or(Pt { lat: 0.0, lon: 0.0 })
+}
+
+/// Drops the closing duplicate so a ring is treated as an open polyline.
+fn open_ring(ring: &[Pt]) -> Vec<Pt> {
+    let mut out = ring.to_vec();
+    if out.len() > 1 && distance_meters(&out[0], &out[out.len() - 1]) < 0.5 {
+        out.pop();
+    }
+    out
+}
+
+fn as_points(pairs: &[(f64, f64)]) -> Vec<Pt> {
+    pairs.iter().map(|&(lat, lon)| Pt { lat, lon }).collect()
+}
+
+/// One coordinate pair in GCJ-02 and the flat-earth helpers the generator needs. Same arithmetic
+/// as runner/src/runner/track/GeoPoint.java, so a campus-scale offset is within the noise of the
+/// fixes themselves.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Pt {
     lat: f64,
     lon: f64,
 }
 
-fn generate_path(
-    plan: &RunPlan,
-    n: usize,
-    speed_ms: f64,
-    _interval_ms: i64,
-    rng: &mut StdRng,
-) -> Vec<PathPoint> {
-    let mut path = Vec::with_capacity(n);
+/// Mean Earth radius used by the official client's haversine.
+const EARTH_RADIUS_METERS: f64 = 6371008.8;
 
-    if plan.checkpoints.is_empty() {
-        let center = centroid(&plan.polygon);
-        let radius = 50.0;
-        for i in 0..n {
-            let angle = (i as f64 / n as f64) * std::f64::consts::TAU;
-            let lat_jitter = rng.gen_range(-0.3..0.3);
-            let lon_jitter = rng.gen_range(-0.3..0.3);
-            path.push(PathPoint {
-                lat: center.0 + radius * angle.cos() * 0.000009 + lat_jitter * 0.000009,
-                lon: center.1 + radius * angle.sin() * 0.000009 + lon_jitter * 0.000009,
-            });
-        }
-    } else {
-        for i in 0..n {
-            let frac = i as f64 / n as f64;
-            let cp_idx = (frac * plan.checkpoints.len() as f64) as usize;
-            let cp = plan.checkpoints[cp_idx.min(plan.checkpoints.len() - 1)];
-            let lat_jitter = rng.gen_range(-0.5..0.5);
-            let lon_jitter = rng.gen_range(-0.5..0.5);
-            path.push(PathPoint {
-                lat: cp.0 + lat_jitter * 0.00001,
-                lon: cp.1 + lon_jitter * 0.00001,
-            });
-        }
-    }
+/// Metres per degree of latitude; the local metre frame uses the same value on both axes.
+const METERS_PER_DEGREE: f64 = 111320.0;
 
-    path
+const PI: f64 = std::f64::consts::PI;
+const TAU: f64 = std::f64::consts::TAU;
+const FRAC_PI_2: f64 = std::f64::consts::FRAC_PI_2;
+
+/// Haversine distance, metres.
+fn distance_meters(from: &Pt, to: &Pt) -> f64 {
+    let lat1 = from.lat.to_radians();
+    let lat2 = to.lat.to_radians();
+    let d_lat = lat2 - lat1;
+    let d_lng = (to.lon - from.lon).to_radians();
+    let h = (d_lat / 2.0).sin() * (d_lat / 2.0).sin()
+        + lat1.cos() * lat2.cos() * (d_lng / 2.0).sin() * (d_lng / 2.0).sin();
+    2.0 * EARTH_RADIUS_METERS * h.clamp(0.0, 1.0).sqrt().asin()
 }
 
-fn centroid(polygon: &[(f64, f64)]) -> (f64, f64) {
-    if polygon.is_empty() {
-        return (0.0, 0.0);
+/// Initial bearing, degrees clockwise from north in [0, 360).
+fn bearing_degrees(from: &Pt, to: &Pt) -> f64 {
+    let lat1 = from.lat.to_radians();
+    let lat2 = to.lat.to_radians();
+    let d_lng = (to.lon - from.lon).to_radians();
+    let y = d_lng.sin() * lat2.cos();
+    let x = lat1.cos() * lat2.sin() - lat1.sin() * lat2.cos() * d_lng.cos();
+    (y.atan2(x).to_degrees() % 360.0 + 360.0) % 360.0
+}
+
+/// The point `north` metres north and `east` metres east of `from`.
+fn offset_meters(from: &Pt, north: f64, east: f64) -> Pt {
+    let metres_per_degree_longitude = from.lat.to_radians().cos() * METERS_PER_DEGREE;
+    Pt {
+        lat: from.lat + north / METERS_PER_DEGREE,
+        lon: from.lon + east / metres_per_degree_longitude,
     }
-    let mut lat = 0.0;
-    let mut lon = 0.0;
-    for p in polygon {
-        lat += p.0;
-        lon += p.1;
+}
+
+/// Ray casting on the lat/lon plane over a closed ring whose first vertex is not repeated.
+fn ring_contains(ring: &[Pt], point: &Pt) -> bool {
+    let mut inside = false;
+    let mut j = ring.len().wrapping_sub(1);
+    for i in 0..ring.len() {
+        let a = ring[i];
+        let b = ring[j];
+        let straddles = (a.lat > point.lat) != (b.lat > point.lat);
+        if straddles {
+            let x = (b.lon - a.lon) * (point.lat - a.lat) / (b.lat - a.lat) + a.lon;
+            if point.lon < x {
+                inside = !inside;
+            }
+        }
+        j = i;
     }
-    (lat / polygon.len() as f64, lon / polygon.len() as f64)
+    inside
+}
+
+fn lerp(from: &Pt, to: &Pt, t: f64) -> Pt {
+    Pt {
+        lat: from.lat + (to.lat - from.lat) * t,
+        lon: from.lon + (to.lon - from.lon) * t,
+    }
+}
+
+fn round1(value: f64) -> f64 {
+    (value * 10.0).round() / 10.0
+}
+
+fn round2(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
 }
 
 fn format_time(millis: i64) -> String {
     let secs = millis / 1000;
-    let _days = secs / 86400;
     let rem = secs % 86400;
     let h = rem / 3600;
     let m = (rem % 3600) / 60;
     let s = rem % 60;
     format!("{}-{:02}-{:02} {:02}:{:02}:{:02}", 2026, 11, 18, h, m, s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The campus point every captured fence in this repo sits near.
+    const CENTRE: (f64, f64) = (22.48, 113.42);
+    const START_MILLIS: i64 = 1731000000000;
+
+    fn at(north: f64, east: f64) -> (f64, f64) {
+        let p = offset_meters(&Pt { lat: CENTRE.0, lon: CENTRE.1 }, north, east);
+        (p.lat, p.lon)
+    }
+
+    /// A 244 m square fence, already inset 8 m from the 260 m ring in TrackParityTest.java.
+    fn ring() -> Vec<(f64, f64)> {
+        vec![at(122.0, -122.0), at(122.0, 122.0), at(-122.0, 122.0), at(-122.0, -122.0)]
+    }
+
+    /// Four mandatory points, each 60 m from the centre.
+    fn checkpoints() -> Vec<(f64, f64)> {
+        vec![at(60.0, 60.0), at(60.0, -60.0), at(-60.0, -60.0), at(-60.0, 60.0)]
+    }
+
+    fn plan(distance: f64, duration: i64, start: i64) -> RunPlan {
+        RunPlan {
+            distance_meters: distance,
+            duration_seconds: duration,
+            start_millis: start,
+            checkpoints: checkpoints(),
+            polygon: ring(),
+            path_waypoints: Vec::new(),
+        }
+    }
+
+    fn distance_between(a: &TrackFix, b: &TrackFix) -> f64 {
+        distance_meters(&Pt { lat: a.lat, lon: a.lng }, &Pt { lat: b.lat, lon: b.lng })
+    }
+
+    #[test]
+    fn one_fix_every_five_seconds() {
+        let fixes = generate_fixes(&plan(8000.0, 3360, START_MILLIS)).expect("track");
+        assert_eq!(fixes.len(), 3360 / 5 + 1);
+        for (i, fix) in fixes.iter().enumerate() {
+            assert_eq!(fix.t, START_MILLIS + i as i64 * SAMPLE_INTERVAL_MILLIS);
+        }
+        assert_eq!(fixes[0].row_type, 5);
+        assert_eq!(fixes.last().expect("last").row_type, 6);
+        assert!(fixes[1..fixes.len() - 1].iter().all(|f| f.row_type == 0));
+    }
+
+    #[test]
+    fn recorded_length_matches_the_signed_distance() {
+        for (distance, duration) in [(8000.0, 3360), (2000.0, 900), (4300.0, 1800)] {
+            let fixes = generate_fixes(&plan(distance, duration, START_MILLIS)).expect("track");
+            let recorded = path_length(&fixes);
+            assert!(
+                (recorded - distance).abs() <= distance * 0.01,
+                "distance {distance}: recorded {recorded}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_fix_stays_inside_the_fence() {
+        let plan = plan(8000.0, 3360, START_MILLIS);
+        let ring = as_points(&plan.polygon);
+        let fixes = generate_fixes(&plan).expect("track");
+        let outside: Vec<usize> = fixes
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| !ring_contains(&ring, &Pt { lat: f.lat, lon: f.lng }))
+            .map(|(i, _)| i)
+            .collect();
+        assert!(outside.is_empty(), "fixes outside the fence: {outside:?}");
+    }
+
+    #[test]
+    fn every_checkpoint_is_visited() {
+        let plan = plan(8000.0, 3360, START_MILLIS);
+        let fixes = generate_fixes(&plan).expect("track");
+        for (i, (lat, lon)) in checkpoints().iter().enumerate() {
+            let checkpoint = Pt { lat: *lat, lon: *lon };
+            let nearest = fixes
+                .iter()
+                .map(|f| distance_meters(&checkpoint, &Pt { lat: f.lat, lon: f.lng }))
+                .fold(f64::MAX, f64::min);
+            assert!(
+                nearest < CHECKPOINT_RADIUS_METERS,
+                "checkpoint {i}: nearest fix {nearest:.1} m away"
+            );
+        }
+    }
+
+    #[test]
+    fn the_same_plan_generates_the_same_track() {
+        let plan = plan(8000.0, 3360, START_MILLIS);
+        assert_eq!(
+            generate_fixes(&plan).expect("track"),
+            generate_fixes(&plan).expect("track")
+        );
+    }
+
+    #[test]
+    fn a_different_start_time_generates_a_different_route() {
+        let a = generate_fixes(&plan(8000.0, 3360, START_MILLIS)).expect("track");
+        let b = generate_fixes(&plan(8000.0, 3360, START_MILLIS + 1000)).expect("track");
+        assert_eq!(a.len(), b.len());
+        let moved = a.iter().zip(&b).filter(|(x, y)| x.lat != y.lat || x.lng != y.lng).count();
+        assert!(moved > a.len() / 2, "only {moved} of {} fixes moved", a.len());
+    }
+
+    #[test]
+    fn the_pace_is_not_constant() {
+        let fixes = generate_fixes(&plan(8000.0, 3360, START_MILLIS)).expect("track");
+        let hops: Vec<f64> = fixes.windows(2).map(|w| distance_between(&w[0], &w[1])).collect();
+        let mean = hops.iter().sum::<f64>() / hops.len() as f64;
+        let spread = hops.iter().fold(0.0f64, |acc, h| acc.max((h - mean).abs()));
+        assert!(spread > mean * 0.05, "hop spread {spread:.2} m around {mean:.2} m");
+        assert!(fixes[1..].iter().all(|f| f.speed > 0.0));
+    }
+
+    #[test]
+    fn the_altitude_has_relief() {
+        let fixes = generate_fixes(&plan(8000.0, 3360, START_MILLIS)).expect("track");
+        let altitudes: Vec<f64> = fixes.iter().map(|f| f.alt).collect();
+        let lowest = altitudes.iter().copied().fold(f64::MAX, f64::min);
+        let highest = altitudes.iter().copied().fold(f64::MIN, f64::max);
+        assert!(lowest > 8.0 && highest < 26.0, "altitude {lowest}..{highest}");
+        assert!(highest - lowest > 2.0, "altitude range {lowest}..{highest}");
+        let distinct = altitudes
+            .iter()
+            .map(|a| (a * 10.0) as i64)
+            .collect::<std::collections::HashSet<_>>();
+        assert!(distinct.len() > 20, "{} distinct altitudes", distinct.len());
+    }
+
+    #[test]
+    fn a_fix_lands_in_the_satellite_and_accuracy_bands() {
+        let fixes = generate_fixes(&plan(8000.0, 3360, START_MILLIS)).expect("track");
+        assert_eq!(fixes[0].sats, START_SATELLITES);
+        assert!((fixes[0].acc - START_ACCURACY_METERS).abs() < f64::EPSILON);
+        for fix in &fixes[1..] {
+            assert!((SATELLITES_MIN..=SATELLITES_MAX).contains(&fix.sats), "{}", fix.sats);
+            assert!(
+                (ACCURACY_MIN_METERS..=ACCURACY_MAX_METERS).contains(&fix.acc),
+                "{}",
+                fix.acc
+            );
+        }
+        let slipped = fixes[1..].iter().filter(|f| f.gps_status != GPS_ACCURACY_GOOD).count();
+        assert!(slipped > 0, "no fix reported a slipped GPS status");
+    }
+
+    #[test]
+    fn a_waypoint_moves_the_route_and_keeps_the_invariants() {
+        let mut with = plan(8000.0, 3360, START_MILLIS);
+        with.path_waypoints = vec![at(0.0, 0.0), at(90.0, 0.0)];
+        let free = generate_fixes(&plan(8000.0, 3360, START_MILLIS)).expect("track");
+        let fixes = generate_fixes(&with).expect("track");
+        assert_eq!(fixes.len(), free.len());
+        let moved = fixes.iter().zip(&free).filter(|(x, y)| x.lat != y.lat).count();
+        assert!(moved > fixes.len() / 2, "only {moved} of {} fixes moved", fixes.len());
+        let ring = as_points(&with.polygon);
+        assert!(fixes
+            .iter()
+            .all(|f| ring_contains(&ring, &Pt { lat: f.lat, lon: f.lng })));
+        assert!((path_length(&fixes) - 8000.0).abs() <= 80.0);
+        for (lat, lon) in checkpoints() {
+            let checkpoint = Pt { lat, lon };
+            let nearest = fixes
+                .iter()
+                .map(|f| distance_meters(&checkpoint, &Pt { lat: f.lat, lon: f.lng }))
+                .fold(f64::MAX, f64::min);
+            assert!(nearest < CHECKPOINT_RADIUS_METERS, "checkpoint {nearest:.1} m away");
+        }
+    }
+
+    #[test]
+    fn the_bridge_json_has_the_eight_fields() {
+        let input = serde_json::json!({
+            "distanceMeters": 8000,
+            "durationSeconds": 3360,
+            "startMillis": START_MILLIS,
+            "checkpoints": checkpoints(),
+            "polygon": ring(),
+            "pathWaypoints": [],
+        })
+        .to_string();
+        let out = generate_json(&input);
+        let v: serde_json::Value = serde_json::from_str(&out).expect("json");
+        let samples = v["samples"].as_array().expect("samples");
+        assert_eq!(samples.len(), 673);
+        let first = &samples[0];
+        assert_eq!(first["type"], serde_json::json!(5));
+        assert_eq!(first["t"], serde_json::json!(START_MILLIS));
+        assert!(first["lat"].is_f64() && first["lng"].is_f64());
+        assert!(first["alt"].is_f64() && first["acc"].is_f64());
+        assert!(first["speed"].is_f64() && first["sats"].is_i64());
+        assert_eq!(samples.last().expect("last")["type"], serde_json::json!(6));
+        assert_eq!(
+            samples.last().expect("last")["t"],
+            serde_json::json!(START_MILLIS + 672 * 5000)
+        );
+    }
+
+    #[test]
+    fn the_legacy_exit_keeps_the_all_loc_row_shape() {
+        let input = serde_json::json!({
+            "distanceMeters": 2000,
+            "durationSeconds": 900,
+            "startMillis": START_MILLIS,
+            "checkpoints": checkpoints(),
+            "polygon": ring(),
+            "pathWaypoints": [],
+        })
+        .to_string();
+        let out = legacy_json(&input);
+        let v: serde_json::Value = serde_json::from_str(&out).expect("json");
+        let rows = v["samples"].as_array().expect("samples");
+        assert_eq!(rows.len(), 181);
+        assert_eq!(rows[0]["type"], serde_json::json!(5));
+        assert_eq!(rows[0]["lat"], serde_json::json!(-1.0));
+        assert!(rows[0]["gLat"].is_f64());
+        assert_eq!(rows[0]["locType"], serde_json::json!(LOCATION_TYPE_GPS));
+        assert_eq!(rows[0]["count"], serde_json::json!(START_SATELLITES));
+        assert_eq!(rows[0]["coorType"], serde_json::json!("gcj02"));
+        assert_eq!(rows.last().expect("last")["totalTime"], serde_json::json!(900));
+        let total = rows.last().expect("last")["totalDis"].as_f64().expect("totalDis");
+        assert!((total - 2000.0).abs() <= 0.5, "totalDis {total}");
+    }
+
+    #[test]
+    fn an_under_gate_plan_is_rejected() {
+        let short = plan(50.0, 900, START_MILLIS);
+        assert!(generate_fixes(&short).unwrap_err().contains("completion gate"));
+        let brief = plan(2000.0, 20, START_MILLIS);
+        assert!(generate_fixes(&brief).unwrap_err().contains("completion gate"));
+        let mut unfenced = plan(2000.0, 900, START_MILLIS);
+        unfenced.polygon.clear();
+        assert!(generate_fixes(&unfenced).unwrap_err().contains("polygon"));
+        assert!(generate_json("not json").contains("error"));
+    }
 }
