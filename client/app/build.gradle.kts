@@ -43,10 +43,8 @@ android {
 
         // MapLibre ships one libmaplibre.so per ABI (~49 MB for all four):
         // arm64-v8a 13.1 MB, armeabi-v7a 9.5 MB, x86 13.4 MB, x86_64 13.4 MB.
-        // x86 is dropped; the debug emulator is x86_64, phones are the two ARM ABIs.
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-        }
+        // x86 is dropped; debug keeps x86_64 for the emulator, release ships phones only.
+
 
         buildConfigField(
             "String",
@@ -78,9 +76,16 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            ndk {
+                abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            }
         }
         release {
             isMinifyEnabled = false
+            // Release targets phones only; the emulator x86_64 slice stays in debug.
+            ndk {
+                abiFilters += setOf("arm64-v8a", "armeabi-v7a")
+            }
             // Only set when the keystore exists: without it AGP emits app-release-unsigned.apk,
             // which is what a keystore-less checkout is supposed to produce.
             signingConfig = signingConfigs.findByName("release")
