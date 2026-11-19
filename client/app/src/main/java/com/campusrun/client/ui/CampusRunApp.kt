@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -59,6 +60,8 @@ import com.campusrun.client.ui.auth.AuthViewModel
 import com.campusrun.client.ui.auth.LoginScreen
 import com.campusrun.client.ui.auth.rememberGeeTestSolver
 import com.campusrun.client.ui.profile.ProfileScreen
+import com.campusrun.client.ui.record.RecordGenScreen
+import com.campusrun.client.ui.record.RecordGenViewModel
 import com.campusrun.client.ui.run.RunScreen
 import com.campusrun.client.ui.run.RunViewModel
 import com.campusrun.client.ui.teacher.TeacherScreen
@@ -117,6 +120,11 @@ private fun SignedInApp(
             studentNo = user.studentNo,
         ),
     )
+    // Held by the shell rather than by the destination: the record page's picked waypoints and
+    // parameters are a plan the runner is still editing, and it must survive a look at 跑步.
+    val recordViewModel: RecordGenViewModel = viewModel(
+        factory = RecordGenViewModel.factory(container),
+    )
     val selectedTeacher by container.selectedTeacherStore.selected.collectAsStateWithLifecycle()
     // The shell reads the run status for one reason: a live run owns the whole screen. While
     // RUNNING or PAUSED the bottom navigation is hidden, which hands the map the bar's 80 dp and,
@@ -128,10 +136,10 @@ private fun SignedInApp(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val selectedTab = if (currentRoute?.startsWith(Routes.PROFILE) == true) {
-        MainTab.PROFILE
-    } else {
-        MainTab.RUN
+    val selectedTab = when {
+        currentRoute?.startsWith(Routes.PROFILE) == true -> MainTab.PROFILE
+        currentRoute?.startsWith(Routes.RECORD) == true -> MainTab.RECORD
+        else -> MainTab.RUN
     }
     val haptics = LocalHapticFeedback.current
 
@@ -215,6 +223,12 @@ private fun SignedInApp(
                         },
                         onMessage = notify,
                     )
+                }
+            }
+
+            composable(Routes.RECORD) {
+                OpaquePage {
+                    RecordGenScreen(viewModel = recordViewModel)
                 }
             }
 
@@ -373,9 +387,9 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.pagePopExit(): Exi
 private const val SHARED_AXIS_ENTER = 10
 private const val SHARED_AXIS_RECEDE = 24
 
-/** The two destinations that own the shell's bottom bar; every other route is a child page. */
+/** The three destinations that own the shell's bottom bar; every other route is a child page. */
 private fun isRootTab(route: String?): Boolean =
-    route == Routes.RUN || route == Routes.PROFILE
+    route == Routes.RUN || route == Routes.RECORD || route == Routes.PROFILE
 
 /**
  * An opaque backing for one navigation destination.
@@ -397,6 +411,7 @@ private fun OpaquePage(content: @Composable () -> Unit) {
 
 private object Routes {
     const val RUN = "run"
+    const val RECORD = "record"
     const val PROFILE = "profile"
     const val TEACHER = "profile/teacher"
 }
@@ -417,5 +432,6 @@ private enum class MainTab(
     val testTag: String,
 ) {
     RUN(Routes.RUN, "跑步", Icons.Rounded.DirectionsRun, "tab_run"),
+    RECORD(Routes.RECORD, "记录", Icons.Rounded.Timeline, "tab_record"),
     PROFILE(Routes.PROFILE, "我的", Icons.Rounded.Person, "tab_profile"),
 }

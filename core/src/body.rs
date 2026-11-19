@@ -5,8 +5,7 @@
 //! and produces the final request string.
 
 use crate::crypto;
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 
 /// Build the 45-key upload body for save/record.

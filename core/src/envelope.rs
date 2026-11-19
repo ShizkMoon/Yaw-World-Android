@@ -5,7 +5,6 @@
 //! k = RSA-encrypted AES key material, p = "101", t = channel id.
 
 use serde::{Deserialize, Serialize};
-use base64::{engine::general_purpose::STANDARD as B64, Engine};
 
 pub const CHANNEL_0: &str = "0";
 pub const CHANNEL_1: &str = "1";
