@@ -190,7 +190,7 @@ class GeeTestActivity : ComponentActivity() {
             addProperty("product", "bind")
             addProperty("language", GeeTestConfig.LANGUAGE)
             addProperty("timeout", GeeTestConfig.TIMEOUT_MILLIS)
-            addProperty("loading", "gt4-loading.gif")
+            // No bundled spinner — the page's own placeholder shows while the challenge loads.
         }
         return "https://appassets.androidplatform.net/assets/gt4-index.html" +
             "?x=${Uri.encode(config.toString())}"
