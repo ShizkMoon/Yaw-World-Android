@@ -1,6 +1,6 @@
 # 路线图：当前真实进度与剩余工作
 
-日期：2026-10-30。本文只写**有证据的现状**和**还没做的事**，每条都指到文档或 findings。
+日期：2026-10-30，2026-11-22 修订（客户端版本号、单测基线、写操作状态；归档文档路径）。本文只写**有证据的现状**和**还没做的事**，每条都指到文档或 findings。
 不写「已完成全部」，也不写没有验收标准的计划。
 
 终点只有两个：
@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | 加固识别与脱壳 | 业务 dex 8,958,176 B / 8,838 class_defs、易盾 SDK dex 9,690,004 B，adler32 均通过；壳把 `dex\n` 头前 4 字节抹掉，需补回 | `docs/12` |
 | entity 包恢复 | 壳按阶段下发两份互不重叠的 dex 镜像（交集为 0），两块都 carve 到，补出 `entity` 502 个类 | `docs/23`、`analysis/findings/2026-10-30-entity-recovery.md` |
-| 脱壳失败路线归档 | ARM64 AVD / qemu / emulator 三条路全部走不通，已写明失败点，避免重复踩 | `docs/08`、`docs/09-arm64-avd.md`、`docs/10` |
+| 脱壳失败路线归档 | ARM64 AVD / qemu / emulator 三条路全部走不通，已写明失败点，避免重复踩 | `docs/archive/08-blackdex-android13.md`、`docs/archive/09-arm64-avd.md`、`docs/archive/10-unpack-environment.md` |
 
 ### 逆向分析
 
@@ -46,9 +46,9 @@
 
 | 项 | 现状 | 证据 |
 | --- | --- | --- |
-| 三个页面 | 跑步 / 老师 / 我的，MD3，无广告统计推送社交，地图自绘 Canvas | `client/`、`docs/22` |
+| 三个页面 | 跑步 / 记录 / 我的三栏，MD3，无广告统计推送社交，地图 MapLibre + 离线底图；老师绑定在「我的」下的二级页 | `client/`、`docs/22` |
 | 真机 Live 验收 | 冷启动自动登录成功；「老师」页 36 张卡片与 `GET api/v69/student/get/class` 逐条对齐；「我的」页昵称/学院/校区/年级/教师门数全部与接口一致 | `analysis/findings/2026-10-30-client-live-e2e.md` |
-| 缺陷修复 | live 验收暴露的 7 个问题 + 冒烟两轮的问题已修，单测 331 条 / 43 类全绿 | `analysis/findings/2026-10-30-client-live-e2e-fixes.md`、`analysis/findings/2026-10-30-client-smoke-round2-fixes.md` |
+| 缺陷修复 | live 验收暴露的 7 个问题 + 冒烟两轮的问题已修；单测基线 835 项（2026-11-19 `testDebugUnitTest` 实跑，其中 `LocationSamplingIntervalTest` 需本机 jadx 源码） | `analysis/findings/2026-10-30-client-live-e2e-fixes.md`、`analysis/findings/2026-10-30-client-smoke-round2-fixes.md` |
 
 ---
 
@@ -70,7 +70,7 @@
 | 1 | ~~带真实会话完成 `distance/{distance}` 一轮判定~~ **已完成（2026-10-30 09:30）** | 10137 的唯一成因已定位为 `sign`（与 path 绑定），真实 `sign` 下 200/10000 返回 5 个点 | 无 |
 | 2 | ~~定点跑取点的正确路由~~ **已定论：线上没有这条路由** | 客户端 `type=3` → `destinationRun/points` 带鉴权仍 404；定点跑在本服务端做不了。`{roomId}/get/five/points` 是另一回事（房间赛，App 内死代码） | 无（等外部） |
 | 3 | `choose/class` body 字段名 | 用 Frida hook `CommonEncryptionInterceptor` 的「加密前 body」日志或 `CommonApiManager` 入参，拿到明文 JSON | 真机 + 用户自己点一次选课 |
-| 4 | 写操作的实际回执 | 两条写接口各一次成功/失败样本，补进 `docs/26` | 同上；需明确授权 |
+| 4 | ~~写操作的实际回执~~ **已完成（2026-11-18）** | `save/record` 在 runner 上跑通：`error=10000`、`rrid=1368712352`（`docs/30`）；`choose/class`、`cancel/class` 仍只有静态契约，见第 3 条 | 无（`choose/class` 仍等真机那次点击） |
 | 5 | `message/allUnreadNum` 跨域 | 给 `EndpointProbe` 加 host 覆盖后测一次 discovery 域 | 客户端改动 |
 | 6 | 客户端跑步功能接真实接口 | 定点跑全链路在真机上跑通，且不伪造轨迹、不代跑 | 1、2 |
 | 7 | 端点 catalog 的 `static` 72 条收敛 | 按优先级逐条路由探测，把能验的降级/升级 | 会话窗口 |
@@ -82,8 +82,8 @@
 
 | 不做 | 原因 |
 | --- | --- |
-| **去广告** | 已退出交付范围。`docs/02`、`docs/03`、`docs/05`、`docs/11` 与 `tools/frida/block-ads.js` 只作历史归档，不再维护 |
-| **改原 app**（重打包 / 改壳 / 改 smali） | 业务 dex 加密，改壳无意义；重签会触发完整性校验（`docs/05`） |
+| **去广告** | 已退出交付范围。`docs/archive/02-ad-inventory.md`、`docs/archive/03-ad-architecture.md`、`docs/archive/05-patch-strategies.md`、`docs/archive/11-ad-removal-plan.md` 与 `tools/frida/block-ads.js` 只作历史归档，不再维护 |
+| **改原 app**（重打包 / 改壳 / 改 smali） | 业务 dex 加密，改壳无意义；重签会触发完整性校验（`docs/archive/05-patch-strategies.md`） |
 | **上传假数据**（伪造轨迹 / 代跑 / 模拟定位上传） | 会污染协议分析和账号风控；客户端的定位模块只读（`docs/17`、`docs/22` §3） |
 | **任何写操作的未授权实测** | `choose/class`、`cancel/class` 及其它写接口在拿到明确授权前一条都不发（`docs/24` §0、`docs/26`） |
 | **桌面端**（Flutter desktop / Tauri） | 不是终点的一部分，暂不考虑 |

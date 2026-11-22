@@ -1,0 +1,204 @@
+# 现行架构：证据层 → core → client → runner
+
+日期：2026-11-22。本文取代 [`docs/archive/28-windows-port-plan.md`](archive/28-windows-port-plan.md)（Windows 移植路线）与 [`docs/archive/29-phase-d-architecture.md`](archive/29-phase-d-architecture.md)（Phase D 决策）。那两篇的判断仍然有效，但代码布局改了两轮：runner 是 Java 不是 Kotlin，加密面从官方 `.so` 转到了 Rust core。以本文为准。
+
+## 0. 四层，依赖单向
+
+| 层 | 位置 | 干什么 | 产物 |
+| --- | --- | --- | --- |
+| 证据层 | `apk/`、`analysis/` | 原始 APK、脱壳 dex、jadx 输出、字符串表、端点 catalog、findings | 分析结论，不给代码 |
+| 协议核心 | `core/`（Rust crate `campusrun-core` 0.1.0） | `{d,h,k,p,t}` 信封、`{r,s,v}` 解密、KDF、md5/sha256、轨迹生成 | `libcampusrun_core.so`（3 个 ABI），C ABI + JNI |
+| Android 客户端 | `client/`（Kotlin + Compose 0.4.1 / versionCode 5） | 登录、跑区、跑步、记录、老师绑定、个人信息 | `app-debug.apk` |
+| 无头 runner | `runner/`（Java 21 CLI） | 登录 → 拉点位 → 生成轨迹 → 上传，命令行可跑 | `runner/out/**.class` |
+
+client 与 runner 之间没有代码依赖，两边都只依赖 `core/` 的 C ABI。`tools/unidbg` 是第三方工具现场（官方 `.so` 的 arm64 模拟器），core 与它没有编译期关系，只在验证时互相对照。
+
+## 1. 证据层
+
+两个样本，别混：
+
+| 项 | 7.3.93 | 7.4.01 |
+| --- | --- | --- |
+| 角色 | 逆向分析对象，`docs/01` 到 `docs/27` 的结论都基于它 | 当前工作样本，`apk/base.apk`，versionCode 409 |
+| 大小 | 330,321,806 B | 331,188,204 B |
+| SHA-256 | `1eefb0bd…73b3c7` | `59d8fd59…7bde61` |
+| 主要用途 | 业务 dex 脱壳、端点契约、白盒加密结构 | 交叉复核（`analysis/findings/2026-11-17-7401-parity.md`）、unidbg 与 Rust 信封的对照基准 |
+
+`analysis/dump/` 里三份 dex：`business.dex`（8.9 MB 业务层）、`entity.dex`（9.8 MB，补出 502 个 entity 类）、`classes.dex`（71.5 MB，壳 + 自定义容器）。目录清单与入库状态见仓库根 `README.md`。
+
+## 2. `core/`：协议核心
+
+`core/Cargo.toml`：`campusrun-core` 0.1.0，edition 2021，`rust-version = "1.88"`，`crate-type = ["cdylib", "staticlib", "rlib"]`。依赖 `serde`/`serde_json`/`rand`/`md5`/`sha2`/`aes`/`base64`/`flate2`/`rsa`，`jni 0.21` 是可选依赖。
+
+| 源文件 | 内容 |
+| --- | --- |
+| `core/src/envelope.rs` | `{d,h,k,p,t}` 信封的构造与解析 |
+| `core/src/crypto.rs` | AES-128-CBC、RSA k 字段、响应 KDF（`derive_response_key`，对应 `libnetseckit` 例程 `0x3b4b8`，向量在 `tools/kdf-vectors.txt`） |
+| `core/src/body.rs` | 45 键上传正文与 31 字段签名 |
+| `core/src/track.rs` | 轨迹生成（弧线腿、圈间漂移、配速波动、围栏内缩） |
+| `core/src/ffi.rs` | C ABI |
+| `core/src/jni.rs` | `feature = "jni-bridge"` 下的 `Java_*` 符号 |
+
+### 2.1 C ABI
+
+JSON 进、JSON 出，返回值是库分配的 `*mut c_char`，调用方一律用 `campus_free` 释放。
+
+| 函数 | 输入 | 输出 |
+| --- | --- | --- |
+| `campus_version()` | 无 | `"0.1.0"` |
+| `campus_free(s)` | 上面任何函数的返回值 | 无 |
+| `campus_gen_track` | `{"distanceMeters","durationSeconds","startMillis","checkpoints","polygon","pathWaypoints"}` | `{"samples":[...]}`，行格式与官方 `allLocJson` 一致；不可行时返回 `{"error":...}` |
+| `campus_md5` | 原始字符串 | `{"md5":"..."}` |
+| `campus_encrypt` | `{"body":"...","channel":"0"}` | 信封 JSON（`d/h/k/p/t` + wrapper） |
+| `campus_encrypt_debug` | 同上 | 同上，额外回会话密钥；只给 runner 的 `RustSigner` 做离线实验 |
+| `campus_decrypt` | `{"r":"...", ...}` | `{"ok","plaintext","config","trace"}`；解不开也是对象，`plaintext` 为 `null` |
+| `campus_decrypt_with_key` | `{"r":"...","key":"<32 hex>"}` | `{"ok","plaintext"}` |
+| `campus_response_key` | `{"one","two","three","four"}` | `{"ok","key":"<32 hex>"}`，缺字段时 `key` 为 `null` |
+
+### 2.2 JNI
+
+`jni-bridge` feature 打开时导出这些符号，Kotlin 侧由 `NativeCore` 声明：
+
+```kotlin
+external fun encryptEnvelope(body: String, channel: String): String
+external fun decryptEnvelopeWithKey(requestJson: String): String
+external fun decryptEnvelope(requestJson: String): String
+external fun genRunTrack(inputJson: String): String
+external fun md5Hex(input: String): String
+external fun sha256Hex(input: String): String
+external fun version(): String
+```
+
+未开 feature 编出来的 `.so` 只有 C ABI，`System.loadLibrary` 会成功但 `NativeCore` 一调就 `UnsatisfiedLinkError`。当前入库的 `client/app/src/main/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}/libcampusrun_core.so` 带 JNI 符号（`nm -D` 能看到 `Java_com_campusrun_client_data_api_NativeCore_*`），是 commit `f672a06` 重编的产物。
+
+### 2.3 构建与分发
+
+```bash
+cd core
+cargo build --release --target aarch64-linux-android --features jni-bridge
+# 产物 core/target/aarch64-linux-android/release/libcampusrun_core.so
+# 拷到 client/app/src/main/jniLibs/<abi>/libcampusrun_core.so
+```
+
+三个 ABI 各自编一次：`aarch64-linux-android`、`armv7-linux-androideabi`、`x86_64-linux-android`。`.so` 是构建必需产物，随仓库入库；`core/target/` 是编译中间件，不跟踪。
+
+## 3. `client/`：Android 宿主
+
+Kotlin + Compose，MD3 Expressive，无广告统计推送社交。四个 tab：跑步、记录、我的、设置（老师绑定与历史记录在二级页）。
+
+| 位置 | 角色 |
+| --- | --- |
+| `client/app/src/main/java/com/campusrun/client/data/api/NativeCore.kt` | `System.loadLibrary("campusrun_core")` + 上面 7 个 `external fun` |
+| `.../data/api/RustCipher.kt` | 主加密实现，`{d,h,k,p,t}` 出、`{r,s,v}` 入，不依赖官方 `.so` |
+| `.../data/api/NeteaseCipher.kt` | 官方白盒 SDK 包装（`tools/make-license.sh` 造的授权 APK），只在设备上存在 `libnetseckit` 时可用 |
+| `.../data/api/CampusCipher.kt` | 两个实现共同的接口 |
+| `.../data/AppContainer.kt:92` | `NeteaseCipher.get(appContext) ?: RustCipher.get()`，装哪个在启动日志里打出来 |
+| `.../data/run/track/TrackFabricator.kt` | 走 `genRunTrack`；JNI 不可用时退到 Kotlin 实现 |
+| `.../ui/record/RecordGenViewModel.kt` | 记录页：地图点选路径 → 生成轨迹 → `RunUploadQueue` 上传 |
+| `.../data/api/ErrorMessages.kt` | `10000/10003/10121/10137/10603/11016/401` 到可执行中文的映射，所有失败路径共用 |
+
+release 包已经不带 `libnetseckit-4.2.4.so`、`lsazln.dat`、`gt4-loading.gif`（commit `a195333`），所以实际生效的永远是 `RustCipher`。`NeteaseCipher` 留在代码里是给带 SDK 的 debug 包做对照。
+
+构建：
+
+```bash
+cd client
+./gradlew :app:assembleDebug          # 演示模式
+./build-with-sdk.sh assembleDebug -PSPORTS_WORLD_API_BASE_URL=https://run.gxapp.iydsj.com
+```
+
+## 4. `runner/`：无头 CLI
+
+Java 21，不是 Kotlin：这台机器上只有 JDK 21，没有 kotlinc/Gradle，而 `tools/unidbg/src/SignService.java` 本来就要在同一个 JVM 里跑官方 arm64 库。包根 `runner.`，源码在 `runner/src/runner/`。
+
+| 包 | 类 | 职责 |
+| --- | --- | --- |
+| （根） | `RunnerMain`、`Logging` | 子命令分派、日志 |
+| `api` | `ApiClient`、`ApiException`、`Endpoints`、`HttpDump` | HTTP、请求头、端点常量、逐请求落盘 |
+| `cmd` | `LoginCommand`、`FetchPointsCommand`、`GenRunCommand`、`UploadCommand`、`GetRecordCommand`、`LogoutCommand` | 六个单步 |
+| `signer` | `SignerBackend`、`UnidbgSigner`、`RustSigner`、`HybridSigner` | 信封签名后端 |
+| `crypto` | `TokenSigner` | md5 链 + `getSecretKey(5)` 常量 |
+| `track` | `TrackGenerator`、`PointFilter`、`Fence`、`GeoPoint`、`RunBodyBuilder`、`TrackSample`、`TrackParityTest` | 轨迹、官方 `isValidPoint` 复算、围栏、正文与签名 |
+| `upload` | `ObsUploader` | OBS 票据 → `PUT` |
+| `device` | `DeviceProfile` | 固定设备画像（20 字段，与 unidbg 侧同一份） |
+| `session` | `Session` | `runner/state/session.json` 读写 |
+
+没有 `UploadChain`、`AesCipher` 这两个类：上传编排在 `UploadCommand`，AES 在 core 的 `campus_encrypt`/`campus_decrypt` 里。
+
+### 4.1 签名后端
+
+`-Drunner.signer` 选，默认 `hybrid`。
+
+| 后端 | 机制 | 用在哪 |
+| --- | --- | --- |
+| `unidbg` | 进程内调 `tools/unidbg/src/SignService.java`，跑官方 `libnetseckit` + `libswsport` | 对照验证、Rust 结果有疑问时 |
+| `rust` | JNA 调 `campus_encrypt_debug`，会话密钥落 `runner/logs/` | 离线解密实验 |
+| `hybrid`（默认） | 请求走 Rust 信封；响应只有 `{r,s,v}` 没有密钥，用 `campus_response_key` 派生后 `campus_decrypt_with_key`，失败才回落官方库 | 日常 e2e |
+
+### 4.2 构建顺序与子命令
+
+```bash
+./runner/run.sh build      # 先 javac tools/unidbg/src（-cp 'lib/*'），再 javac runner/src
+./runner/run.sh selftest   # runner.track.TrackParityTest：点位/围栏/总分/签名字段
+./runner/run.sh login | fetch-points | gen-run | upload | get-record | logout | e2e | help
+```
+
+`SignService` 必须先编，runner 编译时 classpath 里要有它。运行 classpath 固定 `runner/out;tools/unidbg/out;tools/unidbg/lib/*`，JVM 参数 `-Drepo.root=. -Drunner.root=runner`，`run.sh` 先 `cd` 到仓库根，因为 Git Bash 给出的 `/c/...` 绝对路径 JVM 解析不了。
+
+`runner/secrets.local.properties`、`runner/state/`、`runner/logs/`、`runner/out/` 都在 `.gitignore` 里。用法细节见 [`docs/30-runner-e2e.md`](30-runner-e2e.md)。
+
+## 5. 签名面：官方 `.so` 没被重写，但也只剩对照用
+
+Phase D 的原决策仍然成立：`libnetseckit-4.2.4.so` 里的 14 个 native 白盒 cipher（`d/h/k/p/t` 信封、自定义 S 盒 + RSA 封装的 session key）不值得逐字节重写，它的授权锚点只是 `assets/pic_error_78219.png`。`tools/make-license.sh` 把 330 MB 原包裁成约 0.7 MB 的授权宿主 APK（保留签名块 + 那一个 PNG），SDK 打开 `ApplicationInfo.sourceDir` 时就认。
+
+之后的进展改变的是「谁来产信封」，不是这个判断：
+
+- commit `699aa1e` 把 channel 0 的 `{d,h,k,p,t}` 移植成 Rust，`ca3db49` 做到与官方字节一致；
+- `14a93bf`/`570bb14` 解开响应侧 KDF，`campus_response_key` 取代了模拟器在响应路径上的最后一次调用；
+- `7195de7` 用 `libcampusrun_core.so` 替掉 client 里的官方 SDK，`a195333` 把不再需要的 `.so` 从包里删掉。
+
+现在官方 `.so` 的位置是：`tools/unidbg` 里的对照基准，以及 `runner` 的 `unidbg`/`hybrid` 后端。client 不再需要授权 PNG。
+
+## 6. 跨端现状
+
+| 宿主 | 状态 | 说明 |
+| --- | --- | --- |
+| Android | 已实现 | `client/` 0.4.1，`libcampusrun_core.so` 三 ABI |
+| 桌面命令行 | 已实现 | `runner/`，JVM + JNA 调同一份 core |
+| Wear OS 手表 | 未开始 | 无代码 |
+| RTOS 手表 | 未开始 | 无代码 |
+| iOS | 未开始 | 计划是调自建签名服务（协议在 core，签名走服务端同构），而非在 iOS 上加载 ELF |
+| 鸿蒙 Next | 未开始 | ARM64 + ohos 跑不了 Android `.so`，路径同 iOS |
+
+跨端能复用的是协议与轨迹（`core/` 全部），不能复用的是「在设备本地跑官方 `.so`」这一条。core 的 C ABI 本来就是为这条边界设计的：iOS/鸿蒙侧只调 `campus_*`，签名缺的那一段交给服务端。
+
+## 7. 一次 e2e 的顺序
+
+```mermaid
+sequenceDiagram
+    participant CLI as runner
+    participant Core as libcampusrun_core
+    participant GW as run.gxapp.iydsj.com
+    participant OBS as OBS
+    CLI->>GW: checkGeeUse / geevalidate / login
+    GW-->>CLI: token + uid（session.json）
+    CLI->>GW: runModePolicy, zonelist, getGeoFenceForRun, distance/{d}
+    GW-->>CLI: policy=1, 4 个 zone, 围栏周长 3305 m, 5 个点
+    CLI->>Core: campus_gen_track 或 Java TrackGenerator
+    Core-->>CLI: 45 键正文 + 31 字段签名 + 采样点（run.json）
+    CLI->>GW: obs/temporary/url（信封）
+    GW-->>CLI: 上传票据
+    CLI->>OBS: PUT 信封（不跟随重定向）
+    CLI->>GW: save/record（gen-run 写下的原字节，不重建）
+    GW-->>CLI: error=10000, rrid
+```
+
+2026-11-18 本机实跑，`save/record` 回 `{"error":10000,"data":{"rrid":1368712352,"completed":true}}`，日志在 `runner/logs/e2e-20261118-164024/03-save-record.http.txt`（不入库，本机现场）。
+
+## 8. 约束（踩过的坑）
+
+1. `.so` 必须带 `jni-bridge` 编，否则 `NativeCore` 全部 `UnsatisfiedLinkError`。
+2. `SignService` 与 runner 的编译顺序不能反，`run.sh build` 已经写死。
+3. `runner` 的 classpath 用分号分隔（Windows JVM），换成冒号会找不到类。
+4. `save/record` 的 body 必须是 `gen-run` 写下的那一份字节。两个签名覆盖字段值，重建即破签。
+5. 客户端 release 包不带官方 `.so`，`NeteaseCipher` 只在带 SDK 的 debug 包上生效，别拿 release 包的现象去判断白盒 SDK 的行为。

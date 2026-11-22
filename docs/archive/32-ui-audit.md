@@ -21,7 +21,7 @@
 P0 必须改，满足任一条：
 
 - 违反硬门槛：触摸目标小于 48 dp、正文对比度低于 4.5:1、WindowInsets 被消费两次造成可见错位。
-- 与 `docs/31-oem-adaptive-design.md` 明文规则冲突，且冲突在屏幕上看得见。
+- 与 `docs/archive/31-oem-adaptive-design.md` 明文规则冲突，且冲突在屏幕上看得见。
 - 任务的核心设计目标（悬浮胶囊、卡片浮起）在当前实现下不成立。
 
 P1 建议改：同一概念多个实现、圆角/间距/颜色体系漂移、reviewer 提过仍未修的死分支、模态面不一致。改动需要审美判断或跨文件，但不改变交互。
@@ -71,7 +71,7 @@ P2 可选：死代码、注释与代码漂移、硬编码常量、可读性。
 
 机制：`CampusRunApp.kt:165` 的 `bottomBar` 槽里放的是 `FloatingNavBar`，它在 `CampusRunApp.kt:466` 已经 `.navigationBarsPadding()`。`Scaffold` 把 bottomBar 的实测高度计入 `innerPadding`，`NavHost` 外层在 `CampusRunApp.kt:206-210` 已经 `.padding(innerPadding)`。TeacherScreen 作为 `Routes.TEACHER` 的目的地组合在这层 padding 之内，所以它读到的导航栏 inset 是已经被消费过的第二份。代码注释（`TeacherScreen.kt:129-130`）说的「Scaffold zeroes its content insets」只对 `contentWindowInsets` 成立，`bottomBar` 占位不受影响。
 
-违反：Material 3 的 inset 消费规则（同一 inset 只能被一个子层级消费）；`docs/31-oem-adaptive-design.md:72-75` 的悬浮规则（底部间距是 `PANEL_FLOAT_GAP` 加手势条占位，各算一次）。
+违反：Material 3 的 inset 消费规则（同一 inset 只能被一个子层级消费）；`docs/archive/31-oem-adaptive-design.md:72-75` 的悬浮规则（底部间距是 `PANEL_FLOAT_GAP` 加手势条占位，各算一次）。
 
 改法：删掉 `TeacherScreen.kt:131` 与 `:140` 里的 `navigationBarInset +`，删掉 `:513` 的 `.navigationBarsPadding()`，`BindBar` 改为 `.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)`，16 dp 与 `RunScreen.PANEL_FLOAT_GAP` 同值。列表 `contentPadding.bottom` 保留三档（118/158/28），这三档本就该等于绑定条高度加 12 dp，去掉 inset 后重新核对一次实测高度。
 
@@ -124,7 +124,7 @@ P2 可选：死代码、注释与代码漂移、硬编码常量、可读性。
 
 机制：`Scaffold` 为 `bottomBar` 预留实测高度，`NavHost` 内容在 `CampusRunApp.kt:210` 被 `padding(innerPadding)` 整体抬到胶囊之上。胶囊下方那 12 dp 是「页面空白」，不是「页面内容从胶囊下穿过」。悬浮的判据是遮挡关系，胶囊从未遮挡任何内容。
 
-违反：任务目标「悬浮胶囊导航、下方有内容穿透」；`docs/31-oem-adaptive-design.md:194` 说底部导航五包共享（现在是按皮肤取 `panelElevation`，1/4/2/2/8 dp，反而随皮肤变）。
+违反：任务目标「悬浮胶囊导航、下方有内容穿透」；`docs/archive/31-oem-adaptive-design.md:194` 说底部导航五包共享（现在是按皮肤取 `panelElevation`，1/4/2/2/8 dp，反而随皮肤变）。
 
 改法（两条路，选一条并在文档里固定）：
 
@@ -140,7 +140,7 @@ B. 保留 `bottomBar`，只把 `shadowElevation` 换成 `floatingPanelElevation`
 
 ### 4.1 主题与 token 的规则冲突
 
-P1-01 `client/app/src/main/java/com/campusrun/client/ui/theme/CampusStyle.kt:56` 的 `cardOutlineWidth` 在 `borderWidth = 0.dp` 时返回 1 dp。因此 HYPER、ORIGIN、COLOR、MATERIAL 四个皮肤的三张描边卡（`ProfileScreen.kt:380`、`:504`，`TeacherScreen.kt:427`）都画 1 dp 细线。`docs/31-oem-adaptive-design.md:79` 对 HYPER 的定性是「无描边」，`:90` 的 `borderWidth` 也是 0。代码与文档对「0 表示什么」的读法相反，屏幕上看到的是 HyperOS 卡片带一条线。改法：`borderWidth = 0.dp` 表示不描边，卡内分隔线另立 `hairlineWidth = 1.dp`；`cardOutlineWidth` 直接返回 `borderWidth`。注意 `CampusStyleTest.kt:134` 明写 `assertEquals("$style adds no stroke of its own", 1.dp, ...)`，改动要同步更新这条断言，不能顺手删测试。
+P1-01 `client/app/src/main/java/com/campusrun/client/ui/theme/CampusStyle.kt:56` 的 `cardOutlineWidth` 在 `borderWidth = 0.dp` 时返回 1 dp。因此 HYPER、ORIGIN、COLOR、MATERIAL 四个皮肤的三张描边卡（`ProfileScreen.kt:380`、`:504`，`TeacherScreen.kt:427`）都画 1 dp 细线。`docs/archive/31-oem-adaptive-design.md:79` 对 HYPER 的定性是「无描边」，`:90` 的 `borderWidth` 也是 0。代码与文档对「0 表示什么」的读法相反，屏幕上看到的是 HyperOS 卡片带一条线。改法：`borderWidth = 0.dp` 表示不描边，卡内分隔线另立 `hairlineWidth = 1.dp`；`cardOutlineWidth` 直接返回 `borderWidth`。注意 `CampusStyleTest.kt:134` 明写 `assertEquals("$style adds no stroke of its own", 1.dp, ...)`，改动要同步更新这条断言，不能顺手删测试。
 
 P1-02 `client/app/src/main/java/com/campusrun/client/ui/CampusRunApp.kt:475` 胶囊用 `panelElevation`，而控制台面板（`RunScreen.kt:300`）与绑定条（`TeacherScreen.kt:518`）用 `floatingPanelElevation`（= 1.5 倍）。三个都是浮在页面上的面板，同一类元素两个阴影档。改法与 P0-04 合并执行。
 
@@ -150,7 +150,7 @@ P1-03 `client/app/src/main/java/com/campusrun/client/ui/theme/Theme.kt:91` 定�
 
 | 编号 | 位置 | 问题 | 违反 | 改法 |
 | --- | --- | --- | --- | --- |
-| P1-04 | `TeacherScreen.kt:137-138` | 页面装订线 18 dp，Profile 与 Run 都是 16 dp | `docs/31-oem-adaptive-design.md:73-75`「页面 16 dp 装订线」 | 改 16 dp，切页时卡片宽度不再跳 2 dp |
+| P1-04 | `TeacherScreen.kt:137-138` | 页面装订线 18 dp，Profile 与 Run 都是 16 dp | `docs/archive/31-oem-adaptive-design.md:73-75`「页面 16 dp 装订线」 | 改 16 dp，切页时卡片宽度不再跳 2 dp |
 | P1-05 | `TeacherScreen.kt:149` | `spacedBy(12.dp)` 硬编码，其它屏用 `style.cardGap` | 皮肤差异只在 token 里 | 改 `style.cardGap` |
 | P1-06 | `TeacherScreen.kt:415` | 候选卡容器用 `surfaceContainerLow`，与浮层 token 不同 | `FloatingSurfaceSourceTest` 的单一容器规则 | 改 `floatingSurface`；选中态靠描边与 `primaryContainer` 表达 |
 | P1-07 | `TeacherScreen.kt:355` 与 `:413` | 已绑定卡 `primaryContainer@0.6`、待绑定卡 `@0.55`、身份卡 `@1.0`（`ProfileScreen.kt:202`），同一语义三档透明度 | 语义色只能有一个渲染 | 已绑定用实色 `primaryContainer`，待绑定用描边加 `primaryContainer.copy(alpha = 0.24)` 的浅层 |
