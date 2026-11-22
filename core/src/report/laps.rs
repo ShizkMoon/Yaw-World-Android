@@ -202,6 +202,8 @@ mod tests {
                 steps_num,
                 begin_time: index as i64 * 10_000,
                 end_time: (index as i64 + 1) * 10_000,
+                id: None,
+                flag: None,
             })
             .collect()
     }

@@ -315,8 +315,27 @@ object RunReportBuilder {
         .ofPattern("yyyyMMddHH")
         .withZone(BEIJING)
 
-    /** The whole packet: body, OBS object, both hashes, and the numbers they were computed from. */
-    fun build(input: RunReportInput, rrid: String): RunReport {
+    /**
+     * The whole packet: body, OBS object, both hashes, and the numbers they were computed from.
+     *
+     * 生产实现是 campusrun-core：同一份输入序列化后交给 Rust（[CoreRunPacket]）。设备上回来的
+     * body、run_data、laps、segment、fivePoint 与两枚签名都与下面的 Kotlin 链逐字节相同，10 秒
+     * 两列的取值也相同；只有那两列的**键序**不同——Gson 在 ART 上按 DEX 的字段名序写，core 的
+     * 顺序是写死的，语料钉的是 JVM 那一份（键序不进签名，服务端按名取值）。
+     *
+     * core 不可用时（JVM 单测里没有 `.so`、加载失败、或 10 秒两列行无法投影成 core 的窗口）
+     * 回落到 [buildInKotlin]——那条链留在仓库里就是给 core 当 oracle 用的，
+     * `RunReportCorpusParityTest`（JVM，语料）与 `CoreRunPacketParityTest`（真机，双路）两头钉住。
+     */
+    fun build(input: RunReportInput, rrid: String): RunReport =
+        CoreRunPacket.build(input, rrid) ?: buildInKotlin(input, rrid)
+
+    /**
+     * The packet built in Kotlin — the reference implementation every other copy is compared
+     * against. Callers go through [build]; this is the fallback and the test oracle, not a second
+     * product entry point.
+     */
+    internal fun buildInKotlin(input: RunReportInput, rrid: String): RunReport {
         val duration = durationSeconds(input)
         val rowObjects = rowsOf(input, duration)
         val locJson = JsonObject().apply {

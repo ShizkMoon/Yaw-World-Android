@@ -263,28 +263,35 @@ pub fn response_key_json(input: &str) -> String {
 /// signed field map, and the derived scalars, or `{"error":..}`.
 #[no_mangle]
 pub extern "C" fn campus_build_run_packet(input: *const c_char) -> *mut c_char {
-    unsafe {
-        let request = match parse(input) {
-            Some(value) => value,
-            None => return cstr(&err("invalid input")),
-        };
-        let rrid = match request.get("rrid").and_then(|value| value.as_str()) {
-            Some(value) => value.to_string(),
-            None => return cstr(&err("missing rrid")),
-        };
-        let salt5 = match request.get("salt5").and_then(|value| value.as_str()) {
-            Some(value) => value.to_string(),
-            None => return cstr(&err("missing salt5")),
-        };
-        let report_input = match request.get("input") {
-            Some(value) => match serde_json::from_value::<crate::ReportInput>(value.clone()) {
-                Ok(input) => input,
-                Err(error) => return cstr(&err(&format!("input: {error}"))),
-            },
-            None => return cstr(&err("missing input")),
-        };
-        cstr(&packet_json(&crate::build_report(&report_input, &rrid, &salt5)))
+    match str_of(input) {
+        Some(s) => cstr(&build_run_packet_json(s)),
+        None => cstr(&err("invalid input")),
     }
+}
+
+/// Body of `campus_build_run_packet`, shared with the JNI `buildRunPacket` export so the Android
+/// client and every C caller reach the same implementation.
+pub fn build_run_packet_json(input: &str) -> String {
+    let request = match serde_json::from_str::<serde_json::Value>(input) {
+        Ok(value) => value,
+        Err(_) => return err("invalid input"),
+    };
+    let rrid = match request.get("rrid").and_then(|value| value.as_str()) {
+        Some(value) => value.to_string(),
+        None => return err("missing rrid"),
+    };
+    let salt5 = match request.get("salt5").and_then(|value| value.as_str()) {
+        Some(value) => value.to_string(),
+        None => return err("missing salt5"),
+    };
+    let report_input = match request.get("input") {
+        Some(value) => match serde_json::from_value::<crate::ReportInput>(value.clone()) {
+            Ok(input) => input,
+            Err(error) => return err(&format!("input: {error}")),
+        },
+        None => return err("missing input"),
+    };
+    packet_json(&crate::build_report(&report_input, &rrid, &salt5))
 }
 
 fn packet_json(report: &crate::Report) -> String {
@@ -462,6 +469,30 @@ mod run_packet_ffi_tests {
         let out = unsafe { CStr::from_ptr(p) }.to_str().expect("utf-8").to_string();
         campus_free(p);
         serde_json::from_str(&out).expect("json")
+    }
+
+    /// The JNI export and the C ABI must answer with the same bytes for the same request: the
+    /// Android client reaches the core through [build_run_packet_json], every C host through
+    /// `campus_build_run_packet`.
+    #[test]
+    fn the_shared_entry_point_answers_like_the_c_abi() {
+        let corpus: serde_json::Value =
+            serde_json::from_str(&crate::corpus::corpus_json()).expect("corpus json");
+        let salt5 = corpus["salt5"].clone();
+        for entry in corpus["cases"].as_array().expect("cases") {
+            let request = json!({ "rrid": entry["rrid"], "salt5": salt5, "input": entry["input"] });
+            let text = request.to_string();
+            let shared: serde_json::Value =
+                serde_json::from_str(&build_run_packet_json(&text)).expect("json");
+            assert_eq!(shared, call(&text));
+        }
+    }
+
+    #[test]
+    fn the_shared_entry_point_rejects_a_broken_request() {
+        let out: serde_json::Value =
+            serde_json::from_str(&build_run_packet_json("not json")).expect("json");
+        assert_eq!(out["error"], json!("invalid input"));
     }
 
     #[test]

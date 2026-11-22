@@ -21,6 +21,13 @@ pub struct Window {
     pub steps_num: i32,
     pub begin_time: i64,
     pub end_time: i64,
+    /// 客户端行自己的 `id` 与 `flag` 列。缺省（语料就是缺省）时本行写行号与 `flagMillis`；
+    /// 客户端把它存过的值带过来，`step_freq_json` / `speed_json` 才能与它落盘的行逐字节相同。
+    /// `skip_serializing_if` 让语料那份 `input` 逐字节不变：这两个键缺省时不写，与旧文档同形。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flag: Option<i64>,
 }
 
 /// Both series of one snapshot, always the same length and the same window order.
@@ -81,19 +88,22 @@ pub fn ten_second_rows_of(
     let mut speeds = Vec::with_capacity(windows.len());
     for (index, window) in windows.iter().enumerate() {
         let queue_num = queue_num_at(points, window.end_time, time_interval_seconds);
-        let diffs = StepDiffs::of(window.steps_num, StepDiffs::seed(flag_millis, index));
+        // `id` / `flag` 的缺省值就是本 crate 自己造的行：行号与全场恒定的 `flagMillis`。
+        let row_id = window.id.unwrap_or(index as i32) as i64;
+        let row_flag = window.flag.unwrap_or(flag_millis);
+        let diffs = StepDiffs::of(window.steps_num, StepDiffs::seed(row_flag, index));
         let mut step_row = JObj::new();
         step_row
             .put("stepsNum", JVal::Int(window.steps_num as i64))
             .put("beginTime", JVal::Int(window.begin_time))
             .put("endTime", JVal::Int(window.end_time))
-            .put("flag", JVal::Int(flag_millis))
+            .put("flag", JVal::Int(row_flag))
             .put("maxDiff", JVal::F32(diffs.max_diff))
             .put("minDiff", JVal::F32(diffs.min_diff))
             .put("avgDiff", JVal::F32(diffs.avg_diff))
             .put("state", JVal::Int(0))
             .put("queueNum", JVal::Int(queue_num as i64))
-            .put("id", JVal::Int(index as i64));
+            .put("id", JVal::Int(row_id));
         steps.push(step_row);
 
         let mut speed_row = JObj::new();
@@ -101,10 +111,10 @@ pub fn ten_second_rows_of(
             .put("distance", JVal::F64(window.distance))
             .put("beginTime", JVal::Int(window.begin_time))
             .put("endTime", JVal::Int(window.end_time))
-            .put("flag", JVal::Int(flag_millis))
+            .put("flag", JVal::Int(row_flag))
             .put("state", JVal::Int(speed_row_states.get(index).copied().unwrap_or(pending_state) as i64))
             .put("queueNum", JVal::Int(queue_num as i64))
-            .put("id", JVal::Int(index as i64));
+            .put("id", JVal::Int(row_id));
         speeds.push(speed_row);
     }
     TenSecondRows { steps, speeds }
@@ -282,8 +292,8 @@ mod tests {
     #[test]
     fn rows_carry_the_state_the_settlement_assigned() {
         let windows = vec![
-            Window { distance: 30.0, steps_num: 43, begin_time: 0, end_time: 10_000 },
-            Window { distance: 31.0, steps_num: 44, begin_time: 10_000, end_time: 20_000 },
+            Window { distance: 30.0, steps_num: 43, begin_time: 0, end_time: 10_000, id: None, flag: None },
+            Window { distance: 31.0, steps_num: 44, begin_time: 10_000, end_time: 20_000, id: None, flag: None },
         ];
         let points = vec![RowPoint { index: 0, timestamp_millis: 0, total_time: 0, total_dis: 0.0, queue_num: 0, altitude_meters: 0.0 }];
         let rows = ten_second_rows_of(&windows, 1_730_999_000_000, 30, &points, &[1, 2]);
@@ -292,5 +302,39 @@ mod tests {
         assert_eq!(rows.steps[0].int("state"), 0);
         assert_eq!(rows.steps[1].int("state"), 0);
         assert_eq!(rows.distances(), vec![30.0, 31.0]);
+    }
+
+    /// The client's stored rows carry their own `id` and `flag`; when the request spells them out
+    /// the two series rows must copy those values instead of the row number and `flagMillis`, which
+    /// is what makes the core's packet identical to the one the Kotlin chain builds from the same
+    /// rows. Both keys absent (the corpus) keeps the old numbering.
+    #[test]
+    fn a_window_carrying_its_own_id_and_flag_keeps_them() {
+        let windows = vec![
+            Window { distance: 30.0, steps_num: 43, begin_time: 0, end_time: 10_000, id: Some(0), flag: Some(0) },
+            Window { distance: 31.0, steps_num: 44, begin_time: 10_000, end_time: 20_000, id: Some(0), flag: Some(0) },
+        ];
+        let points = vec![RowPoint { index: 0, timestamp_millis: 0, total_time: 0, total_dis: 0.0, queue_num: 0, altitude_meters: 0.0 }];
+        let rows = ten_second_rows_of(&windows, 1_730_999_000_000, 30, &points, &[0, 0]);
+        assert_eq!(rows.steps[0].int("id"), 0);
+        assert_eq!(rows.steps[1].int("id"), 0);
+        assert_eq!(rows.speeds[1].int("id"), 0);
+        // The jitter seed follows the row's own flag, exactly as `StepIntervalDiffs.seed(flag, i)`
+        // does in the sampler; with flag 0 it is the row index alone.
+        let expected = StepDiffs::of(44, StepDiffs::seed(0, 1));
+        let max_diff = format!("\"maxDiff\":{}", crate::report::java_float(expected.max_diff));
+        assert!(rows.steps[1].to_json().contains(&max_diff), "{}", rows.steps[1].to_json());
+        assert_eq!(rows.steps[1].int("flag"), 0);
+        assert_eq!(rows.speeds[0].int("flag"), 0);
+
+        // Same two windows without the two keys: row numbers and `flagMillis`, which is what the
+        // corpus stores and what the packet has always carried for a core-built input.
+        let plain: Vec<Window> = windows
+            .iter()
+            .map(|window| Window { id: None, flag: None, ..window.clone() })
+            .collect();
+        let defaulted = ten_second_rows_of(&plain, 1_730_999_000_000, 30, &points, &[0, 0]);
+        assert_eq!(defaulted.steps[1].int("id"), 1);
+        assert_eq!(defaulted.steps[0].int("flag"), 1_730_999_000_000);
     }
 }

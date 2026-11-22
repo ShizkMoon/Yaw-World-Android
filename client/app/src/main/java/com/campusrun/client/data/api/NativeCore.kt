@@ -39,6 +39,18 @@ object NativeCore {
     /** SHA-256 hex digest. */
     external fun sha256Hex(input: String): String
 
+    /**
+     * 生成一次跑步的上传包体，`requestJson` 是 `{"rrid":..,"salt5":..,"input":<ReportInput>}`，
+     * 与 C ABI 的 `campus_build_run_packet` 同一份实现（模型定义见 `core/src/report/mod.rs`）。
+     *
+     * 返回 `{"body","envelope","objectKey","runData","stepsPerTenSec","speedPerTenSec",
+     * "laps","segments","fivePointJson","locJson","signFields","originalSign","signature",
+     * "distanceMeters","durationSeconds","steps","calorie","speed","avgStepFreq",
+     * "totalAscent","useMobilityTools","status"}`；输入不是一份报告时返回 `{"error":..}`，
+     * 调用方必须先查 `error`。
+     */
+    external fun buildRunPacket(requestJson: String): String
+
     /** Core library version. */
     external fun version(): String
 }

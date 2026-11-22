@@ -281,6 +281,9 @@ impl Run {
                 steps_num,
                 begin_time: begin,
                 end_time: begin + 10_000,
+                // 语料故意不写行自己的 id/flag：这两个键缺省就是本 crate 造的「行号 + flagMillis」。
+                id: None,
+                flag: None,
             });
         }
         self

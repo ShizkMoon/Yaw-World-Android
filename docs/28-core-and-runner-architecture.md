@@ -66,10 +66,11 @@ external fun decryptEnvelope(requestJson: String): String
 external fun genRunTrack(inputJson: String): String
 external fun md5Hex(input: String): String
 external fun sha256Hex(input: String): String
+external fun buildRunPacket(requestJson: String): String   // {"rrid","salt5","input"} → 包体/信封/签名，C ABI campus_build_run_packet 同一实现
 external fun version(): String
 ```
 
-未开 feature 编出来的 `.so` 只有 C ABI，`System.loadLibrary` 会成功但 `NativeCore` 一调就 `UnsatisfiedLinkError`。当前入库的 `client/app/src/main/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}/libcampusrun_core.so` 带 JNI 符号（`nm -D` 能看到 `Java_com_campusrun_client_data_api_NativeCore_*`），是 commit `f672a06` 重编的产物。
+未开 feature 编出来的 `.so` 只有 C ABI，`System.loadLibrary` 会成功但 `NativeCore` 一调就 `UnsatisfiedLinkError`。当前入库的 `client/app/src/main/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}/libcampusrun_core.so` 带 JNI 符号（`nm -D` 能看到 `Java_com_campusrun_client_data_api_NativeCore_*`），初版是 commit `f672a06` 重编的产物，`buildRunPacket` 落地后随该轮提交重编（三个 ABI 各 8 个 `Java_com_campusrun_*` 符号）。
 
 ### 2.3 构建与分发
 

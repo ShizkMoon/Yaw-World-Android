@@ -120,6 +120,27 @@ mod bridge {
         jstr(&mut env, &out)
     }
 
+    /// Build the upload packet of `runnings/save/record` for one run.
+    /// `requestJson` is `{"rrid":..,"salt5":..,"input":<ReportInput>}` — the same document the
+    /// C ABI's `campus_build_run_packet` takes, and the same implementation (ffi.rs is the only
+    /// copy). Returns the packet JSON (`body`, `envelope`, `runData`, the signature trio, the
+    /// derived scalars), or `{"error":..}` when the input is not a report.
+    ///
+    /// A string the JVM cannot hand over as UTF-8 (a label with a character outside the BMP is
+    /// encoded in modified UTF-8 as two surrogate halves) becomes an empty request, i.e. the
+    /// `invalid input` answer — the Kotlin caller then builds the packet itself instead of the
+    /// process aborting on a panic inside the JNI frame.
+    /// Java signature: String buildRunPacket(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_buildRunPacket(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = env.get_string(&request).map(String::from).unwrap_or_default();
+        jstr(&mut env, &crate::ffi::build_run_packet_json(&input))
+    }
+
     /// Version string.
     /// Java signature: String version()
     #[no_mangle]

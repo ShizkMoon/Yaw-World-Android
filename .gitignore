@@ -75,3 +75,6 @@ tools/unidbg/tmp/
 
 # 本地临时截图（曾经被误提交）
 .tmp_phone*.png
+
+# Kotlin compiler session artifacts
+client/.kotlin/
