@@ -272,6 +272,8 @@ mod tests {
             steps_num,
             begin_time: end_time - 10_000,
             end_time,
+            id: None,
+            flag: None,
         }
     }
 
