@@ -60,6 +60,7 @@ dependencies = [
  "base64",
  "flate2",
  "jni",
+ "libm",
  "md5",
  "rand",
  "rsa",

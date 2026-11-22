@@ -1,0 +1,547 @@
+//! Track rows: one `MyLocation` JSON object per sample, plus the per-point series the analysis
+//! tables read back from those rows.
+//!
+//! Ported from `client/app/src/main/java/com/campusrun/client/data/run/upload/RunReportBuilder.kt`
+//! (`rowsOf`, `measuredHops`, `rowPaceMinutesPerKm`, `dexRound2`, `bdAOf`) and
+//! `.../track/RowSeries.kt` (`SegmentClock`, `RowPoint`, `pointsOf`).
+
+use serde::Deserialize;
+
+use super::json::{JObj, JVal};
+use super::{
+    bd_a_of, dex_round2, format_gain_time, row_avg_speed_meters_per_second, row_pace_minutes_per_km,
+    ReportInput, BDG_UNKNOWN, COORD_TYPE_GCJ, MAX_HOP_METERS, MIN_ANALYSIS_SEGMENT_SECONDS,
+    MIN_HOP_PACE_MINUTES_PER_KM, RADIUS_UNKNOWN, TYPE_FINISH, TYPE_REJECTED, TYPE_START,
+    TYPE_TOO_FAST, TYPE_VALID,
+};
+
+/// A GCJ-02 coordinate. `GeoMath` / `GeoPoint` in the client, `runner.track.GeoPoint` in Java.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GeoPoint {
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+const EARTH_RADIUS_METERS: f64 = 6_371_008.8;
+
+impl GeoPoint {
+    /// `GeoMath.distanceMeters`: haversine with the clamped intermediate.
+    pub fn distance_meters(self, other: GeoPoint) -> f64 {
+        let lat1 = self.latitude.to_radians();
+        let lat2 = other.latitude.to_radians();
+        let d_lat = lat2 - lat1;
+        let d_lng = (other.longitude - self.longitude).to_radians();
+        let h = libm::sin(d_lat / 2.0) * libm::sin(d_lat / 2.0)
+            + libm::cos(lat1) * libm::cos(lat2) * libm::sin(d_lng / 2.0) * libm::sin(d_lng / 2.0);
+        2.0 * EARTH_RADIUS_METERS * libm::asin(h.clamp(0.0, 1.0).sqrt())
+    }
+
+    /// `GeoMath.bearingDegrees`: clockwise from north in `[0, 360)`.
+    pub fn bearing_degrees(self, other: GeoPoint) -> f64 {
+        let lat1 = self.latitude.to_radians();
+        let lat2 = other.latitude.to_radians();
+        let d_lng = (other.longitude - self.longitude).to_radians();
+        let y = libm::sin(d_lng) * libm::cos(lat2);
+        let x = libm::cos(lat1) * libm::sin(lat2) - libm::sin(lat1) * libm::cos(lat2) * libm::cos(d_lng);
+        ((libm::atan2(y, x).to_degrees() % 360.0) + 360.0) % 360.0
+    }
+
+    /// `CoordinateTransforms.gcj02ToBd09`.
+    pub fn to_bd09(self) -> GeoPoint {
+        let x_pi = std::f64::consts::PI * 3000.0 / 180.0;
+        let z = (self.longitude * self.longitude + self.latitude * self.latitude).sqrt()
+            + 0.00002 * libm::sin(self.latitude * x_pi);
+        let theta = libm::atan2(self.latitude, self.longitude)
+            + 0.000003 * libm::cos(self.longitude * x_pi);
+        GeoPoint {
+            latitude: z * libm::sin(theta) + 0.006,
+            longitude: z * libm::cos(theta) + 0.0065,
+        }
+    }
+}
+
+/// One accepted GPS fix. `TrackSample` in `RunTrack.kt`; only the fields the packet reads.
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportSample {
+    pub lat: f64,
+    pub lng: f64,
+    pub timestamp_millis: i64,
+    #[serde(default)]
+    pub accuracy_meters: Option<f32>,
+    #[serde(default)]
+    pub altitude_meters: Option<f64>,
+    #[serde(default)]
+    pub satellites: i32,
+    #[serde(default)]
+    pub row_type: i32,
+    #[serde(default)]
+    pub starts_new_segment: bool,
+}
+
+impl ReportSample {
+    pub fn point(&self) -> GeoPoint {
+        GeoPoint {
+            latitude: self.lat,
+            longitude: self.lng,
+        }
+    }
+
+    /// `TrackSample.accuracyMeters` is `Float.NaN` when Android reports nothing.
+    fn accuracy(&self) -> f32 {
+        self.accuracy_meters.unwrap_or(f32::NAN)
+    }
+
+    fn starts_new_segment(&self) -> bool {
+        self.starts_new_segment
+    }
+}
+
+/// One row's worth of the numbers the analysis tables segment on. Read back from the built rows,
+/// never recomputed, so `segment_json` and `laps_json` cannot disagree with `run_data`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RowPoint {
+    pub index: usize,
+    pub timestamp_millis: i64,
+    pub total_time: i64,
+    pub total_dis: f64,
+    pub queue_num: i32,
+    pub altitude_meters: f64,
+}
+
+/// `SegmentClock`: the official `queueNum` state machine. The row that crosses the interval keeps
+/// the **old** number; the counter advances after that row is written.
+pub struct SegmentClock {
+    interval_seconds: i32,
+    last_anchor_seconds: i64,
+    queue_num: i32,
+}
+
+impl SegmentClock {
+    pub fn new(interval_seconds: i32) -> Self {
+        SegmentClock {
+            interval_seconds,
+            last_anchor_seconds: 0,
+            queue_num: 0,
+        }
+    }
+
+    pub fn next(&mut self, running_seconds: i64) -> i32 {
+        if self.interval_seconds < MIN_ANALYSIS_SEGMENT_SECONDS {
+            return 0;
+        }
+        let current = self.queue_num;
+        if running_seconds - self.last_anchor_seconds >= self.interval_seconds as i64 {
+            self.last_anchor_seconds = running_seconds;
+            self.queue_num += 1;
+        }
+        current
+    }
+}
+
+/// The two series a row build produces: the JSON rows and their read-back points.
+pub struct Rows {
+    pub rows: Vec<JObj>,
+    pub points: Vec<RowPoint>,
+}
+
+/// `RunReportBuilder.rowsOf`. `duration` is the run clock in seconds, not the wall-clock span.
+pub fn rows_of(input: &ReportInput, duration: i64) -> Rows {
+    let samples = &input.samples;
+    if samples.is_empty() {
+        return Rows {
+            rows: Vec::new(),
+            points: Vec::new(),
+        };
+    }
+
+    let mut clock = SegmentClock::new(input.time_interval_seconds);
+    let (steps, hops) = measured_hops(samples);
+    let path_length: f64 = steps.iter().sum();
+    let first_ts = samples[0].timestamp_millis;
+    let ts_span = (samples[samples.len() - 1].timestamp_millis - first_ts).max(0);
+    let last_index = samples.len() - 1;
+    let last_accepted_index = samples.iter().rposition(|s| s.row_type != TYPE_REJECTED);
+    let derived_row_types = derived_row_types(samples, &steps, path_length, last_accepted_index, last_index);
+    let step_distance_at = step_distance_series(samples, &steps);
+
+    let mut distance_so_far = 0.0;
+    let mut rows = Vec::with_capacity(samples.len());
+    for index in 0..samples.len() {
+        let sample = &samples[index];
+        let previous = if index == 0 { None } else { Some(&samples[index - 1]) };
+        distance_so_far += steps[index];
+        let elapsed = (sample.timestamp_millis - first_ts).max(0);
+        let last = index == last_index;
+
+        let distance_share = if last {
+            1.0
+        } else if path_length > 0.0 {
+            (distance_so_far / path_length).clamp(0.0, 1.0)
+        } else if samples.len() > 1 {
+            index as f64 / (samples.len() - 1) as f64
+        } else {
+            0.0
+        };
+        let time_share = if last {
+            1.0
+        } else if ts_span > 0 {
+            elapsed as f64 / ts_span as f64
+        } else if samples.len() > 1 {
+            index as f64 / (samples.len() - 1) as f64
+        } else {
+            0.0
+        };
+        let total_time = if index == 0 {
+            0
+        } else {
+            math_round_long(duration as f64 * time_share)
+        };
+        let total_dis = if index == 0 {
+            0.0
+        } else {
+            input.distance_meters * distance_share
+        };
+
+        // A resume point re-opens the baseline: the wall-clock gap across the pause is not a
+        // segment duration, and the official resume branch writes the row's 0 defaults.
+        let segment_boundary = index > 0 && sample.starts_new_segment();
+        let segment_milliseconds = match previous {
+            None => 0,
+            Some(_) if segment_boundary => 0,
+            Some(prev) => (sample.timestamp_millis - prev.timestamp_millis).max(0),
+        };
+        // Type 7 rows still carry the real hop pace; only the distance accumulator is dropped.
+        let pace_meters = if derived_row_types[index] == TYPE_TOO_FAST {
+            hops[index]
+        } else {
+            steps[index]
+        };
+        let segment_pace = if index == 0 || segment_boundary {
+            0.0
+        } else {
+            row_pace_minutes_per_km(pace_meters, segment_milliseconds)
+        };
+        let segment_speed = if index == 0 { 0.0 } else { dex_round2(segment_pace) };
+        let average_speed = if index == 0 {
+            0.0
+        } else {
+            dex_round2(row_avg_speed_meters_per_second(segment_pace))
+        };
+        let queue_num = clock.next(total_time);
+        let bd_a = bd_a_of(sample);
+        let bd_d = match previous {
+            None => 0.0f32,
+            Some(prev) => prev.point().bearing_degrees(sample.point()) as f32,
+        };
+        let bd_s = if previous.is_none() || segment_boundary || segment_milliseconds <= 0 {
+            0.0f32
+        } else {
+            (pace_meters * 1000.0 / segment_milliseconds as f64) as f32
+        };
+        let accuracy = sample.accuracy();
+        let radius = if accuracy.is_nan() { RADIUS_UNKNOWN } else { accuracy };
+        let row_type = if index == 0 {
+            TYPE_START
+        } else if Some(index) == last_accepted_index {
+            TYPE_FINISH
+        } else {
+            derived_row_types[index]
+        };
+
+        let mut row = JObj::new();
+        row.put("avgSpeed", JVal::F64(average_speed))
+            .put("bdA", JVal::F64(bd_a))
+            .put("bdD", JVal::F32(bd_d))
+            .put("bdG", JVal::Int(BDG_UNKNOWN as i64))
+            .put("bdS", JVal::F32(bd_s))
+            .put("coorType", JVal::Str(COORD_TYPE_GCJ.to_string()))
+            .put("count", JVal::Int(sample.satellites as i64))
+            .put("dtr", JVal::F64(0.0))
+            .put("flag", JVal::Int(input.flag_millis()))
+            .put("gLat", JVal::F64(sample.lat))
+            .put("gLng", JVal::F64(sample.lng))
+            .put("gainTime", JVal::Str(format_gain_time(sample.timestamp_millis)))
+            .put("id", JVal::Int(index as i64 + 1))
+            .put("lat", JVal::F64(-1.0))
+            .put("lng", JVal::F64(-1.0))
+            .put("locType", JVal::Int(1))
+            .put("locationId", JVal::Str(String::new()))
+            .put("queueNum", JVal::Int(queue_num as i64))
+            .put("radius", JVal::F32(radius))
+            .put("speed", JVal::F64(segment_speed))
+            .put("state", JVal::Int(1))
+            .put("stepDistance", JVal::F64(step_distance_at[index]))
+            .put("totalDis", JVal::F64(total_dis))
+            .put("totalTime", JVal::Int(total_time))
+            .put("type", JVal::Int(row_type as i64))
+            .put("validDis", JVal::F64(total_dis))
+            .put("validTime", JVal::Int(total_time));
+        rows.push(row);
+    }
+
+    let points = rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| RowPoint {
+            index,
+            timestamp_millis: samples[index].timestamp_millis,
+            total_time: row.int("totalTime"),
+            total_dis: row.float("totalDis"),
+            queue_num: row.int("queueNum") as i32,
+            altitude_meters: bd_a_of(&samples[index]),
+        })
+        .collect();
+    Rows { rows, points }
+}
+
+/// `Math.round(double)` — `floor(x + 0.5)`, i.e. half up, not half away from zero.
+fn math_round_long(value: f64) -> i64 {
+    (value + 0.5).floor() as i64
+}
+
+/// Row types archived at record time, back-filled for rows that predate the pace gate.
+///
+/// A rejected row (`-1`) never becomes the baseline; a resume row (`8`) returns from the official
+/// resume branch before the pace gate and therefore stays `8` even when its hop counts nothing.
+fn derived_row_types(
+    samples: &[ReportSample],
+    steps: &[f64],
+    path_length: f64,
+    last_accepted_index: Option<usize>,
+    last_index: usize,
+) -> Vec<i32> {
+    samples
+        .iter()
+        .enumerate()
+        .map(|(index, sample)| {
+            if sample.row_type == TYPE_VALID
+                && !sample.starts_new_segment()
+                && index != 0
+                && index != last_index
+                && Some(index) != last_accepted_index
+                && path_length > 0.0
+                && steps[index] == 0.0
+            {
+                TYPE_TOO_FAST
+            } else {
+                sample.row_type
+            }
+        })
+        .collect()
+}
+
+/// `countedStepsMeters` / `rawHopsMeters` in one pass: the metres each hop contributes to
+/// `totalDis`, and the raw hop the row-level pace columns use.
+fn measured_hops(samples: &[ReportSample]) -> (Vec<f64>, Vec<f64>) {
+    let mut steps = vec![0.0; samples.len()];
+    let mut hops = vec![0.0; samples.len()];
+    let mut last_accepted: Option<&ReportSample> = None;
+    for (index, sample) in samples.iter().enumerate() {
+        // A rejected point contributes no distance and never becomes the baseline, index 0
+        // included.
+        if sample.row_type == TYPE_REJECTED {
+            continue;
+        }
+        if let Some(from) = last_accepted {
+            let elapsed = (sample.timestamp_millis - from.timestamp_millis).max(0);
+            hops[index] = from.point().distance_meters(sample.point());
+            steps[index] = if sample.starts_new_segment() {
+                0.0
+            } else {
+                hop_distance_meters(from, sample, elapsed)
+            };
+        }
+        last_accepted = Some(sample);
+    }
+    (steps, hops)
+}
+
+/// `TrackMath.countsTowardDistance`: a hop over `MAX_HOP_METERS`, a zero/negative gap or an
+/// impossible pace counts nothing.
+fn hop_distance_meters(previous: &ReportSample, current: &ReportSample, elapsed_millis: i64) -> f64 {
+    if elapsed_millis <= 0 {
+        return 0.0;
+    }
+    let hop = previous.point().distance_meters(current.point());
+    if hop > MAX_HOP_METERS {
+        return 0.0;
+    }
+    if row_pace_minutes_per_km(hop, elapsed_millis) >= MIN_HOP_PACE_MINUTES_PER_KM {
+        hop
+    } else {
+        0.0
+    }
+}
+
+/// `MyLocation.stepDistance`: the official accumulator (`StepDistance.advance`), one value per row.
+fn step_distance_series(samples: &[ReportSample], steps: &[f64]) -> Vec<f64> {
+    let mut state = StepDistanceState::default();
+    let mut at = vec![0.0; samples.len()];
+    for (index, sample) in samples.iter().enumerate() {
+        if sample.row_type == TYPE_REJECTED {
+            state.consecutive_invalid += 1;
+            at[index] = state.step_distance;
+            continue;
+        }
+        if index > 0 && sample.starts_new_segment() {
+            state.resume_pending = true;
+            state.paused = false;
+        }
+        let hop_in_row = if index == 0 { 0.0 } else { steps[index] };
+        let elapsed_for_pace = if index == 0 {
+            0
+        } else {
+            (sample.timestamp_millis - samples[index - 1].timestamp_millis).max(0)
+        };
+        let pace = if hop_in_row > 0.0 {
+            row_pace_minutes_per_km(hop_in_row, elapsed_for_pace)
+        } else {
+            0.0
+        };
+        state.advance(sample.point(), pace);
+        at[index] = state.step_distance;
+    }
+    at
+}
+
+/// `StepDistanceState`: the official `Oooo00O` accumulator. Fence state and mode bit A are not
+/// available to the client, so `in_fence` is always true and `mode_a` always false.
+#[derive(Default)]
+struct StepDistanceState {
+    step_distance: f64,
+    total_dis: f64,
+    pending: f64,
+    side_accum: f64,
+    last_accepted: Option<GeoPoint>,
+    resume_pending: bool,
+    paused: bool,
+    consecutive_invalid: i32,
+}
+
+impl StepDistanceState {
+    /// Returns the official row type (0/3/7/8); the packet only keeps `step_distance`.
+    fn advance(&mut self, point: GeoPoint, pace_min_per_km: f64) -> i32 {
+        let last = match self.last_accepted {
+            None => {
+                self.last_accepted = Some(point);
+                self.consecutive_invalid = 0;
+                return TYPE_VALID;
+            }
+            Some(last) => last,
+        };
+        let d = last.distance_meters(point);
+        let hop = d - self.side_accum - self.pending;
+        let abs_hop = if hop < 0.0 { -hop } else { 0.0 };
+        self.consecutive_invalid = 0;
+
+        if self.resume_pending {
+            self.step_distance += self.pending;
+            self.resume_pending = false;
+            self.paused = false;
+            self.finish(point);
+            return 8;
+        }
+        if pace_min_per_km < 2.0 {
+            // The official sets `hop = 0` here and then adds it, i.e. the row adds nothing.
+            self.step_distance += self.pending;
+            self.total_dis += 0.0;
+            self.finish(point);
+            return TYPE_TOO_FAST;
+        }
+        self.step_distance += abs_hop;
+        self.total_dis += if hop > 0.0 { hop } else { 0.0 };
+        self.finish(point);
+        TYPE_VALID
+    }
+
+    fn finish(&mut self, point: GeoPoint) {
+        self.pending = 0.0;
+        self.side_accum = 0.0;
+        self.last_accepted = Some(point);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(lat: f64, lng: f64, timestamp: i64, row_type: i32) -> ReportSample {
+        ReportSample {
+            lat,
+            lng,
+            timestamp_millis: timestamp,
+            accuracy_meters: Some(8.0),
+            altitude_meters: Some(10.0),
+            satellites: 12,
+            row_type,
+            starts_new_segment: false,
+        }
+    }
+
+    #[test]
+    fn haversine_matches_a_hand_computed_leg() {
+        // 0.0009 degrees of latitude at the equator is ~100 m.
+        let from = GeoPoint {
+            latitude: 0.0,
+            longitude: 0.0,
+        };
+        let to = GeoPoint {
+            latitude: 0.0009,
+            longitude: 0.0,
+        };
+        let metres = from.distance_meters(to);
+        assert!((metres - 100.0).abs() < 0.5, "{metres}");
+    }
+
+    #[test]
+    fn bearing_is_clockwise_from_north() {
+        let origin = GeoPoint {
+            latitude: 30.0,
+            longitude: 120.0,
+        };
+        let east = GeoPoint {
+            latitude: 30.0,
+            longitude: 120.001,
+        };
+        let bearing = origin.bearing_degrees(east);
+        assert!(bearing > 89.0 && bearing < 91.0, "{bearing}");
+    }
+
+    #[test]
+    fn segment_clock_keeps_the_old_number_on_the_switching_row() {
+        let mut clock = SegmentClock::new(30);
+        // Rows every 10 running seconds: the number advances on the row that reaches 30 s, but
+        // that row keeps 0, exactly like `OooOOO.java:443-444`.
+        assert_eq!(clock.next(0), 0);
+        assert_eq!(clock.next(10), 0);
+        assert_eq!(clock.next(20), 0);
+        assert_eq!(clock.next(30), 0);
+        assert_eq!(clock.next(40), 1);
+        assert_eq!(clock.next(60), 1);
+        assert_eq!(clock.next(70), 2);
+    }
+
+    #[test]
+    fn segment_clock_is_zero_below_the_minimum_interval() {
+        let mut clock = SegmentClock::new(5);
+        for seconds in [0, 10, 100, 1000] {
+            assert_eq!(clock.next(seconds), 0);
+        }
+    }
+
+    #[test]
+    fn rejected_rows_never_become_the_baseline() {
+        let samples = vec![
+            sample(30.0, 120.0, 0, TYPE_REJECTED),
+            sample(30.0005, 120.0, 5_000, TYPE_VALID),
+            sample(30.0010, 120.0, 15_000, TYPE_VALID),
+        ];
+        let (steps, hops) = measured_hops(&samples);
+        assert_eq!(steps[0], 0.0);
+        assert_eq!(steps[1], 0.0, "first accepted point has no baseline");
+        assert_eq!(hops[1], 0.0);
+        assert!(steps[2] > 50.0, "{}", steps[2]);
+        assert_eq!(steps[2], hops[2]);
+    }
+}

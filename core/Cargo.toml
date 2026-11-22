@@ -10,7 +10,13 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# `float_roundtrip`: without it the JSON parser is off by one ULP on some doubles, which
+# is enough to move a `totalDis` digit in the packet.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+# `libm`: the JVM's `Math.sin/cos/asin/atan2` are fdlibm, bit for bit from the same source musl
+# ports. The platform libm on Windows is not, and a one-ULP difference moves the `fivePointJson`
+# digits enough to change the body hash.
+libm = "0.2"
 rand = "0.8"
 md5 = "0.7"
 sha2 = "0.10"

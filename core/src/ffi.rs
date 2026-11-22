@@ -251,6 +251,79 @@ pub fn response_key_json(input: &str) -> String {
     json!({ "ok": true, "key": crate::crypto::hex_encode(&key) }).to_string()
 }
 
+/// Build the run upload packet with this crate, the single source of truth for the format.
+///
+/// Input JSON: `{"rrid":"<request id>","salt5":"<RequestSigner.NATIVE_SALT>","input":{..}}`,
+/// where `input` is `ReportInput` from `client/.../upload/RunReportBuilder.kt`. The ten-second
+/// windows travel in the input, so the caller supplies the step and distance increments it
+/// recorded instead of this crate inventing them.
+///
+/// Output JSON: the packet texts (`body`, `envelope`, `runData`, `stepsPerTenSec`,
+/// `speedPerTenSec`, `laps`, `segments`, `fivePointJson`, `locJson`), the signature trio, the
+/// signed field map, and the derived scalars, or `{"error":..}`.
+#[no_mangle]
+pub extern "C" fn campus_build_run_packet(input: *const c_char) -> *mut c_char {
+    unsafe {
+        let request = match parse(input) {
+            Some(value) => value,
+            None => return cstr(&err("invalid input")),
+        };
+        let rrid = match request.get("rrid").and_then(|value| value.as_str()) {
+            Some(value) => value.to_string(),
+            None => return cstr(&err("missing rrid")),
+        };
+        let salt5 = match request.get("salt5").and_then(|value| value.as_str()) {
+            Some(value) => value.to_string(),
+            None => return cstr(&err("missing salt5")),
+        };
+        let report_input = match request.get("input") {
+            Some(value) => match serde_json::from_value::<crate::ReportInput>(value.clone()) {
+                Ok(input) => input,
+                Err(error) => return cstr(&err(&format!("input: {error}"))),
+            },
+            None => return cstr(&err("missing input")),
+        };
+        cstr(&packet_json(&crate::build_report(&report_input, &rrid, &salt5)))
+    }
+}
+
+fn packet_json(report: &crate::Report) -> String {
+    use crate::json::{JObj, JVal};
+
+    let mut sign_fields = JObj::new();
+    for (key, value) in &report.sign_fields {
+        sign_fields.put(key, JVal::Str(value.clone()));
+    }
+    let mut out = JObj::new();
+    out.put("ok", JVal::Bool(true))
+        .put("body", JVal::Str(report.body_json.clone()))
+        .put("envelope", JVal::Str(report.envelope_json.clone()))
+        .put("objectKey", JVal::Str(report.object_key.clone()))
+        .put("runData", JVal::Str(report.run_data_json.clone()))
+        .put("locJson", JVal::Str(report.loc_json.clone()))
+        .put("stepsPerTenSec", JVal::Str(report.steps_json.clone()))
+        .put("speedPerTenSec", JVal::Str(report.speeds_json.clone()))
+        .put("laps", JVal::Str(report.laps_json.clone()))
+        .put("segments", JVal::Str(report.segments_json.clone()))
+        .put("fivePointJson", JVal::Str(report.five_point_json.clone()))
+        .put("signFields", JVal::Raw(sign_fields.to_json()))
+        .put("originalSign", JVal::Str(report.original_sign.clone()))
+        .put("signature", JVal::Str(report.signature.clone()))
+        .put("distanceMeters", JVal::Int(report.distance_meters as i64))
+        .put("durationSeconds", JVal::Int(report.duration_seconds))
+        .put("steps", JVal::Int(report.steps as i64))
+        .put("calorie", JVal::Int(report.calorie as i64))
+        .put("speed", JVal::Int(report.speed_stored))
+        .put("avgStepFreq", JVal::Int(report.avg_step_freq as i64))
+        .put("totalAscent", JVal::Int(report.total_ascent as i64))
+        .put("useMobilityTools", JVal::Int(report.use_mobility_tools as i64))
+        .put(
+            "status",
+            JVal::Int(crate::status_of(report.use_mobility_tools) as i64),
+        );
+    out.to_json()
+}
+
 fn parse(p: *const c_char) -> Option<serde_json::Value> {
     let s = str_of(p)?;
     serde_json::from_str(s).ok()
@@ -375,5 +448,61 @@ mod response_key_ffi_tests {
     fn malformed_input_is_rejected() {
         let v = call("not json");
         assert!(v["error"].is_string());
+    }
+}
+
+#[cfg(test)]
+mod run_packet_ffi_tests {
+    use super::*;
+
+    fn call(input: &str) -> serde_json::Value {
+        let c = CString::new(input).expect("no interior nul");
+        let p = campus_build_run_packet(c.as_ptr());
+        assert!(!p.is_null(), "campus_build_run_packet must always return JSON");
+        let out = unsafe { CStr::from_ptr(p) }.to_str().expect("utf-8").to_string();
+        campus_free(p);
+        serde_json::from_str(&out).expect("json")
+    }
+
+    #[test]
+    fn the_packet_matches_the_committed_corpus() {
+        let corpus: serde_json::Value =
+            serde_json::from_str(&crate::corpus::corpus_json()).expect("corpus json");
+        let salt5 = corpus["salt5"].clone();
+        for entry in corpus["cases"].as_array().expect("cases") {
+            let request = json!({ "rrid": entry["rrid"], "salt5": salt5, "input": entry["input"] });
+            let out = call(&request.to_string());
+            let expected = &entry["expected"];
+            let name = entry["name"].as_str().expect("name");
+            assert_eq!(out["ok"], json!(true), "{name}");
+            for key in [
+                "body",
+                "runData",
+                "stepsPerTenSec",
+                "speedPerTenSec",
+                "laps",
+                "segments",
+                "fivePointJson",
+                "objectKey",
+                "originalSign",
+                "signature",
+            ] {
+                assert_eq!(out[key], expected[key], "{name}: {key}");
+            }
+            for key in ["distanceMeters", "durationSeconds", "steps", "calorie", "speed",
+                        "avgStepFreq", "totalAscent", "useMobilityTools", "status"] {
+                assert_eq!(out[key], expected[key], "{name}: {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_missing_field_is_named_in_the_error() {
+        assert!(call("{}")["error"].as_str().expect("error").contains("rrid"));
+        assert!(call("not json")["error"].is_string());
+        assert!(call(r#"{"rrid":"x","salt5":"y"}"#)["error"]
+            .as_str()
+            .expect("error")
+            .contains("input"));
     }
 }

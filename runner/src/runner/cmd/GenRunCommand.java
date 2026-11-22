@@ -5,6 +5,7 @@ import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import runner.api.ServerClock;
 import runner.session.Session;
+import runner.signer.CoreRunPacket;
 import runner.track.Fence;
 import runner.track.GeoPoint;
 import runner.track.RunBodyBuilder;
@@ -59,6 +60,8 @@ public final class GenRunCommand {
      */
     private final String geeToken;
     private final int errorCode;
+    /** `--core`: build the same packet twice, once here and once in the Rust core, and compare. */
+    private final boolean core;
 
     public GenRunCommand(
             Path pointsFile,
@@ -74,7 +77,8 @@ public final class GenRunCommand {
             Long serverMillis,
             ReverseGeocoder geocoder,
             String geeToken,
-            int errorCode) {
+            int errorCode,
+            boolean core) {
         this.pointsFile = pointsFile;
         this.outFile = outFile;
         this.session = session;
@@ -89,6 +93,7 @@ public final class GenRunCommand {
         this.geocoder = geocoder;
         this.geeToken = geeToken;
         this.errorCode = errorCode;
+        this.core = core;
     }
 
     /** 上传的两个时间戳。`startTime` 在校时后的时间轴上，`stopTime` 是裸设备墙钟。 */
@@ -100,6 +105,146 @@ public final class GenRunCommand {
             this.startMillis = startMillis;
             this.stopMillis = stopMillis;
         }
+    }
+
+    /**
+     * `--core`: build the packet a second time in the Rust core and compare the two byte for byte.
+     *
+     * The core owns the format (it is what the client's JNI layer will call), so two hashes on one
+     * run are the cheapest drift detector there is: same input, same numbers, or a printed
+     * mismatch. The envelope is left out of the comparison because its bytes are gzip+Base64, whose
+     * deflate output belongs to the runtime and not to the contract.
+     */
+    private void printCoreParity(RunBodyBuilder.Plan plan, List<TrackSample> samples,
+            RunBodyBuilder.Report report) {
+        JSONObject request = new JSONObject(true);
+        request.put("rrid", "0");
+        request.put("salt5", builder.salt5());
+        request.put("input", coreInput(plan, samples));
+        JSONObject answer;
+        try {
+            answer = JSON.parseObject(new CoreRunPacket().build(request.toJSONString()));
+        } catch (RuntimeException | UnsatisfiedLinkError error) {
+            System.out.println("core: unavailable (" + error.getMessage() + ")");
+            return;
+        }
+        if (answer == null || answer.containsKey("error")) {
+            System.out.println("core: rejected the input ("
+                    + (answer == null ? "no answer" : answer.getString("error")) + ")");
+            return;
+        }
+        String coreBody = answer.getString("body");
+        System.out.println("core body keys=" + JSON.parseObject(coreBody).size()
+                + " sha256=" + sha256(coreBody)
+                + " bytes=" + coreBody.getBytes(StandardCharsets.UTF_8).length);
+        List<String> differing = new ArrayList<>();
+        compare(differing, "body", report.bodyJson, coreBody);
+        compare(differing, "run_data", report.rows.toJSONString(), answer.getString("runData"));
+        compare(differing, "objectKey", report.objectKey, answer.getString("objectKey"));
+        compare(differing, "originalSign", report.originalSign, answer.getString("originalSign"));
+        compare(differing, "signature", report.signature, answer.getString("signature"));
+        System.out.println(differing.isEmpty()
+                ? "core parity: body, run_data, objectKey and both signatures are identical"
+                : "core parity: MISMATCH in " + differing);
+    }
+
+    /** The corpus' `input` shape (`ReportInput` in the core), filled from the plan. */
+    private JSONObject coreInput(RunBodyBuilder.Plan plan, List<TrackSample> samples) {
+        JSONObject input = new JSONObject(true);
+        input.put("uuid", plan.uuid);
+        input.put("uid", plan.uid);
+        input.put("unid", plan.unid);
+        input.put("startMillis", plan.startMillis);
+        input.put("flagMillis", plan.flagMillis == null ? plan.startMillis : plan.flagMillis);
+        input.put("stopMillis", plan.stopMillis);
+        input.put("runDurationMillis", plan.durationSeconds * 1000L);
+        input.put("samples", coreSamples(samples));
+        input.put("distanceMeters", plan.distanceMeters);
+        input.put("totalSteps", 0);
+        input.put("address", plan.address == null ? "" : plan.address);
+        input.put("fivePoints", coreFivePoints(plan.fivePoints));
+        input.put("geoFencesJson", plan.geoFencesJson);
+        input.put("runAreaId", plan.runAreaId);
+        input.put("freedomElectronicFence", plan.freedomElectronicFence);
+        input.put("selDistance", plan.selDistance);
+        input.put("policy", plan.policy);
+        input.put("selRunTime", plan.selRunTime);
+        input.put("timeIntervalSeconds", plan.timeIntervalSeconds);
+        input.put("complete", plan.complete);
+        input.put("unCompleteReason", plan.unCompleteReason);
+        input.put("unauthorized", plan.unauthorized);
+        input.put("roomId", plan.roomId);
+        input.put("themeId", plan.themeId);
+        input.put("goalId", plan.goalId);
+        input.put("sportType", plan.sportType);
+        input.put("weightKg", plan.weightKg);
+        input.put("male", plan.male);
+        input.put("windows", builder.windowsJson(plan));
+        input.put("unqualifiedRate", plan.unqualifiedRate);
+        // The runner has no separate `isOpenTimeInterval` record field; the official predicate is
+        // `timeInterval >= 10` (`SportRecord.java:263-265`), which is what the builder derives too.
+        input.put("openTimeInterval", plan.timeIntervalSeconds >= 10);
+        input.put("stepBottom", plan.stepBottom);
+        input.put("intervalStepModel", plan.intervalStepModel);
+        input.put("speedStandard", plan.speedStandard);
+        input.put("speedTop", plan.speedTop);
+        input.put("stepTop", plan.stepTop);
+        return input;
+    }
+
+    private static JSONArray coreSamples(List<TrackSample> samples) {
+        JSONArray rows = new JSONArray();
+        for (TrackSample sample : samples) {
+            JSONObject row = new JSONObject(true);
+            row.put("lat", sample.point.latitude);
+            row.put("lng", sample.point.longitude);
+            row.put("timestampMillis", sample.timestampMillis);
+            row.put("accuracyMeters", sample.accuracyMeters);
+            row.put("altitudeMeters", sample.altitudeMeters);
+            row.put("satellites", sample.satellites);
+            // A generated track has no rejected fix and no resumed segment, which are the only two
+            // reasons the core's row writer reads these.
+            row.put("rowType", 0);
+            row.put("startsNewSegment", false);
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private static JSONArray coreFivePoints(List<RunBodyBuilder.FivePoint> points) {
+        JSONArray rows = new JSONArray();
+        for (RunBodyBuilder.FivePoint point : points) {
+            JSONObject row = new JSONObject(true);
+            row.put("id", point.id);
+            row.put("name", point.name);
+            row.put("gcj02Lat", point.gcj02.latitude);
+            row.put("gcj02Lng", point.gcj02.longitude);
+            row.put("isFixed", point.fixed);
+            row.put("passed", point.passed);
+            row.put("position", point.position);
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    /** Records a differing text with the first offset that moved, not the whole packet. */
+    private static void compare(List<String> differing, String label, String left, String right) {
+        if (left == null ? right == null : left.equals(right)) {
+            return;
+        }
+        if (left == null || right == null) {
+            differing.add(label + " (one side null)");
+            return;
+        }
+        int limit = Math.min(left.length(), right.length());
+        int at = 0;
+        while (at < limit && left.charAt(at) == right.charAt(at)) {
+            at++;
+        }
+        int from = Math.max(0, at - 70);
+        differing.add(label + " at " + at
+                + " java ..." + left.substring(from, Math.min(left.length(), from + 150)) + "..."
+                + " core ..." + right.substring(from, Math.min(right.length(), from + 150)) + "...");
     }
 
     /**
@@ -191,6 +336,9 @@ public final class GenRunCommand {
         System.out.println("body keys=" + JSON.parseObject(report.bodyJson).size()
                 + " sha256=" + sha256(report.bodyJson)
                 + " bytes=" + report.bodyJson.getBytes(StandardCharsets.UTF_8).length);
+        if (core) {
+            printCoreParity(plan, samples, report);
+        }
         System.out.println("totalDis=" + report.distance + " totalTime=" + report.duration
                 + " totalSteps=" + report.steps + " calorie=" + report.calorie
                 + " speed=" + report.speedStored + " objectKey=" + report.objectKey);

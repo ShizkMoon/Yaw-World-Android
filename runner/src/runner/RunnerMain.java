@@ -153,12 +153,13 @@ public final class RunnerMain {
         String geeToken = tokenFile == null ? "" : readGeeToken(Path.of(tokenFile));
         int errorCode = optionInt(args, "--error-code", RunBodyBuilder.ERROR_CODE_UNCHECKED);
         boolean offline = hasFlag(args, "--offline");
+        boolean core = hasFlag(args, "--core");
         Long serverMillis = offline || start != null ? null : serverMillisOrNull(dump);
         ReverseGeocoder geocoder = offline ? null : new ReverseGeocoder(ReverseGeocoder.configuredAmapKey());
         return new GenRunCommand(points, out, session, new RunBodyBuilder(signer.salt()),
                 distance, duration, start, uuid, runAreaId,
                 new ServerClock(), serverMillis, geocoder,
-                geeToken, errorCode).run();
+                geeToken, errorCode, core).run();
     }
 
     /**
@@ -304,6 +305,7 @@ public final class RunnerMain {
                 "  --points <file>    fetch-points output (default runner/state/points.json)",
                 "  --out <file>       packet output (default runner/state/run.json)",
                 "  --offline          skip gmttime and the reverse geocode (address \"\")",
+                "  --core             build the packet again in the Rust core and compare the hashes",
                 "",
                 "upload options:",
                 "  --input <file>     packet to send (default runner/state/run.json)",
