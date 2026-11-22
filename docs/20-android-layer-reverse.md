@@ -141,7 +141,7 @@ $ grep -rl '\.advertise\.' … | wc -l
 guandian.GuandianAdProvider`（`mvi/splash/SplashActivity.java:19-22`），实现了
 `onAdClicked/onAdDismiss/onAdExposed/onAdOff` 四个回调（`:145-170`），
 但 `AdManager` 只有 1 条 `class_def` 引用、0 个方法体。
-所以 [`docs/11-ad-removal-plan.md`](11-ad-removal-plan.md) 里「AdManager 没有方法体」的
+所以 [`docs/archive/11-ad-removal-plan.md`](archive/11-ad-removal-plan.md) 里「AdManager 没有方法体」的
 观察**成立且原因确定了**：不是 jadx 失败，是这块 dex 没 dump 出来（§7.2）。
 
 ### 1.3 jadx 输出与 dex 的包名错位（**读任何行号前必须知道**）
@@ -874,10 +874,10 @@ java files 3878
 | 文档 | 说法 | 本轮结论 |
 | --- | --- | --- |
 | `docs/01-packing-and-shell.md` | 字符串密钥 `Netease` | 干净解码用 `NetEase`；文件内数组是 `0x45` 变体（§7.1） |
-| `docs/11-ad-removal-plan.md` | `AdManager` 没有方法体 | 成立，但原因是 **dex 分片缺失**，不是混淆（§1.2、§7.2） |
-| `docs/02-ad-inventory.md` | `advertise` 包的广告位统计 | 广告位只能统计到 **16 个类型引用**；`AdPosition` 的枚举值在缺失分片里，**unconfirmed** |
+| `docs/archive/11-ad-removal-plan.md` | `AdManager` 没有方法体 | 成立，但原因是 **dex 分片缺失**，不是混淆（§1.2、§7.2） |
+| `docs/archive/02-ad-inventory.md` | `advertise` 包的广告位统计 | 广告位只能统计到 **16 个类型引用**；`AdPosition` 的枚举值在缺失分片里，**unconfirmed** |
 | `docs/12-dex-extraction-and-auth.md` | jadx 输出路径 | 补充：输出目录做 `utils→core`、`mvi/me→mvi/mine` 重映射（§1.3） |
-| `docs/03-ad-architecture.md` | `AdManager.load*` 推断 | 与 §6.3 一致：推断链到此为止，实现不可见 |
+| `docs/archive/03-ad-architecture.md` | `AdManager.load*` 推断 | 与 §6.3 一致：推断链到此为止，实现不可见 |
 
 本文不修改上述文档，仅在此登记；是否回写由后续任务决定。
 

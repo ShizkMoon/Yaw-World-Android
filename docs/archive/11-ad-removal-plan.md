@@ -137,7 +137,7 @@ whiteTeacher
 minePageAd
 ```
 
-证据：`docs/03-ad-architecture.md:22-30` 与 `analysis/strings/classes.strings.txt:469313`（`XYZAdConfigBean(expiredOpenScreen=`）。
+证据：`docs/archive/03-ad-architecture.md:22-30` 与 `analysis/strings/classes.strings.txt:469313`（`XYZAdConfigBean(expiredOpenScreen=`）。
 
 **子结构与 toString 线索**
 
@@ -231,7 +231,7 @@ com.zjwh.android_wh_physicalfitness.advertise.AdManager
 
 **方法名**
 
-当前没有 `AdManager` 的 `load*` 方法描述符。`docs/03-ad-architecture.md:93` 的 `AdManager.load*` 是从聚合层职责和命名推断出来的，不是已确认签名。
+当前没有 `AdManager` 的 `load*` 方法描述符。`docs/archive/03-ad-architecture.md:93` 的 `AdManager.load*` 是从聚合层职责和命名推断出来的，不是已确认签名。
 
 **Hook 策略**
 
@@ -267,7 +267,7 @@ com.zjwh.android_wh_physicalfitness.advertise.AdPosition
 
 证据：`analysis/strings/classes.strings.txt:469844`、`:544813`。
 
-候选常量（来自 `docs/03-ad-architecture.md:50-61` 与字符串表）：
+候选常量（来自 `docs/archive/03-ad-architecture.md:50-61` 与字符串表）：
 
 ```text
 SPLASH
@@ -295,7 +295,7 @@ INTERSTITIAL_MINE
 
 注意：这些是字符串表里的候选值，不能证明全部属于 `AdPosition`。例如 `SPLASH` 也可能来自 SDK 自己的枚举。实现时必须调用 `AdPosition.values()` 打印真实成员。
 
-`docs/03-ad-architecture.md:50-61` 漏掉了 `INTERSTITIAL_MINE`，但字符串表里有它，见 `:451816`。
+`docs/archive/03-ad-architecture.md:50-61` 漏掉了 `INTERSTITIAL_MINE`，但字符串表里有它，见 `:451816`。
 
 **Hook 策略**
 
@@ -878,7 +878,7 @@ public final class AdRemovalHook implements IXposedHookLoadPackage {
 
 ## 7. 对现有文档与脚本的修正
 
-### 7.1 `docs/03-ad-architecture.md`
+### 7.1 `docs/archive/03-ad-architecture.md`
 
 - 第 91 行把 `XYZAdConfigBean.getAdvOnOff()` 当作稳定 Hook 点。字符串表里同时存在 `J()...AdvOnOff` 形态（`:443356`），说明 getter 可能已被 R8 改写；实现时应按返回类型匹配。
 - 第 92 行建议 Hook `requestAdConfig` 并“直接回调全关”。但 `AdvertiseControl$requestAdConfig$1`（`:461135`）说明它可能是协程/异步方法，直接阻断有卡住风险。
