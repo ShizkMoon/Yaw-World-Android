@@ -45,6 +45,14 @@ public final class RunBodyBuilder {
     /** 覆盖这一行的分析段不合格（`OooO00o.java:140` 的 `z ? 0 : 2`）。 */
     private static final int TEN_SECOND_STATE_REJECTED = 2;
     private static final String COORD_TYPE_GCJ = "gcj02";
+    /**
+     * `MyLocation.bdG`: Android has no API for the GNSS signal grade AMap writes here, so the
+     * client stores `-1` on every row it builds on a phone. The runner used to write the
+     * generator's own status field, which no real recording can reproduce.
+     */
+    public static final int BDG_UNKNOWN = -1;
+    /** `MyLocation.radius` when the fix carries no accuracy: `Float.NaN` becomes `-1`. */
+    private static final float RADIUS_UNKNOWN = -1.0f;
     private static final int SPORT_TYPE_SCORED = 1;
     private static final String OBJECT_PREFIX = "run_data";
 
@@ -158,6 +166,19 @@ public final class RunBodyBuilder {
          * starts at -999 and only a 200 receipt replaces it. `gen-run --error-code` overrides.
          */
         public int errorCode = ERROR_CODE_UNCHECKED;
+        /**
+         * The recorded 10-second windows, in run order, exactly as the client's
+         * `RunReportInput.stepsPerTenSec` / `speedPerTenSec` carry them. `null` (the default)
+         * keeps the runner's own fabrication from the samples; a caller that has the real windows
+         * passes them in and every table uses them verbatim. Without this the runner and the
+         * client cannot produce the same `step_freq_json`: only the client has a pedometer.
+         */
+        public List<TenSecond> windows;
+        /**
+         * `SportRecord.timestamp`: the stamp every analysis table writes as `flag`. Constant for
+         * the whole run and not necessarily `startMillis`; `null` falls back to `startMillis`.
+         */
+        public Long flagMillis;
     }
 
     /** One checkpoint as `pointsResModels[]` carried it, plus whether this run reached it. */
@@ -212,11 +233,11 @@ public final class RunBodyBuilder {
         report.envelopeJson = envelope(plan, rrid, locJson, fixedPointJson, segments);
 
         report.distance = (int) plan.distanceMeters;
-        List<TenSecond> windows = tenSecondWindows(plan);
+        List<TenSecond> windows = windowsOf(plan);
         report.steps = windows.stream().mapToInt(w -> w.stepsNum).sum();
         report.speedStored = storedSpeed(plan.distanceMeters, plan.durationSeconds);
         int ascent = totalAscent(plan.samples);
-        report.calorie = calorie(plan, points, plan.weightKg, plan.male);
+        report.calorie = calorie(plan, plan.weightKg, plan.male);
         int avgStepFreq = plan.durationSeconds > 0
                 ? Math.round(report.steps * 60.0f / (float) plan.durationSeconds)
                 : 0;
@@ -379,7 +400,7 @@ public final class RunBodyBuilder {
             row.put("avgSpeed", index == 0 ? 0.0 : dexRound2(rowAvgSpeedMetersPerSecond(segmentPace)));
             row.put("bdA", point.altitude);
             row.put("bdD", previous == null ? 0.0f : (float) GeoPoint.bearingDegrees(previous.point, sample.point));
-            row.put("bdG", sample.gpsStatus);
+            row.put("bdG", BDG_UNKNOWN);
             // `bdS` is AMap's `getSpeed()`, the GNSS Doppler speed in m/s. A generated track has no
             // receiver output, so the row carries chord over elapsed time instead: same quantity,
             // derived rather than measured, which is as close as a fabricated track can get.
@@ -389,7 +410,7 @@ public final class RunBodyBuilder {
             row.put("coorType", COORD_TYPE_GCJ);
             row.put("count", sample.satellites);
             row.put("dtr", 0.0);
-            row.put("flag", plan.startMillis);
+            row.put("flag", flagOf(plan));
             row.put("gLat", sample.point.latitude);
             row.put("gLng", sample.point.longitude);
             row.put("gainTime", GAIN_TIME.format(Instant.ofEpochMilli(sample.timestampMillis)));
@@ -400,7 +421,12 @@ public final class RunBodyBuilder {
             row.put("locType", 1);
             row.put("locationId", "");
             row.put("queueNum", point.queueNum);
-            row.put("radius", sample.accuracyMeters);
+            // `MyLocation.radius` is a `Float` in the client, so this must be written as a float:
+            // `(double) 6.4f` would serialise as 6.400000095367432. `-1` is what a fix without an
+            // accuracy stores.
+            row.put("radius", Double.isNaN(sample.accuracyMeters)
+                    ? RADIUS_UNKNOWN
+                    : (float) sample.accuracyMeters);
             row.put("speed", index == 0 ? 0.0 : dexRound2(segmentPace));
             // Screen state, not pause state: 1 = screen on, which is what the official app writes
             // for a run it never saw the screen go dark during.
@@ -474,7 +500,7 @@ public final class RunBodyBuilder {
      */
     SegmentTable segmentTable(Plan plan, List<RowPoint> points) {
         SegmentTable table = new SegmentTable();
-        List<TenSecond> windows = tenSecondWindows(plan);
+        List<TenSecond> windows = windowsOf(plan);
         int pending = openTimeInterval(plan) ? TEN_SECOND_STATE_PENDING : 0;
         for (int index = 0; index < windows.size(); index++) {
             table.tenSecondStates.add(pending);
@@ -522,7 +548,7 @@ public final class RunBodyBuilder {
             row.put("avgStep", avgStep);
             row.put("distance", totalDis);
             row.put("endTime", lastRow.millis);
-            row.put("flag", plan.startMillis);
+            row.put("flag", flagOf(plan));
             row.put("id", table.rows.size() + 1);
             row.put("intervalStepModel", plan.intervalStepModel);
             row.put("originAvgStep", avgStep);
@@ -660,7 +686,7 @@ public final class RunBodyBuilder {
         if (points.isEmpty()) {
             return rows;
         }
-        List<TenSecond> windows = tenSecondWindows(plan);
+        List<TenSecond> windows = windowsOf(plan);
         int[] cumulativeSteps = cumulativeSteps(points, windows);
         double startAltitude = points.get(0).altitude;
         double lapStartDis = 0.0;
@@ -753,7 +779,7 @@ public final class RunBodyBuilder {
         row.put("elevationGain", elevationGain);
         row.put("endAltAbs", endPoint.altitude);
         row.put("endAltRel", endPoint.altitude - startAltitude);
-        row.put("flag", plan.startMillis);
+        row.put("flag", flagOf(plan));
         row.put("id", id);
         row.put("isFullLap", fullLap);
         row.put("lapIndex", lapIndex);
@@ -776,7 +802,49 @@ public final class RunBodyBuilder {
      * sensor, so `stepsNum` is distance divided by a fixed stride; the windows themselves are the
      * real thing.
      */
-    List<TenSecond> tenSecondWindows(Plan plan) {
+    /**
+     * The windows the packet is built from: the recorded ones when the caller supplied them, the
+     * fabricated ones otherwise. Every table reads this, so `calorie`, `totalSteps`, the two
+     * series and the analysis segments cannot disagree about which windows exist.
+     */
+    static List<TenSecond> windowsOf(Plan plan) {
+        if (plan.windows != null) {
+            return plan.windows;
+        }
+        return tenSecondWindows(plan);
+    }
+
+    /** The `flag` column: `SportRecord.timestamp` when the caller has it. */
+    static long flagOf(Plan plan) {
+        return plan.flagMillis != null ? plan.flagMillis : plan.startMillis;
+    }
+
+    /** The salt both signatures append (`RequestSigner.NATIVE_SALT`), exposed for the core call. */
+    public String salt5() {
+        return salt5;
+    }
+
+    /**
+     * The ten-second windows this plan builds from, as the core's `input.windows` array.
+     *
+     * The core takes the windows as input because only the client has a pedometer; `gen-run --core`
+     * therefore hands it the same windows the Java path used, and the two packets differ only if the
+     * two builders do.
+     */
+    public JSONArray windowsJson(Plan plan) {
+        JSONArray windows = new JSONArray();
+        for (TenSecond window : windowsOf(plan)) {
+            JSONObject row = new JSONObject(true);
+            row.put("distance", window.distance);
+            row.put("stepsNum", window.stepsNum);
+            row.put("beginTime", window.beginTime);
+            row.put("endTime", window.endTime);
+            windows.add(row);
+        }
+        return windows;
+    }
+
+    static List<TenSecond> tenSecondWindows(Plan plan) {
         List<TenSecond> windows = new ArrayList<>();
         if (plan.samples.isEmpty()) {
             return windows;
@@ -814,25 +882,26 @@ public final class RunBodyBuilder {
      * {@code f} 是这一步与前一步的间隔：{@code max = max(f, max)}；{@code f > 0.01} 时
      * {@code min = min(f, min)}、{@code sum += f}、{@code count++}、{@code avg = sum / count}。
      * 初值 {@code 0 / 1000 / 0}。这里的 {@code f} 由窗口步数反推：{@code n} 步的均间隔是
-     * {@code 10000/n} 毫秒，逐样本 ±{@link #INTERVAL_JITTER} 抖动，抖动源与 {@link #strideMeters}
-     * 同一个 SplitMix64，只以（起跑时刻, 窗口号, 步号）为种子，所以同一次跑步逐位可重现。
+     * {@code 10000/n} 毫秒，逐步 ±{@link #INTERVAL_JITTER} 抖动。
      *
-     * <p>{@code stepsNum == 0} 时返回的就是哨兵，与官方「这个窗口里没有样本」同形。
+     * <p>抖动源是客户端的 {@code kotlin.random.Random(seed)}（`StepIntervalDiffs.kt`），也就是
+     * `XorWowRandom`，种子 {@code flagMillis xor (rowIndex * 0x2545F4914F6CDD1D)}。逐位移植，因为
+     * 同一个种子的 {@code nextDouble()} 在两个语言里必须给出同一个数，否则两条链的
+     * `maxDiff/minDiff/avgDiff` 对不上。{@code stepsNum == 0} 时返回哨兵，与官方「这个窗口里
+     * 没有样本」同形。
      */
-    static StepDiffs stepDiffs(long startMillis, int window, int stepsNum) {
+    static StepDiffs stepDiffs(long flagMillis, int rowIndex, int stepsNum) {
         if (stepsNum <= 0) {
             return new StepDiffs(NO_SAMPLE_MAX_DIFF, NO_SAMPLE_MIN_DIFF, NO_SAMPLE_AVG_DIFF);
         }
         double mean = TEN_SECOND_MILLIS / stepsNum;
+        XorWow random = new XorWow(stepSeed(flagMillis, rowIndex));
         double max = 0.0;
         double min = NO_SAMPLE_MIN_DIFF;
         double sum = 0.0;
         int count = 0;
         for (int step = 0; step < stepsNum; step++) {
-            long h = startMillis * 0x9E3779B97F4A7C15L
-                    + (long) window * 0xBF58476D1CE4E5B9L
-                    + (long) step * 0xD6E8FEB86659FD93L;
-            double f = mean * (1.0 + INTERVAL_JITTER * (unitInterval(h) * 2 - 1));
+            double f = mean * (1.0 + INTERVAL_JITTER * (random.nextDouble() * 2 - 1));
             max = Math.max(max, f);
             if (f > 0.01) {
                 min = Math.min(min, f);
@@ -841,6 +910,57 @@ public final class RunBodyBuilder {
             }
         }
         return new StepDiffs((float) max, (float) min, (float) (sum / count));
+    }
+
+    /** `StepIntervalDiffs.seed(flagMillis, rowIndex)`：每行自己的种子，与窗口序号无关。 */
+    static long stepSeed(long flagMillis, int rowIndex) {
+        return flagMillis ^ (rowIndex * 0x2545F4914F6CDD1DL);
+    }
+
+    /**
+     * `kotlin.random.Random` 的生成器：XorWow，64 位种子拆成两个 int，先空转 64 轮，
+     * `nextDouble` 由 26 + 27 个高位拼出，再乘 2^-53。
+     */
+    static final class XorWow {
+        private int x;
+        private int y;
+        private int z;
+        private int w;
+        private int v;
+        private int addend;
+
+        XorWow(long seed) {
+            this.x = (int) seed;
+            this.y = (int) (seed >>> 32);
+            this.z = 0;
+            this.w = 0;
+            this.v = ~this.x;
+            this.addend = (this.x << 10) ^ (this.y >>> 4);
+            for (int round = 0; round < 64; round++) {
+                nextInt();
+            }
+        }
+
+        int nextInt() {
+            int t = x ^ (x >>> 2);
+            x = y;
+            y = z;
+            z = w;
+            w = v;
+            v = v ^ (v << 4) ^ (t ^ (t << 1));
+            addend += 362437;
+            return v + addend;
+        }
+
+        int nextBits(int bits) {
+            return nextInt() >>> (32 - bits);
+        }
+
+        double nextDouble() {
+            long high = ((long) nextBits(26)) << 27;
+            long low = nextBits(27);
+            return (high + low) * 0x1.0p-53;
+        }
     }
 
     /** `maxDiff / minDiff / avgDiff` 三值，包成一组是因为它们总是一起写进同一行。 */
@@ -905,7 +1025,9 @@ public final class RunBodyBuilder {
     }
 
     private String fivePointsJson(Plan plan) {
-        JSONArray points = new JSONArray();
+        // `joinToString(", ")` in the client: the separator is a comma *and* a space, and
+        // `isPass` is the boolean itself (`isFixed` is written as 1/0).
+        List<String> points = new ArrayList<>();
         for (FivePoint point : plan.fivePoints) {
             GeoPoint bd09 = GeoPoint.gcj02ToBd09(point.gcj02);
             JSONObject obj = new JSONObject(true);
@@ -917,12 +1039,12 @@ public final class RunBodyBuilder {
             obj.put("pointName", point.name);
             obj.put("isFixed", point.fixed ? 1 : 0);
             obj.put("isPass", point.passed);
-            obj.put("flag", plan.startMillis);
+            obj.put("flag", flagOf(plan));
             obj.put("position", point.position);
             obj.put("state", 0);
-            points.add(obj);
+            points.add(obj.toJSONString());
         }
-        return points.toJSONString();
+        return "[" + String.join(", ", points) + "]";
     }
 
     // ---- signed entity -------------------------------------------------------
@@ -1078,9 +1200,9 @@ public final class RunBodyBuilder {
      * `speed_json` 的行。`state` 是分段结算的结果，不是常量：`OooO00o.java:138-141` 把刚关掉那段
      * 的配速行写成 `z ? 0 : 2`（`z` = 段 `state == 0`），没被任何段结算到的尾行保留建行时的值。
      */
-    private JSONArray speedPerTenSec(Plan plan, List<Integer> states) {
+    JSONArray speedPerTenSec(Plan plan, List<Integer> states) {
         List<RowPoint> points = rowPoints(plan);
-        List<TenSecond> windows = tenSecondWindows(plan);
+        List<TenSecond> windows = windowsOf(plan);
         JSONArray rows = new JSONArray();
         for (int index = 0; index < windows.size(); index++) {
             TenSecond window = windows.get(index);
@@ -1088,7 +1210,7 @@ public final class RunBodyBuilder {
             row.put("distance", window.distance);
             row.put("beginTime", window.beginTime);
             row.put("endTime", window.endTime);
-            row.put("flag", plan.startMillis);
+            row.put("flag", flagOf(plan));
             row.put("state", states.get(index));
             row.put("queueNum", queueNumAt(points, window.endTime, plan.timeIntervalSeconds));
             row.put("id", window.id);
@@ -1103,16 +1225,18 @@ public final class RunBodyBuilder {
      * 刷成 0（那个入参的查询只带 `flag`，没有 state 条件）。所以合格与否**不写在这一列**，
      * `totalSteps` 也因此包含全部步骤行（`BaseDueRunPImpl.java:1228-1236`）。
      */
-    private JSONArray stepsPerTenSec(Plan plan) {
+    JSONArray stepsPerTenSec(Plan plan) {
         List<RowPoint> points = rowPoints(plan);
         JSONArray rows = new JSONArray();
-        for (TenSecond window : tenSecondWindows(plan)) {
+        List<TenSecond> windows = windowsOf(plan);
+        for (int index = 0; index < windows.size(); index++) {
+            TenSecond window = windows.get(index);
             JSONObject row = new JSONObject(true);
             row.put("stepsNum", window.stepsNum);
             row.put("beginTime", window.beginTime);
             row.put("endTime", window.endTime);
-            row.put("flag", plan.startMillis);
-            StepDiffs diffs = stepDiffs(plan.startMillis, window.id, window.stepsNum);
+            row.put("flag", flagOf(plan));
+            StepDiffs diffs = stepDiffs(flagOf(plan), index, window.stepsNum);
             row.put("maxDiff", diffs.maxDiff);
             row.put("minDiff", diffs.minDiff);
             row.put("avgDiff", diffs.avgDiff);
@@ -1301,45 +1425,30 @@ public final class RunBodyBuilder {
     /**
      * The official live `calorie`: the loop runs while the running second counter is at least the
      * next multiple of ten, so the slice count is exactly `floor(duration / 10)` and the partial
-     * tail never contributes (`BaseRunPImpl.java:2278-2298`). Each slice uses the cumulative time
-     * and distance at that moment, not the slice's own pace, and the sum is truncated once at the
-     * end. Iterating the ten-second windows instead would go wrong whenever a window is merged or
-     * padded, which the official driver cannot do.
+     * tail never contributes (`BaseRunPImpl.java:2278-2298`). Each slice carries the cumulative
+     * running time and the cumulative distance of its own ten-second row, not the slice's pace, and
+     * the sum is truncated once at the end. The client does the same over `speedPerTenSec`
+     * (`RunReportBuilder.caloriesByTenSecondSegments`), so both sides need the windows, not the
+     * rows.
      */
-    static int calorie(Plan plan, List<RowPoint> points, double profileWeightKg, boolean male) {
+    static int calorie(Plan plan, double profileWeightKg, boolean male) {
+        List<TenSecond> windows = windowsOf(plan);
+        long slices = plan.durationSeconds / 10;
+        if (slices > 0 && windows.isEmpty()) {
+            return 0;
+        }
         double weight = weightOf(profileWeightKg, male);
         double totalKcal = 0;
-        long slices = plan.durationSeconds / 10;
+        double cumulativeDis = 0;
         for (long slice = 1; slice <= slices; slice++) {
-            long cumulativeSeconds = slice * 10;
-            totalKcal += kilocaloriesForSegment(
-                    cumulativeSeconds, distanceAt(points, cumulativeSeconds), 10, weight);
+            // Slice n is fed the distance of window n; a slice with no row keeps the last
+            // cumulative value, which is what the client's loop does.
+            if (slice - 1 < windows.size()) {
+                cumulativeDis += windows.get((int) (slice - 1)).distance;
+            }
+            totalKcal += kilocaloriesForSegment(slice * 10, cumulativeDis, 10, weight);
         }
         return (int) totalKcal;
-    }
-
-    /** Cumulative counted distance at a running-second mark, interpolated between two rows. */
-    private static double distanceAt(List<RowPoint> points, long seconds) {
-        if (points.isEmpty()) {
-            return 0.0;
-        }
-        RowPoint first = points.get(0);
-        if (seconds <= first.totalTime) {
-            return first.totalDis;
-        }
-        for (int i = 1; i < points.size(); i++) {
-            RowPoint to = points.get(i);
-            if (to.totalTime >= seconds) {
-                RowPoint from = points.get(i - 1);
-                long span = to.totalTime - from.totalTime;
-                if (span <= 0) {
-                    return to.totalDis;
-                }
-                double share = (double) (seconds - from.totalTime) / span;
-                return from.totalDis + (to.totalDis - from.totalDis) * share;
-            }
-        }
-        return points.get(points.size() - 1).totalDis;
     }
 
     private static double kilocaloriesForSegment(

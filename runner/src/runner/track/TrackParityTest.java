@@ -7,6 +7,10 @@ import runner.api.ServerClock;
 import runner.cmd.GenRunCommand;
 import runner.upload.ReverseGeocoder;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -51,6 +55,7 @@ public final class TrackParityTest {
         uploadWindow();
         address();
         determinism();
+        corpusParity();
         if (failures > 0) {
             System.out.println("selftest FAILED checks=" + failures);
             System.exit(1);
@@ -264,7 +269,10 @@ public final class TrackParityTest {
         check("rows: bdS jitters", speeds.size() > 10, speeds.size() + " distinct bdS values");
         check("rows: count jitters", satelliteCounts.size() > 3,
                 satelliteCounts.size() + " distinct satellite counts");
-        check("rows: bdG slips off GPS_ACCURACY_GOOD sometimes", gpsStatuses.size() > 1,
+        // `bdG` is the GNSS signal grade, which Android has no API for; the client writes -1 on
+        // every row it builds, so a recorded packet can only carry -1.
+        check("rows: bdG is the client's -1 on every row",
+                gpsStatuses.size() == 1 && gpsStatuses.contains(RunBodyBuilder.BDG_UNKNOWN),
                 "bdG values " + gpsStatuses);
         check("rows: stepDistance is the official accumulator, not totalDis",
                 stepDistanceMoved == 0 && stepDistanceCloned == 0,
@@ -823,6 +831,195 @@ public final class TrackParityTest {
             same = first.get(i).sameFix(second.get(i));
         }
         check("determinism: same inputs, same track", same, "samples " + first.size());
+    }
+
+    // ---- three-way corpus parity --------------------------------------------
+
+    /**
+     * `core/fixtures/run_report_corpus.json` holds five recorded runs together with the exact texts
+     * the client produces for them. Building the same plan here has to reproduce every byte, which
+     * is what pins the runner to the client without a phone in the loop. The Rust core is the third
+     * reader: its own test regenerates that file, so a change on either side breaks a build.
+     */
+    private static void corpusParity() {
+        String text;
+        try {
+            text = Files.readString(Path.of("core", "fixtures", "run_report_corpus.json"),
+                    StandardCharsets.UTF_8);
+        } catch (IOException error) {
+            check("corpus: the fixture is readable", false, error.toString());
+            return;
+        }
+        JSONObject document = JSON.parseObject(text);
+        check("corpus: version", document.getIntValue("version") == 1,
+                "version " + document.getIntValue("version"));
+        String salt5 = document.getString("salt5");
+        JSONArray cases = document.getJSONArray("cases");
+        check("corpus: five cases", cases.size() == 5, cases.size() + " cases");
+
+        for (int index = 0; index < cases.size(); index++) {
+            JSONObject entry = cases.getJSONObject(index);
+            String name = entry.getString("name");
+            RunBodyBuilder.Plan plan = corpusPlan(entry.getJSONObject("input"));
+            RunBodyBuilder builder = new RunBodyBuilder(salt5);
+            RunBodyBuilder.Report report = builder.build(plan, entry.getString("rrid"));
+            RunBodyBuilder.SegmentTable table = builder.segmentTable(plan, builder.rowPoints(plan));
+            JSONObject expected = entry.getJSONObject("expected");
+
+            compareText(name + ": run_data", expected.getString("runData"), report.rows.toJSONString());
+            compareText(name + ": step_freq_json", expected.getString("stepsPerTenSec"),
+                    builder.stepsPerTenSec(plan).toJSONString());
+            compareText(name + ": speed_json", expected.getString("speedPerTenSec"),
+                    builder.speedPerTenSec(plan, table.tenSecondStates).toJSONString());
+            compareText(name + ": laps_json", expected.getString("laps"),
+                    JSON.toJSONString(builder.lapRows(plan)));
+            compareText(name + ": segment_json", expected.getString("segments"),
+                    JSON.toJSONString(table.rows));
+            compareText(name + ": fivePointJson", expected.getString("fivePointJson"),
+                    builder.fivePointContainer(plan));
+            compareText(name + ": body", expected.getString("body"), report.bodyJson);
+            compareText(name + ": objectKey", expected.getString("objectKey"), report.objectKey);
+            compareText(name + ": originalSign", expected.getString("originalSign"), report.originalSign);
+            compareText(name + ": signature", expected.getString("signature"), report.signature);
+            compareText(name + ": distance", Integer.toString(expected.getIntValue("distanceMeters")),
+                    Integer.toString(report.distance));
+            compareText(name + ": steps", Integer.toString(expected.getIntValue("steps")),
+                    Integer.toString(report.steps));
+            compareText(name + ": calorie", Integer.toString(expected.getIntValue("calorie")),
+                    Integer.toString(report.calorie));
+            compareText(name + ": speed", Long.toString(expected.getLongValue("speed")),
+                    Long.toString(report.speedStored));
+
+            JSONObject wanted = expected.getJSONObject("signFields");
+            int differing = 0;
+            String first = "";
+            for (String key : wanted.keySet()) {
+                String want = wanted.getString(key);
+                String got = report.signFields.getString(key);
+                if (!want.equals(got)) {
+                    if (differing == 0) {
+                        first = key + ": expected " + want + ", got " + got;
+                    }
+                    differing++;
+                }
+            }
+            check(name + ": 31 signed fields",
+                    differing == 0 && report.signFields.size() == wanted.size(),
+                    differing + " differ, " + first);
+        }
+    }
+
+    /** The corpus `input` block as the builder's own input type. */
+    static RunBodyBuilder.Plan corpusPlan(JSONObject input) {
+        RunBodyBuilder.Plan plan = new RunBodyBuilder.Plan();
+        plan.uuid = input.getString("uuid");
+        plan.uid = input.getIntValue("uid");
+        plan.unid = input.getIntValue("unid");
+        plan.startMillis = input.getLongValue("startMillis");
+        plan.stopMillis = input.getLongValue("stopMillis");
+        long runMillis = input.getLongValue("runDurationMillis");
+        plan.durationSeconds = runMillis > 0
+                ? runMillis / 1000
+                : Math.max(0, plan.stopMillis - plan.startMillis) / 1000;
+        plan.flagMillis = input.containsKey("flagMillis")
+                ? Long.valueOf(input.getLongValue("flagMillis"))
+                : null;
+        plan.distanceMeters = input.getDoubleValue("distanceMeters");
+        plan.address = input.getString("address");
+        plan.geoFencesJson = input.getString("geoFencesJson");
+        plan.runAreaId = input.getIntValue("runAreaId");
+        plan.freedomElectronicFence = input.getBooleanValue("freedomElectronicFence");
+        plan.selDistance = input.getIntValue("selDistance");
+        plan.policy = input.getIntValue("policy");
+        plan.selRunTime = input.getIntValue("selRunTime");
+        plan.timeIntervalSeconds = input.getIntValue("timeIntervalSeconds");
+        plan.complete = input.getBooleanValue("complete");
+        plan.unCompleteReason = input.getIntValue("unCompleteReason");
+        plan.unauthorized = input.getIntValue("unauthorized");
+        plan.roomId = input.getIntValue("roomId");
+        plan.themeId = input.getIntValue("themeId");
+        plan.goalId = input.getIntValue("goalId");
+        plan.sportType = input.getIntValue("sportType");
+        plan.weightKg = input.getDoubleValue("weightKg");
+        plan.male = input.getBooleanValue("male");
+        plan.unqualifiedRate = input.getIntValue("unqualifiedRate");
+        plan.stepBottom = (int) input.getDoubleValue("stepBottom");
+        plan.intervalStepModel = input.getIntValue("intervalStepModel");
+        plan.speedStandard = input.getIntValue("speedStandard");
+        plan.speedTop = input.getDoubleValue("speedTop");
+        plan.stepTop = input.getIntValue("stepTop");
+        plan.samples = corpusSamples(input.getJSONArray("samples"));
+        plan.windows = corpusWindows(input.getJSONArray("windows"));
+        plan.fivePoints = corpusFivePoints(input.getJSONArray("fivePoints"));
+        return plan;
+    }
+
+    static List<TrackSample> corpusSamples(JSONArray array) {
+        List<TrackSample> samples = new ArrayList<>();
+        for (int index = 0; index < array.size(); index++) {
+            JSONObject row = array.getJSONObject(index);
+            samples.add(new TrackSample(
+                    row.getLongValue("timestampMillis"),
+                    new GeoPoint(row.getDoubleValue("lat"), row.getDoubleValue("lng"),
+                            GeoPoint.Datum.GCJ02),
+                    row.getDoubleValue("accuracyMeters"),
+                    row.getIntValue("satellites"),
+                    row.getDoubleValue("altitudeMeters"),
+                    RunBodyBuilder.BDG_UNKNOWN,
+                    1));
+        }
+        return samples;
+    }
+
+    static List<RunBodyBuilder.TenSecond> corpusWindows(JSONArray array) {
+        List<RunBodyBuilder.TenSecond> windows = new ArrayList<>();
+        for (int index = 0; index < array.size(); index++) {
+            JSONObject row = array.getJSONObject(index);
+            RunBodyBuilder.TenSecond window = new RunBodyBuilder.TenSecond();
+            window.distance = row.getDoubleValue("distance");
+            window.stepsNum = row.getIntValue("stepsNum");
+            window.beginTime = row.getLongValue("beginTime");
+            window.endTime = row.getLongValue("endTime");
+            window.id = index;
+            windows.add(window);
+        }
+        return windows;
+    }
+
+    static List<RunBodyBuilder.FivePoint> corpusFivePoints(JSONArray array) {
+        List<RunBodyBuilder.FivePoint> points = new ArrayList<>();
+        for (int index = 0; index < array.size(); index++) {
+            JSONObject row = array.getJSONObject(index);
+            points.add(new RunBodyBuilder.FivePoint(
+                    row.getIntValue("id"),
+                    row.getString("name"),
+                    new GeoPoint(row.getDoubleValue("gcj02Lat"), row.getDoubleValue("gcj02Lng"),
+                            GeoPoint.Datum.GCJ02),
+                    row.getBooleanValue("isFixed"),
+                    row.getBooleanValue("passed"),
+                    row.getIntValue("position")));
+        }
+        return points;
+    }
+
+    /** Byte comparison that reports the first differing offset instead of two 50 KB strings. */
+    private static void compareText(String label, String expected, String actual) {
+        if (expected.equals(actual)) {
+            check(label, true, "");
+            return;
+        }
+        int limit = Math.min(expected.length(), actual.length());
+        int at = 0;
+        while (at < limit && expected.charAt(at) == actual.charAt(at)) {
+            at++;
+        }
+        int from = Math.max(0, at - 60);
+        check(label, false, "differs at " + at + " of " + expected.length() + "/" + actual.length()
+                + " expected ..." + slice(expected, from) + "... got ..." + slice(actual, from) + "...");
+    }
+
+    private static String slice(String text, int from) {
+        return text.substring(from, Math.min(text.length(), from + 140));
     }
 
     private static void check(String label, boolean ok, String detail) {
