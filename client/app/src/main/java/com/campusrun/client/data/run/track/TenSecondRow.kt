@@ -14,6 +14,8 @@ package com.campusrun.client.data.run.track
  * - [queueNum] 是分析分段号，由 [analysisQueueNum] 按**行结束时的跑步秒**算出：与官方同 0 基、
  *   时段数一致，只因 GPS 回调与 10 秒计时器的相位差可能在换号处差一行。`timeInterval < 10`
  *   时恒 0（官方不启用分段）。口径与推导见 [analysisQueueNum] 的 KDoc。
+ *   上传前 `RunReportBuilder.tenSecondRowsOf` 会把它换成从 `run_data` 行里读回的同一个号
+ *   （`RowSeries.queueNumAt`），所以最终发出去的字节不看这里的相位估。
  * - [maxDiff]/[minDiff]/[avgDiff] 恒为 `0f / 1000f / 0f`：喂给官方累加器的这三个值全文件从未
  *   赋值，始终是 `StepsPerTenSec` 构造器的默认值；写死同值即与官方一致。
  * - [state] 恒为 0：官方 `StepsPerTenSec` 构造器强制 `this.state = 0`
@@ -208,6 +210,9 @@ internal class TenSecondSampler(
      * [timeIntervalSeconds] 可以在导出时再取一次（暂停/恢复不会改规则值）；号由
      * [analysisQueueNum] 从**该行结束的跑步秒**算出，所以同一行不会因为导出时刻不同而变号；
      * 从上一次进程接过来的磁盘旧行没有跑步秒，保留它落盘时的号。
+     *
+     * 这里的号只是建行时手上有的近似值：官方读的是那一刻的分段号游标，而此刻未来还没发生。
+     * 建包时 `RunReportBuilder.tenSecondRowsOf` 会用 `run_data` 行读回的真值覆盖它。
      */
     fun rows(timeIntervalSeconds: Int = this.timeIntervalSeconds): TenSecondRows {
         this.timeIntervalSeconds = timeIntervalSeconds

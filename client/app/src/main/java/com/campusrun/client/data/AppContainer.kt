@@ -207,6 +207,8 @@ class AppContainer(context: Context) {
                     stepBottom = snapshot.stepBottom,
                     intervalStepModel = snapshot.intervalStepModel,
                     speedStandard = snapshot.speedStandard,
+                    speedTop = snapshot.speedTop,
+                    stepTop = snapshot.stepTop,
                     teacherName = snapshot.teacherName,
                     unauthorized = unauthorized,
                 )

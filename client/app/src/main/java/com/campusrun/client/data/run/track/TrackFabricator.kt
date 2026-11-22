@@ -44,6 +44,31 @@ object TrackFabricator {
     /** Starting ellipsoidal height of the altitude wander, in metres. */
     private const val ALTITUDE_BASE_METERS = 16.0
 
+    /**
+     * Lateral wander: two smooth channels, one per axis, each the sum of a metre-parameterised
+     * sinusoid and a per-fix jitter. Amplitude plus jitter stays near 1.2 m so the ±0.9 m band the
+     * inset ring was chosen for still holds.
+     */
+    private const val WANDER_AMPLITUDE_METERS = 0.9
+    private const val WANDER_NORTH_WAVELENGTH_METERS = 80.0
+    private const val WANDER_EAST_WAVELENGTH_METERS = 97.0
+    private const val WANDER_JITTER_METERS = 0.3
+
+    /**
+     * Pace structure of the per-fix advance. The signed average is the baseline; a slow swell, a
+     * ripple, a shorter shift and a mean-reverting wobble ride on top of it, and the advances are
+     * renormalised afterwards so the total stays [Plan.distanceMeters].
+     */
+    private const val PACE_SWELL_FRACTION = 0.055
+    private const val PACE_SWELL_WAVELENGTH_METERS = 1750.0
+    private const val PACE_RIPPLE_FRACTION = 0.03
+    private const val PACE_RIPPLE_WAVELENGTH_METERS = 540.0
+    private const val PACE_SHIFT_FRACTION = 0.02
+    private const val PACE_SHIFT_WAVELENGTH_METERS = 155.0
+    private const val PACE_WOBBLE_FRACTION = 0.015
+    private const val PACE_MIN_FACTOR = 0.88
+    private const val PACE_MAX_FACTOR = 1.12
+
     /** Steps per minute drawn when the caller asks for "whatever a runner does" (`0`). */
     const val MIN_AUTO_STEP_FREQUENCY = 170
     const val MAX_AUTO_STEP_FREQUENCY = 190
@@ -122,13 +147,14 @@ object TrackFabricator {
         var altitudeWalk = (random.nextDouble() - 0.5) * 4.0
         // Parameterised by metres along the loop rather than by vertex, so a route shorter than the
         // requested distance simply laps.
-        val strideMeters = plan.distanceMeters / (sampleCount - 1)
         val baseSpeed = plan.distanceMeters / (plan.durationMillis / 1000.0)
+        val hops = paceHops(sampleCount, baseSpeed, plan.distanceMeters, random)
         val samples = ArrayList<TrackSample>(sampleCount)
+        var travelled = 0.0
         var segment = 0
         for (index in 0 until sampleCount) {
-            var arc = strideMeters * index
-            if (arc >= routeMeters) arc %= routeMeters
+            if (index > 0) travelled += hops[index]
+            val arc = travelled % routeMeters
             if (arc < arcStarts[segment]) segment = 0
             while (segment + 1 < route.size && arcStarts[segment + 1] <= arc) segment++
             val from = route[segment]
@@ -142,39 +168,43 @@ object TrackFabricator {
             val baseLatitude = from.latitude + (to.latitude - from.latitude) * along
             val baseLongitude = from.longitude + (to.longitude - from.longitude) * along
 
-            // Lateral wander: ±0.9 m perpendicular to the direction of travel, a slow sinusoid plus
-            // noise. Wide enough that the trajectory is not a straight line, narrow enough to stay
-            // inside the inset ring.
-            val perpendicularBearing = GeoMath.bearingDegrees(from, to) + 90.0
-            val lateralMeters = 0.9 * sin(2 * PI * index / 16.0) + (random.nextDouble() - 0.5) * 0.6
-            val latitude = baseLatitude +
-                lateralMeters * cos(Math.toRadians(perpendicularBearing)) / METERS_PER_DEGREE_LATITUDE
+            // Lateral wander: one channel per axis, both functions of the distance run rather than
+            // of the fix index, so a long run never replays the same sway on a fixed period and the
+            // offset stays continuous through a corner. Wide enough that the trajectory is not a
+            // straight line, narrow enough to stay inside the inset ring.
+            val north = WANDER_AMPLITUDE_METERS *
+                sin(2 * PI * travelled / WANDER_NORTH_WAVELENGTH_METERS) +
+                (random.nextDouble() * 2 - 1) * WANDER_JITTER_METERS
+            val east = WANDER_AMPLITUDE_METERS *
+                sin(2 * PI * travelled / WANDER_EAST_WAVELENGTH_METERS) +
+                (random.nextDouble() * 2 - 1) * WANDER_JITTER_METERS
+            val latitude = baseLatitude + north / METERS_PER_DEGREE_LATITUDE
             val longitude = baseLongitude +
-                lateralMeters * sin(Math.toRadians(perpendicularBearing)) /
-                (METERS_PER_DEGREE_LATITUDE * cos(Math.toRadians(baseLatitude)).coerceAtLeast(0.01))
-
-            // Reported speed follows the pace with an AR(1) wobble; nothing pauses, so no sample
-            // opens a new pace segment.
-            val previousSpeed = samples.lastOrNull()?.speedMetersPerSecond?.toDouble() ?: baseSpeed
-            val speed = (
-                baseSpeed +
-                    0.88 * (previousSpeed - baseSpeed) +
-                    (random.nextDouble() - 0.5) * 0.24 * baseSpeed
-                ).coerceIn(0.5, 4.0).toFloat()
+                east / (METERS_PER_DEGREE_LATITUDE * cos(Math.toRadians(baseLatitude)).coerceAtLeast(0.01))
 
             // Ellipsoidal height: a slow random walk, not a sinusoid — the barometer holds its
             // last reading and drifts, with a per-fix jitter on top.
             altitudeWalk = 0.93 * altitudeWalk + (random.nextDouble() - 0.5) * 1.4
             val altitude = ALTITUDE_BASE_METERS + altitudeWalk + (random.nextDouble() - 0.5) * 0.5
 
+            val fix = GeoPoint(
+                latitude = latitude,
+                longitude = longitude,
+                system = CoordinateSystem.GCJ02,
+                altitudeMeters = altitude,
+            )
+
+            // Reported speed is the hop over the sampling interval, measured on the fix just placed,
+            // which is the same quantity the row writer derives `bdS` from: a fix's position and its
+            // speed cannot disagree. The start fix borrows the first hop: it has no previous fix,
+            // and the upload writer zeroes its speed.
+            val hopMeters = samples.lastOrNull()?.let { GeoMath.distanceMeters(it.point, fix) }
+                ?: hops[1]
+            val speed = (hopMeters / (SAMPLE_INTERVAL_MILLIS / 1000.0)).toFloat()
+
             samples.add(
                 TrackSample(
-                    point = GeoPoint(
-                        latitude = latitude,
-                        longitude = longitude,
-                        system = CoordinateSystem.GCJ02,
-                        altitudeMeters = altitude,
-                    ),
+                    point = fix,
                     timestampMillis = plan.startEpochMillis + index * SAMPLE_INTERVAL_MILLIS,
                     accuracyMeters = 4.2f + random.nextFloat() * 13.7f,
                     altitudeMeters = altitude,
@@ -210,6 +240,45 @@ object TrackFabricator {
     }
 
     /**
+     * Per-fix advance in metres, summing to exactly [distanceMeters].
+     *
+     * A constant hop is the one thing a recording never has, so the baseline is `distanceMeters /
+     * (sampleCount - 1)` and four slow bands ride on it: a swell over roughly 1.7 km, a ripple over
+     * 540 m, a shorter 155 m shift and an AR(1) wobble, all clamped to the 0.88..1.12 band. The
+     * advances are renormalised at the end so the run's total is still the plan's distance.
+     */
+    private fun paceHops(
+        sampleCount: Int,
+        baseSpeed: Double,
+        distanceMeters: Double,
+        random: Random,
+    ): DoubleArray {
+        val hops = DoubleArray(sampleCount)
+        val stepMeters = baseSpeed * (SAMPLE_INTERVAL_MILLIS / 1000.0)
+        val phaseSwell = random.nextDouble() * 2 * PI
+        val phaseRipple = random.nextDouble() * 2 * PI
+        val phaseShift = random.nextDouble() * 2 * PI
+        var wobble = 0.0
+        var sum = 0.0
+        for (index in 1 until sampleCount) {
+            val along = index * stepMeters
+            wobble = 0.94 * wobble + (random.nextDouble() * 2 - 1) * PACE_WOBBLE_FRACTION
+            val factor = 1.0 +
+                PACE_SWELL_FRACTION * sin(2 * PI * along / PACE_SWELL_WAVELENGTH_METERS + phaseSwell) +
+                PACE_RIPPLE_FRACTION * sin(2 * PI * along / PACE_RIPPLE_WAVELENGTH_METERS + phaseRipple) +
+                PACE_SHIFT_FRACTION * sin(2 * PI * along / PACE_SHIFT_WAVELENGTH_METERS + phaseShift) +
+                wobble
+            hops[index] = stepMeters * factor.coerceIn(PACE_MIN_FACTOR, PACE_MAX_FACTOR)
+            sum += hops[index]
+        }
+        val scale = if (sum > 0.0) distanceMeters / sum else 1.0
+        for (index in 1 until sampleCount) {
+            hops[index] *= scale
+        }
+        return hops
+    }
+
+    /**
      * The two 10-second row arrays for [samples], plus their step total.
      *
      * One step row and one speed row per window, keyed by the same window and the same `queueNum`:
@@ -233,13 +302,32 @@ object TrackFabricator {
         if (windowCount <= 0) return TenSecondTotals(TenSecondRows(), 0)
 
         val windowMeters = DoubleArray(windowCount)
+        val cumulativeMeters = DoubleArray(samples.size)
         for (index in 1 until samples.size) {
             val elapsed = samples[index].timestampMillis - startEpochMillis
             val window = ((elapsed - 1) / TEN_SECOND_INTERVAL_MILLIS).toInt()
                 .coerceIn(0, windowCount - 1)
-            windowMeters[window] += GeoMath.distanceMeters(
+            val hop = GeoMath.distanceMeters(
                 samples[index - 1].point,
                 samples[index].point,
+            )
+            windowMeters[window] += hop
+            cumulativeMeters[index] = cumulativeMeters[index - 1] + hop
+        }
+
+        // The row series the upload builder derives from these same samples, so a 10-second row can
+        // read its `queueNum` the way the official writer does: the counter at the moment the row is
+        // written, which is the number the *next* location row carries (`queueNumAt`).
+        val clock = SegmentClock(timeIntervalSeconds)
+        val pointRows = samples.mapIndexed { index, sample ->
+            val runningSeconds = (sample.timestampMillis - startEpochMillis) / 1_000L
+            RowPoint(
+                index = index,
+                timestampMillis = sample.timestampMillis,
+                totalTime = runningSeconds,
+                totalDis = cumulativeMeters[index],
+                queueNum = clock.next(runningSeconds),
+                altitudeMeters = sample.altitudeMeters,
             )
         }
 
@@ -258,7 +346,7 @@ object TrackFabricator {
                 .toInt()
                 .coerceAtLeast(20)
             totalSteps += stepsNum
-            val queueNum = analysisQueueNum(windowEnd / 1000L, timeIntervalSeconds)
+            val queueNum = queueNumAt(pointRows, startEpochMillis + windowEnd, timeIntervalSeconds)
             stepRows.add(
                 StepsPerTenSec(
                     stepsNum = stepsNum,

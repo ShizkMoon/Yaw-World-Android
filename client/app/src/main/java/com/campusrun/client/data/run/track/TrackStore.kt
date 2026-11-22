@@ -191,6 +191,10 @@ data class RunUploadSnapshot(
     val intervalStepModel: Int = 0,
     /** `RunRuleModel.speedStandard` at run time; written to every segment row. */
     val speedStandard: Int = 0,
+    /** `RunRuleModel.speedTop` at run time: the pace ceiling the `state` bit 256 compares against. */
+    val speedTop: Double = 0.0,
+    /** `RunRuleModel.stepTop` at run time: `> 0` is the switch that enables the cadence check. */
+    val stepTop: Int = 0,
     /** Server sentence for a refusal, or the transport message for a pending retry. */
     val message: String? = null,
     /** The bound teacher's name at record time (the server stores the snapshot too). */
@@ -479,6 +483,8 @@ internal object TrackCodec {
         val stepBottom: Double? = null,
         val intervalStepModel: Int? = null,
         val speedStandard: Int? = null,
+        val speedTop: Double? = null,
+        val stepTop: Int? = null,
         val message: String? = null,
         val teacherName: String? = null,
     )
@@ -695,6 +701,8 @@ internal object TrackCodec {
                         stepBottom = snapshot.stepBottom,
                         intervalStepModel = snapshot.intervalStepModel,
                         speedStandard = snapshot.speedStandard,
+                        speedTop = snapshot.speedTop,
+                        stepTop = snapshot.stepTop,
                         message = snapshot.message,
                         teacherName = snapshot.teacherName,
                     )
@@ -720,6 +728,8 @@ internal object TrackCodec {
         stepBottom = stepBottom ?: 0.0,
         intervalStepModel = intervalStepModel ?: 0,
         speedStandard = speedStandard ?: 0,
+        speedTop = speedTop ?: 0.0,
+        stepTop = stepTop ?: 0,
         message = message,
         teacherName = teacherName,
     )

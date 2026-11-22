@@ -1,5 +1,7 @@
 package com.campusrun.client.data.run.track
 
+import kotlin.math.ceil
+
 /**
  * 官方分析分段表 `entity/database/AnalysisStateDB` 的一行（`@Table(name = "analysisState")`）。
  *
@@ -38,74 +40,135 @@ data class AnalysisSegment(
  */
 object AnalysisSegments {
     /**
-     * 逐 10 秒窗口产出一行，**时间倒序**返回。
+     * 一段一行，**按 `id` 升序**返回，行就是官方 `AnalysisStateDB` 的 11 列
+     * （`AnalysisStateDB.java:13-45` 的声明顺序 = Gson 输出顺序）。
      *
-     * - [flagMillis] 是 `SportRecord.timestamp`（每行 `flag` 的唯一来源，`getAnalysisList` 按它
-     *   过滤，`AnalysisStateDB.java:47-49`）。
-     * - [intervalStepModel] / [speedStandard] 是规则值，官方在 `OooO00o` 构造器里读入
-     *   （`:54-62`），落库时原样写到每一行（`:77-78`）。
-     * - [stepBottom] > 0 时按 `CreditRunPIml.java:539-546` 的改写：`avgStep <= 0` 的行改成
-     *   `avgStep = (int) stepBottom`、`state = 0`，`originAvgStep` 记改写前的值。官方是先
-     *   `setOriginAvgStep(avgStep)` 再改写，所以 `originAvgStep` 就是改写前的原值（通常是 0），
-     *   不是改写后的值。
-     * - `state` 恒 0：官方 `OooO0oO` 的状态位要 `speedTop` / `stepTop` / `stepBottom` /
-     *   `maxRunTime` 四个规则字段，我们一个都没存（见 `RunPolicy`），而且那条公式本身有
-     *   方向/单位问题（见报告 §1.2）。没有规则就不判「超速 / 步频低」——写 0 是「未判」，
-     *   不是「判为正常」。这一项写进报告的后续项。
-     * - `avgSpeed` = `distance / 窗口秒数`（**m/s**，不是官方那套 min/km 口径，原因见
-     *   `analysis/findings/2026-11-02-analysis-segments.md` §6.2）。
+     * 段 = 同一 `queueNum` 的连续行（`queueNum` 由 [SegmentClock] 写在 [points] 里，`.totalDis`
+     * 口径与 `run_data` 的行同源）。官方逐段结算（`OooO00o.java:93-131`）：
      *
-     * 窗口时长 ≤ 0 的行**跳过**：官方 `totalTime == 0` 直接 `return null` 不落库
-     * （`OooO00o.java:106-108`），负时长不可能出现但同样不该产出一行负的速度。
+     * - 基线 = 本段第一行的**前一行**；第 0 段的基线就是它自己的第一行，所以第一个点的时长与
+     *   里程都不计入（`:100-101` 的 `i == 0 ? first.id : findById(first.id - 1)`）。
+     * - `distance` = 末行 `totalDis` - 基线 `totalDis`，**不四舍五入**。
+     * - `startTime` / `endTime` = 基线 / 末行的 `gainTime`，epoch 毫秒。
+     * - `totalTime == 0` 的段**不落行**，也不推进步数游标（`:106-108` 先 `return null`，取步数的
+     *   循环在它后面），于是这段的 10 秒窗口被算进下一段。
+     * - `avgStep` = `(int) ((stepsNum * 60L) / totalTime)`，步/分钟，截断（`:160`）。
+     * - `avgSpeed` = `totalDis > 0 ? (1000 * totalTime) / (ceil2(totalDis) * 60.0) : 0.0`，
+     *   **min/km**（`:161`）。两个 `avgSpeed` 不是同一种东西：正文 `speed` 列是 min/km，
+     *   `run_data` 行里的 `avgSpeed` 列是 m/s，各有各的公式，不共用。
+     * - `state` 见 [stateOf]。
      *
-     * 两列都为空、或长度不一致时取较短的一列。
-     *
-     * **顺序与 `id`**：官方 `getAnalysisList` 是 `orderBy("id", false)`（**降序**，
-     * `AnalysisStateDB.java:47-49`），信封里就是时间倒序。这里照此倒序输出；`id` 仍与时间同向
-     * 从 1 递增（最早那一行 = 1），所以数组第 0 个元素的 `id` 最大。倒序只为了与官方同形，
-     * `useMobilityTools` 与任何下游计算都不依赖顺序。
+     * 上传前还有一次改写（`RunUploadHelper.java:196-207`）：`timeInterval >= 10`、
+     * `stepBottom > 0` 且至少有一行 `avgStep > 0` 时，每行 `originAvgStep` 改成改写前的
+     * `avgStep`，`avgStep <= 0` 的行改成 `(int) stepBottom` 并把 `state` 清 0。
      */
     fun rowsOf(
+        points: List<RowPoint>,
         steps: List<StepsPerTenSec>,
-        speeds: List<SpeedPerTenSec>,
         flagMillis: Long,
         intervalStepModel: Int,
         speedStandard: Int,
         stepBottom: Double,
+        stepTop: Int,
+        speedTop: Double,
+        timeIntervalSeconds: Int,
     ): List<AnalysisSegment> {
-        val count = minOf(steps.size, speeds.size)
-        if (count == 0) return emptyList()
+        if (points.isEmpty()) return emptyList()
+        val rows = ArrayList<AnalysisSegment>()
+        var windowCursor = 0
+        var first = 0
+        while (first < points.size) {
+            val queueNum = points[first].queueNum
+            var end = first
+            while (end + 1 < points.size && points[end + 1].queueNum == queueNum) end++
+            val firstRow = points[first]
+            val lastRow = points[end]
+            val baseline = if (first == 0) firstRow else points[first - 1]
+            first = end + 1
 
-        // `isOpenTimeInterval`（`SportRecord.java:263-265`）= `timeInterval >= 10`。官方只在此时
-        // 且 `stepBottom > 0` 时才做改写（`CreditRunPIml.java:539`）。
-        val rewrite = stepBottom > 0.0
-        val inOrder = ArrayList<AnalysisSegment>(count)
-        for (index in 0 until count) {
-            val speed = speeds[index]
-            val windowSeconds = (speed.endTime - speed.beginTime) / 1_000.0
-            if (windowSeconds <= 0.0) continue
-
-            val rawStep = steps[index].stepsNum
-            val rewritten = rewrite && rawStep <= 0
-            inOrder += AnalysisSegment(
-                avgSpeed = speed.distance / windowSeconds,
-                avgStep = if (rewritten) stepBottom.toInt() else rawStep,
-                distance = speed.distance,
-                endTime = speed.endTime,
+            val totalTime = lastRow.totalTime - baseline.totalTime
+            if (totalTime == 0L) continue
+            val totalDis = lastRow.totalDis - baseline.totalDis
+            var stepsNum = 0
+            while (windowCursor < steps.size && steps[windowCursor].endTime <= lastRow.timestampMillis) {
+                stepsNum += steps[windowCursor].stepsNum
+                windowCursor++
+            }
+            val avgStep = ((stepsNum.toLong() * 60L) / totalTime).toInt()
+            val avgSpeed = if (totalDis > 0.0) {
+                (1000.0 * totalTime) / (ceil2(totalDis) * 60.0)
+            } else {
+                0.0
+            }
+            rows += AnalysisSegment(
+                avgSpeed = avgSpeed,
+                avgStep = avgStep,
+                distance = totalDis,
+                endTime = lastRow.timestampMillis,
                 flag = flagMillis,
-                id = inOrder.size + 1,
+                id = rows.size + 1,
                 intervalStepModel = intervalStepModel,
-                // 官方 `OooO`: `setAvgStep((int) bean.OooO0O0())` 与
-                // `setOriginAvgStep((int) bean.OooO0O0())` 是同一个值（`OooO00o.java:74-75`）；
-                // 上传前那次改写把**改写前**的值写回这里（`CreditRunPIml.java:539-546`）。
-                originAvgStep = rawStep,
+                originAvgStep = avgStep,
                 speedStandard = speedStandard,
-                startTime = speed.beginTime,
-                state = 0,
+                startTime = baseline.timestampMillis,
+                state = stateOf(totalTime, avgSpeed, avgStep, stepTop, speedTop, stepBottom, timeIntervalSeconds),
             )
         }
-        // 信封是 `orderBy("id", false)` 的降序结果，与官方同形。
-        return inOrder.asReversed()
+        return applyStepBottomRewrite(rows, stepBottom, timeIntervalSeconds)
+    }
+
+    /**
+     * 官方 `OooO00o.OooO0oO` 的状态位（`:162-181`）：
+     *
+     * - `totalTime <= 5` → 0；
+     * - 段长不超过半个 `timeInterval`（整数除）时用 0.7 倍的门限，否则用整门限；
+     * - 配速慢于 `speedTop`（min/km）→ 256；`stepTop > 0` 且**步频**低于 `stepBottom` → 131072。
+     *
+     * 两个门限的比较对象都是 `avgStep`（步/分钟），不是段内步数：`i8` 在 `:160` 已经是
+     * `(int) ((stepsNum * 60L) / totalTime)`，`:169-176` 拿它和 `stepBottom * 0.7` / `stepBottom`
+     * 比。用原始步数比会让 30 秒段的门限高 30 倍，任何段都置位。
+     *
+     * `speedTop` 的比较方向是「慢于它才算不合格」，因为它是 min/km：数值越大越慢。`speedBottom`
+     * 官方构造器读了、传了，但**从未参与比较**，所以这里没有这个参数。
+     */
+    private fun stateOf(
+        totalTime: Long,
+        pace: Double,
+        avgStep: Int,
+        stepTop: Int,
+        speedTop: Double,
+        stepBottom: Double,
+        timeIntervalSeconds: Int,
+    ): Int {
+        if (totalTime <= 5L) return 0
+        var state = 0
+        if (totalTime <= timeIntervalSeconds / 2) {
+            if (pace < speedTop * 0.7) state = state or STATE_SPEED_FAST
+            if (stepTop > 0 && avgStep < stepBottom * 0.7) state = state or STATE_STEP_SLOW
+        } else {
+            if (pace < speedTop) state = state or STATE_SPEED_FAST
+            if (stepTop > 0 && avgStep < stepBottom) state = state or STATE_STEP_SLOW
+        }
+        return state
+    }
+
+    /** `RunUploadHelper.java:196-207` 的改写，见 [rowsOf] 的说明。 */
+    private fun applyStepBottomRewrite(
+        rows: List<AnalysisSegment>,
+        stepBottom: Double,
+        timeIntervalSeconds: Int,
+    ): List<AnalysisSegment> {
+        if (timeIntervalSeconds < MIN_ANALYSIS_SEGMENT_SECONDS) return rows
+        if (stepBottom <= 0.0) return rows
+        if (rows.none { it.avgStep > 0 }) return rows
+        return rows.map { row ->
+            val rewritten = if (row.avgStep <= 0) {
+                row.copy(avgStep = stepBottom.toInt(), state = 0)
+            } else {
+                row
+            }
+            rewritten.copy(originAvgStep = row.avgStep)
+        }
     }
 }
 
@@ -123,6 +186,9 @@ object AnalysisSegments {
 // 注意 `is131017` 的常量是 131072 —— 方法名写错了，不是常量写错了。
 
 /** `state == 131072`（`AnalysisStateDB.java:94-96`）。 */
+/** `AppExtendKt.OooO0o0`：距离**向上**取两位小数，官方段配速的分母（`OooO00o.java:161`）。 */
+private fun ceil2(value: Double): Double = ceil(value * 100.0) / 100.0
+
 fun AnalysisSegment.is131017(): Boolean = state == STATE_STEP_SLOW
 
 /** `state == 256`（`AnalysisStateDB.java:98-100`）。 */

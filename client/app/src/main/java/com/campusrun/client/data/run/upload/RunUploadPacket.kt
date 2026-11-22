@@ -37,6 +37,10 @@ data class UploadContext(
     val intervalStepModel: Int = 0,
     /** `RunRuleModel.speedStandard`; written to every segment row and compared at `131017`. */
     val speedStandard: Int = 0,
+    /** `RunRuleModel.speedTop`（min/km）; 分段状态位 256 的比较基准。 */
+    val speedTop: Double = 0.0,
+    /** `RunRuleModel.stepTop`; `> 0` 才判步频。 */
+    val stepTop: Int = 0,
     val teacherName: String? = null,
     /** Profile weight in kg; 0 means "not read", and the dex fallback applies. */
     val weightKg: Double = 0.0,
@@ -106,6 +110,8 @@ object RunUploadPacket {
             stepBottom = context.stepBottom,
             intervalStepModel = context.intervalStepModel,
             speedStandard = context.speedStandard,
+            speedTop = context.speedTop,
+            stepTop = context.stepTop,
             teacherName = context.teacherName,
         )
     }
@@ -204,6 +210,8 @@ object RunUploadPacket {
             stepBottom = snapshot.stepBottom,
             intervalStepModel = snapshot.intervalStepModel,
             speedStandard = snapshot.speedStandard,
+            speedTop = snapshot.speedTop,
+            stepTop = snapshot.stepTop,
             complete = run.complete,
             unCompleteReason = run.unCompleteReason,
             weightKg = weightKg,

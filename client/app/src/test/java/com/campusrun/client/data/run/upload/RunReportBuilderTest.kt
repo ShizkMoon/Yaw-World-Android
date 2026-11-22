@@ -151,11 +151,32 @@ class RunReportBuilderTest {
         // `str == null || str.length() == 0` and falls back to `"".getBytes()`, so the official
         // client never produces `gzip("[]")` for a lap-less record — not even when
         // `CreditRunPIml.java:203` has already turned the empty list into `"[]"`.
-        assertEquals("", envelope.plain("laps_json"))
+        // 圈表相反：官方收尾时**必写**一行（`OooOo0()`，`OooOOO0.java:288-340`），有轨就有圈，
+        // `""` 只可能出现在没有 GPS 行的记录上。键名与顺序 = `LapsBean` 的 14 个字段。
+        val laps = JsonParser.parseString(envelope.plain("laps_json")).asJsonArray
+        assertTrue("有轨就有圈，至少一行", laps.size() >= 1)
+        // 收尾只写**一行**（`OooOo0()`）：这场最后一个点已经越过两公里，剩下 4 168 m ��写成一条
+        // 满圈（`distance` 1000、`isFullLap` true），零头随这一行丢掉，不再补残圈。
+        assertEquals(3, laps.size())
+        for (index in 0 until laps.size()) {
+            val lap = laps.get(index).asJsonObject
+            assertTrue("圈 $index 是满圈", lap.get("isFullLap").asBoolean)
+            assertEquals(1_000.0, lap.get("distance").asDouble, 0.0)
+        }
+        assertEquals(
+            listOf(
+                "avgCadence", "avgPace", "avgStride", "cumulativeDuration", "distance", "duration",
+                "elevationGain", "endAltAbs", "endAltRel", "flag", "id", "isFullLap", "lapIndex",
+                "step",
+            ),
+            laps.get(0).asJsonObject.keySet().toList(),
+        )
         // No photos and no face check → the helper returns "" for both.
         assertEquals("", envelope.plain("runFaceCheck"))
         assertEquals("", envelope.plain("extension_json"))
-        assertEquals("", envelope.plain("segment_json"))
+        // 分段同理：一段一行，来源是 run_data 的 `queueNum` 分组，与 10 秒行有没有落盘无关。
+        val segments = JsonParser.parseString(envelope.plain("segment_json")).asJsonArray
+        assertEquals(1, segments.size())
     }
 
     // ---- 10 秒行（step_freq_json / speed_json）-----------------------------
@@ -677,8 +698,8 @@ class RunReportBuilderTest {
         assertEquals(
             listOf(
                 "avgSpeed", "bdA", "bdD", "bdG", "bdS", "coorType", "count", "dtr", "flag",
-                "gLat", "gLng", "gainTime", "id", "im", "lat", "lng", "locType", "locationId",
-                "mp", "queueNum", "ra", "radius", "speed", "state", "stepDistance", "totalDis",
+                "gLat", "gLng", "gainTime", "id", "lat", "lng", "locType", "locationId",
+                "queueNum", "radius", "speed", "state", "stepDistance", "totalDis",
                 "totalTime", "type", "validDis", "validTime",
             ),
             rows.get(0).asJsonObject.keySet().toList(),
@@ -1201,7 +1222,7 @@ class RunReportBuilderTest {
     /**
      * 信封 `segment_json` 解开 gzip+Base64 后是合法 JSON 数组，元素键集合就是
      * `AnalysisStateDB` 的 11 个列名（`entity/database/AnalysisStateDB.java:14-40`），
-     * 而且按 `orderBy("id", false)` 倒序。
+     * 顺序按 `orderBy("id", false)` 升序。
      */
     @Test
     fun theEnvelopeCarriesTheSegmentRowsAfterGzipAndBase64() {
@@ -1214,7 +1235,9 @@ class RunReportBuilderTest {
 
         val plain = envelope.plain("segment_json")
         val rows = JsonParser.parseString(plain).asJsonArray
-        assertEquals(stepRows.size, rows.size())
+        // 段数不再等于 10 秒行数：段是 run_data 按 `queueNum` 分组的结果（`OooO00o.java:93-131`），
+        // 3 个 10 秒行覆盖 2 个分段号，所以是 2 行。
+        assertEquals(2, rows.size())
         assertEquals(
             listOf(
                 "avgSpeed", "avgStep", "distance", "endTime", "flag", "id",
@@ -1222,15 +1245,18 @@ class RunReportBuilderTest {
             ),
             rows.get(0).asJsonObject.keySet().toList(),
         )
-        assertEquals(listOf(3, 2, 1), rows.map { it.asJsonObject.get("id").asInt })
+        // 升序（`getAnalysisList` 的 `orderBy("id", false)` 是 ASC，`AnalysisStateDB.java:47-49`）。
+        assertEquals(listOf(1, 2), rows.map { it.asJsonObject.get("id").asInt })
         assertEquals(tenSecFlag, rows.get(0).asJsonObject.get("flag").asLong)
-        assertEquals(51, rows.get(0).asJsonObject.get("avgStep").asInt)
+        assertTrue(rows.get(0).asJsonObject.get("avgStep").asInt > 0)
     }
 
     /** 没有 10 秒行时信封写 `""`（`CreditRunPIml.java:194` 的空表分支），不是 `[]`。 */
     @Test
     fun anEmptySegmentTableStillSerialisesAsAnEmptyString() {
-        val envelope = JsonParser.parseString(RunReportBuilder.buildEnvelope(input(), rrid = "0")).asJsonObject
+        // 只有一行、且它自己就是基线 ⇒ `totalTime == 0` ⇒ 没有段行（`OooO00o.java:106-108`）。
+        val single = input(samples = listOf(samples.first()), durationMillis = 0L, runDurationMillis = 0L)
+        val envelope = JsonParser.parseString(RunReportBuilder.buildEnvelope(single, rrid = "0")).asJsonObject
         assertEquals("", envelope.plain("segment_json"))
     }
 

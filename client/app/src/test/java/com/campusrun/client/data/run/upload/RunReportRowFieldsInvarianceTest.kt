@@ -79,11 +79,11 @@ class RunReportRowFieldsInvarianceTest {
 
         assertEquals(1_234.56, report.distanceMeters, 0.0)
         assertEquals(240L, report.durationSeconds)
-        // 2026-11-02 P9：`calorie` 从整场平均改成逐 10 秒累加，本 fixture 有 2 行
-        // （41.5 m / 40.25 m @ 54 kg）→ 3 kcal（不是旧值 51）。两个哈希因此重抓；
-        // 其余 30 个签名字段逐字节与旧金标相同。
-        assertEquals("640366433b202fa405457776174c7200", report.signature)
-        assertEquals("3f23a3ae4c5b1ea0e86e9a68d5cc6533", report.originalSign)
+        // 两个哈希在行形状改成官方口径（`id` 从 1 起、`locType` 固定 1、去掉 `im`/`mp`/`ra`、
+        // `totalDis` / `validDis` 不再舍入）之后重抓过一次：`allLocJson` 是签名材料的一部分，
+        // 行变则签名变。30 个签名字段本身逐字节与旧金标相同。
+        assertEquals("82d4e4dc05f0fd50b760d5aa1dc4da80", report.signature)
+        assertEquals("7d5dc84212ae6d4a88667b7585c23d6d", report.originalSign)
         assertEquals("run_data/2025103010/0b7c1f7e-8a2b-4c1d-9e3f-2a5b6c7d8e9f.json", report.objectKey)
 
         // `totalDis` 与 10 秒行都是签名字段或信封内容，逐字节比对（值本身，不是本测试重算的）。
@@ -137,8 +137,8 @@ class RunReportRowFieldsInvarianceTest {
             "address" to "",
             "avgPower" to "305",
             "avgStepFreq" to "8",
-            // P9 之后：两行 10 秒数据（41.5 m + 40.25 m）逐段累加 = 3 kcal；旧金标是整场平均的 51。
-            "calorie" to "3",
+            // 逐 10 秒累加：24 段，前两段按行距离，其余沿用已累计到的 81.75 m → 13 kcal。
+            "calorie" to "13",
             "complete" to "true",
             "errorCode" to "-999",
             "faceCheck" to "0",
@@ -183,12 +183,12 @@ class RunReportRowFieldsInvarianceTest {
          * 这一列不变量本身由 `RunReportBuilderStepDistanceTest` 覆盖。
          */
         val GOLDEN_ROWS: List<String> = listOf(
-            "{\"avgSpeed\":0.0,\"bdA\":0.0,\"bdD\":0.0,\"coorType\":\"gcj02\",\"dtr\":0.0,\"flag\":1761792000000,\"gLat\":30.5,\"gLng\":114.4,\"gainTime\":\"2025-10-30 10:40:00\",\"id\":0,\"im\":\"\",\"lat\":-1.0,\"lng\":-1.0,\"locType\":0,\"locationId\":\"\",\"mp\":\"\",\"queueNum\":0,\"ra\":\"\",\"speed\":0.0,\"state\":1,\"stepDistance\":0.0,\"totalDis\":0.0,\"totalTime\":0,\"type\":5,\"validDis\":0.0,\"validTime\":0}",
-            "{\"avgSpeed\":1.67,\"bdA\":0.0,\"bdD\":0.0,\"coorType\":\"gcj02\",\"dtr\":0.0,\"flag\":1761792000000,\"gLat\":30.5009,\"gLng\":114.4,\"gainTime\":\"2025-10-30 10:41:00\",\"id\":1,\"im\":\"\",\"lat\":-1.0,\"lng\":-1.0,\"locType\":0,\"locationId\":\"\",\"mp\":\"\",\"queueNum\":0,\"ra\":\"\",\"speed\":9.99,\"state\":1,\"stepDistance\":0.0,\"totalDis\":411.52,\"totalTime\":48,\"type\":0,\"validDis\":411.52,\"validTime\":48}",
-            "{\"avgSpeed\":0.0,\"bdA\":0.0,\"bdD\":0.0,\"coorType\":\"gcj02\",\"dtr\":0.0,\"flag\":1761792000000,\"gLat\":30.5018,\"gLng\":114.4,\"gainTime\":\"2025-10-30 10:42:00\",\"id\":2,\"im\":\"\",\"lat\":-1.0,\"lng\":-1.0,\"locType\":0,\"locationId\":\"\",\"mp\":\"\",\"queueNum\":0,\"ra\":\"\",\"speed\":0.0,\"state\":1,\"stepDistance\":0.0,\"totalDis\":411.52,\"totalTime\":96,\"type\":-1,\"validDis\":411.52,\"validTime\":96}",
-            "{\"avgSpeed\":0.0,\"bdA\":0.0,\"bdD\":0.0,\"coorType\":\"gcj02\",\"dtr\":0.0,\"flag\":1761792000000,\"gLat\":30.5027,\"gLng\":114.4,\"gainTime\":\"2025-10-30 10:43:00\",\"id\":3,\"im\":\"\",\"lat\":-1.0,\"lng\":-1.0,\"locType\":0,\"locationId\":\"\",\"mp\":\"\",\"queueNum\":0,\"ra\":\"\",\"speed\":0.0,\"state\":1,\"stepDistance\":0.0,\"totalDis\":411.52,\"totalTime\":144,\"type\":8,\"validDis\":411.52,\"validTime\":144}",
-            "{\"avgSpeed\":1.67,\"bdA\":0.0,\"bdD\":0.0,\"coorType\":\"gcj02\",\"dtr\":0.0,\"flag\":1761792000000,\"gLat\":30.5036,\"gLng\":114.4,\"gainTime\":\"2025-10-30 10:44:00\",\"id\":4,\"im\":\"\",\"lat\":-1.0,\"lng\":-1.0,\"locType\":0,\"locationId\":\"\",\"mp\":\"\",\"queueNum\":0,\"ra\":\"\",\"speed\":9.99,\"state\":1,\"stepDistance\":0.0,\"totalDis\":823.04,\"totalTime\":192,\"type\":0,\"validDis\":823.04,\"validTime\":192}",
-            "{\"avgSpeed\":1.67,\"bdA\":0.0,\"bdD\":0.0,\"coorType\":\"gcj02\",\"dtr\":0.0,\"flag\":1761792000000,\"gLat\":30.5045,\"gLng\":114.4,\"gainTime\":\"2025-10-30 10:45:00\",\"id\":5,\"im\":\"\",\"lat\":-1.0,\"lng\":-1.0,\"locType\":0,\"locationId\":\"\",\"mp\":\"\",\"queueNum\":0,\"ra\":\"\",\"speed\":9.99,\"state\":1,\"stepDistance\":0.0,\"totalDis\":1234.56,\"totalTime\":240,\"type\":6,\"validDis\":1234.56,\"validTime\":240}"
+            "{\"avgSpeed\":0.0,\"bdA\":0.0,\"bdD\":0.0,\"coorType\":\"gcj02\",\"dtr\":0.0,\"flag\":1761792000000,\"gLat\":30.5,\"gLng\":114.4,\"gainTime\":\"2025-10-30 10:40:00\",\"id\":1,\"lat\":-1.0,\"lng\":-1.0,\"locType\":1,\"locationId\":\"\",\"queueNum\":0,\"speed\":0.0,\"state\":1,\"stepDistance\":0.0,\"totalDis\":0.0,\"totalTime\":0,\"type\":5,\"validDis\":0.0,\"validTime\":0}",
+            "{\"avgSpeed\":1.67,\"bdA\":0.0,\"bdD\":0.0,\"coorType\":\"gcj02\",\"dtr\":0.0,\"flag\":1761792000000,\"gLat\":30.5009,\"gLng\":114.4,\"gainTime\":\"2025-10-30 10:41:00\",\"id\":2,\"lat\":-1.0,\"lng\":-1.0,\"locType\":1,\"locationId\":\"\",\"queueNum\":0,\"speed\":9.99,\"state\":1,\"stepDistance\":0.0,\"totalDis\":411.5200000009695,\"totalTime\":48,\"type\":0,\"validDis\":411.5200000009695,\"validTime\":48}",
+            "{\"avgSpeed\":0.0,\"bdA\":0.0,\"bdD\":0.0,\"coorType\":\"gcj02\",\"dtr\":0.0,\"flag\":1761792000000,\"gLat\":30.5018,\"gLng\":114.4,\"gainTime\":\"2025-10-30 10:42:00\",\"id\":3,\"lat\":-1.0,\"lng\":-1.0,\"locType\":1,\"locationId\":\"\",\"queueNum\":0,\"speed\":0.0,\"state\":1,\"stepDistance\":0.0,\"totalDis\":411.5200000009695,\"totalTime\":96,\"type\":-1,\"validDis\":411.5200000009695,\"validTime\":96}",
+            "{\"avgSpeed\":0.0,\"bdA\":0.0,\"bdD\":0.0,\"coorType\":\"gcj02\",\"dtr\":0.0,\"flag\":1761792000000,\"gLat\":30.5027,\"gLng\":114.4,\"gainTime\":\"2025-10-30 10:43:00\",\"id\":4,\"lat\":-1.0,\"lng\":-1.0,\"locType\":1,\"locationId\":\"\",\"queueNum\":0,\"speed\":0.0,\"state\":1,\"stepDistance\":0.0,\"totalDis\":411.5200000009695,\"totalTime\":144,\"type\":8,\"validDis\":411.5200000009695,\"validTime\":144}",
+            "{\"avgSpeed\":1.67,\"bdA\":0.0,\"bdD\":0.0,\"coorType\":\"gcj02\",\"dtr\":0.0,\"flag\":1761792000000,\"gLat\":30.5036,\"gLng\":114.4,\"gainTime\":\"2025-10-30 10:44:00\",\"id\":5,\"lat\":-1.0,\"lng\":-1.0,\"locType\":1,\"locationId\":\"\",\"queueNum\":0,\"speed\":9.99,\"state\":1,\"stepDistance\":0.0,\"totalDis\":823.0399999990304,\"totalTime\":192,\"type\":0,\"validDis\":823.0399999990304,\"validTime\":192}",
+            "{\"avgSpeed\":1.67,\"bdA\":0.0,\"bdD\":0.0,\"coorType\":\"gcj02\",\"dtr\":0.0,\"flag\":1761792000000,\"gLat\":30.5045,\"gLng\":114.4,\"gainTime\":\"2025-10-30 10:45:00\",\"id\":6,\"lat\":-1.0,\"lng\":-1.0,\"locType\":1,\"locationId\":\"\",\"queueNum\":0,\"speed\":9.99,\"state\":1,\"stepDistance\":0.0,\"totalDis\":1234.56,\"totalTime\":240,\"type\":6,\"validDis\":1234.56,\"validTime\":240}",
         )
 
         const val GOLDEN_STEP_FREQ = "H4sIAAAAAAAA/4uuViouSS0o9ivNVbIyNNNRSkpNz8wLycxNVbIy0FFKzUuBsA0NgEBHKS0nMR0skZtY4ZKZlgZk64F4mXkQHkgZSCCxLB1JurgksQRiXmFpamkq2C4gJzMFSNXqoLjAFMUFUFvhrjCimStiAUXld6QJAQAA"

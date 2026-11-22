@@ -2,6 +2,8 @@ package com.campusrun.client.data.run.upload
 
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.run.track.RowPoint
+import com.campusrun.client.data.run.track.StepsPerTenSec
 import com.campusrun.client.data.run.track.TenSecondSampler
 import com.campusrun.client.data.run.track.TrackSample
 import com.google.gson.JsonParser
@@ -14,10 +16,13 @@ import org.junit.Test
  * 官方逐点行写的是建点瞬间的分段号（`core/sport/PluginableLocationManager.java:219`）：同一段内
  * 所有点同号，`timeInterval` 秒推进一次。这里证明三件事：
  *
- * 1. `timeInterval = 10` 时，跑步秒 0–9 的点为 0、10–19 为 1、20–29 为 2 …；
+ * 1. 换号行保留**旧**号：官方先建行再 `this.Oooo0++`（`core/sport/OooOOO0.java:450-453`），
+ *    所以跑步秒 0 / 10 / 20 / 30 / 40 的五行为 `[0, 0, 1, 2, 3]`，不是 `floor(秒/10)`；
  * 2. `timeInterval < 10` 时全 0（官方不启用分段）；
- * 3. `run_data` 与两个 10 秒数组（`step_freq_json` / `speed_json`）对同一组跑步秒给出**完全
- *    相同**的号 —— 三处调用同一个纯函数，物理上不可能分叉。
+ * 3. 10 秒数组的行在换号行**之后**建，读到的已经是 `+1` 的号，因此第一行（结束于跑步秒 10）
+ *    是 1 —— 与 `run_data.drop(1)` 恒差一行，这是官方两处建行时机的差，不是分叉。上传时
+ *    `RunReportBuilder.tenSecondRowsOf` 会把发出去的号换成从 `run_data` 行读回的同一个值
+ *    （`RowSeries.queueNumAt`），最后一条用例钉的是这一层。
  */
 class RunDataQueueNumTest {
     private val startWall = 1_761_792_000_000L
@@ -70,8 +75,8 @@ class RunDataQueueNumTest {
     }
 
     @Test
-    fun rowQueueNumFollowsTheRunningClockNotTheRowIndex() {
-        assertEquals(listOf(0, 1, 2, 3, 4), runDataQueueNums(timeIntervalSeconds = 10))
+    fun theRowThatCrossesASegmentBoundaryKeepsTheOldNumber() {
+        assertEquals(listOf(0, 0, 1, 2, 3), runDataQueueNums(timeIntervalSeconds = 10))
     }
 
     @Test
@@ -81,15 +86,15 @@ class RunDataQueueNumTest {
     }
 
     /**
-     * 暂停不进号：墙钟跨度 40 秒，但跑步时钟只有 20 秒（中间暂停 20 秒），号最多到
-     * `floor(20 / 10) = 2`，不能照墙钟走到 4。行内 `totalTime` 是暂停已扣除的口径。
+     * 暂停不进号：墙钟跨度 40 秒，但跑步时钟只有 20 秒（中间暂停 20 秒），只在跑步秒 10 和 20
+     * 各换一次号，最后一行的号是 1，不能照墙钟走到 3。行内 `totalTime` 是暂停已扣除的口径。
      */
     @Test
     fun aPausedRowUsesTheRunClockNotTheWallClock() {
         val paused = runDataQueueNums(timeIntervalSeconds = 10, runDurationMillis = 20_000L)
 
-        assertEquals(listOf(0, 0, 1, 1, 2), paused)
-        assertEquals("没有任何一行按墙钟 40 秒换号", 2, paused.max())
+        assertEquals(listOf(0, 0, 0, 1, 1), paused)
+        assertEquals("没有任何一行按墙钟 40 秒换号", 1, paused.max())
     }
 
     @Test
@@ -100,11 +105,62 @@ class RunDataQueueNumTest {
             rows.steps.map { it.queueNum },
             rows.speeds.map { it.queueNum },
         )
-        // run_data 的第 0 行是起跑行（跑步秒 0，号 0）；10 秒数组的第一行结束于跑步秒 10。
+        // run_data 的换号行（跑步秒 10）仍是 0，随后 `Oooo0++`；10 秒数组的第一行结束于同一秒，
+        // 建行时读到的已是 1。两者恒差这一行，正是官方两处建行时机的差。
         assertEquals(
-            "run_data 与 10 秒数组对同一跑步秒给出相同的号",
+            "10 秒数组第一行比同秒的 run_data 行大一号",
             rows.steps.map { it.queueNum },
-            runDataQueueNums(timeIntervalSeconds = 10).drop(1),
+            runDataQueueNums(timeIntervalSeconds = 10).drop(1).map { it + 1 },
         )
+    }
+
+    /**
+     * 发出去的 10 秒行取的是**写下那一刻**的分段号游标（`core/sport/OooOOO.java:669` 的末参
+     * `this.Oooo0O0`），不是 `floor(跑步秒 / 间隔)`。游标只在换号行写完之后才 +1（`:464-467`），
+     * 所以 10 秒行读到的是换号行**之后**的号。
+     *
+     * 7 秒一个点的轨迹里换号发生在 14 s 和 28 s，两条口径在每一行上都不同（旧口径 [1,2,3,4]），
+     * 这条用例能分辨两种实现。
+     */
+    @Test
+    fun tenSecondRowsReadTheSegmentCounterOfTheMomentTheyAreWritten() {
+        val seconds = listOf(0L, 7L, 14L, 21L, 28L, 35L)
+        val queueNums = listOf(0, 0, 0, 1, 1, 2)
+        val points = seconds.mapIndexed { index, second ->
+            RowPoint(
+                index = index,
+                timestampMillis = startWall + second * 1_000L,
+                totalTime = second,
+                totalDis = second * 2.5,
+                queueNum = queueNums[index],
+                altitudeMeters = 0.0,
+            )
+        }
+        val input = RunReportInput(
+            uuid = "0b7c1f7e-8a2b-4c1d-9e3f-2a5b6c7d8e9f",
+            uid = 123456,
+            unid = 3001,
+            startMillis = startWall,
+            stopMillis = startWall + 40_000L,
+            runDurationMillis = 40_000L,
+            samples = emptyList(),
+            distanceMeters = 100.0,
+            totalSteps = 80,
+            selDistance = 1_500,
+            policy = 1,
+            timeIntervalSeconds = 10,
+            stepsPerTenSec = (1..4).map { window ->
+                StepsPerTenSec(
+                    stepsNum = 20,
+                    beginTime = startWall + (window - 1) * 10_000L,
+                    endTime = startWall + window * 10_000L,
+                    flag = startWall,
+                )
+            },
+        )
+
+        val rows = RunReportBuilder.tenSecondRowsOf(input, points)
+
+        assertEquals(listOf(0, 1, 2, 2), rows.steps.map { it.queueNum })
     }
 }
