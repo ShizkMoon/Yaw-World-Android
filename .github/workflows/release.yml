@@ -41,19 +41,21 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install SDK packages
         run: |
+          # The runner image ships cmdline-tools and ANDROID_HOME. Installing
+          # the "tools" package (what setup-android@v3 does) now fails, so the
+          # SDK in place is used and only the missing packages are added.
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          sdkmanager --version
           sdkmanager --install \
             "platforms;android-36" \
             "build-tools;37.0.0" \
