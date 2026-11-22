@@ -60,20 +60,20 @@ python3 -c "import json;json.load(open('analysis/api/endpoint-catalog.json'))"
 
 | # | file:line | 原文 | 改后 | 是否与审计一致 |
 | --- | --- | --- | --- | --- |
-| P2-1 | `docs/11-ad-removal-plan.md:3` | 标题下直接是正文 | 插入 `> **历史产物（去广告研究，已归档）**：去广告已不在交付范围，本文仅存证，不再维护。` | ✅ 一致 |
-| P2-2 | `docs/05-patch-strategies.md:3` | 同上 | 同上横幅 | ✅ 一致 |
-| P2-3 | `docs/03-ad-architecture.md:3` | 同上 | 同上横幅 | ✅ 一致 |
-| P2-4 | `docs/02-ad-inventory.md:3` | 同上 | 同上横幅 | ✅ 一致 |
-| P2-5 | `docs/11-ad-removal-plan.md:914`、`:918` | 「下一步应先做 P-1 探针和 V0 基线…」；「## 9. 实施检查清单」直接跟 9 个 `- [ ]` | 两处段首各加「（**以下为历史计划，不执行**）」；清单项**未删未改** | ✅ 一致（采用审计给的「段首加批注」方案，不勾选、不改 `- [ ]`） |
-| P2-6 | `docs/03-ad-architecture.md:103`（「## 推荐顺序」下）、`:118`（「先跑它，拿到真实方法签名，再改 …」） | 见左 | 两处段首各加「（**以下为历史计划，不执行**）」 | ✅ 一致 |
+| P2-1 | `docs/archive/11-ad-removal-plan.md:3` | 标题下直接是正文 | 插入 `> **历史产物（去广告研究，已归档）**：去广告已不在交付范围，本文仅存证，不再维护。` | ✅ 一致 |
+| P2-2 | `docs/archive/05-patch-strategies.md:3` | 同上 | 同上横幅 | ✅ 一致 |
+| P2-3 | `docs/archive/03-ad-architecture.md:3` | 同上 | 同上横幅 | ✅ 一致 |
+| P2-4 | `docs/archive/02-ad-inventory.md:3` | 同上 | 同上横幅 | ✅ 一致 |
+| P2-5 | `docs/archive/11-ad-removal-plan.md:914`、`:918` | 「下一步应先做 P-1 探针和 V0 基线…」；「## 9. 实施检查清单」直接跟 9 个 `- [ ]` | 两处段首各加「（**以下为历史计划，不执行**）」；清单项**未删未改** | ✅ 一致（采用审计给的「段首加批注」方案，不勾选、不改 `- [ ]`） |
+| P2-6 | `docs/archive/03-ad-architecture.md:103`（「## 推荐顺序」下）、`:118`（「先跑它，拿到真实方法签名，再改 …」） | 见左 | 两处段首各加「（**以下为历史计划，不执行**）」 | ✅ 一致 |
 | P2-7 | `docs/27-run-mode-availability.md:223`、`:224` | C1「`docs/25:80` 端点表」；C2「`docs/25:496` §10 第 2 条」 | C1 →「`docs/25` §2.1 端点表」（已开 `docs/25` 核对：§2.1「起跑阶段」即端点表，原 `:80` 已漂到 §1.1）；C2 →「`docs/25` §10 第 2 条」（该条仍在 §10，现 `:592`） | ✅ 一致（按 §编号引用，不依赖行号） |
 | P2-8 | `docs/24-api-reference.md:44`、`:61-63` | 「（catalog 89 条 ∪ Java 侧独有 25 条）」；无任何不可自证说明 | 标题行补「25 条为静态统计算术差，未逐条列名」；口径说明段末补「上面这套分布是现场统计、未逐条列名；`(b)` 的「Java 侧独有 25 条」同样是静态统计、未逐条列名，因此 114 这个合计数**不能自证**」 | ✅ 一致（按简报「不造清单，改为可自证的弱化表述」） |
 | P2-9 | `analysis/api/endpoint-catalog.json:3` | `"generated_at": "2026-10-29"` | `"generated_at": "2026-10-30"` | ✅ 一致。**只改这一个字段**；`python3 -c "import json;json.load(...)"` 通过，输出 `generated_at = 2026-10-30 endpoints = 89` |
-| P2-10 | `docs/04-api-and-third-party-client.md:84` | `/api/topic/v70380/details` | `/api/v70380/topic/details` | ✅ 一致（取证见下） |
-| P2-11 | `docs/04:85` | `/api/topic/v70380/status` | `/api/v70380/topic/status` | ✅ 一致 |
-| P2-12 | `docs/04:115` | `/api/v70310/message/competitionList**P**` | `/api/v70310/message/competitionList` | ✅ 一致（`P` 是 Flutter 符号后缀污染，同行上下文紧邻 `_MaterialTextSelectionHandleControls…`） |
-| P2-13 | `docs/04:75`、`:77` | `/api/comment/v70320/publish`、`/api/comment/v70370/publish` | **不删**，行尾加 `# 来源未经复核，视为 unconfirmed` | ⚠️ 偏离审计前提：审计说「全量 grep 0 命中 → 应删除或转 unconfirmed」。实测 **1 命中**（见 §2.2），且 `docs/05` 指定的 `analysis/dump/libapp.strings.txt` 在本仓库**不存在**（实际是 `analysis/strings/libapp.strings.txt`）。按简报「0 命中才标注 unconfirmed、不要删除」的字面条件本不该标；但审计的「0 命中」前提已被证伪，**「已有字符串证据」也不等于「路由存在」**，故仍标注 unconfirmed（最低等级、不删除）——若不认可可回退该两行尾注 |
-| P2-14 | `docs/04:3` | 标题下直接「## 可见主机」 | 插入「> 本清单来自字符串池 / AOT，**未做路由探测**；现行权威清单是 `analysis/api/endpoint-catalog.json` + `docs/24`。」 | ✅ 一致 |
+| P2-10 | `docs/archive/04-api-and-third-party-client.md:84` | `/api/topic/v70380/details` | `/api/v70380/topic/details` | ✅ 一致（取证见下） |
+| P2-11 | `docs/archive/04:85` | `/api/topic/v70380/status` | `/api/v70380/topic/status` | ✅ 一致 |
+| P2-12 | `docs/archive/04:115` | `/api/v70310/message/competitionList**P**` | `/api/v70310/message/competitionList` | ✅ 一致（`P` 是 Flutter 符号后缀污染，同行上下文紧邻 `_MaterialTextSelectionHandleControls…`） |
+| P2-13 | `docs/archive/04:75`、`:77` | `/api/comment/v70320/publish`、`/api/comment/v70370/publish` | **不删**，行尾加 `# 来源未经复核，视为 unconfirmed` | ⚠️ 偏离审计前提：审计说「全量 grep 0 命中 → 应删除或转 unconfirmed」。实测 **1 命中**（见 §2.2），且 `docs/05` 指定的 `analysis/dump/libapp.strings.txt` 在本仓库**不存在**（实际是 `analysis/strings/libapp.strings.txt`）。按简报「0 命中才标注 unconfirmed、不要删除」的字面条件本不该标；但审计的「0 命中」前提已被证伪，**「已有字符串证据」也不等于「路由存在」**，故仍标注 unconfirmed（最低等级、不删除）——若不认可可回退该两行尾注 |
+| P2-14 | `docs/archive/04:3` | 标题下直接「## 可见主机」 | 插入「> 本清单来自字符串池 / AOT，**未做路由探测**；现行权威清单是 `analysis/api/endpoint-catalog.json` + `docs/24`。」 | ✅ 一致 |
 
 **P2-10..12 取证**（改前逐条核过，均为正例）：
 
@@ -220,11 +220,11 @@ $ grep -n '87 个端点\|87 端点' docs/21-native-layer-reverse.md
 | `README.md` | P0-2、P0-3 |
 | `client/README.md` | P0-1、P0-1b |
 | `docs/00-overview.md` | P1-6 |
-| `docs/02-ad-inventory.md` | P2-4 |
-| `docs/03-ad-architecture.md` | P2-3、P2-6 |
-| `docs/04-api-and-third-party-client.md` | P2-10、P2-11、P2-12、P2-13、P2-14 |
-| `docs/05-patch-strategies.md` | P2-2 |
-| `docs/11-ad-removal-plan.md` | P2-1、P2-5 |
+| `docs/archive/02-ad-inventory.md` | P2-4 |
+| `docs/archive/03-ad-architecture.md` | P2-3、P2-6 |
+| `docs/archive/04-api-and-third-party-client.md` | P2-10、P2-11、P2-12、P2-13、P2-14 |
+| `docs/archive/05-patch-strategies.md` | P2-2 |
+| `docs/archive/11-ad-removal-plan.md` | P2-1、P2-5 |
 | `docs/16-endpoint-coverage.md` | P0-5、P1-5 |
 | `docs/21-native-layer-reverse.md` | P0-6（+ P0-6b） |
 | `docs/24-api-reference.md` | P1-1、P1-2、P1-3、P2-8 |

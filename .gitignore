@@ -71,3 +71,6 @@ runner/out/
 
 # unidbg: 脱壳临时 zip 与运行产物，单文件上百 MB 不入库
 tools/unidbg/tmp/
+
+# 本地临时截图（曾经被误提交）
+.tmp_phone*.png

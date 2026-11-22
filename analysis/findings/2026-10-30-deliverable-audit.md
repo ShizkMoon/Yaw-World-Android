@@ -229,21 +229,21 @@ catalog `run.five_points_by_room.confidence = "business-error"`。
 | --- | --- | --- | --- |
 | 1 | `docs/00-overview.md:46` | 「**分析或去广告主要围绕四处**：」——当前定位句，未加「历史」限定 | P1 过期 |
 | 2 | `docs/00-overview.md:48-50` | 同上四条的 1（广告聚合层）/ 2（服务端广告配置）/ 3（广告 SDK 自身）——**三分之二是广告** | P1 过期 |
-| 3 | `docs/11-ad-removal-plan.md:3` | 「目标是给后续 Frida / LSPosed 实现一份**能直接照着做的 Hook 计划**」 | P2 历史文档，但**文首无归档横幅** |
-| 4 | `docs/11-ad-removal-plan.md:912` | 「**下一步应先做** P-1 探针和 V0 基线，不要直接上 P3/P5」 | P2 同上 |
-| 5 | `docs/11-ad-removal-plan.md:913-925`（§9 实施检查清单） | 9 个未勾选 `- [ ]` 行动项（「在真 ARM64 设备上跑通 §4.1 探针」等） | P2 同上 |
-| 6 | `docs/11-ad-removal-plan.md:1-2` | 标题 + 「本文只使用…目标是…」——无「已归档、不再维护」字样 | P2 同上 |
-| 7 | `docs/05-patch-strategies.md:1-3` | 标题「**去广告路线与取舍**」+「## 路线 A：运行时 hook（**推荐**）」 | P2 历史文档，无归档横幅 |
-| 8 | `docs/05-patch-strategies.md:67` | 「建议先做只读 MVP：登录、用户信息、跑步记录、首页。」——与当前交付（跑步 + 老师 + 个人信息）**口径不同**，属早期规划 | P2 |
-| 9 | `docs/03-ad-architecture.md:89-97`（「可下手的 hook 点」表） | 7 行 hook 目标（「待脱壳确认返回类型」等） | P2 历史文档，无归档横幅 |
-| 10 | `docs/03-ad-architecture.md:99-105`（「推荐顺序」）/`:114` | 「先跑它，拿到真实方法签名，**再改** `tools/frida/block-ads.js` 里的目标列表」 | P2 同上 |
-| 11 | `docs/02-ad-inventory.md:1-3` | 标题「广告 SDK 与组件清单」，**无归档横幅**；正文为纯清单 | P3（清单本身仍是有效历史） |
+| 3 | `docs/archive/11-ad-removal-plan.md:3` | 「目标是给后续 Frida / LSPosed 实现一份**能直接照着做的 Hook 计划**」 | P2 历史文档，但**文首无归档横幅** |
+| 4 | `docs/archive/11-ad-removal-plan.md:912` | 「**下一步应先做** P-1 探针和 V0 基线，不要直接上 P3/P5」 | P2 同上 |
+| 5 | `docs/archive/11-ad-removal-plan.md:913-925`（§9 实施检查清单） | 9 个未勾选 `- [ ]` 行动项（「在真 ARM64 设备上跑通 §4.1 探针」等） | P2 同上 |
+| 6 | `docs/archive/11-ad-removal-plan.md:1-2` | 标题 + 「本文只使用…目标是…」——无「已归档、不再维护」字样 | P2 同上 |
+| 7 | `docs/archive/05-patch-strategies.md:1-3` | 标题「**去广告路线与取舍**」+「## 路线 A：运行时 hook（**推荐**）」 | P2 历史文档，无归档横幅 |
+| 8 | `docs/archive/05-patch-strategies.md:67` | 「建议先做只读 MVP：登录、用户信息、跑步记录、首页。」——与当前交付（跑步 + 老师 + 个人信息）**口径不同**，属早期规划 | P2 |
+| 9 | `docs/archive/03-ad-architecture.md:89-97`（「可下手的 hook 点」表） | 7 行 hook 目标（「待脱壳确认返回类型」等） | P2 历史文档，无归档横幅 |
+| 10 | `docs/archive/03-ad-architecture.md:99-105`（「推荐顺序」）/`:114` | 「先跑它，拿到真实方法签名，**再改** `tools/frida/block-ads.js` 里的目标列表」 | P2 同上 |
+| 11 | `docs/archive/02-ad-inventory.md:1-3` | 标题「广告 SDK 与组件清单」，**无归档横幅**；正文为纯清单 | P3（清单本身仍是有效历史） |
 | 12 | `docs/01-packing-and-shell.md:5` | 「直接 `jadx` 或 `apktool` 只能得到壳类，**不能据此判断广告逻辑**」——把「判断广告逻辑」当成分析目的 | P3 |
 
 **已正确标注的（不列为问题，供对照）**：`README.md:48/49/51/57`（四条都写了「**历史产物（去广告研究，已归档）**」）、
-`README.md:8`、`docs/00-overview.md:59-60`、`docs/06-roadmap.md:84`、`docs/06-roadmap.md:85`（`docs/05` 引用）。
+`README.md:8`、`docs/00-overview.md:59-60`、`docs/06-roadmap.md:84`、`docs/06-roadmap.md:85`（`docs/archive/05` 引用）。
 
-**建议**：`docs/02`、`docs/03`、`docs/05`、`docs/11` 四篇在**文首**各加一行归档横幅（与 README 表里的一致），
+**建议**：`docs/archive/02`、`docs/archive/03`、`docs/archive/05`、`docs/archive/11` 四篇在**文首**各加一行归档横幅（与 README 表里的一致），
 `docs/00-overview.md:46-50` 的「分析或去广告主要围绕四处」改成「历史分析曾围绕广告…；当前攻击面见 `docs/24`」。
 
 ---
@@ -269,18 +269,18 @@ catalog `run.five_points_by_room.confidence = "business-error"`。
 
 **`analysis/findings/*.md` / `analysis/api/*.json` / `.http.txt`**：全部存在（含 catalog `live_probe.probe_out` 的 21 个样本文件）。
 
-**`docs/04` 的路径笔误（4 条，均为「路径串确实存在于字符串表，但写错了路由段」）**——这是本轮唯一发现的**内容级**路径错误，
+**`docs/archive/04` 的路径笔误（4 条，均为「路径串确实存在于字符串表，但写错了路由段」）**——这是本轮唯一发现的**内容级**路径错误，
 不是悬空（它们本来就不是可点击引用）：
 
-| # | `docs/04` 行 | 写作 | 字符串表/字符串池真实值 | 证据 |
+| # | `docs/archive/04` 行 | 写作 | 字符串表/字符串池真实值 | 证据 |
 | --- | --- | --- | --- | --- |
-| 1 | `docs/04-api-and-third-party-client.md:82` | `/api/topic/v70380/details` | `/api/v70380/topic/details` | `analysis/strings/libapp.strings.txt:19339`；catalog `doc_section`/`path` 同 |
-| 2 | `docs/04:83` | `/api/topic/v70380/status` | `/api/v70380/topic/status` | `libapp.strings.txt:1230` |
-| 3 | `docs/04:113` | `/api/v70310/message/competitionListP` | `/api/v70310/message/competitionList`（`P` 是 Flutter 符号后缀污染） | `libapp.strings.txt:19444` 上下文紧邻 `_MaterialTextSelectionHandleControls…` 等符号；catalog 用无 `P` 版本 |
-| 4 | `docs/04:73`、`:75` | `/api/comment/v70320/publish`、`/api/comment/v70370/publish` | 两条路径在 `libapp.strings.txt` 与 catalog 中**都不存在**（catalog 的 publish 只有 `/api/v70390/community/dynamic/publish`） | 全量 grep 0 命中 |
+| 1 | `docs/archive/04-api-and-third-party-client.md:82` | `/api/topic/v70380/details` | `/api/v70380/topic/details` | `analysis/strings/libapp.strings.txt:19339`；catalog `doc_section`/`path` 同 |
+| 2 | `docs/archive/04:83` | `/api/topic/v70380/status` | `/api/v70380/topic/status` | `libapp.strings.txt:1230` |
+| 3 | `docs/archive/04:113` | `/api/v70310/message/competitionListP` | `/api/v70310/message/competitionList`（`P` 是 Flutter 符号后缀污染） | `libapp.strings.txt:19444` 上下文紧邻 `_MaterialTextSelectionHandleControls…` 等符号；catalog 用无 `P` 版本 |
+| 4 | `docs/archive/04:73`、`:75` | `/api/comment/v70320/publish`、`/api/comment/v70370/publish` | 两条路径在 `libapp.strings.txt` 与 catalog 中**都不存在**（catalog 的 publish 只有 `/api/v70390/community/dynamic/publish`） | 全量 grep 0 命中 |
 
 **`client/.../Xxx.kt`**：`client/app/src/main/java` 下被引用的 Kotlin 文件（`RemoteTeacherRepository.kt`、`GeeTestActivity.kt`、
-`RunPolicy.kt` 等 40+ 个）**全部存在**；唯 `docs/11` 里的 `AdManager.kt`、`AdvertiseControl.kt` 是**反编译类**（非本仓库文件），
+`RunPolicy.kt` 等 40+ 个）**全部存在**；唯 `docs/archive/11` 里的 `AdManager.kt`、`AdvertiseControl.kt` 是**反编译类**（非本仓库文件），
 写作反引号会被读成路径，属措辞问题不属悬空。
 
 ---
@@ -320,20 +320,20 @@ catalog `run.five_points_by_room.confidence = "business-error"`。
 
 | # | 位置 | 改成 | 复核 |
 | --- | --- | --- | --- |
-| P2-1 | `docs/11-ad-removal-plan.md:1-3`（标题下方） | 插入 `> **历史产物（去广告研究，已归档）**：去广告已不在交付范围，本文仅存证，不再维护。` | [复核: 行号有效] |
-| P2-2 | `docs/05-patch-strategies.md:1-3` | 同上横幅（「去广告路线与取舍」标题下） | [复核: 行号有效] |
-| P2-3 | `docs/03-ad-architecture.md:1-3` | 同上横幅 | [复核: 行号有效] |
-| P2-4 | `docs/02-ad-inventory.md:1-3` | 同上横幅 | [复核: 行号有效] |
-| P2-5 | `docs/11-ad-removal-plan.md:912-925`（「下一步应先做 P-1 探针…」+ §9 检查清单） | 段首加「（**以下为历史计划，不执行**）」；或把 `- [ ]` 全部改为 `- [x] ~~…~~（已放弃）` | [复核: 行号有效] |
-| P2-6 | `docs/03-ad-architecture.md:99-105、114`（「推荐顺序」「再改 `block-ads.js`」） | 同 P2-5 的批注方式 | [复核: 行号有效] |
+| P2-1 | `docs/archive/11-ad-removal-plan.md:1-3`（标题下方） | 插入 `> **历史产物（去广告研究，已归档）**：去广告已不在交付范围，本文仅存证，不再维护。` | [复核: 行号有效] |
+| P2-2 | `docs/archive/05-patch-strategies.md:1-3` | 同上横幅（「去广告路线与取舍」标题下） | [复核: 行号有效] |
+| P2-3 | `docs/archive/03-ad-architecture.md:1-3` | 同上横幅 | [复核: 行号有效] |
+| P2-4 | `docs/archive/02-ad-inventory.md:1-3` | 同上横幅 | [复核: 行号有效] |
+| P2-5 | `docs/archive/11-ad-removal-plan.md:912-925`（「下一步应先做 P-1 探针…」+ §9 检查清单） | 段首加「（**以下为历史计划，不执行**）」；或把 `- [ ]` 全部改为 `- [x] ~~…~~（已放弃）` | [复核: 行号有效] |
+| P2-6 | `docs/archive/03-ad-architecture.md:99-105、114`（「推荐顺序」「再改 `block-ads.js`」） | 同 P2-5 的批注方式 | [复核: 行号有效] |
 | P2-7 | `docs/27-run-mode-availability.md:223-224` 的 `docs/25:80` / `docs/25:496` 行号 | 改成 `docs/25` §1.1 / §10（`:590-592`），或改为不依赖行号的 §编号引用 | [复核: 行号有效，`docs/25:496` 已偏移] 并行修订中 |
 | P2-8 | `docs/24-api-reference.md:44-54` 的「Java 侧独有 25 条」 | 附一份可核对的路径清单（`analysis/api/` 下新 JSON），否则 114 这个数永远无法自证 | [复核: 行号有效] 并行修订中 |
 | P2-9 | `analysis/api/endpoint-catalog.json` 的 `generated_at: "2026-10-29"` | 改为 `2026-10-30`（文件 mtime 已是 10-30 09:58，内容含 10-30 的 live_probe 与统一轴） | [复核: 行号有效（`generated_at` 字段）] 属 catalog 自身元数据漂移。**注意：本轮为只读审计，未改** |
-| P2-10 | `docs/04-api-and-third-party-client.md:82` | `/api/topic/v70380/details` → **`/api/v70380/topic/details`** | [复核: 行号有效] |
-| P2-11 | `docs/04-api-and-third-party-client.md:83` | `/api/topic/v70380/status` → **`/api/v70380/topic/status`** | [复核: 行号有效] |
-| P2-12 | `docs/04-api-and-third-party-client.md:113` | `/api/v70310/message/competitionListP` → **`/api/v70310/message/competitionList`**（去掉 Flutter 符号污染的 `P`） | [复核: 行号有效] |
-| P2-13 | `docs/04-api-and-third-party-client.md:73,75` | `/api/comment/v70320/publish`、`/api/comment/v70370/publish` 全仓 0 命中 → 先复核 `libapp.strings.txt`，确认后再删或转 `unconfirmed` 并注明来源 | [复核: 行号有效] |
-| P2-14 | `docs/04-api-and-third-party-client.md:1-5` | 加一行「路径清单来自字符串池/AOT，**未做路由探测**；现行权威清单是 `analysis/api/endpoint-catalog.json` + `docs/24`」——避免被当成可用端点表 | [复核: 行号有效] |
+| P2-10 | `docs/archive/04-api-and-third-party-client.md:82` | `/api/topic/v70380/details` → **`/api/v70380/topic/details`** | [复核: 行号有效] |
+| P2-11 | `docs/archive/04-api-and-third-party-client.md:83` | `/api/topic/v70380/status` → **`/api/v70380/topic/status`** | [复核: 行号有效] |
+| P2-12 | `docs/archive/04-api-and-third-party-client.md:113` | `/api/v70310/message/competitionListP` → **`/api/v70310/message/competitionList`**（去掉 Flutter 符号污染的 `P`） | [复核: 行号有效] |
+| P2-13 | `docs/archive/04-api-and-third-party-client.md:73,75` | `/api/comment/v70320/publish`、`/api/comment/v70370/publish` 全仓 0 命中 → 先复核 `libapp.strings.txt`，确认后再删或转 `unconfirmed` 并注明来源 | [复核: 行号有效] |
+| P2-14 | `docs/archive/04-api-and-third-party-client.md:1-5` | 加一行「路径清单来自字符串池/AOT，**未做路由探测**；现行权威清单是 `analysis/api/endpoint-catalog.json` + `docs/24`」——避免被当成可用端点表 | [复核: 行号有效] |
 | P2-15 | `docs/18` / `docs/20` | 无端点分级数字，未发现同类问题；**无需修改** | [复核: 无受影响行] |
 
 ---
@@ -343,7 +343,7 @@ catalog `run.five_points_by_room.confidence = "business-error"`。
 真相源（catalog 89 = 10/72/3/2/2/0）与 `README`、`docs/00`、`docs/06`、`docs/16`、`docs/24` 的**主数字全部一致**；
 真正需要动手的是四类：**`client/README.md:105` 的起跑门禁已过时**、**`README.md:42` 的 00–26 与缺 `docs/27`**、
 **`docs/21` 的 87 → 89**、**`docs/24` §3.7 的 42/72/67 三处口径与 catalog `doc_section` 对不上**；
-其余为历史文档归档横幅（`docs/02/03/05/11` 四篇缺文首标注）与 `docs/04` 的 5 条路径笔误（2 条 `topic` 段序、1 条 `competitionListP`、2 条 `comment/publish` 无据）。
+其余为历史文档归档横幅（`docs/archive/02/03/05/11` 四篇缺文首标注）与 `docs/archive/04` 的 5 条路径笔误（2 条 `topic` 段序、1 条 `competitionListP`、2 条 `comment/publish` 无据）。
 
 ---
 
