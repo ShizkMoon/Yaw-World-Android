@@ -54,7 +54,11 @@ jobs:
           # The runner image ships cmdline-tools and ANDROID_HOME. Installing
           # the "tools" package (what setup-android@v3 does) now fails, so the
           # SDK in place is used and only the missing packages are added.
-          echo "ANDROID_HOME=$ANDROID_HOME"
+          # cmdline-tools is not on PATH on this image.
+          SDKMANAGER=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager \
+            | head -1)
+          echo "sdkmanager=$SDKMANAGER"
+          sdkmanager() { "$SDKMANAGER" "$@"; }
           sdkmanager --version
           sdkmanager --install \
             "platforms;android-36" \
