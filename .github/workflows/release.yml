@@ -1,15 +1,17 @@
 name: Release
 
-# Builds the live-channel release APK in CI and publishes it as a GitHub Release.
-# Signing material and the API base URL come from repository secrets/vars, never the repo:
-#   secrets.ANDROID_KEYSTORE_B64   base64 of campusrun-release.jks (alias: campusrun)
+# Builds the live-channel release APK in CI and publishes it as a GitHub
+# Release. Signing material and the gateway URL come from repository
+# secrets/vars, never the repo:
+#   secrets.ANDROID_KEYSTORE_B64   base64 of campusrun-release.jks
+#                                  (keystore alias: campusrun)
 #   secrets.ANDROID_KEYSTORE_PASS  one line, same value for store and key
-#   vars.SPORTS_WORLD_API_BASE_URL live gateway base URL (defaults below if unset)
+#   vars.SPORTS_WORLD_API_BASE_URL live gateway base URL
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.5.0). Empty = use the pushed tag."
+        description: "Release tag (empty = the pushed tag)"
         required: false
         type: string
       api_base_url:
@@ -52,7 +54,10 @@ jobs:
 
       - name: Install SDK packages
         run: |
-          sdkmanager --install "platforms;android-36" "build-tools;37.0.0" "platform-tools"
+          sdkmanager --install \
+            "platforms;android-36" \
+            "build-tools;37.0.0" \
+            "platform-tools"
           yes | sdkmanager --licenses > /dev/null || true
 
       - name: Restore release keystore
@@ -61,15 +66,18 @@ jobs:
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
         run: |
           if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ]; then
-            echo "::error::ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASS secrets are missing; refusing to publish an unsigned release"
+            echo "::error::keystore secrets missing;" \
+              "refusing to publish unsigned"
             exit 1
           fi
+          KS="$HOME/.android/campusrun-release.jks"
+          PASS="$HOME/.android/campusrun-release.pass"
           mkdir -p "$HOME/.android"
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/campusrun-release.jks"
-          printf '%s' "$KEYSTORE_PASS" > "$HOME/.android/campusrun-release.pass"
-          chmod 600 "$HOME/.android/campusrun-release.jks" "$HOME/.android/campusrun-release.pass"
-          keytool -list -keystore "$HOME/.android/campusrun-release.jks" \
-            -storepass "$(cat "$HOME/.android/campusrun-release.pass")" -alias campusrun > /dev/null
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS"
+          printf '%s' "$KEYSTORE_PASS" > "$PASS"
+          chmod 600 "$KS" "$PASS"
+          keytool -list -keystore "$KS" -storepass "$(cat "$PASS")" \
+            -alias campusrun > /dev/null
           echo "keystore ok"
 
       - name: Cache Gradle
@@ -78,7 +86,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('client/**/*.gradle.kts', 'client/gradle/wrapper/gradle-wrapper.properties') }}
+          key: gradle-${{ runner.os }}-${{ hashFiles(
+            'client/**/*.gradle.kts',
+            'client/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
 
       - name: Unit tests
@@ -87,45 +97,64 @@ jobs:
 
       - name: Resolve build inputs
         id: inputs
+        env:
+          IN_TAG: ${{ inputs.tag }}
+          IN_API_URL: ${{ inputs.api_base_url }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          VAR_API_URL: ${{ vars.SPORTS_WORLD_API_BASE_URL }}
         run: |
-          VERSION_NAME=$(grep -oP 'versionName = "\K[^"]+' client/app/build.gradle.kts)
-          VERSION_CODE=$(grep -oP 'versionCode = \K[0-9]+' client/app/build.gradle.kts)
-          TAG="${{ inputs.tag }}"
+          VERSION_NAME=$(grep -oP 'versionName = "\K[^"]+' \
+            client/app/build.gradle.kts)
+          VERSION_CODE=$(grep -oP 'versionCode = \K[0-9]+' \
+            client/app/build.gradle.kts)
+          TAG="$IN_TAG"
           if [ -z "$TAG" ]; then
-            if [ "${{ github.ref_type }}" = "tag" ]; then TAG="${{ github.ref_name }}"; else TAG="v$VERSION_NAME"; fi
+            if [ "$REF_TYPE" = "tag" ]; then TAG="$REF_NAME"; fi
           fi
-          API_URL="${{ inputs.api_base_url }}"
-          if [ -z "$API_URL" ]; then API_URL="${{ vars.SPORTS_WORLD_API_BASE_URL }}"; fi
-          if [ -z "$API_URL" ]; then API_URL="https://run.gxapp.iydsj.com"; fi
-          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "api_url=$API_URL" >> "$GITHUB_OUTPUT"
-          echo "built $VERSION_NAME ($VERSION_CODE) tag=$TAG api=$API_URL"
+          if [ -z "$TAG" ]; then TAG="v$VERSION_NAME"; fi
+          API_URL="$IN_API_URL"
+          if [ -z "$API_URL" ]; then API_URL="$VAR_API_URL"; fi
+          if [ -z "$API_URL" ]; then
+            API_URL="https://run.gxapp.iydsj.com"
+          fi
+          {
+            echo "version_name=$VERSION_NAME"
+            echo "version_code=$VERSION_CODE"
+            echo "tag=$TAG"
+            echo "api_url=$API_URL"
+          } >> "$GITHUB_OUTPUT"
+          echo "building $VERSION_NAME ($VERSION_CODE) tag=$TAG"
 
       - name: Assemble release APK
         working-directory: client
+        env:
+          API_URL: ${{ steps.inputs.outputs.api_url }}
         run: |
           ./gradlew :app:assembleRelease --console=plain \
-            -PSPORTS_WORLD_API_BASE_URL="${{ steps.inputs.outputs.api_url }}"
-          BC="app/build/generated/source/buildConfig/release/com/campusrun/client/BuildConfig.java"
-          grep -q "SPORTS_WORLD_API_BASE_URL = \"${{ steps.inputs.outputs.api_url }}\"" "$BC" \
-            || { echo "::error::BuildConfig has no API base URL (demo-mode APK)"; exit 1; }
+            -PSPORTS_WORLD_API_BASE_URL="$API_URL"
+          BC=app/build/generated/source/buildConfig/release
+          BC="$BC/com/campusrun/client/BuildConfig.java"
+          grep -q "SPORTS_WORLD_API_BASE_URL = " "$BC" \
+            || { echo "::error::demo-mode APK, no base URL"; exit 1; }
 
       - name: Verify signing and package the artifact
         id: package
+        env:
+          VERSION_NAME: ${{ steps.inputs.outputs.version_name }}
         run: |
-          APK=$(find client/app/build/outputs/apk/release -name 'app-release*.apk' | head -1)
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | tail -1)
-          "${BT}apksigner" verify --print-certs "$APK"
-          if ls client/app/build/outputs/apk/release/ | grep -q 'unsigned'; then
+          DIR=client/app/build/outputs/apk/release
+          APK=$(find "$DIR" -name 'app-release*.apk' | head -1)
+          if ls "$DIR" | grep -q unsigned; then
             echo "::error::release APK is unsigned"
             exit 1
           fi
-          OUT="campus-run-${{ steps.inputs.outputs.version_name }}-live.apk"
-          cp "$APK" "$OUT"
-          sha256sum "$OUT" | tee "$OUT.sha256"
-          echo "apk=$OUT" >> "$GITHUB_OUTPUT"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | tail -1)
+          "${BT}apksigner" verify --print-certs "$APK"
+          NAME=campus-run-$VERSION_NAME-live.apk
+          cp "$APK" "$NAME"
+          sha256sum "$NAME" | tee "$NAME.sha256"
+          echo "apk=$NAME" >> "$GITHUB_OUTPUT"
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
@@ -146,10 +175,9 @@ jobs:
             campus-run-${{ steps.inputs.outputs.version_name }}-live.apk
             campus-run-${{ steps.inputs.outputs.version_name }}-live.apk.sha256
           body: |
-            版本 ${{ steps.inputs.outputs.version_name }}（versionCode ${{ steps.inputs.outputs.version_code }}）
+            版本 ${{ steps.inputs.outputs.version_name }}
+            （versionCode ${{ steps.inputs.outputs.version_code }}）
 
             - 构建：GitHub Actions，提交 ${{ github.sha }}
             - API 网关：${{ steps.inputs.outputs.api_url }}
-            - SHA256 见附带 `.sha256` 文件
-
-            安装前先卸载旧版（签名一致才可覆盖升级）。
+            - SHA256 见附带的 .sha256 文件
