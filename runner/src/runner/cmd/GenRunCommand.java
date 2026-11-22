@@ -3,12 +3,14 @@ package runner.cmd;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
+import runner.api.ServerClock;
 import runner.session.Session;
 import runner.track.Fence;
 import runner.track.GeoPoint;
 import runner.track.RunBodyBuilder;
 import runner.track.TrackGenerator;
 import runner.track.TrackSample;
+import runner.upload.ReverseGeocoder;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -42,6 +44,21 @@ public final class GenRunCommand {
     private final Long startMillisOverride;
     private final String uuid;
     private final int runAreaIdOverride;
+    /**
+     * 官方 `core/ServerDate` 的同构。`startTime` 从它取；未同步过时它退回本机墙钟，
+     * 也就是本工具在没有 `gmttime` 时的行为与改动前逐位相同。
+     */
+    private final ServerClock serverClock;
+    /** `gmttime` 读不到（未登录/离线）时为 `null`，不是错误：官方 `onError` 也是空实现。 */
+    private final Long serverMillis;
+    /** `address` 的逆地理；`null` 时整场写空串，等于官方逆地理失败的那个值。 */
+    private final ReverseGeocoder geocoder;
+    /**
+     * `geeToken` / `errorCode` 原值：官方只在 GeeGuard 回调 code==200 时把 `respondedGeeToken`
+     * 和 200 写进去，其余情况是 `""` / -999（`RunSportUploadManger.java:72-73`）。
+     */
+    private final String geeToken;
+    private final int errorCode;
 
     public GenRunCommand(
             Path pointsFile,
@@ -52,7 +69,12 @@ public final class GenRunCommand {
             long durationSeconds,
             Long startMillisOverride,
             String uuid,
-            int runAreaIdOverride) {
+            int runAreaIdOverride,
+            ServerClock serverClock,
+            Long serverMillis,
+            ReverseGeocoder geocoder,
+            String geeToken,
+            int errorCode) {
         this.pointsFile = pointsFile;
         this.outFile = outFile;
         this.session = session;
@@ -62,6 +84,47 @@ public final class GenRunCommand {
         this.startMillisOverride = startMillisOverride;
         this.uuid = uuid;
         this.runAreaIdOverride = runAreaIdOverride;
+        this.serverClock = serverClock;
+        this.serverMillis = serverMillis;
+        this.geocoder = geocoder;
+        this.geeToken = geeToken;
+        this.errorCode = errorCode;
+    }
+
+    /** 上传的两个时间戳。`startTime` 在校时后的时间轴上，`stopTime` 是裸设备墙钟。 */
+    public static final class UploadWindow {
+        public final long startMillis;
+        public final long stopMillis;
+
+        UploadWindow(long startMillis, long stopMillis) {
+            this.startMillis = startMillis;
+            this.stopMillis = stopMillis;
+        }
+    }
+
+    /**
+     * 官方两个独立的赋值点，不是一个量推出来的：
+     *
+     * <ul>
+     *   <li>`startTime` = `SportRecord.createTime`，建记录时用 `ServerDate.OooO0o()`
+     *       （`core/sport/OooOo.java:411-417`）。所以它是「服务器时间 + 之后走过的单调时间」；
+     *       服务器时间在这里是本次 `gmttime` 的返回值，`clock.sync` 之后 `now()` 已含单调差。</li>
+     *   <li>`stopTime` = `System.currentTimeMillis()`，结束那一瞬的裸设备墙钟
+     *       （`OooOo.java:536`、`Oooo000.java:145`）。不校时，也不由 `startTime + duration` 推出来。</li>
+     * </ul>
+     *
+     * 两个量之差不等于 `totalTime` 是官方的常态（设备钟偏快时 `stopTime` 会明显偏大），不要
+     * 「修正」。
+     *
+     * @param serverMillis 本次 `gmttime` 的值，`null` = 没校时，退回本机墙钟（官方的 `OooO0O0 == 0` 分支）
+     * @param deviceNowMillis 生成这一包时的手机墙钟，就是 `stopTime`
+     */
+    public static UploadWindow uploadWindow(
+            ServerClock clock, Long serverMillis, long durationSeconds, long deviceNowMillis) {
+        if (serverMillis != null) {
+            clock.sync(serverMillis);
+        }
+        return new UploadWindow(clock.now() - durationSeconds * 1000L, deviceNowMillis);
     }
 
     public int run() {
@@ -79,15 +142,21 @@ public final class GenRunCommand {
         List<GeoPoint> inset = fence.inset(8.0);
         List<GeoPoint> checkpoints = checkpoints(state);
 
-        long start = startMillisOverride != null
-                ? startMillisOverride
-                : System.currentTimeMillis() - durationSeconds * 1000L;
-        long stop = start + durationSeconds * 1000L;
+        long deviceNow = System.currentTimeMillis();
+        UploadWindow window;
+        if (startMillisOverride != null) {
+            // `--start` 是调用方钉死的时间轴：两个值都从它推，不碰服务器钟。
+            window = new UploadWindow(startMillisOverride, startMillisOverride + durationSeconds * 1000L);
+        } else {
+            window = uploadWindow(serverClock, serverMillis, durationSeconds, deviceNow);
+        }
+        long start = window.startMillis;
 
         List<TrackSample> samples = TrackGenerator.generate(
                 inset, checkpoints, distanceMeters, durationSeconds, start);
 
-        RunBodyBuilder.Plan plan = plan(state, samples, start, stop, checkpoints.size());
+        String address = addressOf(samples);
+        RunBodyBuilder.Plan plan = plan(state, samples, window, address, checkpoints.size());
         RunBodyBuilder.Report report = builder.build(plan, uuid);
 
         JSONObject out = new JSONObject(true);
@@ -125,17 +194,41 @@ public final class GenRunCommand {
         System.out.println("totalDis=" + report.distance + " totalTime=" + report.duration
                 + " totalSteps=" + report.steps + " calorie=" + report.calorie
                 + " speed=" + report.speedStored + " objectKey=" + report.objectKey);
+        System.out.println("startTime=" + plan.startMillis + " stopTime=" + plan.stopMillis
+                + " gmttime=" + (serverMillis == null ? "none" : serverMillis.toString())
+                + " address=\"" + plan.address + "\"");
+        System.out.println("geeToken len=" + plan.geeToken.length()
+                + " errorCode=" + plan.errorCode);
         return 0;
     }
 
+    /**
+     * 轨迹起点的逆地理，官方同样只在定位回调里拿一次「省+市+区」。没有轨迹、没有逆地理服务或
+     * 任何失败都是空串，上传不因此停下（官方 `address` 为空是正常值）。
+     */
+    private String addressOf(List<TrackSample> samples) {
+        if (geocoder == null || samples.isEmpty()) {
+            return "";
+        }
+        GeoPoint start = samples.get(0).point;
+        return geocoder.resolve(start.latitude, start.longitude);
+    }
+
     private RunBodyBuilder.Plan plan(
-            JSONObject state, List<TrackSample> samples, long start, long stop, int checkpointCount) {
+            JSONObject state,
+            List<TrackSample> samples,
+            UploadWindow window,
+            String address,
+            int checkpointCount) {
         RunBodyBuilder.Plan plan = new RunBodyBuilder.Plan();
         plan.uuid = uuid;
         plan.uid = session.uid;
         plan.unid = session.unid;
-        plan.startMillis = start;
-        plan.stopMillis = stop;
+        plan.startMillis = window.startMillis;
+        plan.stopMillis = window.stopMillis;
+        plan.address = address;
+        plan.geeToken = geeToken;
+        plan.errorCode = errorCode;
         plan.distanceMeters = distanceMeters;
         plan.durationSeconds = durationSeconds;
         plan.samples = samples;
@@ -154,6 +247,9 @@ public final class GenRunCommand {
         plan.stepBottom = rules == null ? 0 : rules.getIntValue("stepBottom");
         plan.speedStandard = rules == null ? 0 : rules.getIntValue("speedStandard");
         plan.intervalStepModel = rules == null ? 0 : rules.getIntValue("intervalStepModel");
+        // `UploadFormatEntity.java:487-488` 拿它和「未达标段占比」比，决定 `useMobilityTools`
+        // （=1 时正文与签名的 `status` 也变成 1）。规则里没有这个键时官方写法是 0。
+        plan.unqualifiedRate = rules == null ? 0 : rules.getIntValue("unqualifiedRate");
         // `RunUploadHelper.java:311`: the live path copies `freedomElectronicFence == 1` into
         // `PointJsonEntity.freedomShowFence` instead of the 4-argument constructor's constant false.
         plan.freedomElectronicFence = rules != null && rules.getIntValue("freedomElectronicFence") == 1;

@@ -3,6 +3,8 @@ package runner;
 import runner.api.ApiClient;
 import runner.api.Endpoints;
 import runner.api.HttpDump;
+import runner.api.ServerClock;
+import runner.api.ServerTime;
 import runner.cmd.FetchPointsCommand;
 import runner.cmd.GetRecordCommand;
 import runner.cmd.LogoutCommand;
@@ -16,7 +18,11 @@ import runner.signer.RustSigner;
 import runner.signer.SignerBackend;
 import runner.signer.UnidbgSigner;
 import runner.track.RunBodyBuilder;
+import runner.upload.ReverseGeocoder;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -83,7 +89,7 @@ public final class RunnerMain {
             case "fetch-points":
                 return fetchPoints(args, dumpFor(args));
             case "gen-run":
-                return genRun(args);
+                return genRun(args, dumpFor(args));
             case "upload":
                 return upload(args, dumpFor(args));
             case "get-record":
@@ -121,10 +127,14 @@ public final class RunnerMain {
     }
 
     /**
-     * Pure local step: reads the points file, writes the run packet. No network, so a failed login
-     * does not block it.
+     * Local step: reads the points file, writes the run packet.
+     *
+     * <p>两个网络调用都可以没有：`gmttime` 拿不到就把 `startTime` 退回本机墙钟（官方
+     * `ServerDate` 的未同步分支），逆地理失败就把 `address` 写空串（官方逆地理失败态）。两者
+     * 都不阻塞建包，所以离线时这一步仍然完整可用；`--offline` 直接跳过两个请求，供
+     * `--start` 钉死时间轴的重放使用。
      */
-    private int genRun(String[] args) {
+    private int genRun(String[] args, HttpDump dump) {
         Session session = Session.load(sessionFile());
         Path points = Path.of(option(args, "--points") == null
                 ? runnerRoot.resolve("state").resolve("points.json").toString()
@@ -139,8 +149,42 @@ public final class RunnerMain {
         Long start = option(args, "--start") == null ? null : Long.parseLong(option(args, "--start"));
         String uuid = option(args, "--uuid") == null ? GenRunCommand.newUuid() : option(args, "--uuid");
         int runAreaId = optionInt(args, "--run-area", -1);
+        String tokenFile = option(args, "--gee-token-file");
+        String geeToken = tokenFile == null ? "" : readGeeToken(Path.of(tokenFile));
+        int errorCode = optionInt(args, "--error-code", RunBodyBuilder.ERROR_CODE_UNCHECKED);
+        boolean offline = hasFlag(args, "--offline");
+        Long serverMillis = offline || start != null ? null : serverMillisOrNull(dump);
+        ReverseGeocoder geocoder = offline ? null : new ReverseGeocoder(ReverseGeocoder.configuredAmapKey());
         return new GenRunCommand(points, out, session, new RunBodyBuilder(signer.salt()),
-                distance, duration, start, uuid, runAreaId).run();
+                distance, duration, start, uuid, runAreaId,
+                new ServerClock(), serverMillis, geocoder,
+                geeToken, errorCode).run();
+    }
+
+    /**
+     * `--gee-token-file`: the whole file minus surrounding whitespace. The probe writes no newline,
+     * but a shell round-trip (`adb shell cat > file`) usually adds one, and the token is base64url.
+     */
+    private static String readGeeToken(Path file) {
+        try {
+            return Files.readString(file, StandardCharsets.UTF_8).trim();
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read --gee-token-file " + file, e);
+        }
+    }
+
+    /**
+     * 一次 `gmttime`，失败的任何原因（没登录、断网、服务端报错）都是 `null`：这一步不是上传
+     * 链路，校时只影响 `startTime` 的基准，不值得为了它中断建包。
+     */
+    private Long serverMillisOrNull(HttpDump dump) {
+        try {
+            return ServerTime.fetch(authenticatedClient(dump));
+        } catch (RuntimeException e) {
+            System.out.println("gmttime unavailable (" + e.getMessage()
+                    + "); startTime uses the device clock");
+            return null;
+        }
     }
 
     private int upload(String[] args, HttpDump dump) throws InterruptedException {
@@ -183,7 +227,7 @@ public final class RunnerMain {
             System.out.println("e2e stopped at fetch-points");
             return code;
         }
-        code = genRun(args);
+        code = genRun(args, dump);
         if (code != 0) {
             System.out.println("e2e stopped at gen-run");
             return code;
@@ -255,10 +299,11 @@ public final class RunnerMain {
                 "gen-run options:",
                 "  --distance <m>     signed totalDis (default 2000)",
                 "  --duration <s>     signed totalTime (default 900)",
-                "  --start <millis>   startTime; defaults to now minus duration",
+                "  --start <millis>   startTime; defaults to gmttime minus duration",
                 "  --uuid <id>        record id; defaults to a fresh uuid4",
                 "  --points <file>    fetch-points output (default runner/state/points.json)",
                 "  --out <file>       packet output (default runner/state/run.json)",
+                "  --offline          skip gmttime and the reverse geocode (address \"\")",
                 "",
                 "upload options:",
                 "  --input <file>     packet to send (default runner/state/run.json)",
@@ -266,7 +311,11 @@ public final class RunnerMain {
                 "  --wait <seconds>   pause between the PUT and save/record (default 30)",
                 "",
                 "fetch-points option:",
-                "  --keep-going       record a refused call and continue to the next one");
+                "  --keep-going       record a refused call and continue to the next one",
+                "",
+                "environment:",
+                "  AMAP_WEB_KEY   AMap Web service key for the reverse geocode (`address`);",
+                "                 unset -> Nominatim only, and \"\" when that fails too");
     }
 
     /** Where the session file lives; used by every command that needs a token. */

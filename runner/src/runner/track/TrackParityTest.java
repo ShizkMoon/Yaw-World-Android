@@ -3,6 +3,9 @@ package runner.track;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
+import runner.api.ServerClock;
+import runner.cmd.GenRunCommand;
+import runner.upload.ReverseGeocoder;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -41,7 +44,12 @@ public final class TrackParityTest {
         packet();
         envelopes();
         segmentCadenceState();
+        tenSecondStates();
+        useMobilityToolsRule();
         tenSecondQueueNum();
+        stepDiffs();
+        uploadWindow();
+        address();
         determinism();
         if (failures > 0) {
             System.out.println("selftest FAILED checks=" + failures);
@@ -106,6 +114,8 @@ public final class TrackParityTest {
         plan.stepBottom = 60;
         plan.speedStandard = 900;
         plan.intervalStepModel = 0;
+        // `RunnerMain` 从同一个 `runRuleModel` 读它（`GenRunCommand` 的 `plan.unqualifiedRate`）。
+        plan.unqualifiedRate = 30;
         List<RunBodyBuilder.FivePoint> points = new ArrayList<>();
         List<GeoPoint> checkpoints = checkpoints();
         for (int i = 0; i < checkpoints.size(); i++) {
@@ -408,6 +418,123 @@ public final class TrackParityTest {
     }
 
     /**
+     * 10 秒行的 `state`：段不合格时只有 `speed_json` 的行变成 2，`step_freq_json` 的行恒 0，
+     * 正文 `totalSteps` 一个字节也不变。
+     *
+     * 证据：`OooO00o.java:133-144` 的两个循环，配速行写 `z ? 0 : 2`，步骤行整表写 0；而
+     * `entity/database/StepsPerTenSec.java:127-137` 的构造器把 `state` 硬编码成 0，
+     * `totalSteps`（`BaseDueRunPImpl.java:1228-1236`）又只认步骤行的 `state == 0`。
+     * 2026-11-22 的审计报告说步骤行也写 0/2、不合格段整段剔出步数，与这两处矛盾。
+     */
+    static void tenSecondStates() {
+        RunBodyBuilder.Plan clean = plan(track());
+        RunBodyBuilder.Report qualified = new RunBodyBuilder("selftest-salt").build(clean, clean.uuid);
+
+        RunBodyBuilder.Plan flagged = plan(track());
+        // The fixture's cadence is about 190 steps/min; a 400 floor flags every segment with 131072.
+        flagged.stepBottom = 400;
+        RunBodyBuilder.Report rejected = new RunBodyBuilder("selftest-salt").build(flagged, flagged.uuid);
+
+        JSONArray qualifiedSpeeds = JSON.parseArray(
+                gunzip(JSON.parseObject(qualified.envelopeJson).getString("speed_json")));
+        JSONArray rejectedSpeeds = JSON.parseArray(
+                gunzip(JSON.parseObject(rejected.envelopeJson).getString("speed_json")));
+        JSONArray rejectedSteps = JSON.parseArray(
+                gunzip(JSON.parseObject(rejected.envelopeJson).getString("step_freq_json")));
+
+        int qualifiedMarked = 0;
+        for (int i = 0; i < qualifiedSpeeds.size(); i++) {
+            if (qualifiedSpeeds.getJSONObject(i).getIntValue("state") != 0) {
+                qualifiedMarked++;
+            }
+        }
+        int rejectedMarked = 0;
+        int rejectedPending = 0;
+        for (int i = 0; i < rejectedSpeeds.size(); i++) {
+            int state = rejectedSpeeds.getJSONObject(i).getIntValue("state");
+            if (state == 2) {
+                rejectedMarked++;
+            } else if (state == 1) {
+                rejectedPending++;
+            }
+        }
+        int stepsMarked = 0;
+        for (int i = 0; i < rejectedSteps.size(); i++) {
+            if (rejectedSteps.getJSONObject(i).getIntValue("state") != 0) {
+                stepsMarked++;
+            }
+        }
+
+        check("speed_json: qualified segments leave every row at 0",
+                !qualifiedSpeeds.isEmpty() && qualifiedMarked == 0,
+                qualifiedMarked + " marked of " + qualifiedSpeeds.size());
+        check("speed_json: a disqualified segment marks its rows 2",
+                rejectedMarked > 0 && rejectedMarked + rejectedPending == rejectedSpeeds.size(),
+                rejectedMarked + " rows at 2, " + rejectedPending + " still pending of "
+                        + rejectedSpeeds.size());
+        check("step_freq_json: state stays 0 on every row",
+                !rejectedSteps.isEmpty() && stepsMarked == 0,
+                stepsMarked + " marked of " + rejectedSteps.size());
+
+        JSONObject qualifiedBody = JSON.parseObject(qualified.bodyJson);
+        JSONObject rejectedBody = JSON.parseObject(rejected.bodyJson);
+        check("totalSteps: a disqualified segment does not remove steps",
+                rejectedBody.getIntValue("totalSteps") == qualifiedBody.getIntValue("totalSteps")
+                        && rejectedBody.getIntValue("totalSteps") == rejected.steps,
+                "rejected " + rejectedBody.getIntValue("totalSteps")
+                        + " qualified " + qualifiedBody.getIntValue("totalSteps")
+                        + " window sum " + rejected.steps);
+        check("status: 1 exactly when useMobilityTools is 1",
+                rejectedBody.getIntValue("useMobilityTools") == 1
+                        && rejectedBody.getIntValue("status") == 1
+                        && "1".equals(rejected.signFields.getString("status"))
+                        && qualifiedBody.getIntValue("useMobilityTools") == 0
+                        && qualifiedBody.getIntValue("status") == 0
+                        && "0".equals(qualified.signFields.getString("status")),
+                "rejected " + rejectedBody.getIntValue("useMobilityTools") + "/"
+                        + rejectedBody.getIntValue("status") + " qualified "
+                        + qualifiedBody.getIntValue("useMobilityTools") + "/"
+                        + qualifiedBody.getIntValue("status"));
+    }
+
+    /**
+     * `useMobilityTools` 的公式与 client 逐字一致：同一组输入、同一个期望值。这里的两个用例就是
+     * `AnalysisSegmentsTest.halfTheSegmentsUnqualifiedAtRateFiftyStaysOff` 与
+     * `allTheSegmentsUnqualifiedAtRateFiftyTurnsItOn` 的数字（`2/4` 在官方 int 除法下是 **0%**，
+     * `4/4` 才是 100%），两条路径任何一边改了除法都会在这里对不上。
+     */
+    static void useMobilityToolsRule() {
+        List<JSONObject> half = new ArrayList<>();
+        half.add(segmentRow(256, 1));
+        half.add(segmentRow(256, 1));
+        half.add(segmentRow(0, 0));
+        half.add(segmentRow(0, 0));
+        List<JSONObject> all = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            all.add(segmentRow(256, 1));
+        }
+        check("useMobilityTools: 2 of 4 unqualified at rate 50 stays 0",
+                RunBodyBuilder.useMobilityTools(half, 50, true) == 0,
+                Integer.toString(RunBodyBuilder.useMobilityTools(half, 50, true)));
+        check("useMobilityTools: 4 of 4 unqualified at rate 50 turns 1",
+                RunBodyBuilder.useMobilityTools(all, 50, true) == 1,
+                Integer.toString(RunBodyBuilder.useMobilityTools(all, 50, true)));
+        check("useMobilityTools: interval closed always 0",
+                RunBodyBuilder.useMobilityTools(all, 0, false) == 0,
+                Integer.toString(RunBodyBuilder.useMobilityTools(all, 0, false)));
+    }
+
+    /** A segment row carrying only the columns {@link RunBodyBuilder#useMobilityTools} reads. */
+    private static JSONObject segmentRow(int state, int intervalStepModel) {
+        JSONObject row = new JSONObject(true);
+        row.put("state", state);
+        row.put("intervalStepModel", intervalStepModel);
+        row.put("avgSpeed", 5.0);
+        row.put("speedStandard", 900);
+        return row;
+    }
+
+    /**
      * `steps_record` and `speed_record` carry the segment counter as it stands when the row is
      * written (`OooOOO.java:669` passes `this.Oooo0O0` as the last constructor argument), not
      * `floor(runningSeconds / timeInterval)`. The fixture leaves a fix every 7 s against a 10 s
@@ -455,6 +582,191 @@ public final class TrackParityTest {
                         + " rows agree with the floor rule");
         check("speed_record: queueNum matches steps_record", speedNums.equals(stepNums),
                 "steps " + stepNums + ", speed " + speedNums);
+    }
+
+    /**
+     * `step_freq_json` 的 `maxDiff / minDiff / avgDiff`：官方 `OooOOO.OooooO0(float)`
+     * （`OooOOO.java:688-700`）的逐步间隔统计。窗口步数在 runner 里由距离/步长推出（步频传感器
+     * 读不到），所以间隔样本只能由步数反推：均间隔 = 10000/n 毫秒，逐样本 ±8% 抖动，三值再按
+     * 官方的 max/min/sum÷count 累计（min 初值 1000，avg 只算 f > 0.01 的样本）。
+     */
+    static void stepDiffs() {
+        RunBodyBuilder.Plan plan = plan(track());
+        RunBodyBuilder builder = new RunBodyBuilder("selftest-salt");
+        RunBodyBuilder.Report report = builder.build(plan, plan.uuid);
+        JSONArray rows = JSON.parseArray(gunzip(
+                JSON.parseObject(report.envelopeJson).getString("step_freq_json")));
+
+        int emptyWindows = 0;
+        int unordered = 0;
+        int outOfBand = 0;
+        Set<Float> avgs = new HashSet<>();
+        String worst = "";
+        for (int i = 0; i < rows.size(); i++) {
+            JSONObject row = rows.getJSONObject(i);
+            int steps = row.getIntValue("stepsNum");
+            float max = row.getFloatValue("maxDiff");
+            float min = row.getFloatValue("minDiff");
+            float avg = row.getFloatValue("avgDiff");
+            if (steps == 0) {
+                if (max == 0.0f && min == 1000.0f && avg == 0.0f) {
+                    emptyWindows++;
+                } else {
+                    outOfBand++;
+                    worst = "empty window wrote " + max + "/" + min + "/" + avg;
+                }
+                continue;
+            }
+            avgs.add(avg);
+            double mean = 10_000.0 / steps;
+            // 单步窗口的 min 停在初值 1000 是官方的字面行为（min = Math.min(f, 1000)），
+            // 多步窗口才保证 min <= avg <= max。
+            if (steps > 1 && !(min <= avg && avg <= max)) {
+                unordered++;
+            }
+            if (!(max <= mean * (1.0 + 0.08) + 1e-3)
+                    || !(min >= mean * (1.0 - 0.08) - 1e-3 || min == 1000.0f)
+                    || !(avg >= mean * (1.0 - 0.08) - 1e-3 && avg <= mean * (1.0 + 0.08) + 1e-3)) {
+                outOfBand++;
+                worst = "steps=" + steps + " mean=" + mean + " got " + max + "/" + min + "/" + avg;
+            }
+        }
+        check("step_freq: every window carries the three interval stats",
+                !rows.isEmpty() && outOfBand == 0 && unordered == 0,
+                rows.size() + " windows, " + outOfBand + " out of band, " + unordered
+                        + " unordered, " + emptyWindows + " empty" + (worst.isEmpty() ? "" : "; " + worst));
+        check("step_freq: avgDiff follows the window's step count",
+                avgs.size() > 5, avgs.size() + " distinct avgDiff values");
+
+        // 无样本窗口的哨兵：官方构造器的初值，一步也没走的窗口就发这三个数。
+        RunBodyBuilder.StepDiffs none = RunBodyBuilder.stepDiffs(START_MILLIS, 0, 0);
+        check("step_freq: a window without steps writes 0 / 1000 / 0",
+                none.maxDiff == 0.0f && none.minDiff == 1000.0f && none.avgDiff == 0.0f,
+                none.maxDiff + "/" + none.minDiff + "/" + none.avgDiff);
+        // 同一个（起跑时刻, 窗口号, 步数）必须给出同一组值，重启重算不变。
+        RunBodyBuilder.StepDiffs again = RunBodyBuilder.stepDiffs(START_MILLIS, 0, 47);
+        RunBodyBuilder.StepDiffs first = RunBodyBuilder.stepDiffs(START_MILLIS, 0, 47);
+        check("step_freq: the draw is deterministic in (start, window, steps)",
+                first.maxDiff == again.maxDiff && first.minDiff == again.minDiff
+                        && first.avgDiff == again.avgDiff,
+                first.maxDiff + "/" + first.minDiff + "/" + first.avgDiff);
+        check("step_freq: a faster cadence gives a shorter interval",
+                RunBodyBuilder.stepDiffs(START_MILLIS, 0, 50).avgDiff
+                        < RunBodyBuilder.stepDiffs(START_MILLIS, 0, 25).avgDiff,
+                "50 steps " + RunBodyBuilder.stepDiffs(START_MILLIS, 0, 50).avgDiff
+                        + " ms, 25 steps " + RunBodyBuilder.stepDiffs(START_MILLIS, 0, 25).avgDiff + " ms");
+    }
+
+    /**
+     * `startTime` 用服务器校时（`core/ServerDate.OooO0o()`），`stopTime` 是裸设备墙钟
+     * （`OooOo.java:536`）。两个量互不推导：设备钟与服务器差 90 秒时，只允许 `startTime` 移过去。
+     */
+    static void uploadWindow() {
+        long deviceNow = START_MILLIS;
+        long serverNow = deviceNow - 90_000L;
+        long[] wall = {deviceNow};
+        long[] elapsed = {50_000L};
+        ServerClock clock = new ServerClock(() -> wall[0], () -> elapsed[0]);
+
+        GenRunCommand.UploadWindow synced =
+                GenRunCommand.uploadWindow(clock, serverNow, DURATION_SECONDS, deviceNow);
+        check("startTime: gmttime 基准（服务器时间减时长）",
+                synced.startMillis == serverNow - DURATION_SECONDS * 1000L,
+                "startMillis=" + synced.startMillis + " expected=" + (serverNow - DURATION_SECONDS * 1000L));
+        check("stopTime: 裸设备墙钟，不跟 startTime 校时",
+                synced.stopMillis == deviceNow,
+                "stopMillis=" + synced.stopMillis + " deviceNow=" + deviceNow);
+
+        // 同步之后按单调钟走：设备墙钟被改不影响，单调钟过 5 秒服务器时间也过 5 秒。
+        wall[0] = deviceNow + 3_600_000L;
+        elapsed[0] = 55_000L;
+        check("startTime: 同步后随单调钟前进，不跟设备墙钟跳变",
+                clock.now() == serverNow + 5_000L,
+                "now=" + clock.now() + " expected=" + (serverNow + 5_000L));
+
+        // 拿不到 gmttime：退回本机墙钟，与改动前的取值逐位相同（官方 OooO0O0 == 0 分支）。
+        long[] steadyWall = {deviceNow};
+        long[] steadyElapsed = {50_000L};
+        GenRunCommand.UploadWindow fallback = GenRunCommand.uploadWindow(
+                new ServerClock(() -> steadyWall[0], () -> steadyElapsed[0]),
+                null, DURATION_SECONDS, deviceNow);
+        check("startTime: 没有 gmttime 时退回本机墙钟",
+                fallback.startMillis == deviceNow - DURATION_SECONDS * 1000L,
+                "startMillis=" + fallback.startMillis);
+    }
+
+    /**
+     * `address`：官方是高德逆地理回掉的 `province + city + district`（`map/gaode/OooO.java:19-29`），
+     * 失败写空串。两个来源的响应解析在这里用固定报文验证；无 key 的真实网络请求不在自检里跑
+     * （离线也要能过），但两个解析器都不抛异常这一点必须验到；配了 `AMAP_WEB_KEY` 的机器上额外
+     * 跑一次真实请求，把 key 有效、网络可达这两件事也从自检里罚住。
+     */
+    static void address() {
+        JSONObject amap = JSON.parseObject("{\"status\":\"1\",\"regeocode\":{\"addressComponent\":"
+                + "{\"province\":\"广东省\",\"city\":\"深圳市\",\"district\":\"南山区\"}}}");
+        check("address: 高德省份三段直接拼接",
+                ReverseGeocoder.addressFromAmap(amap).equals("广东省深圳市南山区"),
+                ReverseGeocoder.addressFromAmap(amap));
+        // 直辖市两个字段同值，官方也是原样拼接，不去重。
+        JSONObject municipality = JSON.parseObject("{\"status\":\"1\",\"regeocode\":{\"addressComponent\":"
+                + "{\"province\":\"北京市\",\"city\":\"北京市\",\"district\":\"海淀区\"}}}");
+        check("address: 高德直辖市字段按官方原样拼接",
+                ReverseGeocoder.addressFromAmap(municipality).equals("北京市北京市海淀区"),
+                ReverseGeocoder.addressFromAmap(municipality));
+        check("address: 高德失败（status != 1）写空串",
+                ReverseGeocoder.addressFromAmap(JSON.parseObject(
+                        "{\"status\":\"0\",\"info\":\"INVALID_USER_KEY\"}")).isEmpty()
+                        && ReverseGeocoder.addressFromAmap(JSON.parseObject("{}")).isEmpty()
+                        && ReverseGeocoder.addressFromAmap(null).isEmpty(),
+                "failure -> empty");
+
+        JSONObject nominatim = JSON.parseObject("{\"address\":{\"state\":\"广东省\",\"city\":\"深圳市\","
+                + "\"county\":\"南山区\",\"country\":\"中国\"}}");
+        check("address: Nominatim state/city/county 拼成省市区",
+                ReverseGeocoder.addressFromNominatim(nominatim).equals("广东省深圳市南山区"),
+                ReverseGeocoder.addressFromNominatim(nominatim));
+        JSONObject nominatimMunicipality = JSON.parseObject("{\"address\":{\"state\":\"北京市\","
+                + "\"city\":\"北京市\",\"district\":\"海淀区\"}}");
+        check("address: Nominatim 相邻重复段只保留一段",
+                ReverseGeocoder.addressFromNominatim(nominatimMunicipality).equals("北京市海淀区"),
+                ReverseGeocoder.addressFromNominatim(nominatimMunicipality));
+        check("address: Nominatim 缺 city 时县当市、镇当区",
+                ReverseGeocoder.addressFromNominatim(JSON.parseObject("{\"address\":{\"state\":\"广东省\","
+                        + "\"county\":\"英德市\",\"town\":\"浛洸镇\"}}"))
+                        .equals("广东省英德市浛洸镇"),
+                ReverseGeocoder.addressFromNominatim(JSON.parseObject("{\"address\":{\"state\":\"广东省\","
+                        + "\"county\":\"英德市\",\"town\":\"浛洸镇\"}}")));
+        check("address: Nominatim 缺字段/缺响应时退 display_name 或空串",
+                ReverseGeocoder.addressFromNominatim(JSON.parseObject(
+                        "{\"display_name\":\"海淀区, 北京市, 中国\"}")).isEmpty()
+                        && ReverseGeocoder.addressFromNominatim(JSON.parseObject("{\"address\":{}}")).isEmpty()
+                        && ReverseGeocoder.addressFromNominatim(null).isEmpty(),
+                "no address block -> empty");
+
+        // 坐标门限（官方 lat > 1 && lng > 1）：不合法就直接空串，不发请求、不抛。
+        ReverseGeocoder geocoder = new ReverseGeocoder("");
+        check("address: 非法坐标返回空串且不抛",
+                geocoder.resolve(0.5, 0.5).isEmpty() && geocoder.resolve(31.2, 0.0).isEmpty(),
+                "coordinates below the gate");
+
+        // 配了 key 的机器上顺带跑一次真实请求：非空才说明 key 与网络都对。没 key 就跳过，
+        // 否则离线自检会变成一次必然失败的网络超时。
+        String amapKey = ReverseGeocoder.configuredAmapKey();
+        if (!amapKey.isEmpty()) {
+            String live = new ReverseGeocoder(amapKey).resolve(22.479294, 113.416801);
+            check("address: 配了 AMAP_WEB_KEY 时真实逆地理返回非空",
+                    !live.isEmpty(), "live=\"" + live + "\"");
+        }
+
+        // 正文与签名同一个值：两处都是 plan.address，不是一处硬编码的空串。
+        RunBodyBuilder.Plan plan = plan(track());
+        plan.address = "广东省深圳市南山区";
+        RunBodyBuilder.Report report = new RunBodyBuilder("selftest-salt").build(plan, plan.uuid);
+        check("address: 正文与 31 个签名字段发同一个值",
+                plan.address.equals(JSON.parseObject(report.bodyJson).getString("address"))
+                        && plan.address.equals(report.signFields.getString("address")),
+                "body=" + JSON.parseObject(report.bodyJson).getString("address")
+                        + " signed=" + report.signFields.getString("address"));
     }
 
     /** `LapsBean` field order, 14 keys, no more and no fewer. */

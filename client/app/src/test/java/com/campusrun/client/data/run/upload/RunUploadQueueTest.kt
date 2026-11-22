@@ -57,12 +57,14 @@ class RunUploadQueueTest {
         delays: MutableList<Long> = mutableListOf(),
         contextFor: (SavedRun) -> UploadContext? = { context },
         uuidProvider: () -> String = { uuid },
+        addressFor: suspend (SavedRun) -> String = { "" },
         scope: kotlinx.coroutines.CoroutineScope,
     ) = RunUploadQueue(
         uploader = uploader,
         store = store,
         scope = scope,
         contextFor = contextFor,
+        addressFor = addressFor,
         clock = { start + 930_000L },
         uuid = uuidProvider,
         pause = { delays += it },
@@ -95,6 +97,51 @@ class RunUploadQueueTest {
         advanceUntilIdle()
 
         assertEquals(1, uploader.inputs.single().unauthorized)
+    }
+
+    /**
+     * `SportRecord.address` 是逆地理现算的（官方在定位回调里算一次），队列构包时必须带上它，
+     * 且一次入队只算一次：重试链里重复算等于把退避时间花在同一个不可能变的字符串上。
+     */
+    @Test
+    fun theReverseGeocodedAddressReachesThePacketOncePerRunNotPerAttempt() = runTest {
+        val uploader = FakeUploader(
+            results = mutableListOf(UploadResult.Failed("offline"), UploadResult.Uploaded()),
+        )
+        var calls = 0
+        val queue = queue(
+            uploader,
+            FakeStore(),
+            addressFor = {
+                calls++
+                "广东省深圳市南山区"
+            },
+            scope = this,
+        )
+
+        queue.enqueue(run(), context)
+        advanceUntilIdle()
+
+        assertEquals(2, uploader.inputs.size)
+        assertTrue(uploader.inputs.all { it.address == "广东省深圳市南山区" })
+        assertEquals("两次尝试只逆地理一次", 1, calls)
+    }
+
+    @Test
+    fun aFailingReverseGeocodeUploadsTheOfficialEmptyAddressInstead() = runTest {
+        val uploader = FakeUploader()
+        val queue = queue(
+            uploader,
+            FakeStore(),
+            addressFor = { throw java.io.IOException("no route to host") },
+            scope = this,
+        )
+
+        queue.enqueue(run(), context)
+        advanceUntilIdle()
+
+        assertEquals("", uploader.inputs.single().address)
+        assertEquals(UploadState.UPLOADED, queue.taskOf("run-1")?.state)
     }
 
     @Test

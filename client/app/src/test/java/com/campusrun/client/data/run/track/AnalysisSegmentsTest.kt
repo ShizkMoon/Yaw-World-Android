@@ -65,7 +65,7 @@ class AnalysisSegmentsTest {
         stepTop = 300,
         speedTop = 2.17,
         timeIntervalSeconds = 30,
-    )
+    ).segments
 
     /**
      * 一段一行，按 `id` 升序（官方 `getAnalysisList` 是 `orderBy("id", false)`，
@@ -131,7 +131,7 @@ class AnalysisSegmentsTest {
             stepTop = 300,
             speedTop = 2.17,
             timeIntervalSeconds = 30,
-        )
+        ).segments
 
         val segment = rows.first()
         assertEquals(150, segment.avgStep)
@@ -168,7 +168,7 @@ class AnalysisSegmentsTest {
             stepTop = 0,
             speedTop = 0.0,
             timeIntervalSeconds = 0,
-        )
+        ).segments
 
         assertEquals(0, rows[0].avgStep)
         assertEquals(0, rows[0].originAvgStep)
@@ -194,7 +194,7 @@ class AnalysisSegmentsTest {
             stepTop = 0,
             speedTop = 0.0,
             timeIntervalSeconds = 30,
-        )
+        ).segments
 
         assertEquals(1, rows.size)
         assertEquals(1, rows[0].id)
@@ -218,9 +218,75 @@ class AnalysisSegmentsTest {
             stepTop = 0,
             speedTop = 0.0,
             timeIntervalSeconds = 30,
-        )
+        ).segments
 
         assertTrue(rows.isEmpty())
+    }
+
+    /**
+     * 段结算把覆盖到的 10 秒窗口标成合格/不合格：`OooO00o.java:138-141` 给配速行写
+     * `z ? 0 : 2`，窗口游标与取 `stepsNum` 的是同一个（`:112-126`）。
+     *
+     * 两段合格、一段不合格：段 0 的 120 步/分钟过了 `stepBottom = 100`，段 1 的 40 步/分钟不过，
+     * 段 2 步频为 0 会被上传前那次改写清 0，但它已经没有窗口了。
+     */
+    @Test
+    fun theSettlementMarksTheWindowsClosedByEachSegment() {
+        val settlement = AnalysisSegments.rowsOf(
+            points = listOf(
+                point(seconds = 0, totalDis = 0.0, queueNum = 0, index = 0),
+                point(seconds = 30, totalDis = 90.0, queueNum = 0, index = 1),
+                point(seconds = 60, totalDis = 180.0, queueNum = 1, index = 2),
+                point(seconds = 90, totalDis = 270.0, queueNum = 2, index = 3),
+            ),
+            steps = steps(20, 20, 20, 20),
+            flagMillis = flag,
+            intervalStepModel = 0,
+            speedStandard = 900,
+            stepBottom = 100.0,
+            stepTop = 300,
+            speedTop = 2.17,
+            timeIntervalSeconds = 30,
+        )
+
+        // 段 0 关掉结束于 10/20/30 s 的三个窗口（120 步/分钟，合格），段 1 关掉 40 s 那个
+        // （40 步/分钟，131072）。段 2 没有窗口。
+        assertEquals(listOf(0, 0, 0, 2), settlement.speedRowStates)
+        assertEquals(listOf(0, 131072, 0), settlement.segments.map { it.state })
+    }
+
+    /**
+     * 没有段结算到的窗口保留官方建行时的 `state`：`timeInterval >= 10` 时是 1
+     * （`OooO00o.java:133-135`），不启用分段时构造参数直接传 0。
+     */
+    @Test
+    fun windowsNoSegmentHasClosedKeepTheCreationState() {
+        val open = AnalysisSegments.rowsOf(
+            points = listOf(point(seconds = 0, totalDis = 0.0, queueNum = 0, index = 0)),
+            steps = steps(20, 20),
+            flagMillis = flag,
+            intervalStepModel = 0,
+            speedStandard = 0,
+            stepBottom = 0.0,
+            stepTop = 0,
+            speedTop = 0.0,
+            timeIntervalSeconds = 30,
+        )
+        // 单个点 ⇒ `totalTime == 0` ⇒ 一个段都没有，两个窗口都还是待结算态。
+        assertEquals(listOf(1, 1), open.speedRowStates)
+
+        val closed = AnalysisSegments.rowsOf(
+            points = listOf(point(seconds = 0, totalDis = 0.0, queueNum = 0, index = 0)),
+            steps = steps(20, 20),
+            flagMillis = flag,
+            intervalStepModel = 0,
+            speedStandard = 0,
+            stepBottom = 0.0,
+            stepTop = 0,
+            speedTop = 0.0,
+            timeIntervalSeconds = 0,
+        )
+        assertEquals(listOf(0, 0), closed.speedRowStates)
     }
 
     /** Gson 直接序列化就是官方列名，且顺序 = `AnalysisStateDB` 的字段顺序。 */

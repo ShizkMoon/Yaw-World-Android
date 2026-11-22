@@ -36,6 +36,7 @@ import com.campusrun.client.data.location.DemoRunFenceRepository
 import com.campusrun.client.data.location.RemoteCampusZoneRepository
 import com.campusrun.client.data.location.RemoteCheckpointRepository
 import com.campusrun.client.data.location.RemoteRunFenceRepository
+import com.campusrun.client.data.location.ReverseGeocoder
 import com.campusrun.client.data.location.RunFenceRepository
 import com.campusrun.client.data.location.RunZoneCache
 import com.campusrun.client.data.location.RuntimePermissionGate
@@ -171,6 +172,14 @@ class AppContainer(context: Context) {
     val unauthorized: Int get() = UploadPermissions.unauthorized(uploadPermissionProbe)
 
     /**
+     * `SportRecord.address` 的来源：轨迹起点的逆地理，`省+市+区`。
+     *
+     * 高德 Web key 从 `BuildConfig.AMAP_WEB_KEY` 读（`-PAMAP_WEB_KEY=...`），缺省空——那时只用
+     * Nominatim。两个都拿不到就是空串，与官方逆地理失败时的落库结果相同，上传照发。
+     */
+    private val reverseGeocoder: ReverseGeocoder = ReverseGeocoder.create(BuildConfig.AMAP_WEB_KEY)
+
+    /**
      * Retryable `save/record` queue. Null in demo mode, where there is no server to send to; live
      * mode gets one app-lifetime queue so a failed upload survives the run screen.
      */
@@ -187,6 +196,16 @@ class AppContainer(context: Context) {
             profileFor = {
                 runProfile.user()?.let { user ->
                     RunnerProfile(weightKg = user.weightKg, male = user.male)
+                }
+            },
+            // 官方在定位回调里逆地理一次、存进 `SportRecord.address`；这里在入队时算一次，
+            // 取轨迹起点。`TrackSample.point` 已是 GCJ-02，与高德接口的坐标系同源，不再做偏移。
+            addressFor = { run ->
+                val first = run.samples.firstOrNull()
+                if (first == null) {
+                    ""
+                } else {
+                    reverseGeocoder.resolve(first.point.latitude, first.point.longitude)
                 }
             },
             contextFor = context@{ run ->

@@ -11,6 +11,7 @@ import com.campusrun.client.data.run.track.AnalysisSegments
 import com.campusrun.client.data.run.track.RowPoint
 import com.campusrun.client.data.run.track.RowSeries
 import com.campusrun.client.data.run.track.SegmentClock
+import com.campusrun.client.data.run.track.SegmentSettlement
 import com.campusrun.client.data.run.track.SpeedPerTenSec
 import com.campusrun.client.data.run.track.StepsPerTenSec
 import com.campusrun.client.data.run.track.TenSecondRows
@@ -73,6 +74,12 @@ data class RunReportInput(
     val samples: List<TrackSample>,
     val distanceMeters: Double,
     val totalSteps: Int,
+    /**
+     * `SportRecord.address`：轨迹起点的逆地理结果，`省+市+区` 直接拼接（`gaode/OooO.java:19-29`）。
+     * 官方在定位回调里写一次，逆地理失败就是空串；本客户端由 [com.campusrun.client.data.location.ReverseGeocoder]
+     * 在入队后、建包前现算，算不出来照发空串，不阻塞上传。正文与签名读同一个值。
+     */
+    val address: String = "",
     val fivePoints: List<RunFivePoint> = emptyList(),
     /** `SportRecord.geoFencesJson`: the selected area's fences exactly as the server sent them. */
     val geoFencesJson: String = "",
@@ -179,7 +186,7 @@ data class RunReport(
  * Builds the upload packet of `POST api/v70260/runnings/save/record`.
  *
  * Reconstructed from `mvi/sport/helper/RunUploadHelper.java:160-401` (`buildUploadData`),
- * `core/o0OO00O.java:75-175` (the 11-key OBS envelope), `entity/UploadFormatEntity.java`,
+ * `core/o0Oo0oo.java:74-176` (the 11-key OBS envelope), `entity/UploadFormatEntity.java`,
  * `entity/database/MyLocation.java` and `entity/LocJsonEntity.java`.
  *
  * Datum contract — settled from the dex, and load-bearing because a wrong tag moves a point ~1 km:
@@ -251,23 +258,35 @@ object RunReportBuilder {
     const val MIN_ROW_DURATION_SECONDS = 30L
 
     /**
-     * 实时链的正文 / 签名 `status`：`CreditRunPIml.java:527`
+     * `status` 的默认值，即 `CreditRunPIml.java:531` 写下去的那个数：
      * `uploadEntity.setStatus(o00OoO0o.OooO0OO.OooO0oO())`。
      *
-     * 取值依据（2026-11-02 重新核对，与任务书原文有出入，以 smali 为准）：
-     * `analysis/jadx-entity/sources/o00OoO0o/OooO0OO.java:6` 的 `OooOOOO` **没有初始化**（0），
-     * `:45-47` 的 `OooO0oO()` 读的就是它；而任务书引用的 `:20 OooOOOo = 1` 属于**另一个**
-     * getter `OooO0o()`（`:37-39`）。对整个 APK 的所有 dex 做 `sget/putstatic
-     * Lo00OoO0o/OooO0OO;->OooOOOO` 检索：全仓只有 `OooO0oO()` 一处 `sget`，**没有任何 putstatic**
-     * （`OooO00o` 单例只写 `OooOOo` / `OooOOoo`）。因此实时链实际恒发 **0**，正文与签名都发 0，
-     * 所以本客户端保持 0 是正确的，本轮不改。
-     *
-     * 任务书「所有上传路径都发 1」的说法也不成立：`RunHistoryPImpl.java:596` 在 sportType
-     * 4/6 时显式发 0。历史上曾经「看起来」发 1 的只有 `UploadFormatEntity.java:492`
-     * （`useMobilityTools == 1` 时 `setStatus(1)`），那是 `useMobilityTools` 的附带效果，
-     * 不是 status 的默认值。
+     * 取值依据（2026-11-02 核对）：`analysis/jadx-entity/sources/o00OoO0o/OooO0OO.java:6` 的
+     * `OooOOOO` **没有初始化**（0），`:45-47` 的 `OooO0oO()` 读的就是它；对整个 APK 做
+     * `sget/putstatic Lo00OoO0o/OooO0OO;->OooOOOO` 检索，全仓只有 `OooO0oO()` 一处 `sget`，
+     * **没有任何 putstatic**。所以默认值是 0；但它是**默认值**，不是最终值——`useMobilityTools == 1`
+     * 时它会被改成 1，见 [statusOf]。
      */
     private const val LIVE_RUN_STATUS = 0
+
+    /**
+     * 正文与签名的 `status`：默认 [LIVE_RUN_STATUS]，但 `useMobilityTools == 1` 时必为 1。
+     *
+     * `CreditRunPIml.java:531` 先写默认值，`:552` 又调
+     * `setSegmentJson(analysisList, unqualifiedRate, openTimeInterval)`，而
+     * `entity/UploadFormatEntity.java:490-493` 在这个方法里写：
+     *
+     * ```
+     * if (i2 == 1) { setStatus(1); }
+     * ```
+     *
+     * `i2` 就是它刚算出的 `this.useMobilityTools`（`:490`），所以最终值由改写决定：
+     * `useMobilityTools == 1` → 1，否则保持默认值（0；默认值所在类 `o00Oo0oO/o0OoOo0` 不在
+     * 本 dump 里，只能确定「== 1 时必为 1」这一半，见审计第六节第 4 条）。
+     * 签名与正文读同一个入参，两处不可能分叉。
+     */
+    private fun statusOf(useMobilityTools: Int): Int =
+        if (useMobilityTools == 1) 1 else LIVE_RUN_STATUS
 
     /**
      * 序列化 10 秒行用的 Gson，口径与官方 `core/o0O0O00.java:OooO0Oo()` 的 `new Gson()` 一致：
@@ -308,13 +327,16 @@ object RunReportBuilder {
         // 逐点序列从**已经写好的行**里读回，不重算：`segment_json` / `laps_json` 的分段依据就是
         // `run_data` 自己那批数字，三处不可能分叉。
         val points = RowSeries.pointsOf(rowObjects, input.samples, this::bdAOf)
-        // 分段表**只算一次**：信封 `segment_json` 与正文/签名的 `useMobilityTools` 必须来自
-        // 同一个列表，否则两者会在边界用例上分叉（`setSegmentJson` 的公式只数列表里的行）。
-        val segments = segmentsOf(input, points)
-        val useMobilityTools = useMobilityToolsOf(segments, input.unqualifiedRate, input.openTimeInterval)
-        val tenSecond = tenSecondRowsOf(input, points)
+        // 分段表**只算一次**：信封 `segment_json`、配速行的 `state` 与正文/签名的
+        // `useMobilityTools` 必须来自同一次结算，否则两者会在边界用例上分叉
+        // （`setSegmentJson` 的公式只数列表里的行）。
+        val settlement = segmentsOf(input, points)
+        val useMobilityTools = useMobilityToolsOf(
+            settlement.segments, input.unqualifiedRate, input.openTimeInterval,
+        )
+        val tenSecond = tenSecondRowsOf(input, points, settlement.speedRowStates)
         val envelope = envelope(
-            input, rrid, locJson, fixedPointJson, segments, lapsOf(input, points), tenSecond,
+            input, rrid, locJson, fixedPointJson, settlement.segments, lapsOf(input, points), tenSecond,
         )
 
         val distance = distanceOf(input)
@@ -374,27 +396,39 @@ object RunReportBuilder {
             addProperty("useZip", false)
         }.toString()
         val points = RowSeries.pointsOf(rowObjects, input.samples, this::bdAOf)
+        val settlement = segmentsOf(input, points)
         return envelope(
-            input, rrid, locJson, fivePointContainer(input), segmentsOf(input, points), lapsOf(input, points),
-            tenSecondRowsOf(input, points),
+            input, rrid, locJson, fivePointContainer(input), settlement.segments, lapsOf(input, points),
+            tenSecondRowsOf(input, points, settlement.speedRowStates),
         )
     }
 
     /**
      * `step_freq_json` / `speed_json` 的行，`queueNum` 换成**写行那一刻**官方游标的值
-     * （[queueNumAt]），与 `run_data` 的 [SegmentClock] 同源。
+     * （[queueNumAt]），`speed_json` 的行再按分段结算结果写 `state`。
      *
      * 不直接用 `input` 里带来的号：那些行是在 10 秒计时器上写的，取号时手上只有行尾的跑步秒，
      * 而官方取的是那一刻的分段号游标，两者在换号处相差一行。逐点序列 [points] 是已经写好的
      * `run_data` 行，号、时间戳都在里面，这里只读它，不再算第二套口径。两列用同一个函数，
      * 所以同行同号。
+     *
+     * [speedRowStates] 来自 [segmentsOf] 的同一次结算，与 `stepsPerTenSec` 同序。**只往配速行
+     * 写**：官方的 `step_freq_json` 那个 `state` 恒 0（`StepsPerTenSec` 构造器硬编码，结算时又
+     * 整表刷 0），步骤行照旧原样带出。
      */
-    fun tenSecondRowsOf(input: RunReportInput, points: List<RowPoint>): TenSecondRows = TenSecondRows(
+    fun tenSecondRowsOf(
+        input: RunReportInput,
+        points: List<RowPoint>,
+        speedRowStates: List<Int>,
+    ): TenSecondRows = TenSecondRows(
         steps = input.stepsPerTenSec.map { row ->
             row.copy(queueNum = queueNumAt(points, row.endTime, input.timeIntervalSeconds))
         },
-        speeds = input.speedPerTenSec.map { row ->
-            row.copy(queueNum = queueNumAt(points, row.endTime, input.timeIntervalSeconds))
+        speeds = input.speedPerTenSec.mapIndexed { index, row ->
+            row.copy(
+                queueNum = queueNumAt(points, row.endTime, input.timeIntervalSeconds),
+                state = speedRowStates.getOrNull(index) ?: row.state,
+            )
         },
     )
 
@@ -405,8 +439,11 @@ object RunReportBuilder {
      * `points` 是已经写好的 `run_data` 行读回来的逐点序列，所以行里的 `queueNum`、累计时长、
      * 累计里程与信封里那份数据逐位同源，不靠第二套公式重算。轨迹空时才返回空表，
      * 信封写 `""`。
+     *
+     * 返回值里同时带着 `speed_json` 每行的 `state`（[com.campusrun.client.data.run.track.SegmentSettlement]），
+     * 两者出自同一次遍历，调用方不要各算一遍。
      */
-    fun segmentsOf(input: RunReportInput, points: List<RowPoint>): List<AnalysisSegment> =
+    fun segmentsOf(input: RunReportInput, points: List<RowPoint>): SegmentSettlement =
         AnalysisSegments.rowsOf(
             points = points,
             steps = input.stepsPerTenSec,
@@ -657,14 +694,14 @@ object RunReportBuilder {
             put(this, "uuid", input.uuid)
             put(this, "run_data", locJson)
             // `step_freq_json` / `speed_json` 是 10 秒行的 Gson 文本，再走同一层 gzip+Base64
-            // （`core/o0OO00O.java:109-114` 对 `RunDataEntity` 的两个 String 直接 `OooO00o(bytes)`）：
+            // （`core/o0Oo0oo.java:109-114` 对 `RunDataEntity` 的两个 String 直接 `OooO00o(bytes)`）：
             // 传进来的必须是明文 JSON，不能预先编码。行的产生依据是 `core/sport/plugin/OooOo00.java:39-56`
             // （每 10 个跑步秒写一行）、`oo00oO/OooOO0O.java:228-272`（窗口内取增量而非累计）
-            // 以及 `core/o0OO00O.java:109-114` 的压缩链路。空列表输出 `[]`，与不足 10 秒的官方记录一致。
+            // 以及 `core/o0Oo0oo.java:109-114` 的压缩链路。空列表输出 `[]`，与不足 10 秒的官方记录一致。
             put(this, "step_freq_json", gson.toJson(tenSecond.steps))
             put(this, "speed_json", gson.toJson(tenSecond.speeds))
             // `segment_json` 是 `AnalysisStateDB` 列表的 Gson 文本（`CreditRunPIml.java:191-200` 的
-            // `runDataEntity.OooOo(json)`，走 `RunDataEntity.segment_json` → `o0OO00O.java:127`）。
+            // `runDataEntity.OooOo(json)`，走 `RunDataEntity.segment_json` → `core/o0Oo0oo.java:127`）。
             // 没有 10 秒行时写 `""`：官方同分支（`json = ""`），**不是** `gzip("[]")`。
             // 有行时写明文数组，压缩交给 `put` 里同一个 `gzipBase64`。
             put(this, "segment_json", if (segments.isEmpty()) "" else gson.toJson(segments))
@@ -672,7 +709,7 @@ object RunReportBuilder {
             put(this, "runFaceCheck", "")
             put(this, "extension_json", "")
             // `laps_json` 与 `step_freq_json` / `speed_json` **不同**：官方在
-            // `core/o0OO00O.java:157-170` 对它先做长度门，
+            // `core/o0Oo0oo.java:157-170` 对它先做长度门，
             // `strOooO0Oo == null || strOooO0Oo.length() == 0` → `"".getBytes()`，再 gzip+Base64。
             // 这个门只吞**空字符串**：`CreditRunPIml.java:181` 的 `String json2 = ""` 只在读表
             // 抛异常（DbException）时保留，空表会被 `:202` 覆盖成 `"[]"`（长度 2），门放它过去。
@@ -962,7 +999,7 @@ object RunReportBuilder {
                 // `queueNum` 是**分析分段号**（官方开跑归零，有效 GPS 点到分析间隔时 +1），不是行号：
                 // 同一段里的所有点同号。行的跑步秒就是上面铺好的 `totalTime`（暂停已扣除，与官方
                 // `SportRecord.totalTime` 同口径），号由 [SegmentClock] 按官方状态机给出：**换号行
-                // 保留旧号**，号在它写完之后才 +1（`core/sport/OooOOO.java:464-467`）。
+                // 保留旧号**，号在它写完之后才 +1（`core/sport/OooOOO.java:443-444`）。
                 // 两个 10 秒数组不自己算号，用 [queueNumAt] 从这批行里读当时的值（[tenSecondRowsOf]）。
                 addProperty("queueNum", segmentClock.next(totalTime))
                 // 官方 `radius` 是 `AMapLocation.getAccuracy()`（水平精度，米）。平台没给精度时
@@ -1050,7 +1087,7 @@ object RunReportBuilder {
         calorie: Int,
         useMobilityTools: Int,
     ): Map<String, String> = linkedMapOf(
-        "address" to "",
+        "address" to input.address,
         "avgPower" to avgPower(input, duration).toString(),
         "avgStepFreq" to avgStepFreq.toString(),
         "calorie" to calorie.toString(),
@@ -1067,7 +1104,7 @@ object RunReportBuilder {
         "speed" to speedStored.toString(),
         "sportType" to input.sportType.toString(),
         "startTime" to input.startMillis.toString(),
-        "status" to LIVE_RUN_STATUS.toString(),
+        "status" to statusOf(useMobilityTools).toString(),
         "stopTime" to input.stopMillis.toString(),
         "themeId" to input.themeId.toString(),
         "totalAscent" to ascent.toString(),
@@ -1333,7 +1370,7 @@ object RunReportBuilder {
         signature: String,
         useMobilityTools: Int,
     ): JsonObject = JsonObject().apply {
-        addProperty("address", "")
+        addProperty("address", input.address)
         addProperty("allLocJson", "")
         addProperty("avgPower", avgPower(input, duration))
         addProperty("avgStepFreq", avgStepFreq)
@@ -1374,7 +1411,7 @@ object RunReportBuilder {
         add("speedPerTenSec", JsonArray())
         addProperty("sportType", input.sportType)
         addProperty("startTime", input.startMillis)
-        addProperty("status", LIVE_RUN_STATUS)
+        addProperty("status", statusOf(useMobilityTools))
         add("stepsPerTenSec", JsonArray())
         addProperty("stopTime", input.stopMillis)
         addProperty("themeId", input.themeId)

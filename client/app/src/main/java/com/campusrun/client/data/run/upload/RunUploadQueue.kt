@@ -67,6 +67,12 @@ class RunUploadQueue(
      * on every backoff step.
      */
     private val profileFor: suspend (UploadContext) -> RunnerProfile? = { null },
+    /**
+     * `SportRecord.address` 的来源：轨迹起点的逆地理，拿不到就空串。与 [profileFor] 同一时机
+     * （每次入队一次，不每次重试都调）：官方在定位回调里算一次存进记录，而这里一次逆地理最坏
+     * 要等满 4 秒超时，重试链里重复算等于把退避时间花在同一个字符串上。
+     */
+    private val addressFor: suspend (SavedRun) -> String = { "" },
     private val clock: () -> Long = System::currentTimeMillis,
     private val uuid: () -> String = { UUID.randomUUID().toString() },
     private val backoffMillis: List<Long> = DEFAULT_BACKOFF_MILLIS,
@@ -173,6 +179,14 @@ class RunUploadQueue(
         } catch (_: Exception) {
             null
         }
+        // 逆地理失败不是错：官方逆地理没成功时记录里的 address 也是空串，成绩照样上传。
+        val address = try {
+            addressFor(run)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            ""
+        }
         while (true) {
             attempt++
             val snapshot = run.upload ?: return
@@ -198,6 +212,7 @@ class RunUploadQueue(
                         weightKg = profile?.weightKg ?: 0.0,
                         male = profile?.male == true,
                         unauthorized = context.unauthorized,
+                        address = address,
                     ),
                 )
             } catch (cancelled: CancellationException) {

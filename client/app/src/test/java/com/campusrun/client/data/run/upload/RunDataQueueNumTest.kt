@@ -16,7 +16,7 @@ import org.junit.Test
  * 官方逐点行写的是建点瞬间的分段号（`core/sport/PluginableLocationManager.java:219`）：同一段内
  * 所有点同号，`timeInterval` 秒推进一次。这里证明三件事：
  *
- * 1. 换号行保留**旧**号：官方先建行再 `this.Oooo0++`（`core/sport/OooOOO0.java:450-453`），
+ * 1. 换号行保留**旧**号：官方先建行再 `this.Oooo0++`（`core/sport/OooOOO.java:443-444`），
  *    所以跑步秒 0 / 10 / 20 / 30 / 40 的五行为 `[0, 0, 1, 2, 3]`，不是 `floor(秒/10)`；
  * 2. `timeInterval < 10` 时全 0（官方不启用分段）；
  * 3. 10 秒数组的行在换号行**之后**建，读到的已经是 `+1` 的号，因此第一行（结束于跑步秒 10）
@@ -116,7 +116,7 @@ class RunDataQueueNumTest {
 
     /**
      * 发出去的 10 秒行取的是**写下那一刻**的分段号游标（`core/sport/OooOOO.java:669` 的末参
-     * `this.Oooo0O0`），不是 `floor(跑步秒 / 间隔)`。游标只在换号行写完之后才 +1（`:464-467`），
+     * `this.Oooo0O0`），不是 `floor(跑步秒 / 间隔)`。游标只在换号行写完之后才 +1（`core/sport/OooOOO.java:443-444`），
      * 所以 10 秒行读到的是换号行**之后**的号。
      *
      * 7 秒一个点的轨迹里换号发生在 14 s 和 28 s，两条口径在每一行上都不同（旧口径 [1,2,3,4]），
@@ -159,7 +159,7 @@ class RunDataQueueNumTest {
             },
         )
 
-        val rows = RunReportBuilder.tenSecondRowsOf(input, points)
+        val rows = RunReportBuilder.tenSecondRowsOf(input, points, speedRowStates = emptyList())
 
         assertEquals(listOf(0, 1, 2, 2), rows.steps.map { it.queueNum })
     }

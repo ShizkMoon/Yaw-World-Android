@@ -22,7 +22,7 @@ import org.junit.Test
  *
  * Every expectation below comes from somewhere other than this class's own arithmetic:
  *
- * - the 11 envelope keys and their order are the `JSONObject.put` sequence in `core/o0OO00O.java`;
+ * - the 11 envelope keys and their order are the `JSONObject.put` sequence in `core/o0Oo0oo.java`;
  * - the 30 `MyLocation` keys and their order are the field declaration order in
  *   `entity/database/MyLocation.java` (Gson uses it as-is);
  * - the 31 signed keys are the field list of `entity/UploadSignEntity.java`;
@@ -79,6 +79,8 @@ class RunReportBuilderTest {
         speedPerTenSec: List<SpeedPerTenSec> = emptyList(),
         /** `SportRecord.unauthorized`（`OooOo.java:448`），0/1；默认 0 = 权限齐全。 */
         unauthorized: Int = 0,
+        /** `SportRecord.address`：逆地理现算，官方失败态是空串。 */
+        address: String = "",
     ) = RunReportInput(
         uuid = "0b7c1f7e-8a2b-4c1d-9e3f-2a5b6c7d8e9f",
         uid = 123456,
@@ -114,6 +116,7 @@ class RunReportBuilderTest {
         stepsPerTenSec = stepsPerTenSec,
         speedPerTenSec = speedPerTenSec,
         unauthorized = unauthorized,
+        address = address,
     )
 
     // ---- envelope ---------------------------------------------------------
@@ -140,14 +143,14 @@ class RunReportBuilderTest {
         assertEquals("123456", envelope.plain("uid"))
         assertEquals("0b7c1f7e-8a2b-4c1d-9e3f-2a5b6c7d8e9f", envelope.plain("uuid"))
 
-        // The two per-10-second series have **no** length gate in `core/o0OO00O.java:109-114`
+        // The two per-10-second series have **no** length gate in `core/o0Oo0oo.java:109-114`
         // (`entity.OooOO0O().getBytes()` / `entity.OooOO0().getBytes()`), so an empty list really
         // is the text `[]` → `gzip("[]")`, exactly what the official client sends for a run shorter
         // than 10 s.
         for (key in listOf("step_freq_json", "speed_json")) {
             assertEquals(key, "[]", envelope.plain(key))
         }
-        // `laps_json` is different: `core/o0OO00O.java:157-170` gates it on
+        // `laps_json` is different: `core/o0Oo0oo.java:157-170` gates it on
         // `str == null || str.length() == 0` and falls back to `"".getBytes()`, so the official
         // client never produces `gzip("[]")` for a lap-less record — not even when
         // `CreditRunPIml.java:203` has already turned the empty list into `"[]"`.
@@ -197,8 +200,8 @@ class RunReportBuilderTest {
     )
 
     /**
-     * 两个信封值都是 `Gson.toJson(List<…>)` 的明文，再由 `o0OO00O.OooO00o` gzip+Base64
-     * （`core/o0OO00O.java:109-114`）。键集合必须与 dex 的 `StepsPerTenSec` / `SpeedPerTenSec`
+     * 两个信封值都是 `Gson.toJson(List<…>)` 的明文，再由 `core/o0Oo0oo.java:22-70` 的
+     * `OooO00o(byte[])` gzip+Base64（调用点 `:111` / `:114`）。键集合必须与 dex 的 `StepsPerTenSec` / `SpeedPerTenSec`
      * 字段名逐一相同（键序不参与签名，服务端按名取值，这里断言的是本类稳定的序列化顺序）；
      * 实体全是原始类型，`new Gson()` 会让每个键都出现。
      */
@@ -975,6 +978,22 @@ class RunReportBuilderTest {
     }
 
     @Test
+    fun theAddressIsTheSameStringInTheBodyAndInTheSignedFields() {
+        val report = RunReportBuilder.build(input(address = "广东省深圳市南山区"), rrid = "0")
+        val body = JsonParser.parseString(report.bodyJson).asJsonObject
+
+        assertEquals("广东省深圳市南山区", report.signFields["address"])
+        assertEquals("广东省深圳市南山区", body.get("address").asString)
+        // 逆地理没成功时两边一起是空串，而不是一边有一个空、一边缺键。
+        val empty = RunReportBuilder.build(input(), rrid = "0")
+        assertEquals("", empty.signFields["address"])
+        assertEquals(
+            "",
+            JsonParser.parseString(empty.bodyJson).asJsonObject.get("address").asString,
+        )
+    }
+
+    @Test
     fun theCapturedRecordReproducesEveryDerivedNumber() {
         val report = RunReportBuilder.build(input(), rrid = "0")
         val fields = report.signFields
@@ -1312,6 +1331,83 @@ class RunReportBuilderTest {
             rrid = "0",
         )
         assertEquals("0", report.signFields["useMobilityTools"])
+    }
+
+    /**
+     * 正文/签名的 `status`：默认 0，但 `useMobilityTools == 1` 时必为 1
+     * （`entity/UploadFormatEntity.java:490-493`，由 `CreditRunPIml.java:531` 的默认值与
+     * `:552` 的改写共同决定）。
+     *
+     * fixture 只留前两个定位点（相隔 60 s）并把间隔设成 300 s ⇒ 恰好一段，3 个 10 秒行全落在
+     * 段内，`avgStep` 不为 0。默认的 3 点 / 30 s 组合会切成多段，没有 10 秒行的段会被
+     * `applyStepBottomRewrite` 把 `state` 改写成 0（`RunUploadHelper.java:196-207`），而
+     * `setSegmentJson` 看到的正是改写后的值 —— 那种 fixture 上 `useMobilityTools` 只能是 0。
+     * `speedTop` 抬到 30 min/km 后段行 `avgSpeed` 是 7.05 min/km，两个门限（短段 21、长段 30）
+     * 都高于它 ⇒ 段置 256 ⇒ 100% 未达标 ⇒ 阈值 50 打开 ⇒ `useMobilityTools = 1`、`status = 1`，
+     * 签名与正文同值。
+     */
+    @Test
+    fun statusTurnsOneWhenUseMobilityToolsTurnsOne() {
+        val report = RunReportBuilder.build(
+            segmentInput(stepRows, speedRows, timeIntervalSeconds = 300)
+                .copy(speedTop = 30.0, samples = samples.take(2)),
+            rrid = "0",
+        )
+        val body = JsonParser.parseString(report.bodyJson).asJsonObject
+
+        assertEquals("1", report.signFields["useMobilityTools"])
+        assertEquals(1, body.get("useMobilityTools").asInt)
+        assertEquals("1", report.signFields["status"])
+        assertEquals(1, body.get("status").asInt)
+    }
+
+    /** 没有未达标段时 `setSegmentJson` 不动 `status`，正文与签名保持默认值 0。 */
+    @Test
+    fun statusStaysAtTheDefaultWhenNothingIsDisqualified() {
+        val report = RunReportBuilder.build(segmentInput(stepRows, speedRows), rrid = "0")
+        val body = JsonParser.parseString(report.bodyJson).asJsonObject
+
+        assertEquals("0", report.signFields["useMobilityTools"])
+        assertEquals("0", report.signFields["status"])
+        assertEquals(0, body.get("status").asInt)
+    }
+
+    /**
+     * 段结算把 `speed_json` 的行标成 0/2，`step_freq_json` 的行恒 0，`totalSteps` 仍然计入
+     * **全部**步骤行。
+     *
+     * 三处证据见 `SegmentSettlement` 的 KDoc：`OooO00o.java:133-144` 两个入参来自不同查询、
+     * `StepsPerTenSec.java:127-137` 构造器硬编码 state=0。所以这条用例同时钉住「配速行拿到 2」
+     * 和「步骤行没拿到 2、`totalSteps` 没被剔除」。
+     */
+    @Test
+    fun disqualifiedSegmentsMarkTheSpeedRowsButNeverTheStepRows() {
+        val disqualified = RunReportBuilder.build(
+            segmentInput(stepRows, speedRows, timeIntervalSeconds = 300)
+                .copy(speedTop = 30.0, samples = samples.take(2)),
+            rrid = "0",
+        )
+        val qualified = RunReportBuilder.build(
+            segmentInput(stepRows, speedRows, timeIntervalSeconds = 300).copy(samples = samples.take(2)),
+            rrid = "0",
+        )
+
+        val envelope = JsonParser.parseString(disqualified.envelopeJson).asJsonObject
+        val speeds = JsonParser.parseString(envelope.plain("speed_json")).asJsonArray
+        val steps = JsonParser.parseString(envelope.plain("step_freq_json")).asJsonArray
+
+        assertEquals(speedRows.size, speeds.size())
+        assertEquals(List(speedRows.size) { 2 }, speeds.map { it.asJsonObject.get("state").asInt })
+        assertEquals(List(stepRows.size) { 0 }, steps.map { it.asJsonObject.get("state").asInt })
+        // totalSteps 与「没有不合格段」那次逐值相同：步骤行的 state 从没变过。
+        assertEquals("90", disqualified.signFields["totalSteps"])
+        assertEquals(qualified.signFields["totalSteps"], disqualified.signFields["totalSteps"])
+        assertEquals(90, JsonParser.parseString(disqualified.bodyJson).asJsonObject.get("totalSteps").asInt)
+
+        val qualifiedSpeeds = JsonParser.parseString(
+            JsonParser.parseString(qualified.envelopeJson).asJsonObject.plain("speed_json"),
+        ).asJsonArray
+        assertEquals(List(speedRows.size) { 0 }, qualifiedSpeeds.map { it.asJsonObject.get("state").asInt })
     }
 
     /**
