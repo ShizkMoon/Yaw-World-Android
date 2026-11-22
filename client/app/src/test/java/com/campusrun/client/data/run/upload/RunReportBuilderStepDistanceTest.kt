@@ -164,8 +164,14 @@ class RunReportBuilderStepDistanceTest {
             JsonParser.parseString(report.locJson).asJsonObject.get("allLocJson").asString,
         ).asJsonArray
 
-        assertEquals(listOf(0.0, 100.0, 200.0), rows.map { it.asJsonObject.get("totalDis").asDouble })
-        assertEquals(listOf(0.0, 100.0, 200.0), rows.map { it.asJsonObject.get("validDis").asDouble })
+        // `totalDis` / `validDis` 现在是未舍入的累计值（规格第 11 条）：第 2 行是
+        // 100.0000000007，不是 100.0，所以逐个按容差比而不是比列表。
+        val totals = rows.map { it.asJsonObject.get("totalDis").asDouble }
+        val validDis = rows.map { it.asJsonObject.get("validDis").asDouble }
+        assertEquals(0.0, totals[0], 0.0)
+        assertEquals(100.0, totals[1], 1e-6)
+        assertEquals(200.0, totals[2], 1e-6)
+        assertEquals(totals, validDis)
         assertEquals(listOf(5, 0, 6), rows.map { it.asJsonObject.get("type").asInt })
         assertEquals("200", report.signFields["totalDis"])
         assertEquals("200", report.signFields["validDis"])

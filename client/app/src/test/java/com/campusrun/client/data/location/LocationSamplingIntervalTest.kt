@@ -9,14 +9,14 @@ import org.junit.Test
 /**
  * 采样间隔的规格：官方高德 5 秒一点，本客户端的注册请求必须与之相同。
  *
- * 官方取值来自 business dex（`analysis/jadx-business/sources`）：
- * - `com/zjwh/map/gaode/Oooo0.java:102` — `setInterval(5000L)`（地图/选点）
- * - `p011o00Ooooo/o000O0Oo.java:105` — `setInterval(5000L)`（跑步 provider A）
- * - `p024o00Ooooo/o000O0Oo.java:105` — `setInterval(5000L)`（跑步 provider B）
+ * 官方取值来自 business dex（`analysis/jadx-business/sources`）。混淆类名会随每次重新
+ * 反编译变化（旧的 `p011o00Ooooo/o000O0Oo.java`、`p024o00Ooooo/o000O0Oo.java` 已经不存在，
+ * 现在落在 `com/zjwh/map/gaode/Oooo0.java` 与 `p011o00OooOO/oo0O.java`），所以这里不钉路径，
+ * 按内容在整棵源码树里找 `setInterval(...)`，要求每一处都是 5000 毫秒。
  *
- * 全 dex 只有这三处 `setInterval`，全是 5000；`setMinTime` / `setFastestInterval` /
- * `setSmallestDisplacement` 一次都没有。所以「5 秒」不是某个场景的覆盖值，而是官方唯一的
- * 连续定位节奏；单次定位（`OooO.java`、`OooO0OO.java`）走 `setOnceLocation(true)`，不读间隔。
+ * 全 dex 没有任何 `setMinTime` / `setFastestInterval` / `setSmallestDisplacement`。所以
+ * 「5 秒」不是某个场景的覆盖值，而是官方唯一的连续定位节奏；单次定位走
+ * `setOnceLocation(true)`，不读间隔。
  */
 class LocationSamplingIntervalTest {
 
@@ -32,24 +32,34 @@ class LocationSamplingIntervalTest {
     }
 
     @Test
-    fun theOfficialDexStillSaysFiveSeconds() {
-        val files = OFFICIAL_INTERVAL_SOURCES.mapNotNull { relative ->
-            listOf(File(relative), File("../$relative"), File("../../$relative"))
-                .firstOrNull { it.isFile }
-        }
-        // 在仓库里跑测试时应当能找到；找不到时不 fabricated 一个通过结论，而是显式失败，
-        // 因为这条测试的意义就是锁住「官方是 5 秒」这个前提。
-        assertEquals(
-            "找不到官方 dex 源码（analysis/jadx-business/sources），无法核对 setInterval 取值",
-            OFFICIAL_INTERVAL_SOURCES.size,
-            files.size,
+    fun everyOfficialSamplingIntervalIsFiveSeconds() {
+        val sites = intervalSites()
+
+        assertTrue(
+            "在 ${OFFICIAL_SOURCES_ROOT} 下没找到任何 setInterval(...)，无法核对官方采样间隔",
+            sites.isNotEmpty(),
         )
-        files.forEach { file ->
-            assertTrue(
-                "${file.path} 必须仍然写 setInterval(5000L)",
-                file.readText().contains("setInterval(5000L)"),
+        sites.forEach { site ->
+            assertEquals(
+                "${site.file.path}:${site.line} 的连续定位间隔必须是 5000 毫秒",
+                5_000L,
+                site.millis,
             )
         }
+    }
+
+    @Test
+    fun theOfficialOptionSetHasNoOtherIntervalOrDistanceKnobs() {
+        // 官方只靠 isValidPoint 判坐标相等，没有最小位移项，也没有另设 minTime/fastest interval。
+        // 出现这些调用就说明「官方节奏 = 单一 5 秒」这个前提被推翻了。
+        val knobs = javaSources().flatMap { file ->
+            val code = stripComments(file.readText())
+            DISALLOWED_KNOBS.findAll(code).map { match ->
+                "${file.path}:${lineOf(code, match.range.first)} ${match.value}"
+            }
+        }
+
+        assertTrue("官方 dex 不该出现 ${DISALLOWED_KNOBS.pattern}：$knobs", knobs.isEmpty())
     }
 
     /**
@@ -109,6 +119,41 @@ class LocationSamplingIntervalTest {
         )
     }
 
+    private data class IntervalSite(val file: File, val line: Int, val millis: Long)
+
+    /**
+     * 每一处 `setInterval(...)`，参数按十进制字面量解析。参数不是字面量（常量、变量、表达式）
+     * 时显式失败：那意味着测试无法再静态证明「官方是 5 秒」，而不是静默跳过。
+     */
+    private fun intervalSites(): List<IntervalSite> = javaSources().flatMap { file ->
+        val code = stripComments(file.readText())
+        INTERVAL_CALL.findAll(code).map { match ->
+            val argument = match.groupValues[1]
+            val digits = argument.replace("_", "").removeSuffix("L").removeSuffix("l")
+            assertTrue(
+                "${file.path}: ${match.value} 的间隔不是十进制字面量，无法静态核对",
+                digits.isNotEmpty() && digits.all { it.isDigit() },
+            )
+            IntervalSite(file, lineOf(code, match.range.first), digits.toLong())
+        }
+    }
+
+    private fun javaSources(): List<File> {
+        val root = listOf(
+            File(OFFICIAL_SOURCES_ROOT),
+            File("../$OFFICIAL_SOURCES_ROOT"),
+            File("../../$OFFICIAL_SOURCES_ROOT"),
+        ).firstOrNull { it.isDirectory }
+        assertTrue(
+            "找不到官方 dex 源码（$OFFICIAL_SOURCES_ROOT），当前目录 ${File(".").absolutePath}",
+            root != null,
+        )
+        return root!!.walkTopDown().filter { it.isFile && it.extension == "java" }.toList()
+    }
+
+    private fun lineOf(text: String, offset: Int): Int =
+        text.take(offset).count { it == '\n' } + 1
+
     private fun source(): File {
         val candidates = listOf(
             File("src/main/java/com/campusrun/client/data/location/AndroidLocationSource.kt"),
@@ -125,10 +170,9 @@ class LocationSamplingIntervalTest {
             .replace(Regex("//[^\n]*"), "")
 
     private companion object {
-        val OFFICIAL_INTERVAL_SOURCES = listOf(
-            "analysis/jadx-business/sources/com/zjwh/map/gaode/Oooo0.java",
-            "analysis/jadx-business/sources/p011o00Ooooo/o000O0Oo.java",
-            "analysis/jadx-business/sources/p024o00Ooooo/o000O0Oo.java",
-        )
+        const val OFFICIAL_SOURCES_ROOT = "analysis/jadx-business/sources"
+
+        val INTERVAL_CALL = Regex("""setInterval\(\s*([^)\s]+)\s*\)""")
+        val DISALLOWED_KNOBS = Regex("""set(MinTime|FastestInterval|SmallestDisplacement)\(""")
     }
 }

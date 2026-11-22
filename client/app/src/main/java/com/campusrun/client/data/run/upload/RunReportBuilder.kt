@@ -4,13 +4,19 @@ import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.CoordinateTransforms
 import com.campusrun.client.data.location.GeoMath
 import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.run.track.AnalysisLap
+import com.campusrun.client.data.run.track.AnalysisLaps
 import com.campusrun.client.data.run.track.AnalysisSegment
 import com.campusrun.client.data.run.track.AnalysisSegments
+import com.campusrun.client.data.run.track.RowPoint
+import com.campusrun.client.data.run.track.RowSeries
+import com.campusrun.client.data.run.track.SegmentClock
 import com.campusrun.client.data.run.track.SpeedPerTenSec
 import com.campusrun.client.data.run.track.StepsPerTenSec
+import com.campusrun.client.data.run.track.TenSecondRows
 import com.campusrun.client.data.run.track.TrackMath
 import com.campusrun.client.data.run.track.TrackSample
-import com.campusrun.client.data.run.track.analysisQueueNum
+import com.campusrun.client.data.run.track.queueNumAt
 import com.campusrun.client.data.run.track.useMobilityToolsOf
 import com.google.gson.Gson
 import com.google.gson.JsonArray
@@ -84,7 +90,8 @@ data class RunReportInput(
      * `RunRuleModel.timeInterval` in seconds, read from the run's own record
      * (`SavedRun.launch` → `RunReportInput`), never from today's rule — the rule may have changed
      * since the run. It is the length of one official analysis segment, and therefore what decides
-     * every row's `queueNum` (`analysisQueueNum`). 0 means the server sent none, which the official
+     * every row's `queueNum` (`SegmentClock` for the rows, `queueNumAt` for the 10-second arrays).
+     * 0 means the server sent none, which the official
      * client treats exactly like `< 10`: no segmentation, `queueNum` stays 0. Never a guessed 10.
      */
     val timeIntervalSeconds: Int = 0,
@@ -143,6 +150,16 @@ data class RunReportInput(
     val intervalStepModel: Int = 0,
     /** `RunRuleModel.speedStandard`；分段行的 `speedStandard` 列，也是 131017 行的比较基准。 */
     val speedStandard: Int = 0,
+    /**
+     * `RunRuleModel.speedTop`（min/km）：分析分段 `state` 的 256 位（配速过快）的比较基准。
+     * `OooO0oO` 的段配速就是这个单位，不换算。0 = 服务端没给。
+     */
+    val speedTop: Double = 0.0,
+    /**
+     * `RunRuleModel.stepTop`：`> 0` 是「要不要判步频」的开关（`OooO00o.java:169-176`），
+     * 131072 位比较的却是 [stepBottom]。0 = 服务端没给，于是永不判步频。
+     */
+    val stepTop: Int = 0,
 )
 
 /** The three artifacts of one upload, produced together so they cannot disagree. */
@@ -282,17 +299,23 @@ object RunReportBuilder {
     /** The whole packet: body, OBS object, both hashes, and the numbers they were computed from. */
     fun build(input: RunReportInput, rrid: String): RunReport {
         val duration = durationSeconds(input)
-        val rows = JsonArray().apply { rowsOf(input, duration).forEach(::add) }
+        val rowObjects = rowsOf(input, duration)
         val locJson = JsonObject().apply {
-            addProperty("allLocJson", rows.toString())
+            addProperty("allLocJson", JsonArray().apply { rowObjects.forEach(::add) }.toString())
             addProperty("useZip", false)
         }.toString()
         val fixedPointJson = fivePointContainer(input)
+        // 逐点序列从**已经写好的行**里读回，不重算：`segment_json` / `laps_json` 的分段依据就是
+        // `run_data` 自己那批数字，三处不可能分叉。
+        val points = RowSeries.pointsOf(rowObjects, input.samples, this::bdAOf)
         // 分段表**只算一次**：信封 `segment_json` 与正文/签名的 `useMobilityTools` 必须来自
         // 同一个列表，否则两者会在边界用例上分叉（`setSegmentJson` 的公式只数列表里的行）。
-        val segments = segmentsOf(input)
+        val segments = segmentsOf(input, points)
         val useMobilityTools = useMobilityToolsOf(segments, input.unqualifiedRate, input.openTimeInterval)
-        val envelope = envelope(input, rrid, locJson, fixedPointJson, segments)
+        val tenSecond = tenSecondRowsOf(input, points)
+        val envelope = envelope(
+            input, rrid, locJson, fixedPointJson, segments, lapsOf(input, points), tenSecond,
+        )
 
         val distance = distanceOf(input)
         // 官方 `totalSteps` 与 `avgStepFreq` **同源**：都是 10 秒行里 `state == 0` 的 `stepsNum`
@@ -345,28 +368,68 @@ object RunReportBuilder {
     /** The 11-key JSON the PUT body carries. Every value is gzip+Base64 of its plaintext. */
     fun buildEnvelope(input: RunReportInput, rrid: String): String {
         val duration = durationSeconds(input)
-        val rows = JsonArray().apply { rowsOf(input, duration).forEach(::add) }
+        val rowObjects = rowsOf(input, duration)
         val locJson = JsonObject().apply {
-            addProperty("allLocJson", rows.toString())
+            addProperty("allLocJson", JsonArray().apply { rowObjects.forEach(::add) }.toString())
             addProperty("useZip", false)
         }.toString()
-        return envelope(input, rrid, locJson, fivePointContainer(input), segmentsOf(input))
+        val points = RowSeries.pointsOf(rowObjects, input.samples, this::bdAOf)
+        return envelope(
+            input, rrid, locJson, fivePointContainer(input), segmentsOf(input, points), lapsOf(input, points),
+            tenSecondRowsOf(input, points),
+        )
     }
 
     /**
-     * `segment_json` 的行，由 10 秒窗口拼出（[com.campusrun.client.data.run.track.AnalysisSegments]）。
+     * `step_freq_json` / `speed_json` 的行，`queueNum` 换成**写行那一刻**官方游标的值
+     * （[queueNumAt]），与 `run_data` 的 [SegmentClock] 同源。
      *
-     * 没有 10 秒行（跑步不足 10 秒、或旧记录没落这两列）时返回空表，信封写 `""`——这正是
-     * `CreditRunPIml.java:194` 在 `$list` 为空时的分支（`json = ""`），不是「没实现」。
+     * 不直接用 `input` 里带来的号：那些行是在 10 秒计时器上写的，取号时手上只有行尾的跑步秒，
+     * 而官方取的是那一刻的分段号游标，两者在换号处相差一行。逐点序列 [points] 是已经写好的
+     * `run_data` 行，号、时间戳都在里面，这里只读它，不再算第二套口径。两列用同一个函数，
+     * 所以同行同号。
      */
-    fun segmentsOf(input: RunReportInput): List<AnalysisSegment> =
+    fun tenSecondRowsOf(input: RunReportInput, points: List<RowPoint>): TenSecondRows = TenSecondRows(
+        steps = input.stepsPerTenSec.map { row ->
+            row.copy(queueNum = queueNumAt(points, row.endTime, input.timeIntervalSeconds))
+        },
+        speeds = input.speedPerTenSec.map { row ->
+            row.copy(queueNum = queueNumAt(points, row.endTime, input.timeIntervalSeconds))
+        },
+    )
+
+    /**
+     * `segment_json` 的行：一段一行，段 = 同一 `queueNum` 的连续行
+     * （[com.campusrun.client.data.run.track.AnalysisSegments]）。
+     *
+     * `points` 是已经写好的 `run_data` 行读回来的逐点序列，所以行里的 `queueNum`、累计时长、
+     * 累计里程与信封里那份数据逐位同源，不靠第二套公式重算。轨迹空时才返回空表，
+     * 信封写 `""`。
+     */
+    fun segmentsOf(input: RunReportInput, points: List<RowPoint>): List<AnalysisSegment> =
         AnalysisSegments.rowsOf(
+            points = points,
             steps = input.stepsPerTenSec,
-            speeds = input.speedPerTenSec,
             flagMillis = input.flagMillis,
             intervalStepModel = input.intervalStepModel,
             speedStandard = input.speedStandard,
             stepBottom = input.stepBottom,
+            stepTop = input.stepTop,
+            speedTop = input.speedTop,
+            timeIntervalSeconds = input.timeIntervalSeconds,
+        )
+
+    /**
+     * `laps_json` 的行：每满 1 km 一圈，末尾再补一条收尾行（[com.campusrun.client.data.run.track.AnalysisLaps]）。
+     *
+     * 只要有轨迹就至少有一行（跑满整数公里时那条是 `distance = 0` 的残圈），与官方
+     * `OooOo0()` 的行为一致。
+     */
+    fun lapsOf(input: RunReportInput, points: List<RowPoint>): List<AnalysisLap> =
+        AnalysisLaps.rowsOf(
+            points = points,
+            steps = input.stepsPerTenSec,
+            flagMillis = input.flagMillis,
         )
 
     /** `run_data/<yyyyMMddHH of startTime>/<uuid>.json` — `DateUtil.OooO0OO("yyyyMMddHH", …)`. */
@@ -582,6 +645,8 @@ object RunReportBuilder {
         locJson: String,
         fixedPointJson: String,
         segments: List<AnalysisSegment>,
+        laps: List<AnalysisLap>,
+        tenSecond: TenSecondRows,
     ): String {
         fun put(target: JsonObject, key: String, plaintext: String) {
             target.addProperty(key, gzipBase64(plaintext))
@@ -596,8 +661,8 @@ object RunReportBuilder {
             // 传进来的必须是明文 JSON，不能预先编码。行的产生依据是 `core/sport/plugin/OooOo00.java:39-56`
             // （每 10 个跑步秒写一行）、`oo00oO/OooOO0O.java:228-272`（窗口内取增量而非累计）
             // 以及 `core/o0OO00O.java:109-114` 的压缩链路。空列表输出 `[]`，与不足 10 秒的官方记录一致。
-            put(this, "step_freq_json", gson.toJson(input.stepsPerTenSec))
-            put(this, "speed_json", gson.toJson(input.speedPerTenSec))
+            put(this, "step_freq_json", gson.toJson(tenSecond.steps))
+            put(this, "speed_json", gson.toJson(tenSecond.speeds))
             // `segment_json` 是 `AnalysisStateDB` 列表的 Gson 文本（`CreditRunPIml.java:191-200` 的
             // `runDataEntity.OooOo(json)`，走 `RunDataEntity.segment_json` → `o0OO00O.java:127`）。
             // 没有 10 秒行时写 `""`：官方同分支（`json = ""`），**不是** `gzip("[]")`。
@@ -609,11 +674,11 @@ object RunReportBuilder {
             // `laps_json` 与 `step_freq_json` / `speed_json` **不同**：官方在
             // `core/o0OO00O.java:157-170` 对它先做长度门，
             // `strOooO0Oo == null || strOooO0Oo.length() == 0` → `"".getBytes()`，再 gzip+Base64。
-            // 无圈跑时 `CreditRunPIml.java:181` 的 `String json2 = ""` 不会进入
-            // `:201-205` 的 try（`getLapsList` 返回空表、不抛异常，`:202` 会把它覆盖成 `"[]"`），
-            // 但这个门会把 `"[]"` 也压成 `gzip("")`——官方客户端**永远不会**为无圈记录产出
-            // `gzip("[]")`。本客户端目前不产生圈数据，所以这里传 `""`（与 `segment_json` 同形）。
-            put(this, "laps_json", "")
+            // 这个门只吞**空字符串**：`CreditRunPIml.java:181` 的 `String json2 = ""` 只在读表
+            // 抛异常（DbException）时保留，空表会被 `:202` 覆盖成 `"[]"`（长度 2），门放它过去。
+            // 所以「表里没数据」和「读不出表」在官方是两种字节。本客户端的圈总是至少有一条收尾
+            // 行；只有轨迹为空时才是空表，那时写 `[]`，与官方空表同形。
+            put(this, "laps_json", if (laps.isEmpty()) "[]" else gson.toJson(laps))
         }.toString()
     }
 
@@ -699,6 +764,10 @@ object RunReportBuilder {
     fun rowsOf(input: RunReportInput, duration: Long): List<JsonObject> {
         val samples = input.samples
         if (samples.isEmpty()) return emptyList()
+
+        // 号推进器：整行的 `queueNum` 只由这一个状态机给出，与 `segment_json` / `laps_json`
+        // 读到的逐点系列是同一批数字（`OooO00o.java:198-203`）。
+        val segmentClock = SegmentClock(input.timeIntervalSeconds)
 
         // 一行「计里程」当且仅当：它是有效点（type != -1）**且**这一跳被
         // [countedStepsMeters] 收下（官方 `Oooo00O` 的配速分支）。判定与 `RunTrack.append`
@@ -885,21 +954,17 @@ object RunReportBuilder {
                 addProperty("gLat", sample.point.latitude)
                 addProperty("gLng", sample.point.longitude)
                 addProperty("gainTime", GAIN_TIME.format(Instant.ofEpochMilli(sample.timestampMillis)))
-                addProperty("id", index)
-                addProperty("im", "")
+                addProperty("id", index + 1)
                 addProperty("lat", -1.0)
                 addProperty("lng", -1.0)
-                addProperty("locType", 0)
+                addProperty("locType", 1)
                 addProperty("locationId", "")
-                addProperty("mp", "")
                 // `queueNum` 是**分析分段号**（官方开跑归零，有效 GPS 点到分析间隔时 +1），不是行号：
                 // 同一段里的所有点同号。行的跑步秒就是上面铺好的 `totalTime`（暂停已扣除，与官方
-                // `SportRecord.totalTime` 同口径），交给与两个 10 秒数组**同一个**纯函数
-                // [analysisQueueNum] 算号，三处物理上不可能分叉。
-                // 近似之处：官方换号由 GPS 回调线程触发，与 10 秒边界异步，这里用
-                // `floor(跑步秒 / timeInterval)` —— 段数一致，换号处可能差一行。
-                addProperty("queueNum", analysisQueueNum(totalTime, input.timeIntervalSeconds))
-                addProperty("ra", "")
+                // `SportRecord.totalTime` 同口径），号由 [SegmentClock] 按官方状态机给出：**换号行
+                // 保留旧号**，号在它写完之后才 +1（`core/sport/OooOOO.java:464-467`）。
+                // 两个 10 秒数组不自己算号，用 [queueNumAt] 从这批行里读当时的值（[tenSecondRowsOf]）。
+                addProperty("queueNum", segmentClock.next(totalTime))
                 // 官方 `radius` 是 `AMapLocation.getAccuracy()`（水平精度，米）。平台没给精度时
                 // 写哨兵 `-1f`（与 `count=-999` 同为「这个值未知」），**不写 0f**：0 在回放打分里
                 // 是「精度 0 米」的满分档，而 native 对 NaN 判 0 分，写 0 等于伪造测量值。
@@ -915,7 +980,7 @@ object RunReportBuilder {
                 // `ctx.OooOOoo()`，`double`、**不取整**（报告 §2.1）。起点行按
                 // `RunStartViewModel.java:230-236` 是 0.0，[stepDistanceAt] 第 0 项自然就是 0.0。
                 addProperty("stepDistance", stepDistanceAt[index])
-                addProperty("totalDis", round2(totalDis))
+                addProperty("totalDis", totalDis)
                 addProperty("totalTime", totalTime)
                 // `type` 优先取 [derivedRowTypes]（0 有效 / -1 被拒 / 7 不计里程 / 8 恢复），只保留
                 // 两处覆盖：起跑行 = 5（`RunStartViewModel.java:236`）、收尾行 = 6（官方
@@ -929,7 +994,7 @@ object RunReportBuilder {
                         else -> derivedRowTypes[index]
                     },
                 )
-                addProperty("validDis", round2(totalDis))
+                addProperty("validDis", totalDis)
                 addProperty("validTime", totalTime)
             }
         }
@@ -1140,25 +1205,33 @@ object RunReportBuilder {
         // Double 累加，只在最后截断一次（官方 `totalConsumptionKcal` 是 double，
         // 截断只发生在 `saveConsumptionSegment(segStart, (int) d)`）。
         var totalKcal = 0.0
-        var lastConsumptionTime = 0L
         var cumulativeDis = 0.0
+        // 段数由**跑步计时**决定，不由行数决定：官方 `while (time >= last + 10)` 数的是秒
+        // （`BaseRunPImpl.java:2280-2302`），所以 `duration = 25` 只有 2 段，第 3 个窗口不存
+        // 在也不是理由；反过来，10 秒行少落了几行也只少累加那几行里已经发生的距离。
+        val slices = durationSeconds / SEGMENT_SECONDS
+        // 没有任何 10 秒行 = 没有距离证据（旧记录、或采样器在 10 秒前就结束）。官方这条链的
+        // 距离来自实时 `mTotalDis`；本客户端只有行里的距离，缺它就无从取 MET，报 0 而不是把
+        // 整场当成 0 距离的 12 分钟配速去计价。
+        if (slices > 0 && speedPerTenSec.isEmpty()) return 0
 
-        for (row in speedPerTenSec) {
-            cumulativeDis += row.distance
-            lastConsumptionTime += SEGMENT_SECONDS
+        for (slice in 1..slices) {
+            // 第 `slice` 段累计的距离 = 前 `slice` 个 10 秒行的距离之和；行不够时后面的段
+            // 沿用已经累计到的距离（官方这时 `mTotalDis` 也不再涨）。
+            speedPerTenSec.getOrNull((slice - 1).toInt())?.let { cumulativeDis += it.distance }
             totalKcal += kilocaloriesForSegment(
-                cumulativeSeconds = lastConsumptionTime,
+                cumulativeSeconds = slice * SEGMENT_SECONDS,
                 cumulativeDis = cumulativeDis,
                 segmentSeconds = SEGMENT_SECONDS,
                 weight = weight,
             )
         }
 
-        if (TAIL_SEGMENT_INCLUDED && durationSeconds > lastConsumptionTime) {
+        if (TAIL_SEGMENT_INCLUDED && durationSeconds > slices * SEGMENT_SECONDS) {
             totalKcal += kilocaloriesForSegment(
                 cumulativeSeconds = durationSeconds,
                 cumulativeDis = cumulativeDis,
-                segmentSeconds = durationSeconds - lastConsumptionTime,
+                segmentSeconds = durationSeconds - slices * SEGMENT_SECONDS,
                 weight = weight,
             )
         }

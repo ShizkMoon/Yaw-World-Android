@@ -146,6 +146,17 @@ public final class GenRunCommand {
         plan.selDistance = rules == null ? (int) distanceMeters : rules.getIntValue("minDistance");
         plan.selRunTime = rules == null ? 0 : rules.getIntValue("minRunTime");
         plan.timeIntervalSeconds = rules == null ? 0 : rules.getIntValue("timeInterval");
+        // The segment rows' `state` bits are computed from these three plus `stepTop`, and two of
+        // them are also written into every segment row (`OooO00o.java:54-62, 77-78`).
+        plan.speedTop = rules == null ? 0.0 : rules.getDoubleValue("speedTop");
+        plan.speedBottom = rules == null ? 0.0 : rules.getDoubleValue("speedBottom");
+        plan.stepTop = rules == null ? 0 : rules.getIntValue("stepTop");
+        plan.stepBottom = rules == null ? 0 : rules.getIntValue("stepBottom");
+        plan.speedStandard = rules == null ? 0 : rules.getIntValue("speedStandard");
+        plan.intervalStepModel = rules == null ? 0 : rules.getIntValue("intervalStepModel");
+        // `RunUploadHelper.java:311`: the live path copies `freedomElectronicFence == 1` into
+        // `PointJsonEntity.freedomShowFence` instead of the 4-argument constructor's constant false.
+        plan.freedomElectronicFence = rules != null && rules.getIntValue("freedomElectronicFence") == 1;
         plan.runAreaId = runAreaIdOverride >= 0 ? runAreaIdOverride : firstAreaId(policy);
         // `fetch-points` writes this from the parsed rings; a hand-made points file may omit it and
         // the container still needs the key present, so it falls back to the empty string.

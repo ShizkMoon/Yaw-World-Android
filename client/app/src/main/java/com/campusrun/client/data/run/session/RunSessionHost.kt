@@ -83,6 +83,8 @@ class QueueRunUploadSink(
                 stepBottom = launch.stepBottom,
                 intervalStepModel = launch.intervalStepModel,
                 speedStandard = launch.speedStandard,
+                speedTop = launch.speedTop,
+                stepTop = launch.stepTop,
                 teacherName = run.coachName,
                 unauthorized = unauthorized(),
             ),

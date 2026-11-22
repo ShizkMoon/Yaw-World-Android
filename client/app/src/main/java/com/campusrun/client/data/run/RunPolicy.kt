@@ -100,6 +100,17 @@ data class RunPolicy(
      * `speedStandard / 60.0f` 换算，本客户端原样照抄、不替它改单位。
      */
     val speedStandard: Int = 0,
+    /**
+     * `RunRuleModel.speedTop`：分析分段状态位的配速上限（min/km）。`OooO0oO` 用它判 state 的
+     * 256 位（`OooO00o.java:168-176`）：段配速慢于它（`totalTime` 不超过半个 `timeInterval` 时
+     * 慢于它的 0.7 倍）就置 256。0 同时是「服务端没给」的默认值。
+     */
+    val speedTop: Double = 0.0,
+    /**
+     * `RunRuleModel.stepTop`：判不判步频的开关（`> 0` 才判）。131072 位比较的对象是
+     * `stepBottom`，`stepTop` 只决定这一步要不要做（`OooO00o.java:169-176`）。
+     */
+    val stepTop: Int = 0,
     val areas: List<RunArea>,
     val geoFenceUpdateTime: Long = 0L,
     /**
@@ -239,6 +250,9 @@ object RunPolicyParser {
             stepBottom = rules?.doubleOrNull("stepBottom") ?: 0.0,
             intervalStepModel = rules?.intOrNull("intervalStepModel") ?: 0,
             speedStandard = rules?.intOrNull("speedStandard") ?: 0,
+            // 分段状态位的两个门限（`OooOOO()`=speedTop、`OooOOOo()`=stepTop）。
+            speedTop = rules?.doubleOrNull("speedTop") ?: 0.0,
+            stepTop = rules?.intOrNull("stepTop") ?: 0,
             areas = areas,
             geoFenceUpdateTime = geoFence?.longOrNull("updateTime") ?: 0L,
             freedomElectronicFence = rules?.intOrNull("freedomElectronicFence") == 1,
