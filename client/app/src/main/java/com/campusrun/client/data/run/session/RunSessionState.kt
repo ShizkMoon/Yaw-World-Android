@@ -146,6 +146,10 @@ data class RunLaunch(
     val intervalStepModel: Int = 0,
     /** `RunRuleModel.speedStandard`：分段行的 `speedStandard` 列。 */
     val speedStandard: Int = 0,
+    /** `RunRuleModel.speedTop`（min/km）：分段状态位 256（配速过快）的比较基准。 */
+    val speedTop: Double = 0.0,
+    /** `RunRuleModel.stepTop`：`> 0` 才判步频，否则 131072 位永不置。 */
+    val stepTop: Int = 0,
     val policy: Int = -1,
     val runAreaId: Int = -1,
     val freedomElectronicFence: Boolean = false,

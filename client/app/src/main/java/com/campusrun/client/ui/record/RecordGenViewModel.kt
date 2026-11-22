@@ -515,6 +515,8 @@ class RecordGenViewModel(
                     stepBottom = zone.policy.stepBottom,
                     intervalStepModel = zone.policy.intervalStepModel,
                     speedStandard = zone.policy.speedStandard,
+                    speedTop = zone.policy.speedTop,
+                    stepTop = zone.policy.stepTop,
                     teacherName = teacherName,
                     unauthorized = uploadUnauthorized(),
                 ),
