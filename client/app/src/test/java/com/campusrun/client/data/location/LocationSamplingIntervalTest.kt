@@ -4,6 +4,7 @@ import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume
 import org.junit.Test
 
 /**
@@ -144,8 +145,10 @@ class LocationSamplingIntervalTest {
             File("../$OFFICIAL_SOURCES_ROOT"),
             File("../../$OFFICIAL_SOURCES_ROOT"),
         ).firstOrNull { it.isDirectory }
-        assertTrue(
-            "找不到官方 dex 源码（$OFFICIAL_SOURCES_ROOT），当前目录 ${File(".").absolutePath}",
+        // 反编译树是本地产物（analysis/ 在 .gitignore 里），CI 上必然没有。
+        // 缺树时按跳过处理：这表达的是「无法核对」，不是「核对通过」。
+        Assume.assumeTrue(
+            "跳过：本机没有官方 dex 源码（$OFFICIAL_SOURCES_ROOT），当前目录 ${File(".").absolutePath}",
             root != null,
         )
         return root!!.walkTopDown().filter { it.isFile && it.extension == "java" }.toList()
