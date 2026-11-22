@@ -1,0 +1,155 @@
+name: Release
+
+# Builds the live-channel release APK in CI and publishes it as a GitHub Release.
+# Signing material and the API base URL come from repository secrets/vars, never the repo:
+#   secrets.ANDROID_KEYSTORE_B64   base64 of campusrun-release.jks (alias: campusrun)
+#   secrets.ANDROID_KEYSTORE_PASS  one line, same value for store and key
+#   vars.SPORTS_WORLD_API_BASE_URL live gateway base URL (defaults below if unset)
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.5.0). Empty = use the pushed tag."
+        required: false
+        type: string
+      api_base_url:
+        description: "API base URL baked into BuildConfig"
+        required: false
+        type: string
+        default: "https://run.gxapp.iydsj.com"
+      prerelease:
+        description: "Mark the release as a pre-release"
+        required: false
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: |
+          sdkmanager --install "platforms;android-36" "build-tools;37.0.0" "platform-tools"
+          yes | sdkmanager --licenses > /dev/null || true
+
+      - name: Restore release keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ]; then
+            echo "::error::ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASS secrets are missing; refusing to publish an unsigned release"
+            exit 1
+          fi
+          mkdir -p "$HOME/.android"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/campusrun-release.jks"
+          printf '%s' "$KEYSTORE_PASS" > "$HOME/.android/campusrun-release.pass"
+          chmod 600 "$HOME/.android/campusrun-release.jks" "$HOME/.android/campusrun-release.pass"
+          keytool -list -keystore "$HOME/.android/campusrun-release.jks" \
+            -storepass "$(cat "$HOME/.android/campusrun-release.pass")" -alias campusrun > /dev/null
+          echo "keystore ok"
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('client/**/*.gradle.kts', 'client/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Unit tests
+        working-directory: client
+        run: ./gradlew :app:testDebugUnitTest --console=plain
+
+      - name: Resolve build inputs
+        id: inputs
+        run: |
+          VERSION_NAME=$(grep -oP 'versionName = "\K[^"]+' client/app/build.gradle.kts)
+          VERSION_CODE=$(grep -oP 'versionCode = \K[0-9]+' client/app/build.gradle.kts)
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            if [ "${{ github.ref_type }}" = "tag" ]; then TAG="${{ github.ref_name }}"; else TAG="v$VERSION_NAME"; fi
+          fi
+          API_URL="${{ inputs.api_base_url }}"
+          if [ -z "$API_URL" ]; then API_URL="${{ vars.SPORTS_WORLD_API_BASE_URL }}"; fi
+          if [ -z "$API_URL" ]; then API_URL="https://run.gxapp.iydsj.com"; fi
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "api_url=$API_URL" >> "$GITHUB_OUTPUT"
+          echo "built $VERSION_NAME ($VERSION_CODE) tag=$TAG api=$API_URL"
+
+      - name: Assemble release APK
+        working-directory: client
+        run: |
+          ./gradlew :app:assembleRelease --console=plain \
+            -PSPORTS_WORLD_API_BASE_URL="${{ steps.inputs.outputs.api_url }}"
+          BC="app/build/generated/source/buildConfig/release/com/campusrun/client/BuildConfig.java"
+          grep -q "SPORTS_WORLD_API_BASE_URL = \"${{ steps.inputs.outputs.api_url }}\"" "$BC" \
+            || { echo "::error::BuildConfig has no API base URL (demo-mode APK)"; exit 1; }
+
+      - name: Verify signing and package the artifact
+        id: package
+        run: |
+          APK=$(find client/app/build/outputs/apk/release -name 'app-release*.apk' | head -1)
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | tail -1)
+          "${BT}apksigner" verify --print-certs "$APK"
+          if ls client/app/build/outputs/apk/release/ | grep -q 'unsigned'; then
+            echo "::error::release APK is unsigned"
+            exit 1
+          fi
+          OUT="campus-run-${{ steps.inputs.outputs.version_name }}-live.apk"
+          cp "$APK" "$OUT"
+          sha256sum "$OUT" | tee "$OUT.sha256"
+          echo "apk=$OUT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: campus-run-${{ steps.inputs.outputs.version_name }}
+          path: |
+            campus-run-${{ steps.inputs.outputs.version_name }}-live.apk
+            campus-run-${{ steps.inputs.outputs.version_name }}-live.apk.sha256
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.inputs.outputs.tag }}
+          name: 校园跑 ${{ steps.inputs.outputs.version_name }}
+          prerelease: ${{ inputs.prerelease || false }}
+          fail_on_unmatched_files: true
+          files: |
+            campus-run-${{ steps.inputs.outputs.version_name }}-live.apk
+            campus-run-${{ steps.inputs.outputs.version_name }}-live.apk.sha256
+          body: |
+            版本 ${{ steps.inputs.outputs.version_name }}（versionCode ${{ steps.inputs.outputs.version_code }}）
+
+            - 构建：GitHub Actions，提交 ${{ github.sha }}
+            - API 网关：${{ steps.inputs.outputs.api_url }}
+            - SHA256 见附带 `.sha256` 文件
+
+            安装前先卸载旧版（签名一致才可覆盖升级）。
