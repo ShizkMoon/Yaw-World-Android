@@ -23,6 +23,7 @@ build/
 *.oat
 *.class
 *.jar
+!client/gradle/wrapper/gradle-wrapper.jar
 
 *.log
 *.tmp
