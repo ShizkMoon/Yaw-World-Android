@@ -10,6 +10,13 @@ val apiBaseUrl = providers.gradleProperty("SPORTS_WORLD_API_BASE_URL")
     .orElse("")
     .get()
 
+// AMap Web service key (REST, not the Android SDK key). Optional: empty means the app reverse
+// geocodes through Nominatim only, and `address` stays "" when that fails too. Pass it as
+// `-PAMAP_WEB_KEY=...` or in `client/gradle.properties`; it never enters the repo.
+val amapWebKey = providers.gradleProperty("AMAP_WEB_KEY")
+    .orElse("")
+    .get()
+
 // Release signing material lives outside the repository, next to the debug key:
 //   $HOME/.android/campusrun-release.jks    the keystore (alias `campusrun`)
 //   $HOME/.android/campusrun-release.pass   one line, same value for store and key
@@ -55,6 +62,11 @@ android {
         // value and rebuilding is the only way to compare the two on a device — there is no
         // runtime property on Android that reaches the app's JVM (see RunMapView's comment).
         buildConfigField("boolean", "MAP_TEXTURE_MODE", "true")
+        buildConfigField(
+            "String",
+            "AMAP_WEB_KEY",
+            "\"${amapWebKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+        )
         // The basemap is drawn from OSM geometry (see `CampusRoads`), not fetched as tiles, so
         // there is no provider style to configure. AMap's tiles were tried and removed: their
         // style-7 vector layer hides this campus's lake under a park polygon, the satellite layer

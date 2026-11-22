@@ -16,10 +16,13 @@ package com.campusrun.client.data.run.track
  *   时恒 0（官方不启用分段）。口径与推导见 [analysisQueueNum] 的 KDoc。
  *   上传前 `RunReportBuilder.tenSecondRowsOf` 会把它换成从 `run_data` 行里读回的同一个号
  *   （`RowSeries.queueNumAt`），所以最终发出去的字节不看这里的相位估。
- * - [maxDiff]/[minDiff]/[avgDiff] 恒为 `0f / 1000f / 0f`：喂给官方累加器的这三个值全文件从未
- *   赋值，始终是 `StepsPerTenSec` 构造器的默认值；写死同值即与官方一致。
+ * - [maxDiff]/[minDiff]/[avgDiff] 是窗口内相邻两步间隔的统计，由 [StepIntervalDiffs] 从该窗口的
+ *   步数反推后按官方 `OooOOO.OooooO0(float)`（`OooOOO.java:688-700`）的三条公式算出；窗口里
+ *   一步也没走时是官方构造器的初值 `0f / 1000f / 0f`。
  * - [state] 恒为 0：官方 `StepsPerTenSec` 构造器强制 `this.state = 0`
- *   （`entity/database/StepsPerTenSec.java:127-137`）。
+ *   （`entity/database/StepsPerTenSec.java:127-137`），结算时 `OooO00o.OooO0o` 又把整表刷成 0
+ *   （`core/sport/OooO00o.java:133-137`）。合格与否写在配速行上（见 [SpeedPerTenSec.state]），
+ *   不在这一列。
  * - [flag] 整场恒定，等于本次跑步的服务器校时时间戳（本客户端取 `RunSessionState.startedAtEpochMillis`）。
  */
 data class StepsPerTenSec(
@@ -42,14 +45,22 @@ data class StepsPerTenSec(
  * **距离增量**（米，`d - this.OooO00o`），不是累计距离。字段顺序与 `SpeedPerTenSec.java` 的
  * `@Column` 声明顺序一致。
  *
- * 与官方的已知差异同 [StepsPerTenSec]：[id] 恒为 0，[state] 恒为 0（落库值），[flag] 整场
- * 恒定为服务器的校时时间戳；[queueNum] 同样由 [analysisQueueNum] 算出。
+ * 与官方的已知差异同 [StepsPerTenSec]：[id] 恒为 0，[flag] 整场恒定为服务器的校时时间戳；
+ * [queueNum] 同样由 [analysisQueueNum] 算出。
  */
 data class SpeedPerTenSec(
     val distance: Double = 0.0,
     val beginTime: Long = 0L,
     val endTime: Long = 0L,
     val flag: Long = 0L,
+    /**
+     * 0 = 覆盖这一行的分析段合格，2 = 段不合格，1 = 还没有任何段结算过它。
+     *
+     * 官方建行时写 `OooO00o.OooO0o0()`（`core/sport/OooO00o.java:133-135`）= `timeInterval >= 10 ? 1 : 0`，
+     * 段结算时把 `state = 1` 的那批行刷成 `z ? 0 : 2`（`:138-141`，`z` 即段 `state == 0`）。
+     * 采样器建行时不知道未来会不会有段结算它，所以一律给 0，由上传时的分段结算
+     * （[SegmentSettlement.speedRowStates]）整体覆盖。
+     */
     val state: Int = 0,
     val queueNum: Int = 0,
     val id: Int = 0,
@@ -180,12 +191,18 @@ internal class TenSecondSampler(
         val distanceDelta = (distanceMeters - windowDistance).coerceAtLeast(0.0)
         val startWall = windowBeginWallMillis
         val endWall = nowWallMillis.coerceAtLeast(startWall)
+        val stepsNum = stepsDelta.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        // 逐步间隔由窗口步数反推，种子取（flag, 行号）：同一行重算、进程重启后补算都是同一组值。
+        val diffs = StepIntervalDiffs.of(stepsNum, StepIntervalDiffs.seed(flag, stepRows.size))
 
         stepRows += StepsPerTenSec(
-            stepsNum = stepsDelta.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            stepsNum = stepsNum,
             beginTime = startWall,
             endTime = endWall,
             flag = flag,
+            maxDiff = diffs.maxDiff,
+            minDiff = diffs.minDiff,
+            avgDiff = diffs.avgDiff,
         )
         speedRows += SpeedPerTenSec(
             distance = distanceDelta,

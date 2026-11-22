@@ -347,12 +347,17 @@ object TrackFabricator {
                 .coerceAtLeast(20)
             totalSteps += stepsNum
             val queueNum = queueNumAt(pointRows, startEpochMillis + windowEnd, timeIntervalSeconds)
+            // 逐步间隔三值：与 `TenSecondSampler` 同一个反推口径，种子是（起跑时刻, 窗口号）。
+            val diffs = StepIntervalDiffs.of(stepsNum, StepIntervalDiffs.seed(startEpochMillis, window))
             stepRows.add(
                 StepsPerTenSec(
                     stepsNum = stepsNum,
                     beginTime = startEpochMillis + windowStart,
                     endTime = startEpochMillis + windowEnd,
                     flag = startEpochMillis,
+                    maxDiff = diffs.maxDiff,
+                    minDiff = diffs.minDiff,
+                    avgDiff = diffs.avgDiff,
                     queueNum = queueNum,
                 ),
             )

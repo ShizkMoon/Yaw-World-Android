@@ -5,6 +5,7 @@ import com.alibaba.fastjson.JSONObject;
 import runner.api.ApiClient;
 import runner.api.ApiException;
 import runner.api.Endpoints;
+import runner.api.ServerTime;
 import runner.upload.ObsUploader;
 
 import java.io.IOException;
@@ -12,7 +13,6 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
 
 /**
  * Step 4: put the packet in OBS and ask the server to accept it.
@@ -62,7 +62,7 @@ public final class UploadCommand {
             return 0;
         }
 
-        long serverMillis = serverTime();
+        long serverMillis = ServerTime.fetch(api);
         long drift = serverMillis - System.currentTimeMillis();
         System.out.println("gmttime=" + serverMillis + " drift=" + drift + "ms");
         if (Math.abs(drift) > 5 * 60 * 1000L) {
@@ -98,21 +98,6 @@ public final class UploadCommand {
         }
         System.out.println("save/record ok: " + envelope.toJSONString());
         return 0;
-    }
-
-    /** `GET api/v3/getserver/gmttime`; the server's UTC milliseconds, used only as a clock check. */
-    private long serverTime() {
-        var response = api.get(Endpoints.GMT_TIME, "gmttime", Map.of());
-        JSONObject envelope = ApiClient.requireOk(response);
-        Object data = envelope.get("data");
-        if (data instanceof Number) {
-            return ((Number) data).longValue();
-        }
-        if (data instanceof String) {
-            return Long.parseLong((String) data);
-        }
-        throw new ApiException("gmttime returned no usable number: " + data, response.status(), -1,
-                response.file().toString());
     }
 
     private ObsUploader.Ticket ticket(String objectKey) {

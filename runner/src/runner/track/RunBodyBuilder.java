@@ -33,8 +33,17 @@ import java.util.zip.GZIPOutputStream;
  */
 public final class RunBodyBuilder {
     /** `UploadFormatEntity` fields the official live path never sets to anything else. */
-    private static final int ERROR_CODE_UNCHECKED = -999;
+    public static final int ERROR_CODE_UNCHECKED = -999;
     private static final int LIVE_RUN_STATUS = 0;
+
+    /**
+     * 10 秒行建行时的 `state`：分段插件开着（`timeInterval >= 10`）时是「待结算」
+     * （`core/sport/OooO00o.java:133-135` 的 `this.OooO00o >= 10 ? 1 : 0`），否则就是 0。
+     */
+    private static final int TEN_SECOND_STATE_PENDING = 1;
+
+    /** 覆盖这一行的分析段不合格（`OooO00o.java:140` 的 `z ? 0 : 2`）。 */
+    private static final int TEN_SECOND_STATE_REJECTED = 2;
     private static final String COORD_TYPE_GCJ = "gcj02";
     private static final int SPORT_TYPE_SCORED = 1;
     private static final String OBJECT_PREFIX = "run_data";
@@ -49,6 +58,23 @@ public final class RunBodyBuilder {
      * series; a real runner's cadence does not track pace one for one over ten seconds.
      */
     private static final double STRIDE_WOBBLE = 0.04;
+
+    /**
+     * `StepsPerTenSec` 的无样本哨兵：官方构造器的初值（`OooOOO.java:169-172`），每个窗口写完
+     * 一行后复位成这三个值。窗口内一步也没走时发出去的就是它们。
+     */
+    static final float NO_SAMPLE_MAX_DIFF = 0.0f;
+    static final float NO_SAMPLE_MIN_DIFF = 1000.0f;
+    static final float NO_SAMPLE_AVG_DIFF = 0.0f;
+
+    /**
+     * 相邻两步间隔相对均值的抖动幅度（±）。步频传感器在这里读不到，步数是由距离除步长推的，
+     * 间隔样本只能由步数反推；抖动的用途是让 max/min/avg 三值不是一个常数。
+     */
+    private static final double INTERVAL_JITTER = 0.08;
+
+    /** 一个采样窗口的长度，毫秒（`oo00oO/OooOO0O.java:228-272` 每 10 个跑步秒一行）。 */
+    private static final double TEN_SECOND_MILLIS = 10_000.0;
 
     private static final ZoneId BEIJING = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter GAIN_TIME =
@@ -102,6 +128,12 @@ public final class RunBodyBuilder {
          * constant.
          */
         public boolean freedomElectronicFence;
+        /**
+         * `SportRecord.address`: 逆地理得到的「省+市+区」，官方 `map/gaode/OooO.java:21` 的拼接结果。
+         * 逆地理失败或没网络时是 `""`，与官方失败态相同（`OooOO0O.java:60-71` 不写记录）。
+         * 由 `GenRunCommand` 用 `ReverseGeocoder` 从轨迹起点填进来，建包时只读。
+         */
+        public String address = "";
         /** `RunRuleModel` fields the analysis segment's `state` bits are computed from. */
         public double speedTop;
         public double speedBottom;
@@ -109,6 +141,23 @@ public final class RunBodyBuilder {
         public int stepBottom;
         public int speedStandard;
         public int intervalStepModel;
+        /**
+         * `RunRuleModel.unqualifiedRate`（百分数）：分析分段里「未达标」段占比的阈值，
+         * `UploadFormatEntity.java:487-493` 拿它和 `(未达标/总数)*100` 比。
+         */
+        public int unqualifiedRate;
+        /**
+         * `UploadSignEntity.geeToken`: the official app writes the GeeGuard `respondedGeeToken` when
+         * the receipt callback reports 200, and the empty string otherwise
+         * (`RunSportUploadManger.java:72` is the static default, `DeepKnowUtils$emitSenseData$2.java:36-40`
+         * is the only assignment). Default `""`; `gen-run --gee-token-file` fills a real one.
+         */
+        public String geeToken = "";
+        /**
+         * `UploadSignEntity.errorCode`: the GeeGuard callback code. `RunSportUploadManger.java:73`
+         * starts at -999 and only a 200 receipt replaces it. `gen-run --error-code` overrides.
+         */
+        public int errorCode = ERROR_CODE_UNCHECKED;
     }
 
     /** One checkpoint as `pointsResModels[]` carried it, plus whether this run reached it. */
@@ -156,7 +205,11 @@ public final class RunBodyBuilder {
         locContainer.put("useZip", false);
         String locJson = locContainer.toJSONString();
         String fixedPointJson = fivePointContainer(plan);
-        report.envelopeJson = envelope(plan, rrid, locJson, fixedPointJson);
+        // 分段表、`speed_json` 每行的 `state`、正文/签名的 `useMobilityTools` 全部从这一次结算
+        // 出来，三者不可能分叉。
+        SegmentTable segments = segmentTable(plan, points);
+        int useMobilityTools = useMobilityTools(segments.rows, plan.unqualifiedRate, openTimeInterval(plan));
+        report.envelopeJson = envelope(plan, rrid, locJson, fixedPointJson, segments);
 
         report.distance = (int) plan.distanceMeters;
         List<TenSecond> windows = tenSecondWindows(plan);
@@ -169,10 +222,10 @@ public final class RunBodyBuilder {
                 : 0;
         int avgPower = avgPower(plan);
 
-        report.signFields = signFields(plan, report, avgStepFreq, ascent, avgPower);
+        report.signFields = signFields(plan, report, avgStepFreq, ascent, avgPower, useMobilityTools);
         report.originalSign = originalSign(report.signFields);
         report.signature = signature(report.signFields);
-        report.bodyJson = body(plan, report, avgStepFreq, ascent, avgPower).toJSONString();
+        report.bodyJson = body(plan, report, avgStepFreq, ascent, avgPower, useMobilityTools).toJSONString();
         report.objectKey = OBJECT_PREFIX + "/"
                 + OBJECT_HOUR.format(Instant.ofEpochMilli(plan.startMillis))
                 + "/" + plan.uuid + ".json";
@@ -382,6 +435,22 @@ public final class RunBodyBuilder {
     /** `AnalysisStateBean.STATE_TYPE_STEP_SLOW` (`is131017` reads the same constant). */
     private static final int STATE_STEP_SLOW = 131072;
 
+    /** 只在 `AnalysisStateDB.is512` 出现（`AnalysisStateDB.java:102-104`）；`useMobilityTools` 的公式要它。 */
+    private static final int STATE_OTHER_512 = 512;
+
+    /** 只在 `AnalysisStateDB.is65536` 出现（`AnalysisStateDB.java:106-108`）。 */
+    private static final int STATE_OTHER_65536 = 65536;
+
+    /** 一次分段结算的产物：`segment_json` 的行 + `speed_json` 每行的 `state`。 */
+    static final class SegmentTable {
+        final List<JSONObject> rows = new ArrayList<>();
+        /**
+         * 与 {@code tenSecondWindows(plan)} 同序：0 = 覆盖它的段合格，2 = 段不合格，
+         * 1 = 还没有任何段结算过这一行。
+         */
+        final List<Integer> tenSecondStates = new ArrayList<>();
+    }
+
     /**
      * `segment_json`: one row per analysis segment, in the official `AnalysisStateDB` declaration
      * order and in ascending `id` (`getAnalysisList` orders by `id` with `desc = false`,
@@ -396,14 +465,23 @@ public final class RunBodyBuilder {
      * `avgSpeed` is minutes per kilometre over the ceil2-rounded segment distance, `avgStep` is
      * steps per minute truncated to an int (`OooO00o.java:160-161`). Neither is rounded afterwards:
      * the official row stores the raw `Double`.
+     *
+     * The same walk also settles the ten-second windows it consumes into
+     * {@link SegmentTable#tenSecondStates}: `OooO00o.OooO0o(boolean, List, List)` writes
+     * `z ? 0 : 2` onto the speed rows of the segment it just closed (`:133-144`), and the window
+     * cursor it uses is the one that feeds `stepsNum` (`:112-126`). Windows no segment has closed
+     * keep the creation value (`OooO00o.java:133-135`).
      */
-    List<JSONObject> segmentRows(Plan plan) {
-        List<JSONObject> rows = new ArrayList<>();
-        List<RowPoint> points = rowPoints(plan);
-        if (points.isEmpty()) {
-            return rows;
-        }
+    SegmentTable segmentTable(Plan plan, List<RowPoint> points) {
+        SegmentTable table = new SegmentTable();
         List<TenSecond> windows = tenSecondWindows(plan);
+        int pending = openTimeInterval(plan) ? TEN_SECOND_STATE_PENDING : 0;
+        for (int index = 0; index < windows.size(); index++) {
+            table.tenSecondStates.add(pending);
+        }
+        if (points.isEmpty()) {
+            return table;
+        }
         int windowCursor = 0;
         int first = 0;
         while (first < points.size()) {
@@ -424,6 +502,7 @@ public final class RunBodyBuilder {
             double totalDis = lastRow.totalDis - baseline.totalDis;
             // The segment's steps are the ten-second windows flushed since the previous segment, so
             // the cursor only advances for a segment that produced a row.
+            int windowsFrom = windowCursor;
             int stepsNum = 0;
             while (windowCursor < windows.size() && windows.get(windowCursor).endTime <= lastRow.millis) {
                 stepsNum += windows.get(windowCursor).stepsNum;
@@ -433,6 +512,10 @@ public final class RunBodyBuilder {
             double avgSpeed = totalDis > 0
                     ? (1000.0 * totalTime) / (ceil2(totalDis) * 60.0)
                     : 0.0;
+            int state = segmentState(plan, totalTime, avgSpeed, avgStep);
+            for (int index = windowsFrom; index < windowCursor; index++) {
+                table.tenSecondStates.set(index, state == 0 ? 0 : TEN_SECOND_STATE_REJECTED);
+            }
 
             JSONObject row = new JSONObject(true);
             row.put("avgSpeed", avgSpeed);
@@ -440,16 +523,72 @@ public final class RunBodyBuilder {
             row.put("distance", totalDis);
             row.put("endTime", lastRow.millis);
             row.put("flag", plan.startMillis);
-            row.put("id", rows.size() + 1);
+            row.put("id", table.rows.size() + 1);
             row.put("intervalStepModel", plan.intervalStepModel);
             row.put("originAvgStep", avgStep);
             row.put("speedStandard", plan.speedStandard);
             row.put("startTime", baseline.millis);
-            row.put("state", segmentState(plan, totalTime, avgSpeed, avgStep));
-            rows.add(row);
+            row.put("state", state);
+            table.rows.add(row);
         }
-        applyStepBottomRewrite(plan, rows);
-        return rows;
+        applyStepBottomRewrite(plan, table.rows);
+        return table;
+    }
+
+    /** `SportRecord.isOpenTimeInterval()`（`entity/database/SportRecord.java:263-265`）：`timeInterval >= 10`。 */
+    static boolean openTimeInterval(Plan plan) {
+        return plan.timeIntervalSeconds >= MIN_ANALYSIS_SEGMENT_SECONDS;
+    }
+
+    /**
+     * `UploadFormatEntity.setSegmentJson(String, int, boolean)` (`entity/UploadFormatEntity.java:471-496`)
+     * 里那段 `useMobilityTools` 计算，与 client 的 `useMobilityToolsOf` 同一口径。
+     *
+     * 关键点，每一条都影响结果：
+     * - `i3 / list.size()` 是 **int ÷ int**（`:487`），先截断再 ×100：4 段里 2 段未达标是
+     *   `2/4 = 0` ⇒ **0%**，只有全部未达标才是 100%。
+     * - `intervalStepModel == 1` 时只看 `256` / `131072` 两种状态（`:473-483`）；否则任何
+     *   非 0 且不是 `512` / `65536` 的段都算未达标（`:484-486`）。
+     * - 只有「占比达标」与「开着分段」同时成立才置 1（`:488`）。
+     */
+    static int useMobilityTools(List<JSONObject> segments, int unqualifiedRate, boolean openTimeInterval) {
+        if (segments.isEmpty()) {
+            return 0;
+        }
+        int unqualified = 0;
+        for (JSONObject segment : segments) {
+            int state = segment.getIntValue("state");
+            boolean bad;
+            if (segment.getIntValue("intervalStepModel") == 1) {
+                if (state == STATE_SPEED_FAST) {
+                    bad = true;
+                } else if (state == STATE_STEP_SLOW) {
+                    // 官方 `getAvgSpeed() < getSpeedStandard() / 60.0f`，右边是 float 除法。
+                    bad = segment.getDoubleValue("avgSpeed") < segment.getIntValue("speedStandard") / 60.0f;
+                } else {
+                    bad = false;
+                }
+            } else {
+                bad = state != 0 && state != STATE_OTHER_512 && state != STATE_OTHER_65536;
+            }
+            if (bad) {
+                unqualified++;
+            }
+        }
+        int percent = (int) ((unqualified / segments.size()) * 100.0f);
+        return percent >= unqualifiedRate && openTimeInterval ? 1 : 0;
+    }
+
+    /**
+     * 正文与签名的 `status`：默认 {@link #LIVE_RUN_STATUS}，`useMobilityTools == 1` 时必为 1。
+     *
+     * `CreditRunPIml.java:531` 先写默认值，`:552` 再调 `setSegmentJson(...)`；
+     * `entity/UploadFormatEntity.java:490-493` 在那边 `if (i2 == 1) { setStatus(1); }`，`i2` 就是
+     * 刚算出的 `useMobilityTools`。所以 `== 1` 必定改写成 1，默认值（官方 `o00Oo0oO/o0OoOo0` 不在
+     * dump 里）按 0 发。
+     */
+    static int statusOf(int useMobilityTools) {
+        return useMobilityTools == 1 ? 1 : LIVE_RUN_STATUS;
     }
 
     /**
@@ -664,13 +803,68 @@ public final class RunBodyBuilder {
      */
     static double strideMeters(long startMillis, int window) {
         long h = startMillis * 0x9E3779B97F4A7C15L + (long) window * 0xBF58476D1CE4E5B9L;
-        h ^= h >>> 30;
-        h *= 0xBF58476D1CE4E5B9L;
-        h ^= h >>> 27;
-        h *= 0x94D049BB133111EBL;
-        h ^= h >>> 31;
-        double unit = (h >>> 11) * 0x1.0p-53;
+        double unit = unitInterval(h);
         return STRIDE_METERS * (1.0 + STRIDE_WOBBLE * (unit * 2 - 1));
+    }
+
+    /**
+     * 一个窗口内相邻两步的毫秒间隔统计，对应 `StepsPerTenSec.maxDiff/minDiff/avgDiff`。
+     *
+     * <p>官方在 `OooOOO.OooooO0(float f)`（`OooOOO.java:688-700`）里每检测到一步调用一次，
+     * {@code f} 是这一步与前一步的间隔：{@code max = max(f, max)}；{@code f > 0.01} 时
+     * {@code min = min(f, min)}、{@code sum += f}、{@code count++}、{@code avg = sum / count}。
+     * 初值 {@code 0 / 1000 / 0}。这里的 {@code f} 由窗口步数反推：{@code n} 步的均间隔是
+     * {@code 10000/n} 毫秒，逐样本 ±{@link #INTERVAL_JITTER} 抖动，抖动源与 {@link #strideMeters}
+     * 同一个 SplitMix64，只以（起跑时刻, 窗口号, 步号）为种子，所以同一次跑步逐位可重现。
+     *
+     * <p>{@code stepsNum == 0} 时返回的就是哨兵，与官方「这个窗口里没有样本」同形。
+     */
+    static StepDiffs stepDiffs(long startMillis, int window, int stepsNum) {
+        if (stepsNum <= 0) {
+            return new StepDiffs(NO_SAMPLE_MAX_DIFF, NO_SAMPLE_MIN_DIFF, NO_SAMPLE_AVG_DIFF);
+        }
+        double mean = TEN_SECOND_MILLIS / stepsNum;
+        double max = 0.0;
+        double min = NO_SAMPLE_MIN_DIFF;
+        double sum = 0.0;
+        int count = 0;
+        for (int step = 0; step < stepsNum; step++) {
+            long h = startMillis * 0x9E3779B97F4A7C15L
+                    + (long) window * 0xBF58476D1CE4E5B9L
+                    + (long) step * 0xD6E8FEB86659FD93L;
+            double f = mean * (1.0 + INTERVAL_JITTER * (unitInterval(h) * 2 - 1));
+            max = Math.max(max, f);
+            if (f > 0.01) {
+                min = Math.min(min, f);
+                sum += f;
+                count++;
+            }
+        }
+        return new StepDiffs((float) max, (float) min, (float) (sum / count));
+    }
+
+    /** `maxDiff / minDiff / avgDiff` 三值，包成一组是因为它们总是一起写进同一行。 */
+    static final class StepDiffs {
+        final float maxDiff;
+        final float minDiff;
+        final float avgDiff;
+
+        StepDiffs(float maxDiff, float minDiff, float avgDiff) {
+            this.maxDiff = maxDiff;
+            this.minDiff = minDiff;
+            this.avgDiff = avgDiff;
+        }
+    }
+
+    /** SplitMix64 的输出映射到 [0, 1)。同一个哈希也用在 {@link #strideMeters} 上。 */
+    private static double unitInterval(long h) {
+        long mixed = h;
+        mixed ^= mixed >>> 30;
+        mixed *= 0xBF58476D1CE4E5B9L;
+        mixed ^= mixed >>> 27;
+        mixed *= 0x94D049BB133111EBL;
+        mixed ^= mixed >>> 31;
+        return (mixed >>> 11) * 0x1.0p-53;
     }
 
     /** Path length covered inside [from, to), interpolated at both ends. */
@@ -733,17 +927,25 @@ public final class RunBodyBuilder {
 
     // ---- signed entity -------------------------------------------------------
 
+    /**
+     * 上传的 `address`：逆地理结果原样发，没有就是空串。官方的 `getAddress()` 是 `null` 时同样写
+     * 空串（`RunUploadHelper.java:277-281`），所以两条分支在服务端看来是同一个值。
+     */
+    private static String addressOf(Plan plan) {
+        return plan.address == null ? "" : plan.address;
+    }
+
     /** The 31 non-null fields of `UploadSignEntity`, stringified in declaration order. */
-    JSONObject signFields(Plan plan, Report report, int avgStepFreq, int ascent, int avgPower) {
+    JSONObject signFields(Plan plan, Report report, int avgStepFreq, int ascent, int avgPower, int useMobilityTools) {
         JSONObject fields = new JSONObject(true);
-        fields.put("address", "");
+        fields.put("address", addressOf(plan));
         fields.put("avgPower", Integer.toString(avgPower));
         fields.put("avgStepFreq", Integer.toString(avgStepFreq));
         fields.put("calorie", Integer.toString(report.calorie));
         fields.put("complete", Boolean.toString(plan.complete));
-        fields.put("errorCode", Integer.toString(ERROR_CODE_UNCHECKED));
+        fields.put("errorCode", Integer.toString(plan.errorCode));
         fields.put("faceCheck", "0");
-        fields.put("geeToken", "");
+        fields.put("geeToken", plan.geeToken);
         fields.put("getPrize", "false");
         fields.put("goalId", Integer.toString(plan.goalId));
         fields.put("policy", Integer.toString(plan.policy));
@@ -753,7 +955,7 @@ public final class RunBodyBuilder {
         fields.put("speed", Long.toString(report.speedStored));
         fields.put("sportType", Integer.toString(plan.sportType));
         fields.put("startTime", Long.toString(plan.startMillis));
-        fields.put("status", Integer.toString(LIVE_RUN_STATUS));
+        fields.put("status", Integer.toString(statusOf(useMobilityTools)));
         fields.put("stopTime", Long.toString(plan.stopMillis));
         fields.put("themeId", Integer.toString(plan.themeId));
         fields.put("totalAscent", Integer.toString(ascent));
@@ -763,7 +965,7 @@ public final class RunBodyBuilder {
         fields.put("uid", Integer.toString(plan.uid));
         fields.put("unCompleteReason", Integer.toString(plan.unCompleteReason));
         fields.put("unauthorized", Integer.toString(plan.unauthorized));
-        fields.put("useMobilityTools", "0");
+        fields.put("useMobilityTools", Integer.toString(useMobilityTools));
         fields.put("uuid", plan.uuid);
         fields.put("validDis", Integer.toString(report.distance));
         fields.put("validTime", Long.toString(report.duration));
@@ -816,18 +1018,18 @@ public final class RunBodyBuilder {
 
     // ---- body ----------------------------------------------------------------
 
-    JSONObject body(Plan plan, Report report, int avgStepFreq, int ascent, int avgPower) {
+    JSONObject body(Plan plan, Report report, int avgStepFreq, int ascent, int avgPower, int useMobilityTools) {
         JSONObject body = new JSONObject(true);
-        body.put("address", "");
+        body.put("address", addressOf(plan));
         body.put("allLocJson", "");
         body.put("avgPower", avgPower);
         body.put("avgStepFreq", avgStepFreq);
         body.put("calorie", report.calorie);
         body.put("complete", plan.complete);
-        body.put("errorCode", ERROR_CODE_UNCHECKED);
+        body.put("errorCode", plan.errorCode);
         body.put("faceCheck", 0);
         body.put("fivePointJson", fivePointContainer(plan));
-        body.put("geeToken", "");
+        body.put("geeToken", plan.geeToken);
         body.put("getPrize", false);
         body.put("goalId", plan.goalId);
         body.put("isUpload", false);
@@ -854,7 +1056,7 @@ public final class RunBodyBuilder {
         body.put("speedPerTenSec", new JSONArray());
         body.put("sportType", plan.sportType);
         body.put("startTime", plan.startMillis);
-        body.put("status", LIVE_RUN_STATUS);
+        body.put("status", statusOf(useMobilityTools));
         body.put("stepsPerTenSec", new JSONArray());
         body.put("stopTime", plan.stopMillis);
         body.put("themeId", plan.themeId);
@@ -865,23 +1067,29 @@ public final class RunBodyBuilder {
         body.put("uid", plan.uid);
         body.put("unCompleteReason", plan.unCompleteReason);
         body.put("unauthorized", plan.unauthorized);
-        body.put("useMobilityTools", 0);
+        body.put("useMobilityTools", useMobilityTools);
         body.put("uuid", plan.uuid);
         body.put("validDis", report.distance);
         body.put("validTime", report.duration);
         return body;
     }
 
-    private JSONArray speedPerTenSec(Plan plan) {
+    /**
+     * `speed_json` 的行。`state` 是分段结算的结果，不是常量：`OooO00o.java:138-141` 把刚关掉那段
+     * 的配速行写成 `z ? 0 : 2`（`z` = 段 `state == 0`），没被任何段结算到的尾行保留建行时的值。
+     */
+    private JSONArray speedPerTenSec(Plan plan, List<Integer> states) {
         List<RowPoint> points = rowPoints(plan);
+        List<TenSecond> windows = tenSecondWindows(plan);
         JSONArray rows = new JSONArray();
-        for (TenSecond window : tenSecondWindows(plan)) {
+        for (int index = 0; index < windows.size(); index++) {
+            TenSecond window = windows.get(index);
             JSONObject row = new JSONObject(true);
             row.put("distance", window.distance);
             row.put("beginTime", window.beginTime);
             row.put("endTime", window.endTime);
             row.put("flag", plan.startMillis);
-            row.put("state", 0);
+            row.put("state", states.get(index));
             row.put("queueNum", queueNumAt(points, window.endTime, plan.timeIntervalSeconds));
             row.put("id", window.id);
             rows.add(row);
@@ -889,6 +1097,12 @@ public final class RunBodyBuilder {
         return rows;
     }
 
+    /**
+     * `step_freq_json` 的行。`state` 恒 0：`StepsPerTenSec` 构造器把它硬编码成 0
+     * （`entity/database/StepsPerTenSec.java:127-137`），结算时 `OooO00o.java:133-137` 又把整表
+     * 刷成 0（那个入参的查询只带 `flag`，没有 state 条件）。所以合格与否**不写在这一列**，
+     * `totalSteps` 也因此包含全部步骤行（`BaseDueRunPImpl.java:1228-1236`）。
+     */
     private JSONArray stepsPerTenSec(Plan plan) {
         List<RowPoint> points = rowPoints(plan);
         JSONArray rows = new JSONArray();
@@ -898,11 +1112,10 @@ public final class RunBodyBuilder {
             row.put("beginTime", window.beginTime);
             row.put("endTime", window.endTime);
             row.put("flag", plan.startMillis);
-            // Per-step interval statistics come from the pedometer, which the runner does not have.
-            // The entity's own defaults are written rather than invented measurements.
-            row.put("maxDiff", 0.0f);
-            row.put("minDiff", 1000.0f);
-            row.put("avgDiff", 0.0f);
+            StepDiffs diffs = stepDiffs(plan.startMillis, window.id, window.stepsNum);
+            row.put("maxDiff", diffs.maxDiff);
+            row.put("minDiff", diffs.minDiff);
+            row.put("avgDiff", diffs.avgDiff);
             row.put("state", 0);
             row.put("queueNum", queueNumAt(points, window.endTime, plan.timeIntervalSeconds));
             row.put("id", window.id);
@@ -914,8 +1127,8 @@ public final class RunBodyBuilder {
     // ---- OBS envelope --------------------------------------------------------
 
     /** The 11-key JSON the `PUT` body carries; every value is gzip+Base64 of its plaintext. */
-    String envelope(Plan plan, String rrid, String locJson, String fixedPointJson) {
-        List<JSONObject> segments = segmentRows(plan);
+    String envelope(Plan plan, String rrid, String locJson, String fixedPointJson, SegmentTable table) {
+        List<JSONObject> segments = table.rows;
         List<JSONObject> laps = lapRows(plan);
         JSONObject envelope = new JSONObject(true);
         envelope.put("rrid", gzipBase64(rrid));
@@ -923,7 +1136,7 @@ public final class RunBodyBuilder {
         envelope.put("uuid", gzipBase64(plan.uuid));
         envelope.put("run_data", gzipBase64(locJson));
         envelope.put("step_freq_json", gzipBase64(stepsPerTenSec(plan).toJSONString()));
-        envelope.put("speed_json", gzipBase64(speedPerTenSec(plan).toJSONString()));
+        envelope.put("speed_json", gzipBase64(speedPerTenSec(plan, table.tenSecondStates).toJSONString()));
         // The serialised empty list is the string `""` here by the official writer's own contract:
         // `CreditRunPIml.java:201-205` only leaves the field empty when it could not read the table.
         envelope.put("segment_json", gzipBase64(segments.isEmpty() ? "" : arrayOf(segments).toJSONString()));
@@ -1023,7 +1236,7 @@ public final class RunBodyBuilder {
     /**
      * The segment number a ten-second row carries: the live counter at the moment the row is
      * written, `OooOOO.java:669`'s last argument `this.Oooo0O0`. The counter only moves after a
-     * location row has been written (`:464-467`), so a ten-second row that lands after the crossing
+     * location row has been written (`:443-444`), so a ten-second row that lands after the crossing
      * row already reads the incremented number. That is where it differs from
      * `floor(runningSeconds / interval)`, and it is why the two arrays can sit one row off the
      * `run_data` rows at each crossing.

@@ -27,6 +27,36 @@ data class AnalysisSegment(
 )
 
 /**
+ * 一次分段结算的产物：[segments] 是 `segment_json` 的行，[speedRowStates] 是同一批结算写进
+ * `speed_json` 每行的 `state`。两样必须来自同一次遍历：段是否合格和段的 `state` 是同一个值。
+ *
+ * **只有配速行带这个 `state`，步骤行恒 0。** `OooO00o.OooO0o(boolean z, List list, List list2)`
+ * （`core/sport/OooO00o.java:133-144`）前半段把步骤行**整表**写成 0：入参来自
+ * `OooOo.OooOoO`（`core/sport/OooOo.java:253-266`），那个查询只带 `flag`、没有 state 条件，
+ * 返回的是整场跑步的全部步骤行。后半段才按段是否合格给配速行写 `z ? 0 : 2`，入参来自
+ * `OooOo.OooOoO0`（`OooOo.java:270-283`），带 `state = 1` 条件，只捞到还没结算的那批。
+ * 再加上 `entity/database/StepsPerTenSec.java:127-137` 的构造器把 `state` 硬编码成 0，
+ * 官方 `step_freq_json` 的 `state` 从头到尾是 0，正文 `totalSteps`
+ * （`BaseDueRunPImpl.java:1228-1236` 对步骤行的 `state == 0` 求和）因此包含全部步骤行。
+ * 2026-11-22 的审计报告说「步骤行也写 0/2、不合格段整段剔出步数」，与上面三处证据矛盾，
+ * 不要按它改回去。
+ */
+data class SegmentSettlement(
+    val segments: List<AnalysisSegment>,
+    /**
+     * 与 [AnalysisSegments.rowsOf] 的 `steps`（10 秒窗口）同序：0 = 覆盖它的段合格，
+     * 2 = 段不合格，1 = 还没有段结算过这一行（官方建行时的值）。
+     */
+    val speedRowStates: List<Int>,
+)
+
+/** 配速行还没被任何一段结算：官方建行时写的值（`OooO00o.java:133-135` 的 `1 : 0` 里的 1）。 */
+private const val TEN_SECOND_STATE_PENDING = 1
+
+/** 覆盖这一行的分析段不合格（`OooO00o.java:140` 的 `z ? 0 : 2`）。 */
+private const val TEN_SECOND_STATE_REJECTED = 2
+
+/**
  * 用已有的 10 秒行（`step_freq_json` / `speed_json` 的行）拼出官方分析分段表。
  *
  * 官方那套（`core/sport/OooO00o.java:93-131`）按分析插件的分段边界取一段 `MyLocation`，算
@@ -61,6 +91,10 @@ object AnalysisSegments {
      * 上传前还有一次改写（`RunUploadHelper.java:196-207`）：`timeInterval >= 10`、
      * `stepBottom > 0` 且至少有一行 `avgStep > 0` 时，每行 `originAvgStep` 改成改写前的
      * `avgStep`，`avgStep <= 0` 的行改成 `(int) stepBottom` 并把 `state` 清 0。
+     *
+     * 返回的 [SegmentSettlement.speedRowStates] 用的是**改写前**的 `state`：官方结算与上传
+     * 改写是两个时刻，配速行的 0/2 在结算当时就写进库里（`OooO00o.java:138-141`），之后的
+     * 改写只动 `AnalysisStateDB` 那几行。
      */
     fun rowsOf(
         points: List<RowPoint>,
@@ -72,8 +106,9 @@ object AnalysisSegments {
         stepTop: Int,
         speedTop: Double,
         timeIntervalSeconds: Int,
-    ): List<AnalysisSegment> {
-        if (points.isEmpty()) return emptyList()
+    ): SegmentSettlement {
+        val speedRowStates = IntArray(steps.size) { pendingTenSecondState(timeIntervalSeconds) }
+        if (points.isEmpty()) return SegmentSettlement(emptyList(), speedRowStates.toList())
         val rows = ArrayList<AnalysisSegment>()
         var windowCursor = 0
         var first = 0
@@ -89,6 +124,7 @@ object AnalysisSegments {
             val totalTime = lastRow.totalTime - baseline.totalTime
             if (totalTime == 0L) continue
             val totalDis = lastRow.totalDis - baseline.totalDis
+            val windowsFrom = windowCursor
             var stepsNum = 0
             while (windowCursor < steps.size && steps[windowCursor].endTime <= lastRow.timestampMillis) {
                 stepsNum += steps[windowCursor].stepsNum
@@ -99,6 +135,14 @@ object AnalysisSegments {
                 (1000.0 * totalTime) / (ceil2(totalDis) * 60.0)
             } else {
                 0.0
+            }
+            val state = stateOf(totalTime, avgSpeed, avgStep, stepTop, speedTop, stepBottom, timeIntervalSeconds)
+            // 这一段结算掉的 10 秒窗口：合格写 0、不合格写 2。窗口游标与上面取 `stepsNum` 的
+            // 是同一个（官方 `OooO00o.java:112-126` 的 `stepsNum` 与 `:138-141` 的 state 都对着
+            // 同一批 `state = 1` 的行）。
+            for (index in windowsFrom until windowCursor) {
+                speedRowStates[index] =
+                    if (state == 0) 0 else TEN_SECOND_STATE_REJECTED
             }
             rows += AnalysisSegment(
                 avgSpeed = avgSpeed,
@@ -111,11 +155,18 @@ object AnalysisSegments {
                 originAvgStep = avgStep,
                 speedStandard = speedStandard,
                 startTime = baseline.timestampMillis,
-                state = stateOf(totalTime, avgSpeed, avgStep, stepTop, speedTop, stepBottom, timeIntervalSeconds),
+                state = state,
             )
         }
-        return applyStepBottomRewrite(rows, stepBottom, timeIntervalSeconds)
+        return SegmentSettlement(
+            segments = applyStepBottomRewrite(rows, stepBottom, timeIntervalSeconds),
+            speedRowStates = speedRowStates.toList(),
+        )
     }
+
+    /** 官方建行时的 `state`：`OooO00o.java:133-135` 的 `OooO00o >= 10 ? 1 : 0`。 */
+    private fun pendingTenSecondState(timeIntervalSeconds: Int): Int =
+        if (timeIntervalSeconds >= MIN_ANALYSIS_SEGMENT_SECONDS) TEN_SECOND_STATE_PENDING else 0
 
     /**
      * 官方 `OooO00o.OooO0oO` 的状态位（`:162-181`）：
