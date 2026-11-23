@@ -1,6 +1,5 @@
 package com.campusrun.client.data.location
 
-import com.campusrun.client.ui.location.TestGeo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
