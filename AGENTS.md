@@ -1,0 +1,343 @@
+# AGENTS.md · sports-world-campus-analysis
+
+本仓库是**运动世界校园**（`com.zjwh.android_wh_physicalfitness`）的逆向分析 + 第三方 Android 客户端
++ Rust 协议核心 + Java runner。本文件是给在此仓库工作的 agent 看的操作手册，**只写会改变行为的
+东西**：协作方式、硬性约束、验证命令、踩过的坑。
+
+仓库结构与文档索引以 [`README.md`](README.md) 为准，不在这里重复。
+
+> 长期记忆（跨会话复用的事实、决策、被否掉的方案）在 [`.agents/memory/`](.agents/memory/)，
+> 索引见 [`.agents/memory/README.md`](.agents/memory/README.md)。**新事实先写进 memory，再把
+> 会改变行为的结论提炼到本文件。**
+
+---
+
+## 0. 协作方式
+
+### 0.1 直接在原仓库开发，不用 fork
+
+2026-11-23 起：本仓库的 owner 已授权直接 push，此前 `demoliisher/sports-world-campus-analysis`
+这个 fork 已删除。**不要再建 fork**，也不要用 `owner:branch` 形式的跨 fork PR。
+
+- 本地只有 `origin` 一个 remote，指向 `ShizkMoon/sports-world-campus-analysis`。
+- 小改动直接 push `main`；需要留评审记录时才开 PR（同仓库分支不写 `owner:` 前缀）。
+- 仓库**没有分支保护**、**没有 push 触发的 CI**：`.github/workflows/release.yml` 只在打 `v*`
+  tag 或手动 `workflow_dispatch` 时跑。所以「绿了」只能靠本地自己跑，**不能等 CI 兜底**。
+
+### 0.2 push 之前必须检查落后情况（硬性要求）
+
+**每次 `git push` 之前，先 fetch 并确认上游有没有新提交。** 上游会持续前进，也**会重写历史**
+（2026-11-23 一天内就出现过 79 commits 的 force update，以及把 `9b04096` 改成 `96a807d`）。
+
+```bash
+git fetch origin main
+git log --oneline origin/main -5                        # 上游有没有新东西
+git rev-list --left-right --count origin/main...main    # 左=落后几条，右=领先几条
+```
+
+| 情况 | 做法 |
+| --- | --- |
+| 落后 0 条 | 正常 push |
+| 落后 >0 条，本地是普通提交 | 先 rebase/squash 到新 `origin/main` 上，复查版本号与文档编号，再 push |
+| 落后 >0 条，且历史被重写过 | 备份后重新落到新 base 上（见 §0.3），**不要直接 `--force` 覆盖别人的提交** |
+| 需要改写已推送的历史 | 只能用 `--force-with-lease`，并显式钉住期望的远端 SHA |
+
+`--force-with-lease` 要**带显式期望值**，否则在别的客户端刚 fetch 过的情况下会失去保护：
+
+```bash
+git push --force-with-lease=main:<远端当前SHA> origin main
+```
+
+实际用过的两次（2026-11-23）：
+
+```bash
+# 用 squash 后的单提交替换已合并的两条
+git fetch origin main && git log --oneline -2 origin/main   # 确认还是 21f5601
+git push --force-with-lease=main:21f5601 origin main
+
+# 撤掉误提交的工作区 AGENTS.md
+git push --force-with-lease=main:63bcbd5 origin main
+```
+
+### 0.3 破坏性操作前先备份（硬性要求）
+
+force-push、rebase 重写、`reset --hard` 到别的 base 之前，**先留两份**：
+
+```bash
+git branch backup/<说明> <旧tip>
+git format-patch -o D:\Projects\sport-world-auto-rec\_backup\<旧tip> <base>..<旧tip>
+```
+
+`_backup/` 在工作区根目录、**不在任何仓库里**，不会被 git 跟踪。
+
+### 0.4 合入上游用 squash，不要逐条 cherry-pick
+
+owner 明确要求过：一批相关提交最终在历史里**只有一条**（「不是说 push 次数」，指的是提交粒度）。
+
+```bash
+git switch -c <branch> origin/main
+git merge --squash <旧tip>      # 冲突通常只在版本号
+```
+
+---
+
+## 1. 硬性约束
+
+### 1.1 不要动版本号
+
+`client/app/build.gradle.kts` 里的 `versionCode` / `versionName` **交给仓库主随编译分发决定**。
+我们只做局部功能开发，不自行升版本。同理 `README.md` 进度表里的版本描述也不主动改
+（那一行上游自己也长期没同步，属于上游遗留，不是我们要修的 bug）。
+
+### 1.2 真实校名、校区必须脱敏
+
+**提交到仓库的文本里不能出现真实学校名或校区名**（含拼音缩写、拼音文件名）。
+
+- 清单里只留**摘要**：`SchoolKey.digestOf()` 是 SHA-256，单向不可逆，写下来不泄露校名。
+- 测试用**合成校名**（如 `Demo University Main Campus`）钉归一化规则，不用真实校名。
+- fixture 文件名也不要用拼音，用 `published-campus.map.json` 这类中性名。
+- **入库的底图资产（`assets/campus-roads.json`）里的 OSM 名称要清空**：几何是公共数据派生物，
+  名称才是「这是哪所学校」的信息。`CampusRoadsTest.theBundledAssetNamesNoRealPlace` 盯着这条。
+- **本文件自身也不能写真实校名**，所以自查命令不把校名抄成模式，而是列出相关文件人工确认：
+
+  ```bash
+  # 学校相关代码与测试：允许界面提示语（中文），不允许任何校名/校区名/拼音缩写
+  git grep -n -P '[\x{4e00}-\x{9fff}]' -- \
+    'client/app/src/main/java/com/campusrun/client/data/location/SchoolRoads*' \
+    'client/app/src/test/java/com/campusrun/client/data/location/SchoolRoads*'
+  git ls-files | grep -iE 'guangyao|zhongshan'   # 期望：只剩上游历史遗留，见下
+  ```
+
+**已知的历史遗留（不在我们的改动范围，改动会牵动上游测试）**：
+
+- `client/app/src/test/resources/osm/guangyao-zhongshan.overpass.json`（369 KB OSM 抓取，含真实建筑名）
+- `CampusBasemapBuilderTest.kt` / `CampusRoadsTest.kt` 里的 `guangyao` 变量名与注释
+
+要处理这两处需单独开一次提交，并同步改上游测试。
+
+### 1.3 提交粒度与信息
+
+- **每完成一块改动立刻提交**，不要攒着。
+- 标题用 Conventional Commits：`feat(scope): …` / `fix: …` / `docs: …` / `refactor: …` / `chore: …`。
+- 本仓库历史以**中文正文**为主，保持一致；标题可英文可中文，两种都被接受过。
+- 正文写「为什么」，不要只写「改了什么」——尤其是取舍与被否掉的方案。
+
+### 1.4 不要擅自扩范围
+
+owner 明确交代过的边界要守住。例：记录页/跑步页那次只要求「在跑圈上叠加线路网」，
+**明确禁止**顺手加「路线规划」（沿路网寻路）功能，连预留入口都不行。接到这类任务时，
+先在计划里写清楚边界，做完汇报时也点明「没有做什么」。
+
+---
+
+## 2. 架构速查
+
+细节见 `docs/28-core-and-runner-architecture.md`，这里只写「改代码前必须知道的」。
+
+### 2.1 四层
+
+```
+analysis/   逆向证据（端点 catalog、findings、脱壳产物、字符串表）
+   ↓ 结论
+core/       Rust crate `campusrun-core`：信封、解密、KDF、轨迹、判定引擎、包体生成
+   ↓ C ABI + JNI
+client/     Android 客户端（Kotlin + Compose + MapLibre）
+runner/     无头 Java CLI，e2e harness
+```
+
+### 2.2 网络层在 Rust，但第三方 HTTP 是例外
+
+官方协议网络层已整体搬进 Rust core（`CoreGateway`），Kotlin 侧不再有 Retrofit / 签名 / 信封。
+但**第三方 HTTP 仍走 OkHttp**（OSM 底图、高德逆地理、jsDelivr 清单/几何）——这是上游文档
+明确保留的例外，不要试图把它们塞进行名模型。
+
+三处第三方客户端共用连接池，超时各自声明，理由写在
+`data/location/ThirdPartyHttp.kt` 的表里（Overpass 90 s / CDN 45 s / 逆地理 4 s）。
+
+### 2.3 地理坐标有三套基准
+
+- 围栏 / 打卡点：`glat/glng` = **GCJ-02**，`lat/lng` = **BD-09**
+- 轨迹：`gLat/gLng` = **GCJ-02**
+- GeoJSON 文件是 `[lon, lat]` 顺序，而 app 的 `GeoPoint` 是**纬度在前**
+
+换轴错误不会报错，只会把整个校园画到别的半球。转换只在**一个地方**做
+（`data/map/GeoJsonFeatures.kt`），并留测试。
+
+### 2.4 校内路网的清单只有一份
+
+`campus-nav` 仓库发布 `assets/school-roads.json`（走 jsDelivr），本仓库的客户端**读取**它。
+**不要在两处各存一份清单**，也不要往 APK 里打副本——那是第二个真相源，有人加学校的那一刻就过期。
+
+键是归一化校名的 SHA-256：NFKC → 去空白与 `·-—–_/\()（）[]【】<>《》,，.。:：;；'"` →
+lowercase。归一化是**契约**，改它等于让清单里所有条目失效。
+
+### 2.5 服务器限流
+
+同一账号取点位 **5 分钟内最多 3 次**，第 4 次回 `10603`。联调时别连点。
+
+---
+
+## 3. 构建与验证
+
+### 3.1 环境（本机已验证）
+
+| 项 | 值 |
+| --- | --- |
+| JDK | `D:\Program Files\Java\jdk-21.0.13+9`（**不在 PATH，要显式设 `JAVA_HOME`**） |
+| Gradle | `D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat` |
+| Android SDK | `C:\Users\Administrator\AppData\Local\Android\Sdk`（见 `client/local.properties`） |
+| adb | `<SDK>\platform-tools\adb.exe`（裸 `adb` 在本机解析不到，用绝对路径） |
+| AVD | `campusrun_test`（Pixel 7 / API 36 / x86_64） |
+
+`client/gradle/wrapper/gradle-wrapper.properties` 在本机被改成了腾讯镜像
+（`mirrors.cloud.tencent.com`）。这是**本地改动，不要提交**。
+
+### 3.2 客户端
+
+```bash
+cd client
+export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
+'D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat' :app:testDebugUnitTest --offline
+'D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat' :app:assembleDebug --offline
+```
+
+- **首次**拉依赖需要代理：`-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897`（https 同理）。
+  依赖进缓存后 `--offline` 可用。
+- Live 渠道要带参数（**不要用演示模式联调**）：
+
+  ```bash
+  ... assembleDebug -PSPORTS_WORLD_API_BASE_URL=https://run.gxapp.iydsj.com
+  ```
+
+  不带该参数就是演示渠道；`BuildConfig.SPORTS_WORLD_API_BASE_URL` 有值即实连。
+- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉 README
+  里过期的数字。2026-11-23 基线：**859 项 / 92 个类，0 失败，2 跳过**。
+
+### 3.3 Rust core
+
+`core/` 是 `campusrun-core`，`rust-version = "1.88"`。构建 `.so` 用
+`cargo ndk -t … -o ../client/app/src/main/jniLibs build --release --features jni-bridge`
+（`--release` 必须写在 `build` 之后）。
+
+> **本机未装 cargo**（不在 PATH 也找不到 `~/.cargo`），所以 core 的测试在本机跑不了。
+> 不要声称「core 测试通过」——要么先装工具链，要么如实说明未验证。
+
+### 3.4 模拟器联调
+
+- **一律 Live 模式**，不要演示模式。演示账号的校名是虚构的，不在任何清单里，
+  按学校加载路网这类功能在演示模式下验证不了。
+- 装完 debug 包后**停在登录页等用户手动登录**（含 GeeTest 滑块）。**不要替用户输入凭据。**
+- `adb push` 到 `/sdcard/...` 时必须加 `MSYS_NO_PATHCONV=1`，否则 Git Bash 会把路径改写成
+  `C:/Program Files/Git/sdcard/...`。
+
+### 3.5 runner
+
+```bash
+cd /d/Projects/sport-world-auto-rec/sports-world-campus-analysis
+./runner/run.sh build       # 编译 runner + tools/unidbg 的 SignService
+./runner/run.sh selftest    # TrackParityTest + ApiParityTest
+```
+
+---
+
+## 4. 已知的坑
+
+### 4.1 `git add -A` 会带进不该提交的二进制
+
+工作区常驻一批未跟踪文件，`git add -A` 会把它们一起加进去。**提交前一定看 `git status`**：
+
+```
+analysis/api/fence/                                          # 本地分析数据
+client/app/src/main/assets/gt4-loading.gif                   # release 已摘掉
+client/app/src/main/assets/lsazln.dat                        # release 已摘掉
+client/app/src/main/jniLibs/*/libnetseckit-4.2.4.so          # release 已摘掉
+eviltransform-0.1.1.tar.gz
+```
+
+2026-11-23 起这些已写进 `.gitignore`，但**仍要看 `git status`**：规则是防「顺手 add」，不是
+防「有意 add」。正确做法是**按路径 add**。
+
+### 4.2 `core.autocrlf = true`，但有例外
+
+本机 `core.autocrlf=true`。`core/fixtures/**` 在 `.gitattributes` 里被钉成 `-text`（原样字节），
+因为那里是逐字节比对的语料 fixture——**不要把这条规则删掉**，否则 autocrlf 的克隆会把它们
+换成 CRLF 打炸测试。
+
+### 4.3 文档编号会撞车
+
+`docs/` 按编号排，上游随时可能占用你预留的号。写新文档前先 `ls docs/`：
+
+```bash
+ls docs/*.md | xargs -n1 basename
+```
+
+当前已用到 `33`（`33-record-school-roads.md` 是从 31 改过来的，因为上游先占了
+`31-device-sample-distribution.md`）。**下一篇从 34 起**，并同步改 `README.md` 的文档索引
+（包括「`docs/` 下 N 篇现行文档」那个计数——2026-11-23 修正为 24 篇）。
+
+### 4.4 别把工作区文件提交进仓库
+
+工作区根目录（`D:\Projects\sport-world-auto-rec\`）**不是 git 仓库**，它自己的 `AGENTS.md` 是
+纯本地文件。2026-11-23 曾误把它提交进本仓库并推送，随后用 `--force-with-lease` 回撤（备份分支
+`backup/agents-md-mistake`）。
+
+本仓库自己的 `AGENTS.md` 和 `.agents/` 是**属于本仓库**的，正常提交。
+
+### 4.5 已删除但文档里还提到的东西
+
+`CampusMap`（手绘 Canvas 地图）在 `0d936e1` 被 MapLibre 取代，支撑它的 `MapProjection.kt`、
+`CampusRoads.bounds()/roadBounds/areaBounds/forFence/namedAreas/greenAreas/allPoints` 已于
+2026-11-23 删除。看到旧文档提到它们，那是历史记录，不要照着恢复。
+
+---
+
+## 5. 重构记录
+
+两轮结构性整理，结论记在这里，细节在 `.agents/memory/`。**新改动请沿用这些边界**。
+
+### 5.1 第一轮（2026-11-23）：清理
+
+`45e0051`。删联调现场与凭据文件、清掉资产里的真实地名、删死代码、修文档数字。
+
+- 删了 `.w/`（29 个文件，含真实围栏坐标 + 真实打卡点名）、`tools/.pair.json`、
+  `tools/.fp*.out|err`（含真实 `token` / `tokenSign` / `sessionKey`）。
+- `assets/campus-roads.json` 的 107 个 OSM 名称全部清空，`name` / `campus.n` 改成虚构演示校名；
+  几何、frame、围栏环逐字段比对确认未变。
+- 删死代码约 500 行：`MapProjection.kt` 整份 + 它的测试、`CampusRoads` 七个零调用成员、
+  `OfflineMapStyle.basemapFor` 里一段恒为 false 的分支、`core/test_encrypt.rs`。
+
+### 5.2 第二轮（2026-11-23）：拆分
+
+`dd8bc4a` → `51ebf37`，五条提交，全部是移动代码 + 委托，**没有行为变更**。
+
+| 提交 | 做了什么 |
+| --- | --- |
+| `dd8bc4a` | `CampusBasemap.kt` 738 行拆成 4 个文件（接口 / 缓存 / 远端 / 纯 builder）；`test/…/ui/location/` 归位到 `data/location/`（那个包在 `main` 里根本不存在） |
+| `8865879` | 三套文件缓存并成 `KeyedFileCache`；三个 `OkHttpClient` 并成 `ThirdPartyHttp`（共享连接池、超时各自声明）；两处逐字相同的 `nextCheckpoint` 并成 `nextCheckpointOf` |
+| `17dda43` | `RunViewModel` 抽出 `RunRoadsCoordinator`（底图 + 校内路网），构造参数 17 → 14 |
+| `822c484` | `OfflineMapStyle` 抽出 `GeoJsonFeatures`（七个几何构造，含唯一一处轴序转换） |
+| `51ebf37` | `RunReportBuilder` 抽出 `CalorieMath`（MET / 千卡 / 体重回退），保留同名委托 |
+
+**三条被否掉的方案**（不要重新提）：
+
+1. **把 `buildInKotlin` 移到 test**。JVM 单测没有 `.so`，`build()` 必然回落到它，十几个测试
+   经 `build()` 走这条路——而它同时是设备上的**生产回落路径**，不是 oracle 专用代码。
+2. **把 `RunZoneCache` 并进 `KeyedFileCache`**。它的条目存在同一账号文件里、整体读成列表而
+   不是按键查，硬塞要两边改形。
+3. **把三个 OkHttp 的超时合成一个**。Overpass 一次校区查询天然慢（90 s）、CDN 上 12 KB 文档
+   45 s、逆地理跑在上传路径上必须让路（4 s）。合成一个数不是掐死 Overpass，就是让逆地理卡住
+   上传一分半。
+
+---
+
+## 6. 交付汇报
+
+做完一件事的汇报里要能回答：
+
+1. 改了什么、为什么（尤其是被否掉的方案）；
+2. **验证了什么、怎么验证的**——测试项数、构建结果、模拟器实测；
+3. **没验证的部分如实说**（例如「core 测试因本机缺 cargo 未跑」）；
+4. 没做什么（守住的边界）；
+5. 备份在哪（如果动过历史）。
+
+不要用「应该可以」「大概没问题」这类措辞替代实跑结果。
