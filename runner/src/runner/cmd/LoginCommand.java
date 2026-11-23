@@ -2,6 +2,7 @@ package runner.cmd;
 
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
+import runner.api.ApiBackend;
 import runner.api.ApiClient;
 import runner.api.ApiException;
 import runner.api.Endpoints;
@@ -15,7 +16,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
-import java.util.Base64;
 import java.util.Properties;
 import java.util.UUID;
 
@@ -92,6 +92,12 @@ public final class LoginCommand {
         System.out.println("login account=" + mask(account) + " uuid=" + uuid
                 + " encryptBody=" + encryptBodies + " headerSign=" + sendHeaderSign);
         System.out.println("logs=" + api.dump().dir());
+        if (api.backend() == ApiBackend.CORE && (!encryptBodies || !sendHeaderSign)) {
+            // The probe switches exist to tell the interceptor layers apart; the core always sends
+            // both, so a core run must not be read as evidence about one of them.
+            System.out.println("note: --plain-body/--no-header-sign only apply to -Drunner.api=java;"
+                    + " the core always seals the body and signs the header block");
+        }
 
         boolean geeUse = false;
         if (!skipGeeCheck) {
@@ -141,62 +147,26 @@ public final class LoginCommand {
             }
         }
 
-        JSONObject body = new JSONObject(true);
-        body.put("loginType", 1);
-        body.put("device_model", api.deviceName());
-        body.put("os_version", api.deviceOsVersion());
-        body.put("uuid", uuid);
-
-        String basic = "Basic " + Base64.getEncoder().encodeToString(
-                (account + ":" + password).getBytes(StandardCharsets.UTF_8));
-
-        ApiClient.ApiResponse response;
+        ApiClient.LoginResult result;
         try {
-            response = api.postEncrypted(Endpoints.LOGIN, body.toJSONString(), "login",
-                    java.util.Map.of("Authorization", basic));
+            result = api.login(account, password, uuid, 1);
         } catch (ApiException e) {
-            System.out.println("login transport failed: " + e.getMessage());
+            System.out.println("login failed: " + e.getMessage() + " (" + e.dumpFile() + ")");
+            if (e.errorCode() == 10003) {
+                // A GeeTest v4 result is bound to its uuid and lives for minutes; the server
+                // answers 10003 when the pass token was already spent or has gone stale.
+                System.out.println("error=10003 is the slider window: solve again for uuid=" + uuid
+                        + " and post that result right away (docs/18-geetest-automation.md)");
+            }
             return 1;
         }
-
-        System.out.println("login HTTP " + response.status() + " body=" + abbreviate(response.text()));
-        JSONObject envelope;
-        try {
-            envelope = response.envelope();
-        } catch (ApiException e) {
-            System.out.println("login response unreadable: " + e.getMessage());
-            return 1;
-        }
-        int error = envelope.getIntValue("error");
-        if (error != 10000) {
-            System.out.println("login refused: error=" + error + " message="
-                    + envelope.getString("message") + " dump=" + response.file());
-            return 1;
-        }
-
-        JSONObject data = envelope.getJSONObject("data");
-        if (data == null) {
-            System.out.println("login has no data object: " + envelope.toJSONString());
-            return 1;
-        }
-        String token = firstNonBlank(data.getString("token"), data.getString("accessToken"),
-                data.getString("access_token"));
-        Integer uid = firstInt(data.getIntValue("uid") != 0 ? data.getIntValue("uid") : null,
-                data.getIntValue("userId") != 0 ? data.getIntValue("userId") : null,
-                data.getIntValue("id") != 0 ? data.getIntValue("id") : null);
-        if (token == null || uid == null) {
-            System.out.println("login data lacks token/uid: " + data.toJSONString());
-            return 1;
-        }
-        int unid = data.getIntValue("unid");
-        if (unid == 0) {
-            unid = data.getIntValue("schoolId");
-        }
-
-        Session session = new Session(uid, token, unid, account, api.device());
+        Session session = result.session();
         session.save(sessionFile);
-        System.out.println("logged in uid=" + uid + " tokenLen=" + token.length()
-                + " unid=" + unid + " session=" + sessionFile);
+        System.out.println("login HTTP " + result.response().status()
+                + " body=" + abbreviate(result.response().text()));
+        System.out.println("logged in uid=" + session.uid + " tokenLen=" + session.token.length()
+                + " unid=" + session.unid + " session=" + sessionFile
+                + " api=" + api.backend().label());
         return 0;
     }
 
@@ -301,24 +271,6 @@ public final class LoginCommand {
             return "<null>";
         }
         return text.length() <= 400 ? text : text.substring(0, 400) + "...";
-    }
-
-    private static String firstNonBlank(String... values) {
-        for (String v : values) {
-            if (v != null && !v.isBlank()) {
-                return v;
-            }
-        }
-        return null;
-    }
-
-    private static Integer firstInt(Integer... values) {
-        for (Integer v : values) {
-            if (v != null) {
-                return v;
-            }
-        }
-        return null;
     }
 
     static String randomHex(int bytes) {

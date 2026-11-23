@@ -223,11 +223,22 @@ public final class RunnerMain {
     /**
      * The history page's list call, one page at a time. `sid` is the semester switcher's value and
      * `0` is its "all semesters" entry; `type` is the client's 1/2/3 (all / by month / by week).
+     * `--sid current` asks the server for the semester it is in, which is `api/v77/home/page`'s
+     * `semesterInfoModel.sid` and the only place that value is correct.
      */
     private int listRecords(String[] args, HttpDump dump) {
         ApiClient api = authenticatedClient(dump);
         dump.note("api-backend", "api=" + api.backend().label() + "\n");
-        int sid = optionInt(args, "--sid", 0);
+        String sidOption = option(args, "--sid");
+        int sid;
+        if (sidOption == null || sidOption.isBlank()) {
+            sid = 0;
+        } else if (sidOption.equals("current")) {
+            sid = api.homeSid();
+            System.out.println("sid=current resolved to " + sid + " via " + Endpoints.HOME_PAGE);
+        } else {
+            sid = Integer.parseInt(sidOption);
+        }
         int type = optionInt(args, "--type", 1);
         int pageSize = optionInt(args, "--page-size", 20);
         int pages = optionInt(args, "--pages", 10);
@@ -335,7 +346,7 @@ public final class RunnerMain {
                 "  --dump <dir>   append to an existing e2e-<ts> directory",
                 "",
                 "list-records options:",
-                "  --sid <int>     semester id, 0 for all (default 0)",
+                "  --sid <int>     semester id, 0 for all (default 0), current for the live semester",
                 "  --type <1|2|3>  all / by month / by week (default 1)",
                 "  --page-size <n> rows per page (default 20)",
                 "  --pages <n>     stop after n pages (default 10)",

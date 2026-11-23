@@ -2,6 +2,7 @@ package runner.cmd;
 
 import com.alibaba.fastjson.JSONObject;
 import runner.api.ApiClient;
+import runner.api.Endpoints;
 
 /** POST api/v6/user/logout — release the server-side session so the real device can log in. */
 public final class LogoutCommand {
@@ -13,7 +14,7 @@ public final class LogoutCommand {
 
     public int run() {
         ApiClient.ApiResponse response = api.postEncrypted(
-                "api/v6/user/logout", "{}", "logout");
+                Endpoints.LOGOUT, "{}", "logout");
         JSONObject envelope = ApiClient.requireOk(response);
         System.out.println("logout: " + envelope.toJSONString());
         return envelope.getIntValue("error") == 10000 ? 0 : 1;

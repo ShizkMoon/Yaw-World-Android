@@ -416,6 +416,123 @@ fn api_call_traced_with(client: &dyn crate::http::HttpClient, input: &str) -> St
     .to_string()
 }
 
+/// Password login through the core: the body of `CommonServer.getLogin`, the `Authorization`
+/// header, both envelopes, the send, and the session the answer describes.
+///
+/// Input JSON: `{"session":<Session>,"account":"..","password":"..","loginType":1,"uuid":"..",
+/// "smsCode":".."}`. `session` is the anonymous one (`Session::anonymous`, `uid` -1, no token):
+/// the device block inside it is where `device_model`, `os_version` and the header block come
+/// from, and it is the profile the server binds the token to, so it must be the one
+/// `runner/state/device.json` holds rather than a fresh one.
+///
+/// Output JSON: `{"request":<the build document>,"result":<the ApiResult document>,"session":
+/// <Session>|null,"sessionError":".."}`, or `{"error":..}` when the input is not a login.
+/// `session` is present only for an `error == 10000` answer whose `data` carries a token and a
+/// uid; `sessionError` says what was missing otherwise.
+#[no_mangle]
+pub extern "C" fn campus_login(input: *const c_char) -> *mut c_char {
+    match str_of(input) {
+        Some(s) => cstr(&login_json(s)),
+        None => cstr(&err("invalid input")),
+    }
+}
+
+/// Body of `campus_login`.
+pub fn login_json(input: &str) -> String {
+    login_with(&crate::http::UreqHttpClient::new(), input)
+}
+
+fn login_with(client: &dyn crate::http::HttpClient, input: &str) -> String {
+    let request: serde_json::Value = match serde_json::from_str(input) {
+        Ok(value) => value,
+        Err(error) => return err(&format!("invalid input: {error}")),
+    };
+    let session = match session_of(&request) {
+        Ok(session) => session,
+        Err(error) => return err(&error),
+    };
+    let account = text_of(&request, "account");
+    let prepared = match crate::api::prepare_login(
+        &session,
+        &account,
+        &text_of(&request, "password"),
+        request
+            .get("loginType")
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(1) as i32,
+        &text_of(&request, "uuid"),
+        request.get("smsCode").and_then(serde_json::Value::as_str),
+    ) {
+        Ok(prepared) => prepared,
+        Err(error) => return err(&error),
+    };
+    let outcome = crate::api::login_outcome(
+        crate::api::api_call_prepared(client, &prepared),
+        &account,
+        session.device.clone(),
+    );
+    json!({
+        "request": api_request_value(&prepared),
+        "result": outcome.result.to_value(),
+        "session": outcome.session_value(),
+        "sessionError": outcome.session_error,
+    })
+    .to_string()
+}
+
+/// `POST api/v77/home/page` through the core: the semester id the record list takes as `sid`.
+///
+/// Input JSON: `{"session":<Session>}`.
+///
+/// Output JSON: `{"request":<the build document>,"result":<the ApiResult document>,"sid":9617}`,
+/// or `{"error":..}` when the input carries no session. `sid` is `data.semesterInfoModel.sid`
+/// and is `null` when the call failed or the answer has no such field; `result` then says why.
+#[no_mangle]
+pub extern "C" fn campus_home_sid(input: *const c_char) -> *mut c_char {
+    match str_of(input) {
+        Some(s) => cstr(&home_sid_json(s)),
+        None => cstr(&err("invalid input")),
+    }
+}
+
+/// Body of `campus_home_sid`.
+pub fn home_sid_json(input: &str) -> String {
+    home_sid_with(&crate::http::UreqHttpClient::new(), input)
+}
+
+fn home_sid_with(client: &dyn crate::http::HttpClient, input: &str) -> String {
+    let request: serde_json::Value = match serde_json::from_str(input) {
+        Ok(value) => value,
+        Err(error) => return err(&format!("invalid input: {error}")),
+    };
+    let session = match session_of(&request) {
+        Ok(session) => session,
+        Err(error) => return err(&error),
+    };
+    let prepared = match crate::api::prepare(
+        &session,
+        &crate::api::CallRequest::new(&crate::api::endpoints::HOME_PAGE, "{}"),
+    ) {
+        Ok(prepared) => prepared,
+        Err(error) => return err(&error),
+    };
+    let result = crate::api::api_call_prepared(client, &prepared);
+    let sid = result
+        .data()
+        .and_then(|data| data.get("semesterInfoModel").cloned())
+        .and_then(|model| model.get("sid").cloned())
+        .and_then(|sid| sid.as_i64());
+    json!({
+        "request": api_request_value(&prepared),
+        "result": result.to_value(),
+        "sid": match sid {
+            Some(sid) => serde_json::Value::from(sid),
+            None => serde_json::Value::Null,
+        },
+    })
+    .to_string()
+}
+
 /// The shared reader of both API exports: endpoint name, body, session, and the optional pins.
 fn api_prepared(input: &str) -> Result<crate::api::PreparedCall, String> {
     let request: serde_json::Value = match serde_json::from_str(input) {
@@ -427,8 +544,7 @@ fn api_prepared(input: &str) -> Result<crate::api::PreparedCall, String> {
         .and_then(serde_json::Value::as_str)
         .ok_or("missing endpoint")?;
     let endpoint = crate::api::by_name(name).ok_or_else(|| format!("unknown endpoint {name}"))?;
-    let session_text = request.get("session").ok_or("missing session")?.to_string();
-    let session = crate::session::Session::from_json(&session_text).map_err(|e| e.to_string())?;
+    let session = session_of(&request)?;
 
     let params = match request.get("params") {
         Some(serde_json::Value::String(text)) => text.clone(),
@@ -480,6 +596,22 @@ fn api_prepared(input: &str) -> Result<crate::api::PreparedCall, String> {
 
 fn api_request_json(prepared: &crate::api::PreparedCall) -> String {
     api_request_value(prepared).to_string()
+}
+
+/// The `session` member of an input document. Every export needs one and none may invent it.
+fn session_of(request: &serde_json::Value) -> Result<crate::session::Session, String> {
+    let session_text = request.get("session").ok_or("missing session")?.to_string();
+    crate::session::Session::from_json(&session_text).map_err(|error| error.to_string())
+}
+
+/// One string member, empty when absent. Credentials are read this way rather than refused here:
+/// a blank password is the server's answer to give, not a relay error.
+fn text_of(request: &serde_json::Value, name: &str) -> String {
+    request
+        .get(name)
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .to_string()
 }
 
 fn api_request_value(prepared: &crate::api::PreparedCall) -> serde_json::Value {
@@ -695,6 +827,137 @@ mod api_ffi_tests {
             let out: serde_json::Value = serde_json::from_str(&text).expect("json");
             assert!(out["error"].is_string(), "{text}");
         }
+    }
+    /// One canned answer, and the requests that asked for it.
+    struct Canned {
+        body: &'static str,
+        seen: std::cell::RefCell<Vec<crate::http::HttpRequest>>,
+    }
+
+    impl Canned {
+        fn new(body: &'static str) -> Self {
+            Self {
+                body,
+                seen: std::cell::RefCell::new(Vec::new()),
+            }
+        }
+    }
+
+    impl crate::http::HttpClient for Canned {
+        fn execute(
+            &self,
+            request: &crate::http::HttpRequest,
+        ) -> Result<crate::http::HttpResponse, crate::http::HttpError> {
+            self.seen.borrow_mut().push(request.clone());
+            Ok(crate::http::HttpResponse {
+                status: 200,
+                headers: Vec::new(),
+                body: self.body.as_bytes().to_vec(),
+            })
+        }
+    }
+
+    fn anonymous_session_value() -> serde_json::Value {
+        let session = crate::session::Session::anonymous(
+            crate::session::DeviceProfile::reference(
+                "0123456789abcdef0123456789abcdef",
+                1_793_000_000_000,
+            ),
+        );
+        serde_json::from_str(&session.to_json().expect("session json")).expect("session")
+    }
+
+    #[test]
+    fn campus_login_returns_the_session_the_answer_describes() {
+        let client = Canned::new(
+            r#"{"error":10000,"message":"成功","data":{"token":"t0ken","uid":14689001,"unid":18402}}"#,
+        );
+        let out: serde_json::Value = serde_json::from_str(&login_with(
+            &client,
+            &json!({
+                "session": anonymous_session_value(),
+                "account": "13900000000",
+                "password": "secret",
+                "loginType": 1,
+                "uuid": "uuid-1"
+            })
+            .to_string(),
+        ))
+        .expect("json");
+        assert_eq!(out["session"]["uid"], json!(14689001));
+        assert_eq!(out["session"]["token"], json!("t0ken"));
+        assert_eq!(out["session"]["unid"], json!(18402));
+        assert_eq!(out["session"]["account"], json!("13900000000"));
+        assert_eq!(out["result"]["ok"], json!(true));
+        assert_eq!(out["request"]["endpoint"], json!("login"));
+
+        // The request document is the one that went out, `Authorization` included.
+        let authorization = out["request"]["headers"]
+            .as_array()
+            .expect("headers")
+            .iter()
+            .find(|pair| pair["name"] == json!("Authorization"))
+            .map(|pair| pair["value"].as_str().unwrap_or("").to_string());
+        assert_eq!(
+            authorization.as_deref(),
+            Some(crate::api::call::basic_authorization("13900000000", "secret").as_str())
+        );
+        assert_eq!(client.seen.borrow().len(), 1);
+    }
+
+    #[test]
+    fn campus_login_keeps_a_refusal_and_names_a_missing_token() {
+        let refused = Canned::new(r#"{"error":10003,"message":"验证码已过期","data":null}"#);
+        let out: serde_json::Value = serde_json::from_str(&login_with(
+            &refused,
+            &json!({"session": anonymous_session_value(), "account": "a", "password": "b"}).to_string(),
+        ))
+        .expect("json");
+        assert_eq!(out["session"], serde_json::Value::Null);
+        assert_eq!(out["sessionError"], json!(""));
+        assert_eq!(out["result"]["error"], json!("10003"));
+
+        let tokenless = Canned::new(r#"{"error":10000,"message":"成功","data":{"uid":5}}"#);
+        let out: serde_json::Value = serde_json::from_str(&login_with(
+            &tokenless,
+            &json!({"session": anonymous_session_value(), "account": "a", "password": "b"}).to_string(),
+        ))
+        .expect("json");
+        assert_eq!(out["session"], serde_json::Value::Null);
+        assert!(out["sessionError"].as_str().expect("text").contains("token"));
+    }
+
+    #[test]
+    fn campus_home_sid_reads_the_semester_id() {
+        let client = Canned::new(
+            r#"{"error":10000,"message":"成功","data":{"semesterInfoModel":{"sid":9617}}}"#,
+        );
+        let out: serde_json::Value = serde_json::from_str(&home_sid_with(
+            &client,
+            &json!({"session": anonymous_session_value()}).to_string(),
+        ))
+        .expect("json");
+        assert_eq!(out["sid"], json!(9617));
+        assert_eq!(out["request"]["endpoint"], json!("homePage"));
+        assert_eq!(out["result"]["ok"], json!(true));
+
+        // No `semesterInfoModel` is a null sid, not a made-up 0.
+        let missing = Canned::new(r#"{"error":10000,"message":"成功","data":{}}"#);
+        let out: serde_json::Value = serde_json::from_str(&home_sid_with(
+            &missing,
+            &json!({"session": anonymous_session_value()}).to_string(),
+        ))
+        .expect("json");
+        assert_eq!(out["sid"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn a_login_without_a_session_is_refused_before_any_socket() {
+        let client = Canned::new("{}");
+        let out: serde_json::Value =
+            serde_json::from_str(&login_with(&client, &json!({"account": "a"}).to_string())).expect("json");
+        assert!(out["error"].as_str().expect("error").contains("session"));
+        assert!(client.seen.borrow().is_empty());
     }
 }
 

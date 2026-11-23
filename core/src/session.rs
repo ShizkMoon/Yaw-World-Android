@@ -139,12 +139,54 @@ impl Session {
         let text = fs::read_to_string(path).map_err(SessionError::Io)?;
         Self::from_json(&text)
     }
+
+    /// The session a `error == 10000` login answer describes.
+    ///
+    /// `data_json` is the answer's `data` member. The server has sent the token as `token`,
+    /// `accessToken` and `access_token` at different times, and the uid as `uid`, `userId` and
+    /// `id`; the fallbacks are the runner's, which is the oracle this has to agree with
+    /// (`runner/src/runner/cmd/LoginCommand.java:184-203`). `sid` stays 0: the semester id is
+    /// not in the login answer, it is `semesterInfoModel.sid` of `api/v77/home/page`.
+    pub fn from_login_data(
+        data_json: &str,
+        account: &str,
+        device: DeviceProfile,
+    ) -> Result<Self, SessionError> {
+        let data: serde_json::Value = serde_json::from_str(data_json).map_err(SessionError::Json)?;
+        let token = ["token", "accessToken", "access_token"]
+            .iter()
+            .filter_map(|key| data.get(*key).and_then(serde_json::Value::as_str))
+            .find(|text| !text.is_empty())
+            .ok_or(SessionError::Missing("token"))?;
+        let uid = ["uid", "userId", "id"]
+            .iter()
+            .filter_map(|key| data.get(*key).and_then(serde_json::Value::as_i64))
+            .find(|uid| *uid != 0)
+            .ok_or(SessionError::Missing("uid"))?;
+        // A missing `unid` is not a failure: the runner treats 0 as "no campus" too.
+        let unid = ["unid", "schoolId"]
+            .iter()
+            .filter_map(|key| data.get(*key).and_then(serde_json::Value::as_i64))
+            .find(|unid| *unid != 0)
+            .unwrap_or(0);
+        Ok(Self {
+            uid: uid as i32,
+            token: token.to_string(),
+            unid: unid as i32,
+            sid: 0,
+            account: account.to_string(),
+            server: None,
+            device,
+        })
+    }
 }
 
 #[derive(Debug)]
 pub enum SessionError {
     Io(io::Error),
     Json(serde_json::Error),
+    /// The login answer carried no usable member under the given name (`"token"`, `"uid"`).
+    Missing(&'static str),
 }
 
 impl std::fmt::Display for SessionError {
@@ -152,6 +194,9 @@ impl std::fmt::Display for SessionError {
         match self {
             SessionError::Io(error) => write!(f, "session io: {error}"),
             SessionError::Json(error) => write!(f, "session json: {error}"),
+            SessionError::Missing(field) => {
+                write!(f, "login answer carries no {field}")
+            }
         }
     }
 }
@@ -247,8 +292,7 @@ mod tests {
     }
 
     #[test]
-    fn save_and_load_round_trip_on_disk() {
-        let dir = std::env::temp_dir().join("campusrun-session-test");
+    fn save_and_load_round_trip_on_disk() {        let dir = std::env::temp_dir().join("campusrun-session-test");
         let path = dir.join("session.json");
         let session = Session {
             uid: 7,
@@ -262,5 +306,39 @@ mod tests {
         session.save(&path).expect("saves");
         assert_eq!(Session::load(&path).expect("loads"), session);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn login_data_is_read_with_the_runners_fallbacks() {
+        let data = r#"{"token":"6a1c","uid":14689001,"unid":18402}"#;
+        let session = Session::from_login_data(data, "13900000000", device()).expect("parses");
+        assert_eq!(session.uid, 14689001);
+        assert_eq!(session.token, "6a1c");
+        assert_eq!(session.unid, 18402);
+        assert_eq!(session.account, "13900000000");
+        assert_eq!(session.sid, 0);
+
+        // The camelCase and snake_case spellings the server has used.
+        let alt = r#"{"accessToken":"t","userId":7}"#;
+        let session = Session::from_login_data(alt, "a", device()).expect("parses");
+        assert_eq!((session.uid, session.token.as_str()), (7, "t"));
+        let snake = r#"{"access_token":"t","id":8,"schoolId":9}"#;
+        let session = Session::from_login_data(snake, "a", device()).expect("parses");
+        assert_eq!((session.uid, session.unid), (8, 9));
+    }
+
+    #[test]
+    fn login_data_without_a_token_or_uid_is_an_error() {
+        assert!(matches!(
+            Session::from_login_data(r#"{"uid":1}"#, "a", device()),
+            Err(SessionError::Missing("token"))
+        ));
+        assert!(matches!(
+            Session::from_login_data(r#"{"token":"t","uid":0}"#, "a", device()),
+            Err(SessionError::Missing("uid"))
+        ));
+        // An unid is optional: 0 means "no campus" on the runner side too.
+        let no_unid = Session::from_login_data(r#"{"token":"t","uid":3}"#, "a", device());
+        assert_eq!(no_unid.expect("parses").unid, 0);
     }
 }

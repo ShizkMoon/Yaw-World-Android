@@ -14,6 +14,15 @@ public final class Endpoints {
     public static final String CHECK_GEE_USE = "api/v65/security/checkGeeUse";
     public static final String GEE_VALIDATE = "api/v70270/security/geevalidate";
 
+    /** `POST api/v6/user/logout` — releases the server-side session the token belongs to. */
+    public static final String LOGOUT = "api/v6/user/logout";
+
+    /**
+     * `POST api/v77/home/page` with `{}` — the only endpoint that answers the current semester's
+     * `sid` (`data.semesterInfoModel.sid`), which the record list takes as its `sid` parameter.
+     */
+    public static final String HOME_PAGE = "api/v77/home/page";
+
     /** `GET api/v61101/campus/zonelist?unid=<unid>` — identities only, no polygons. */
     public static final String CAMPUS_ZONE_LIST = "api/v61101/campus/zonelist";
 

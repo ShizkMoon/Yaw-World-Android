@@ -24,8 +24,7 @@ import java.util.Map;
  * The body envelope carries a random session key, so the two wire bodies can never be equal byte
  * for byte. What has to match is everything around the randomness: the URL, the 23 common headers
  * plus `headerSign` in the same order with the same values, the exact Gson text `headerSign`
- * covers, and the plaintext body. What has to hold on each side separately is the envelope's
- * structure and that its wrapper names 8..=12 characters of key in `keyDataFour`, because outside
+ * covers, and the plaintext body. What has to hold on each side separately is the envelope's * structure and that its wrapper names 8..=12 characters of key in `keyDataFour`, because outside
  * that window the server derives no response key and answers an empty 200.
  *
  * There is no test framework in this tree; this is a `main` that prints one line per check and
@@ -41,6 +40,19 @@ public final class ApiParityTest {
     private static final String TICKET_BODY = "{\"bucketName\":\"iydsj-hbase-hot\","
             + "\"objectKey\":\"run_data/2026060718/16be2063-999a-4a1f-b2df-91383aa66a87.json\","
             + "\"method\":\"Get\",\"contentType\":\"application/json\"}";
+    /** The three bodies of the login chain, as `LoginCommand` builds them. */
+    private static final String UUID = "506b609f-b9c2-401e-8d99-711bdae22fb3";
+    private static final String CHECK_GEE_BODY = "{\"username\":\"13900000000\","
+            + "\"uuid\":\"" + UUID + "\",\"unid\":\"\",\"type\":2}";
+    private static final String GEE_BODY = "{\"lotNumber\":\"6a1c0000-0000-4000-8000-000000000000\","
+            + "\"captchaOutput\":\"captcha_output\",\"passToken\":\"pass_token\","
+            + "\"genTime\":\"1795329575\",\"isOffline\":false,\"osType\":0,"
+            + "\"businessType\":0,\"uuid\":\"" + UUID + "\",\"username\":\"13900000000\"}";
+    private static final String LOGIN_BODY = "{\"loginType\":1,"
+            + "\"device_model\":\"Xiaomi M2012K11AC\",\"os_version\":\"14\","
+            + "\"uuid\":\"" + UUID + "\"}";
+    private static final String ACCOUNT = "13900000000";
+    private static final String PASSWORD = "parity-secret";
 
     private static int failures;
 
@@ -65,6 +77,21 @@ public final class ApiParityTest {
             parity(core, java, signer, Endpoints.RUN_RECORD_DETAIL, DETAIL_BODY);
             parity(core, java, signer, Endpoints.RUN_RECORD_DETAIL_LEGACY, DETAIL_BODY);
             parity(core, java, signer, Endpoints.OBS_TEMPORARY_URL, TICKET_BODY);
+            parity(core, java, signer, Endpoints.LOGOUT, "{}");
+            parity(core, java, signer, Endpoints.HOME_PAGE, "{}");
+
+            // The first three steps of the chain run before there is a session: `uid -1`, no
+            // token, and the login row additionally carries `Basic base64(account:password)`.
+            Session anonymous = Session.anonymous(session.device);
+            ApiClient javaAnonymous = new ApiClient(dump, signer, Endpoints.BASE_URL,
+                    anonymous.device, "", ApiBackend.JAVA);
+            CoreApiClient coreAnonymous = new CoreApiClient(anonymous);
+            String basic = "Basic " + Base64.getEncoder().encodeToString(
+                    (ACCOUNT + ":" + PASSWORD).getBytes(StandardCharsets.UTF_8));
+            parity(coreAnonymous, javaAnonymous, signer, Endpoints.CHECK_GEE_USE, CHECK_GEE_BODY);
+            parity(coreAnonymous, javaAnonymous, signer, Endpoints.GEE_VALIDATE, GEE_BODY);
+            parity(coreAnonymous, javaAnonymous, signer, Endpoints.LOGIN, LOGIN_BODY,
+                    Map.of("Authorization", basic));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } finally {
@@ -79,23 +106,39 @@ public final class ApiParityTest {
         System.out.println("api parity: all checks passed");
     }
 
-    /** The switch has to route exactly the read rows, and leave login on the java path. */
+    /** The switch has to route the read side, the ticket and the login chain. */
     private static void routing(CoreApiClient core) {
         boolean served = core.serves(Endpoints.RUN_RECORDS)
                 && core.serves(Endpoints.RUN_RECORD_DETAIL)
                 && core.serves(Endpoints.RUN_RECORD_DETAIL_LEGACY)
-                && core.serves(Endpoints.OBS_TEMPORARY_URL);
-        check("routing: the four read rows are served by the core", served, "");
-        check("routing: login stays on the java path", !core.serves(Endpoints.LOGIN), "");
+                && core.serves(Endpoints.OBS_TEMPORARY_URL)
+                && core.serves(Endpoints.CHECK_GEE_USE)
+                && core.serves(Endpoints.GEE_VALIDATE)
+                && core.serves(Endpoints.LOGIN)
+                && core.serves(Endpoints.LOGOUT)
+                && core.serves(Endpoints.HOME_PAGE);
+        check("routing: the read side, the ticket and the login chain are served by the core",
+                served, "");
         check("routing: save/record stays on the java path",
                 !core.serves(Endpoints.SAVE_RUN_RECORD), "");
     }
 
     private static void parity(
             CoreApiClient core, ApiClient java, RustSigner signer, String path, String body) {
-        JSONObject built = core.build(path, body, true, NONCE, TIME_STAMP);
+        parity(core, java, signer, path, body, Map.of());
+    }
+
+    private static void parity(
+            CoreApiClient core,
+            ApiClient java,
+            RustSigner signer,
+            String path,
+            String body,
+            Map<String, String> extraHeaders) {
+        JSONObject built = core.build(path, body, true, NONCE, TIME_STAMP,
+                extraHeaders.get("Authorization"));
         ApiClient.PreparedRequest prepared =
-                java.prepare("POST", path, body, true, Map.of(), NONCE, TIME_STAMP);
+                java.prepare("POST", path, body, true, extraHeaders, NONCE, TIME_STAMP);
 
         check(path + ": url", built.getString("url").equals(prepared.url()),
                 built.getString("url"));
@@ -108,8 +151,10 @@ public final class ApiParityTest {
 
         JSONArray coreHeaders = built.getJSONArray("headers");
         List<String> javaNames = new ArrayList<>(prepared.headers().keySet());
-        check(path + ": 23 headers plus headerSign on both sides",
-                coreHeaders.size() == 24 && javaNames.size() == 24,
+        // 23 common headers, `Authorization` when the row carries one, then headerSign.
+        int expectedHeaders = 24 + extraHeaders.size();
+        check(path + ": the header block is " + expectedHeaders + " headers on both sides",
+                coreHeaders.size() == expectedHeaders && javaNames.size() == expectedHeaders,
                 coreHeaders.size() + "/" + javaNames.size());
 
         int mismatched = 0;

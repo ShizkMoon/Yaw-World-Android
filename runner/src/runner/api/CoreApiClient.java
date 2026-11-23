@@ -27,14 +27,17 @@ import java.util.function.Function;
  * names the row and hands over the body it built, so a body is never re-serialised by a second
  * implementation and its member order is the one the runner wrote.
  *
- * Rows are addressed by the names of `core/src/api/endpoints.rs`. [`serves`] is the exact set this
- * runner routes through the core: the read side plus the OBS ticket. Login, points and
- * save/record stay on [`ApiClient`]'s own implementation.
+ * Rows are addressed by the names of `core/src/api/endpoints.rs`. [`servesPath`] is the exact set
+ * this runner routes through the core: the read side, the OBS ticket, and the login chain
+ * (`checkGeeUse`, `geevalidate`, `login`, `logout`, `homePage`). Points, the fence and save/record
+ * stay on [`ApiClient`]'s own implementation.
  */
 public final class CoreApiClient {
     private interface Core extends Library {
         Pointer campus_build_api_request(Pointer input);
         Pointer campus_api_call_traced(Pointer input);
+        Pointer campus_login(Pointer input);
+        Pointer campus_home_sid(Pointer input);
         void campus_free(Pointer p);
     }
 
@@ -43,7 +46,12 @@ public final class CoreApiClient {
             Endpoints.RUN_RECORDS, "records",
             Endpoints.RUN_RECORD_DETAIL, "recordDetail",
             Endpoints.RUN_RECORD_DETAIL_LEGACY, "recordDetailLegacy",
-            Endpoints.OBS_TEMPORARY_URL, "obsTicket");
+            Endpoints.OBS_TEMPORARY_URL, "obsTicket",
+            Endpoints.CHECK_GEE_USE, "checkGeeUse",
+            Endpoints.GEE_VALIDATE, "geevalidate",
+            Endpoints.LOGIN, "login",
+            Endpoints.LOGOUT, "logout",
+            Endpoints.HOME_PAGE, "homePage");
 
     private final Core core;
     private final Session session;
@@ -86,7 +94,18 @@ public final class CoreApiClient {
      */
     public JSONObject build(
             String path, String plaintextBody, boolean debug, String nonce, long timeStamp) {
-        JSONObject request = request(ENDPOINTS.get(path), plaintextBody);
+        return build(path, plaintextBody, debug, nonce, timeStamp, null);
+    }
+
+    /** [`build`] with an `Authorization` header, which only the login row carries. */
+    public JSONObject build(
+            String path,
+            String plaintextBody,
+            boolean debug,
+            String nonce,
+            long timeStamp,
+            String authorization) {
+        JSONObject request = request(ENDPOINTS.get(path), plaintextBody, authorization);
         request.put("nonce", nonce);
         request.put("timeStamp", timeStamp);
         if (debug) {
@@ -116,16 +135,14 @@ public final class CoreApiClient {
         if (!serves(path)) {
             throw new IllegalArgumentException("no core endpoint for " + path);
         }
-        if (extraHeaders != null && !extraHeaders.isEmpty()) {
-            throw new IllegalStateException("the core rows carry no extra headers: " + path);
-        }
+        String authorization = authorizationOf(path, extraHeaders);
         if (plaintextBody != null && !encryptBody) {
             throw new IllegalStateException("every core row seals its body: " + path);
         }
         pace();
         long start = System.nanoTime();
         JSONObject traced = call(core::campus_api_call_traced,
-                request(ENDPOINTS.get(path), plaintextBody).toJSONString(), path);
+                request(ENDPOINTS.get(path), plaintextBody, authorization).toJSONString(), path);
         long elapsed = (System.nanoTime() - start) / 1_000_000L;
         if (traced.containsKey("error")) {
             throw new ApiException("core refused " + path + ": " + traced.getString("error"), -1, -1,
@@ -147,18 +164,7 @@ public final class CoreApiClient {
         String diagnosis = result.getString("message");
         boolean unreadable = decrypted == null
                 && (raw == null || raw.isBlank() || envelopeShaped(raw));
-        Path file = dump.write(slug,
-                sent.getString("method"),
-                sent.getString("url"),
-                headers(sent.getJSONArray("headers")),
-                sent.getString("plaintextBody"),
-                sent.getString("body"),
-                status == 0 ? -1 : status,
-                elapsed,
-                null,
-                status == 0 ? "<transport: " + diagnosis + ">" : raw,
-                decrypted,
-                diagnosis == null || diagnosis.isEmpty() ? null : diagnosis);
+        Path file = dumpExchange(dump, slug, sent, result, elapsed);
         if (status == 0) {
             throw new ApiException("transport failure on " + path + ": " + diagnosis, -1, -1,
                     file.toString());
@@ -169,8 +175,102 @@ public final class CoreApiClient {
         return new ApiClient.ApiResponse(status, raw, decrypted, file);
     }
 
-    /** An `{r,s,v}` body: whitebox-sealed, so nothing above it can read the payload. */
-    private static boolean envelopeShaped(String raw) {
+    /**
+     * One password login, with the session read out of the answer by the core.
+     *
+     * The core owns the login body, the `Basic` header, both envelopes and the response parse, so
+     * this only carries the credentials over and brings the dump back. A refusal is an
+     * [`ApiException`] carrying the server's code and message, because the caller (`login`, then
+     * the GeeTest flow) branches on it: `10003` means the slider token expired.
+     */
+    ApiClient.LoginResult login(
+            HttpDump dump, String account, String password, String uuid, int loginType) {
+        JSONObject input = new JSONObject(true);
+        input.put("session", session.toJson());
+        input.put("account", account);
+        input.put("password", password);
+        input.put("loginType", loginType);
+        input.put("uuid", uuid);
+        pace();
+        long start = System.nanoTime();
+        JSONObject traced = call(core::campus_login, input.toJSONString(), Endpoints.LOGIN);
+        long elapsed = (System.nanoTime() - start) / 1_000_000L;
+        if (traced.containsKey("error")) {
+            throw new ApiException(
+                    "core refused " + Endpoints.LOGIN + ": " + traced.getString("error"),
+                    -1, -1, dump.dir().toString());
+        }
+        JSONObject result = traced.getJSONObject("result");
+        Path file = dumpExchange(dump, "login", traced.getJSONObject("request"), result, elapsed);
+        ApiClient.ApiResponse response = new ApiClient.ApiResponse(
+                result.getIntValue("status"), result.getString("raw"),
+                result.getString("decrypted"), file);
+        JSONObject sessionJson = traced.getJSONObject("session");
+        if (sessionJson == null) {
+            String detail = traced.getString("sessionError");
+            throw new ApiException(
+                    "login failed: error=" + result.getString("error")
+                            + " message=" + result.getString("message")
+                            + (detail == null || detail.isEmpty() ? "" : " (" + detail + ")"),
+                    result.getIntValue("status"),
+                    result.getIntValue("error"),
+                    file.toString());
+        }
+        return new ApiClient.LoginResult(response, Session.fromJson(sessionJson));
+    }
+
+    /**
+     * `data.semesterInfoModel.sid` of `POST api/v77/home/page`: the semester the record list takes
+     * as `sid`. The core owns the parse; a missing field is an [`ApiException`], not a 0.
+     */
+    int homeSid(HttpDump dump) {
+        JSONObject input = new JSONObject(true);
+        input.put("session", session.toJson());
+        pace();
+        long start = System.nanoTime();
+        JSONObject traced = call(core::campus_home_sid, input.toJSONString(), Endpoints.HOME_PAGE);
+        long elapsed = (System.nanoTime() - start) / 1_000_000L;
+        if (traced.containsKey("error")) {
+            throw new ApiException(
+                    "core refused " + Endpoints.HOME_PAGE + ": " + traced.getString("error"),
+                    -1, -1, dump.dir().toString());
+        }
+        JSONObject result = traced.getJSONObject("result");
+        Path file = dumpExchange(dump, "homePage", traced.getJSONObject("request"), result, elapsed);
+        if (!result.getBooleanValue("ok")) {
+            throw new ApiException(
+                    Endpoints.HOME_PAGE + " failed: error=" + result.getString("error")
+                            + " message=" + result.getString("message"),
+                    result.getIntValue("status"), result.getIntValue("error"), file.toString());
+        }
+        if (traced.get("sid") == null) {
+            throw new ApiException(
+                    Endpoints.HOME_PAGE + " answered without semesterInfoModel.sid",
+                    result.getIntValue("status"), -1, file.toString());
+        }
+        return traced.getIntValue("sid");
+    }
+
+    /** One traced exchange in the dump shape the Java client writes. */
+    private Path dumpExchange(
+            HttpDump dump, String slug, JSONObject sent, JSONObject result, long elapsed) {
+        int status = result.getIntValue("status");
+        String diagnosis = result.getString("message");
+        return dump.write(slug,
+                sent.getString("method"),
+                sent.getString("url"),
+                headers(sent.getJSONArray("headers")),
+                sent.getString("plaintextBody"),
+                sent.getString("body"),
+                status == 0 ? -1 : status,
+                elapsed,
+                null,
+                status == 0 ? "<transport: " + diagnosis + ">" : result.getString("raw"),
+                result.getString("decrypted"),
+                diagnosis == null || diagnosis.isEmpty() ? null : diagnosis);
+    }
+
+    /** An `{r,s,v}` body: whitebox-sealed, so nothing above it can read the payload. */    private static boolean envelopeShaped(String raw) {
         try {
             JSONObject parsed = JSON.parseObject(raw);
             return parsed != null
@@ -184,6 +284,14 @@ public final class CoreApiClient {
 
     /** The FFI input of one call: row name, the body verbatim, and the session document. */
     private JSONObject request(String endpoint, String plaintextBody) {
+        return request(endpoint, plaintextBody, null);
+    }
+
+    /**
+     * The FFI input of one call. `authorization` is the `Basic` header of the login row; every
+     * other row leaves it null, because the core builds the rest of the header block itself.
+     */
+    private JSONObject request(String endpoint, String plaintextBody, String authorization) {
         if (session == null) {
             throw new IllegalStateException("a core call needs a session");
         }
@@ -193,7 +301,30 @@ public final class CoreApiClient {
             request.put("params", plaintextBody);
         }
         request.put("session", session.toJson());
+        if (authorization != null) {
+            request.put("authorization", authorization);
+        }
         return request;
+    }
+
+    /**
+     * The one extra header the core rows accept, and only it: `Authorization` is set by the row's
+     * caller (`CommonServer.getLogin`'s `@Header` overload), while the other 23 come from the core.
+     */
+    private static String authorizationOf(String path, Map<String, String> extraHeaders) {
+        if (extraHeaders == null || extraHeaders.isEmpty()) {
+            return null;
+        }
+        String authorization = null;
+        for (Map.Entry<String, String> header : extraHeaders.entrySet()) {
+            if (!"Authorization".equals(header.getKey())) {
+                throw new IllegalStateException(
+                        "the core rows carry no extra headers but Authorization: " + path
+                                + " got " + header.getKey());
+            }
+            authorization = header.getValue();
+        }
+        return authorization;
     }
 
     /** One core export, with the UTF-8 marshalling both directions need. */
