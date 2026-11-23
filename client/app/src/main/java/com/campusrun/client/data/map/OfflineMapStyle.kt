@@ -1,16 +1,12 @@
 package com.campusrun.client.data.map
 
 import com.campusrun.client.data.location.CampusRoads
-import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.location.SchoolRoads
 import com.campusrun.client.data.run.track.CheckpointState
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
  * Builds the whole offline MapLibre style: bundled template + inline GeoJSON sources.
@@ -210,10 +206,10 @@ object OfflineMapStyle {
                 // paint the same line twice and hide the "never picked" distinction.
                 run.schoolRoads?.roads.orEmpty()
                     .filterNot { it.excluded }
-                    .mapNotNull { wayFeature(it, "road") },
+                    .mapNotNull { schoolWayFeature(it, "road") },
             ),
             SCHOOL_RING to collection(
-                run.schoolRoads?.rings.orEmpty().mapNotNull { wayFeature(it, "ring") },
+                run.schoolRoads?.rings.orEmpty().mapNotNull { schoolWayFeature(it, "ring") },
             ),
             SCHOOL_AREA to collection(
                 run.schoolRoads?.areas.orEmpty().mapNotNull { area ->
@@ -226,7 +222,7 @@ object OfflineMapStyle {
             SCHOOL_GATE to collection(
                 run.schoolRoads?.roads.orEmpty()
                     .filter { it.excluded }
-                    .mapNotNull { wayFeature(it, "gate") },
+                    .mapNotNull { schoolWayFeature(it, "gate") },
             ),
         )
     }
@@ -463,33 +459,16 @@ object OfflineMapStyle {
             },
         )
 
-    /** One `campus-nav` way. [kind] is `road`, `ring` or `gate` (the server's excluded roads). */
-    private fun wayFeature(way: SchoolRoads.Way, kind: String): JsonObject? =
-        lineFeature(
-            way.points,
-            JsonObject().apply {
-                addProperty("name", way.name)
-                addProperty("kind", kind)
-                addProperty("excluded", way.excluded)
-            },
-        )
+    private fun lineFeature(points: List<GeoPoint>, properties: JsonObject): JsonObject? =
+        GeoJsonFeatures.line(points, properties)
 
-    private fun lineFeature(points: List<GeoPoint>, properties: JsonObject): JsonObject? {
-        val valid = points.filter { it.isValid }
-        if (valid.size < 2) return null
-        return feature("LineString", coordinates(valid), properties)
-    }
-
-    private fun pointFeature(point: GeoPoint): JsonObject? {
-        if (!point.isValid) return null
-        return feature("Point", position(point), JsonObject())
-    }
+    private fun pointFeature(point: GeoPoint): JsonObject? = GeoJsonFeatures.point(point)
 
     private fun checkpointFeature(state: CheckpointState): JsonObject? {
         if (!state.point.isValid) return null
-        return feature(
+        return GeoJsonFeatures.feature(
             "Point",
-            position(state.point),
+            GeoJsonFeatures.position(state.point),
             JsonObject().apply {
                 addProperty("id", state.id)
                 addProperty("order", state.order)
@@ -503,68 +482,12 @@ object OfflineMapStyle {
         ring: List<GeoPoint>,
         holes: List<List<GeoPoint>>,
         properties: JsonObject,
-    ): JsonObject? {
-        val outer = closedRing(ring) ?: return null
-        val coordinates = JsonArray()
-        coordinates.add(ringCoordinates(outer))
-        holes.forEach { hole ->
-            closedRing(hole)?.let { coordinates.add(ringCoordinates(it)) }
-        }
-        return feature("Polygon", coordinates, properties)
-    }
+    ): JsonObject? = GeoJsonFeatures.polygon(ring, holes, properties)
 
-    /** A circle of [radiusMeters] around [center], as a polygon so it renders in one fill layer. */
-    private fun accuracyFeature(center: GeoPoint, radiusMeters: Float): JsonObject? {
-        if (!center.isValid) return null
-        val lat = center.latitude
-        val dLat = radiusMeters / 110_540.0
-        val dLon = radiusMeters / (111_320.0 * cos(Math.toRadians(lat)).coerceAtLeast(1e-6))
-        val ring = (0 until 32).map { step ->
-            val angle = 2.0 * PI * step / 32.0
-            GeoPoint(lat + dLat * sin(angle), center.longitude + dLon * cos(angle), CoordinateSystem.GCJ02)
-        }
-        return polygonFeature(ring, emptyList(), JsonObject())
-    }
+    private fun accuracyFeature(center: GeoPoint, radiusMeters: Float): JsonObject? =
+        accuracyRing(center, radiusMeters)
 
-    private fun feature(type: String, coordinates: com.google.gson.JsonElement, properties: JsonObject): JsonObject =
-        JsonObject().apply {
-            addProperty("type", "Feature")
-            add("geometry", JsonObject().apply {
-                addProperty("type", type)
-                add("coordinates", coordinates)
-            })
-            add("properties", properties)
-        }
-
-    private fun coordinates(points: List<GeoPoint>): JsonArray = JsonArray().apply {
-        points.forEach { add(position(it)) }
-    }
-
-    private fun position(point: GeoPoint): JsonArray = JsonArray().apply {
-        add(point.longitude)
-        add(point.latitude)
-    }
-
-    private fun ringCoordinates(ring: List<GeoPoint>): JsonArray = coordinates(ring)
-
-    /**
-     * [ring] as a GeoJSON closed ring, or null when it cannot form a polygon.
-     *
-     * GeoJSON wants [lon, lat] and a repeated first position; the app stores open GCJ-02 rings in
-     * [lat, lon] order, so the swap and the closing vertex happen here exactly once.
-     */
-    private fun closedRing(ring: List<GeoPoint>): List<GeoPoint>? {
-        val valid = ring.filter { it.isValid }
-        if (valid.size < 3) return null
-        val closed = if (valid.first() == valid.last()) valid else valid + valid.first()
-        return closed.takeIf { it.size >= 4 }
-    }
-
-    private fun collection(features: List<JsonObject>): String =
-        JsonObject().apply {
-            addProperty("type", "FeatureCollection")
-            add("features", JsonArray().apply { features.forEach { add(it) } })
-        }.toString()
+    private fun collection(features: List<JsonObject>): String = GeoJsonFeatures.collection(features)
 
     private fun parseTemplate(template: String): JsonObject =
         runCatching { JsonParser.parseString(template).asJsonObject }.getOrElse { defaultTemplate() }
