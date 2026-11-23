@@ -27,9 +27,10 @@ import java.util.Set;
  * constants a formula would.
  *
  * What this deliberately does not model: the client's rejection state machine (`type = -1` for
- * accuracy failures, `type = 7` for a hop under the pace gate, segment restarts). A generated track
- * has no fix that would trip those gates, so every row is `type = 0` between the start row (5) and
- * the finish row (6), which is exactly what the official app writes for a clean run.
+ * accuracy failures, `type = 7` for a hop under the pace gate, segment restarts). The row-shape
+ * layer writes `type = -1` (network fill), `2` and `3` among the body rows; every other row is
+ * `type = 0` between the start row (5) and the finish row (6), and only `type = 7` is still left
+ * to the row writer, because it depends on hop sizes the generator cannot know in advance.
  */
 public final class TrackGenerator {
     /** Sampling interval of the live recorder (`docs/17`, `2026-11-02-sampling-interval-5s.md`). */
@@ -289,7 +290,7 @@ public final class TrackGenerator {
         }
         double drawn = ACCURACY_MIN_METERS
                 + random.nextDouble() * (ACCURACY_MAX_METERS - ACCURACY_MIN_METERS);
-        return round1(drawn);
+        return Math.round(drawn * 100.0) / 100.0;
     }
 
     /**
