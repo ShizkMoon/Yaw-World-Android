@@ -177,10 +177,10 @@ class RecordGenViewModelTest {
             assertNull(viewModel.uiState.value.message)
         }
 
-    // ---- generating -------------------------------------------------------
+    // ---- generating (preview) ---------------------------------------------
 
     @Test
-    fun coreSamplesBecomeARecordThatVisitedEveryPoint() =
+    fun generatingDrawsTheTrackAndWritesNothing() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val store = FakeTrackStore()
             val viewModel = viewModel(store = store, generate = { CORE_SAMPLES })
@@ -190,43 +190,30 @@ class RecordGenViewModelTest {
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
-            assertEquals(RecordGenPhase.SAVED, state.phase)
-            val run = store.runs.single()
-            val (metres, seconds) = eightKilometresAtSeven
-            assertEquals("gen-${now - seconds * 1_000}", run.id)
-            assertEquals("gen-${now - seconds * 1_000}", state.runId)
-            // The saved distance is the track's own length, not the form's 8 km: the core draws a
-            // recorded length inside 50 m of the request, and these three canned fixes are ~294 m.
-            // The packet spreads this value across the rows, so both sides read the same number;
-            // the row keeps the fractional metres the samples produce, with no rounding.
+            assertEquals(RecordGenPhase.PREVIEWED, state.phase)
+            assertTrue(state.canUpload)
+            // The one thing 生成 must not do: the store is untouched until 上传.
+            assertTrue(store.runs.isEmpty())
+            assertNull(state.runId)
+            assertNull(state.uploadState)
+
+            val preview = state.preview!!
+            assertEquals(RecordGenViewModel.SOURCE_CORE, preview.source)
+            assertEquals(3, preview.track.size)
+            assertEquals(3_360L, preview.durationSeconds)
+            // The previewed length is the fixes' own, not the form's 8 km: these three canned
+            // fixes are ~294 m apart, and that is the number the saved row will carry.
             val recorded = parseTrackSamples(CORE_SAMPLES)
                 .zipWithNext { a, b -> GeoMath.distanceMeters(a.point, b.point) }
                 .sum()
-            assertEquals(recorded.roundToInt(), run.distanceMeters)
-            assertNotEquals(metres, run.distanceMeters)
-            assertEquals(seconds * 1_000, run.durationMillis)
-            assertEquals(now - seconds * 1_000, run.startedAtEpochMillis)
-            assertEquals(now, run.stoppedAtEpochMillis)
-            assertTrue(run.complete)
-            // Three canned fixes: the page must not invent a longer track out of them.
-            assertEquals(3, run.samples.size)
-            assertEquals(5, run.samples.first().rowType)
-            assertEquals(6, run.samples.last().rowType)
-            // Every mandatory point was visited, in the server's order.
-            assertEquals(2, run.fivePoints.size)
-            assertEquals(2, run.checkpointsPassed)
-            assertEquals(2, run.checkpointsTotal)
-            assertEquals(listOf(0, 1), run.fivePoints.map { it.position })
-            assertTrue(run.fivePoints.all { it.passed })
-            assertEquals(listOf(11, 12), run.fivePoints.map { it.id })
-            // Three fixes spread over the whole run clock, one row per 10-second window of it.
-            assertEquals(336, run.stepsPerTenSec.size)
-            assertEquals(336, run.speedPerTenSec.size)
-            assertEquals(run.stepsPerTenSec.sumOf { it.stepsNum }, run.totalSteps)
+            assertEquals(recorded.roundToInt(), preview.distanceMeters)
+            assertNotEquals(eightKilometresAtSeven.first, preview.distanceMeters)
+            assertEquals(30.0010, preview.track.first().latitude, 1e-9)
+            assertEquals(30.0030, preview.track.last().latitude, 1e-9)
         }
 
     @Test
-    fun aCoreThatIsNotInTheApkFallsBackToTheFabricator() =
+    fun aSecondGenerateReRollsTheRouteInsteadOfUploadingTheFirst() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val store = FakeTrackStore()
             val viewModel = viewModel(
@@ -237,26 +224,80 @@ class RecordGenViewModelTest {
 
             viewModel.generate()
             advanceUntilIdle()
+            val first = viewModel.uiState.value.preview!!
+            viewModel.generate()
+            advanceUntilIdle()
+            val second = viewModel.uiState.value.preview!!
 
-            assertEquals(RecordGenPhase.SAVED, viewModel.uiState.value.phase)
-            val run = store.runs.single()
-            val (_, seconds) = eightKilometresAtSeven
+            // Two taps on the same form are two different routes: the plan's clock moves back one
+            // second per tap, and the fabricator seeds from it.
+            assertNotEquals(first.track, second.track)
+            assertEquals(first.durationSeconds, second.durationSeconds)
+            // Still nothing written: re-rolling is free.
+            assertTrue(store.runs.isEmpty())
+        }
+
+    @Test
+    fun changingThePlanDropsThePreviewSoUploadCannotSendTheOldRoute() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val store = FakeTrackStore()
+            val viewModel = viewModel(store = store, generate = { CORE_SAMPLES })
+            advanceUntilIdle()
+
+            viewModel.generate()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.canUpload)
+
+            viewModel.setDistanceKm(5f)
+
+            val state = viewModel.uiState.value
+            assertEquals(RecordGenPhase.IDLE, state.phase)
+            assertNull(state.preview)
+            assertFalse(state.canUpload)
+            viewModel.upload()
+            advanceUntilIdle()
+            assertTrue(store.runs.isEmpty())
+        }
+
+    @Test
+    fun aPickedPointAlsoInvalidatesThePreview() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val viewModel = viewModel(generate = { CORE_SAMPLES })
+            advanceUntilIdle()
+
+            viewModel.generate()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.canUpload)
+
+            viewModel.addWaypoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+
+            assertEquals(RecordGenPhase.IDLE, viewModel.uiState.value.phase)
+            assertNull(viewModel.uiState.value.preview)
+        }
+
+    @Test
+    fun aCoreThatIsNotInTheApkFallsBackToTheFabricator() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val viewModel = viewModel(generate = { throw UnsatisfiedLinkError("genRunTrack") })
+            advanceUntilIdle()
+
+            viewModel.generate()
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(RecordGenPhase.PREVIEWED, state.phase)
+            val preview = state.preview!!
+            // The preview names the fallback, because on this page that is what a person checking
+            // a route needs to know before uploading it.
+            assertEquals(RecordGenViewModel.SOURCE_KOTLIN, preview.source)
             // 5 s fixes over the whole run clock, the same count the Kotlin walk has always made.
-            assertEquals((seconds * 1_000 / 5_000).toInt() + 1, run.samples.size)
-            assertEquals(673, run.samples.size)
-            assertEquals(336, run.stepsPerTenSec.size)
-            assertEquals(336, run.speedPerTenSec.size)
-            // 真机的行类型里有 -1（被拒）、2（0.87% 那种零星行）与 3（出了围栏的整段），生成器也掺入。
-            assertTrue(run.samples.all { it.rowType in setOf(-1, 0, 2, 3, 5, 6) })
-            assertTrue(run.samples.first().point.isValid)
+            assertEquals(673, preview.track.size)
         }
 
     @Test
     fun aPlanTheCoreRefusesAlsoFallsBackToTheFabricator() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val store = FakeTrackStore()
             val viewModel = viewModel(
-                store = store,
                 generate = { """{"error":"polygon has fewer than 3 vertices"}""" },
             )
             advanceUntilIdle()
@@ -264,8 +305,8 @@ class RecordGenViewModelTest {
             viewModel.generate()
             advanceUntilIdle()
 
-            assertEquals(RecordGenPhase.SAVED, viewModel.uiState.value.phase)
-            assertEquals(673, store.runs.single().samples.size)
+            assertEquals(RecordGenPhase.PREVIEWED, viewModel.uiState.value.phase)
+            assertEquals(673, viewModel.uiState.value.preview!!.track.size)
         }
 
     @Test
@@ -273,25 +314,23 @@ class RecordGenViewModelTest {
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             // Three fixes 10 s apart against a 56-minute plan. The saved row would carry a duration
             // the fixes never covered, so the answer is treated as a refused plan.
-            val store = FakeTrackStore()
-            val viewModel = viewModel(store = store, generate = { TEN_SECOND_CORE_ANSWER })
+            val viewModel = viewModel(generate = { TEN_SECOND_CORE_ANSWER })
             advanceUntilIdle()
 
             viewModel.generate()
             advanceUntilIdle()
 
-            assertEquals(RecordGenPhase.SAVED, viewModel.uiState.value.phase)
-            assertEquals(673, store.runs.single().samples.size)
+            val state = viewModel.uiState.value
+            assertEquals(RecordGenPhase.PREVIEWED, state.phase)
+            val preview = state.preview!!
+            assertEquals(RecordGenViewModel.SOURCE_KOTLIN, preview.source)
+            assertEquals(673, preview.track.size)
         }
 
     @Test
     fun theFabricatedWalkCoversEveryCheckpointAndEveryPickedPoint() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val store = FakeTrackStore()
-            val viewModel = viewModel(
-                store = store,
-                generate = { throw UnsatisfiedLinkError("genRunTrack") },
-            )
+            val viewModel = viewModel(generate = { throw UnsatisfiedLinkError("genRunTrack") })
             advanceUntilIdle()
 
             val from = GeoPoint(30.0020, 120.0070, CoordinateSystem.GCJ02)
@@ -301,12 +340,12 @@ class RecordGenViewModelTest {
             viewModel.generate()
             advanceUntilIdle()
 
-            // The saved row marks all four points visited, so all four must be on the walked route.
+            // The saved row marks all four points visited, so all four must be on the drawn route.
             // The fence corners are 150 m inside these, which is what tells the two walks apart.
-            val samples = store.runs.single().samples.map { it.point }
+            val drawn = viewModel.uiState.value.preview!!.track
             val route = TestGeo.zone.checkpoints.map { it.gcj02 } + listOf(from, to)
             route.forEach { vertex ->
-                val nearest = samples.minOf { GeoMath.distanceMeters(it, vertex) }
+                val nearest = drawn.minOf { GeoMath.distanceMeters(it, vertex) }
                 assertTrue("vertex=$vertex nearest=%.1f m".format(nearest), nearest <= 10.0)
             }
         }
@@ -328,7 +367,69 @@ class RecordGenViewModelTest {
             assertTrue(state.distanceMeters >= 100)
         }
 
-    // ---- saving and uploading ---------------------------------------------
+    // ---- uploading the preview --------------------------------------------
+
+    @Test
+    fun uploadingSavesExactlyThePreviewedTrack() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val store = FakeTrackStore()
+            val viewModel = viewModel(store = store, generate = { CORE_SAMPLES })
+            advanceUntilIdle()
+
+            viewModel.generate()
+            advanceUntilIdle()
+            val preview = viewModel.uiState.value.preview!!
+            viewModel.upload()
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(RecordGenPhase.SAVED, state.phase)
+            // The committed route is the one that was on the map, and it is no longer a preview:
+            // there is nothing left for 上传 to send until the next 生成.
+            assertNull(state.preview)
+            assertFalse(state.canUpload)
+
+            val run = store.runs.single()
+            assertEquals("gen-${now - eightKilometresAtSeven.second * 1_000}", run.id)
+            assertEquals("gen-${now - eightKilometresAtSeven.second * 1_000}", state.runId)
+            assertEquals(preview.distanceMeters, run.distanceMeters)
+            assertEquals(preview.track.size, run.samples.size)
+            assertEquals(preview.track.map { it.latitude }, run.samples.map { it.point.latitude })
+            // 真机的行类型里有 -1（被拒）、2（0.87% 那种零星行）与 3（出了围栏的整段），生成器也掺入。
+            assertTrue(run.samples.all { it.rowType in setOf(-1, 0, 2, 3, 5, 6) })
+            assertTrue(run.samples.first().point.isValid)
+            assertEquals(3_360_000L, run.durationMillis)
+            assertEquals(now - 3_360_000L, run.startedAtEpochMillis)
+            assertEquals(now, run.stoppedAtEpochMillis)
+            assertTrue(run.complete)
+            assertEquals(5, run.samples.first().rowType)
+            assertEquals(6, run.samples.last().rowType)
+            // Every mandatory point was visited, in the server's order.
+            assertEquals(2, run.fivePoints.size)
+            assertEquals(2, run.checkpointsPassed)
+            assertEquals(2, run.checkpointsTotal)
+            assertEquals(listOf(0, 1), run.fivePoints.map { it.position })
+            assertTrue(run.fivePoints.all { it.passed })
+            assertEquals(listOf(11, 12), run.fivePoints.map { it.id })
+            // Three fixes spread over the whole run clock, one row per 10-second window of it.
+            assertEquals(336, run.stepsPerTenSec.size)
+            assertEquals(336, run.speedPerTenSec.size)
+            assertEquals(run.stepsPerTenSec.sumOf { it.stepsNum }, run.totalSteps)
+        }
+
+    @Test
+    fun uploadBeforeGenerateDoesNothing() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val store = FakeTrackStore()
+            val viewModel = viewModel(store = store, generate = { CORE_SAMPLES })
+            advanceUntilIdle()
+
+            viewModel.upload()
+            advanceUntilIdle()
+
+            assertTrue(store.runs.isEmpty())
+            assertEquals(RecordGenPhase.IDLE, viewModel.uiState.value.phase)
+        }
 
     @Test
     fun withoutASessionTheRecordIsSavedAndNothingIsQueued() =
@@ -340,6 +441,8 @@ class RecordGenViewModelTest {
             advanceUntilIdle()
 
             viewModel.generate()
+            advanceUntilIdle()
+            viewModel.upload()
             advanceUntilIdle()
 
             assertEquals(RecordGenPhase.SAVED, viewModel.uiState.value.phase)
@@ -364,6 +467,8 @@ class RecordGenViewModelTest {
             advanceUntilIdle()
 
             viewModel.generate()
+            advanceUntilIdle()
+            viewModel.upload()
             advanceUntilIdle()
 
             val run = store.runs.single()

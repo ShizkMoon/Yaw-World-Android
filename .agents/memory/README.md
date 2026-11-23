@@ -33,6 +33,7 @@
 | [[no-version-bumps]] | 版本号归 owner，随编译分发决定 |
 | [[desensitize-school-names]] | 真实校名/校区名不进仓库，含拼音与资产里的 OSM 名称 |
 | [[squash-not-cherry-pick]] | 一批相关提交在历史里只留一条 |
+| [[ai-docs-are-not-committed-alone]] | 只改 AGENTS.md / .agents/ 的会话不提交不推送，等有代码改动一并提 |
 
 ### 数据与契约
 
@@ -40,9 +41,19 @@
 | --- | --- |
 | [[school-roads-manifest-single-copy]] | 清单只有一份，在 campus-nav，客户端按需拉，不打进 APK |
 | [[school-key-normalization]] | 校名 digest 是契约，归一化规则改了等于清单全失效 |
+| [[record-generate-then-upload]] | 记录页生成只画不写、上传才落盘；改输入即丢预览；每次生成把时间窗后移 1 秒换种子 |
 | [[three-geo-datums]] | 围栏/点位 GCJ-02 + BD-09 双写，轨迹 GCJ-02，GeoJSON 是 `[lon, lat]` |
 | [[third-party-http-stays-okhttp]] | 官方协议在 Rust core，但 OSM/CDN/逆地理仍走 OkHttp |
 | [[point-request-throttle]] | 同一账号 5 分钟最多 3 次取点，第 4 次 10603 |
+
+### 前后端边界
+
+| 文件 | 一句话 |
+| --- | --- |
+| [[core-kotlin-seam]] | 线上字节归 core、字段语义归 Kotlin；core 可能独立成仓库，有五个挡路点 |
+| [[core-is-not-a-server-yet]] | core 现在只会发请求，目标是「模拟后端」；没有 RSA 私钥，先走明文 |
+| [[run-fence-geojson-sources]] | 跑圈 GeoJSON 是四份现拼的字符串，围栏来自实时接口，不是文件 |
+| [[no-run-history-screen]] | `RunRepository` 全家零构造点，客户端读不了历史，只有 runner 能 |
 
 ### 结构决策
 
