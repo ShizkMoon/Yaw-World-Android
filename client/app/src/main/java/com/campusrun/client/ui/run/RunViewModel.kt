@@ -10,7 +10,6 @@ import com.campusrun.client.data.AppContainer
 import com.campusrun.client.data.api.ErrorMessages
 import com.campusrun.client.data.diagnostics.DiagnosticsStore
 import com.campusrun.client.data.location.CachedRunZone
-import com.campusrun.client.data.location.CampusBasemapRepository
 import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.location.CheckpointRepository
 import com.campusrun.client.data.location.DefaultLocationProvider
@@ -18,13 +17,11 @@ import com.campusrun.client.data.location.GeoMath
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.location.LocationPermission
 import com.campusrun.client.data.location.LocationState
-import com.campusrun.client.data.location.RunFenceRepository
 import com.campusrun.client.data.location.RunChainStage
 import com.campusrun.client.data.location.RunChainUnavailable
 import com.campusrun.client.data.location.RunZoneCache
 import com.campusrun.client.data.location.RunZoneData
 import com.campusrun.client.data.location.SchoolRoads
-import com.campusrun.client.data.location.SchoolRoadsRepository
 import com.campusrun.client.data.run.RunMode
 import com.campusrun.client.data.run.session.InMemoryRunSessionStore
 import com.campusrun.client.data.run.session.RunLaunch
@@ -167,22 +164,8 @@ class RunViewModel(
     private val nowMillis: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     private val nowDateTime: () -> LocalDateTime = { LocalDateTime.now() },
     private val checkpointRadiusMeters: Double = CHECKPOINT_RADIUS_METERS,
-    /** Builds this campus's basemap from OSM after the fence arrives; null disables the feature. */
-    private val basemapRepository: CampusBasemapRepository? = null,
-    /**
-     * Fallback frame source for the basemap: when the run chain stops before the fence (tonight's
-     * closed run window stops it at `policy`), the fence endpoint is still reachable, and the map
-     * should not stay blank just because a run cannot start.
-     */
-    private val fenceRepository: RunFenceRepository? = null,
-    /**
-     * The account's school road network, drawn instead of OSM's `highway=*` lines.
-     *
-     * Null disables it, and the basemap's own roads are drawn as they always were.
-     */
-    private val schoolRoadsRepository: SchoolRoadsRepository? = null,
-    /** The signed-in account's `campusName`, which selects the network. */
-    private val school: () -> String? = { null },
+    /** The map's two network layers (basemap + school network); empty disables both. */
+    private val roadsDeps: RunRoadsDeps = RunRoadsDeps(),
     /** The app-scoped retry queue; null in demo mode, where there is nothing to send to. */
     private val uploadQueue: RunUploadQueue? = null,
     /**
@@ -232,15 +215,22 @@ class RunViewModel(
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
+    /**
+     * Basemap + school network. Built here rather than injected because it needs
+     * [viewModelScope] and [_uiState], both of which only exist once this object does.
+     */
+    private val roads = RunRoadsCoordinator(
+        deps = roadsDeps,
+        scope = viewModelScope,
+        currentState = { _uiState.value },
+        update = { transform -> _uiState.update(transform) },
+        emit = { line -> _events.tryEmit(line) },
+    )
+
     private var locationJob: Job? = null
     private var zoneJob: Job? = null
-    private var basemapJob: Job? = null
-    private var schoolRoadsJob: Job? = null
     private var cacheJob: Job? = null
     private var outsideJob: Job? = null
-
-    /** Whether the school network has been asked for; its latch. */
-    private var schoolRoadsRequested = false
 
     private var checkpointTracker = CheckpointTracker.empty()
 
@@ -403,7 +393,7 @@ class RunViewModel(
         shownZone?.let { applyZone(it.zone, fromCache = true) }
         when {
             fresh != null -> {
-                ensureBasemap(fresh.zone)
+                roads.ensure(fresh.zone)
                 startOutsideWatcher()
             }
             // Stale or off-campus answer: show it now, then replace it.
@@ -479,7 +469,7 @@ class RunViewModel(
                             )
                         }
                         zoneCache?.write(entry)
-                        ensureBasemap(data)
+                        roads.ensure(data)
                         startOutsideWatcher()
                     }
                     .onFailure { error ->
@@ -517,7 +507,7 @@ class RunViewModel(
                             )
                         }
                         // Even a points failure carries the fence: the map can still be drawn.
-                        ensureBasemap(if (keepOld) _uiState.value.zone else partial)
+                        roads.ensure(if (keepOld) _uiState.value.zone else partial)
                     }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -597,128 +587,10 @@ class RunViewModel(
     }
 
     /**
-     * Builds (or reads from cache) the basemap for the fence the chain just delivered.
-     *
-     * The frame is the server's own fence, so the basemap follows the account to whatever campus it
-     * is at — no per-school build step, no bundled geometry for the wrong school. Failure is not
-     * an error state: the map draws the run area alone, and the bundled extract is still used when
-     * it happens to cover this campus (see `RunMapView`).
+     * 「重新下载底图」: the coordinator owns the cache entry, the job and the state write, so this
+     * is only the screen's way in.
      */
-    private fun ensureBasemap(data: RunZoneData) {
-        // The school's own network is independent of the basemap: it comes from a different host,
-        // and it is what replaces the basemap's road lines. Ask for it here, on the same event.
-        ensureSchoolRoads()
-        if (basemapRepository == null) return
-        // Same campus already built or being built: the fence shifts by metres between requests,
-        // and rebuilding on every refresh would be a network call per tab switch.
-        if (basemapJob?.isActive == true) return
-        val known = CampusRoads.Frame.of(data.zone?.boundary.orEmpty())
-        if (known != null && _uiState.value.basemap?.belongsTo(known) == true) return
-        basemapJob = viewModelScope.launch {
-            val frame = known ?: fenceFrame() ?: return@launch
-            ensureRoads(frame)
-        }
-    }
-
-    /**
-     * The account's `campus-nav` network, drawn as the campus road layer.
-     *
-     * Latched like the record page's copy: a tab switch, a rotation or a zone refresh must not
-     * re-fetch. Failure is not an error state — the basemap's OSM roads stay, and the map is
-     * exactly what it was before this feature existed.
-     */
-    private fun ensureSchoolRoads() {
-        val repository = schoolRoadsRepository ?: return
-        if (schoolRoadsRequested) return
-        schoolRoadsRequested = true
-        schoolRoadsJob = viewModelScope.launch {
-            repository.load(school().orEmpty())
-                .onSuccess { roads ->
-                    DiagnosticsLog.i(RUN_TAG, "school network ${roads.label} for the run map")
-                    _uiState.update { it.copy(schoolRoads = roads) }
-                }
-                .onFailure { error ->
-                    DiagnosticsLog.w(RUN_TAG, "school network unavailable: ${error.message}")
-                    // Deliberately silent on screen: the record page is where the network is the
-                    // subject. Here it only decides which road lines are drawn.
-                }
-        }
-    }
-
-    /**
-     * 「重新下载底图」: forget this campus's cached basemap and build it again.
-     *
-     * Without this a campus that was first built while Overpass was rate-limiting stayed blank
-     * until the runner cleared app data.
-     */
-    fun reloadBasemap() {
-        val frame = _uiState.value.basemap?.frame
-            ?: CampusRoads.Frame.of(_uiState.value.zone.zone?.boundary.orEmpty())
-        if (frame == null) {
-            _events.tryEmit("还没有拿到跑区，先刷新点位")
-            return
-        }
-        basemapJob?.cancel()
-        basemapRepository?.invalidate(frame)
-        _uiState.update { it.copy(basemap = null, basemapStats = RunUiState.BasemapStats(loading = true)) }
-        basemapJob = viewModelScope.launch { ensureRoads(frame, force = true) }
-    }
-
-    /**
-     * OSM vectors for [frame] — the fallback when the AMap tiles cannot be had, and the layer that
-     * gives buildings and water a label-free fill.
-     */
-    private suspend fun ensureRoads(frame: CampusRoads.Frame, force: Boolean = false) {
-        val repository = basemapRepository ?: return
-        if (!force && _uiState.value.basemap?.belongsTo(frame) == true) return
-        _uiState.update {
-            it.copy(basemapStats = (it.basemapStats ?: RunUiState.BasemapStats()).copy(loading = true, error = null))
-        }
-        repository.forFrame(frame)
-            .onSuccess { roads ->
-                _uiState.update {
-                    it.copy(
-                        basemap = roads,
-                        basemapStats = RunUiState.BasemapStats(
-                            roads = roads.roads.size,
-                            buildings = roads.areas.count { area -> area.kind == "building" },
-                            areas = roads.areas.size,
-                            loading = false,
-                            error = null,
-                        ),
-                    )
-                }
-            }
-            .onFailure { error ->
-                // A failure leaves `basemap` as it was: the bundled extract (if it is this campus)
-                // or nothing. It is a basemap, never a reason to block a run — but the sheet says
-                // why it is missing instead of hiding it.
-                _uiState.update {
-                    it.copy(
-                        basemapStats = RunUiState.BasemapStats(
-                            roads = it.basemap?.roads?.size ?: 0,
-                            buildings = it.basemap?.areas?.count { area -> area.kind == "building" } ?: 0,
-                            areas = it.basemap?.areas?.size ?: 0,
-                            loading = false,
-                            error = ErrorMessages.forDisplay(error, "底图下载失败"),
-                        ),
-                    )
-                }
-            }
-    }
-
-    /**
-     * The fence the server holds for this account, used when the chain never got past `policy`.
-     *
-     * `getGeoFenceForRun` is independent of the run window: the window gates starting a run, not
-     * printing the campus. The largest ring is the one the run happens in — the server sends one
-     * per run area.
-     */
-    private suspend fun fenceFrame(): CampusRoads.Frame? =
-        fenceRepository?.load()?.getOrNull()?.fences
-            ?.maxByOrNull { it.boundary.size }
-            ?.let { CampusRoads.Frame.of(it.boundary) }
-
+    fun reloadBasemap() = roads.reload()
 
     fun onPermissionResult(permission: LocationPermission) {
         _uiState.update { it.copy(permission = permission) }
@@ -1486,10 +1358,12 @@ class RunViewModel(
                     locationProvider = container.locationProvider,
                     selectedTeacherStore = container.selectedTeacherStore,
                     teacherRepository = container.teacherRepository,
-                    basemapRepository = container.campusBasemapRepository,
-                    fenceRepository = container.runFenceRepository,
-                    schoolRoadsRepository = container.schoolRoadsRepository,
-                    school = { container.sessionStore.session.value?.school },
+                    roadsDeps = RunRoadsDeps(
+                        basemap = container.campusBasemapRepository,
+                        fences = container.runFenceRepository,
+                        schoolRoads = container.schoolRoadsRepository,
+                        school = { container.sessionStore.session.value?.school },
+                    ),
                     uploadQueue = container.runUploadQueue,
                     uploadSession = { container.sessionStore.session.value },
                     uploadUnauthorized = { container.unauthorized },

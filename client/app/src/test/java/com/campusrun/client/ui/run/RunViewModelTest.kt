@@ -1765,12 +1765,14 @@ class RunViewModelTest {
             selectedTeacherStore = teacherStore,
             nowMillis = now,
             nowDateTime = { fixedStart },
-            basemapRepository = basemap,
-            fenceRepository = fences,
+            roadsDeps = RunRoadsDeps(
+                basemap = basemap,
+                fences = fences,
+                schoolRoads = schoolRoads,
+                school = { school },
+            ),
             zoneCache = zoneCache,
             wallClock = wallClock,
-            schoolRoadsRepository = schoolRoads,
-            school = { school },
         )
         return Harness(viewModel, repository)
     }
