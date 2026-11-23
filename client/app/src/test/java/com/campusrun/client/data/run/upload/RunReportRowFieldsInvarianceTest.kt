@@ -180,7 +180,7 @@ class RunReportRowFieldsInvarianceTest {
          * `stepDistance` 也单独改过（2026-11-02，P4：累计步数×0.7 → 官方 `Oooo00O` 的累计位移
          * 累加器）。本输入每一跳都在前进、没有负 hop、没有伪步补偿，官方算法下整列恒 0.0，
          * 旧金标 373.1 / 746.9 / 1120.0 已按新算法重抓；它同样仍逐字节参与比对。
-         * 这一列不变量本身由 `RunReportBuilderStepDistanceTest` 覆盖。
+         * 这一列现在是常量 0.0（官方真机 1241 行全是 0.0），不变量由本文件的行写入断言覆盖。
          */
         val GOLDEN_ROWS: List<String> = listOf(
             "{\"avgSpeed\":0.0,\"bdA\":0.0,\"bdD\":0.0,\"coorType\":\"gcj02\",\"dtr\":0.0,\"flag\":1761792000000,\"gLat\":30.5,\"gLng\":114.4,\"gainTime\":\"2025-10-30 10:40:00\",\"id\":1,\"lat\":-1.0,\"lng\":-1.0,\"locType\":1,\"locationId\":\"\",\"queueNum\":0,\"speed\":0.0,\"state\":1,\"stepDistance\":0.0,\"totalDis\":0.0,\"totalTime\":0,\"type\":5,\"validDis\":0.0,\"validTime\":0}",
@@ -191,9 +191,9 @@ class RunReportRowFieldsInvarianceTest {
             "{\"avgSpeed\":1.67,\"bdA\":0.0,\"bdD\":0.0,\"coorType\":\"gcj02\",\"dtr\":0.0,\"flag\":1761792000000,\"gLat\":30.5045,\"gLng\":114.4,\"gainTime\":\"2025-10-30 10:45:00\",\"id\":6,\"lat\":-1.0,\"lng\":-1.0,\"locType\":1,\"locationId\":\"\",\"queueNum\":0,\"speed\":9.99,\"state\":1,\"stepDistance\":0.0,\"totalDis\":1234.56,\"totalTime\":240,\"type\":6,\"validDis\":1234.56,\"validTime\":240}",
         )
 
-        const val GOLDEN_STEP_FREQ = "H4sIAAAAAAAA/4uuViouSS0o9ivNVbIyNNNRSkpNz8wLycxNVbIy0FFKzUuBsA0NgEBHKS0nMR0skZtY4ZKZlgZk64F4mXkQHkgZSCCxLB1JurgksQRiXmFpamkq2C4gJzMFSNXqoLjAFMUFUFvhrjCimStiAUXld6QJAQAA"
-        const val GOLDEN_SPEED = "H4sIAAAAAAAA/4uuVkrJLC5JzEtOVbIyMdQz1VFKSk3PzAvJzAUKGOgopealQNiGBkCgo5SWk5gOlgBqKoEoKSxNLU31K80FczJTgFStDoqxBnpGqOZCzYKbbUSK2bEA8NPak7QAAAA="
-        const val GOLDEN_STEP_FREQ_TEXT = "[{\"stepsNum\":16,\"beginTime\":0,\"endTime\":10000,\"flag\":0,\"maxDiff\":0.0,\"minDiff\":1000.0,\"avgDiff\":0.0,\"state\":0,\"queueNum\":0,\"id\":0},{\"stepsNum\":15,\"beginTime\":10000,\"endTime\":20000,\"flag\":0,\"maxDiff\":0.0,\"minDiff\":1000.0,\"avgDiff\":0.0,\"state\":0,\"queueNum\":0,\"id\":0}]"
-        const val GOLDEN_SPEED_TEXT = "[{\"distance\":41.5,\"beginTime\":0,\"endTime\":10000,\"flag\":0,\"state\":0,\"queueNum\":0,\"id\":0},{\"distance\":40.25,\"beginTime\":10000,\"endTime\":20000,\"flag\":0,\"state\":0,\"queueNum\":0,\"id\":0}]"
+        const val GOLDEN_STEP_FREQ = "H4sIAAAAAAAA/4uuVkosS3fJTEtTsjLQM9BRSkpNz8wLycxNBfJ1lFLzUiBsQwMg0FFKy0lMB0tkpgDFdJRyEyuQ9OZm5kF4INUggcLS1NJUv9JcsJbiksSSVCgrtaAYLGxoVquDxwVQW+GuMMLiCiMquMK0NhYALGILkgkBAAA="
+        const val GOLDEN_SPEED = "H4sIAAAAAAAA/4uuVkpKTc/MC8nMTVWyMtBRSsksLknMSwZyTAz1THWUUvNSIHKGBkCgo5SWk5gOVpiZAhTTUSosTS1N9SvNBYsBtZaAjKnVQTEWqhXJaAM9I2SzjbCYbYTL7FgAt52kA7QAAAA="
+        const val GOLDEN_STEP_FREQ_TEXT = "[{\"avgDiff\":0.0,\"beginTime\":0,\"endTime\":10000,\"flag\":0,\"id\":1,\"maxDiff\":0.0,\"minDiff\":1000.0,\"queueNum\":0,\"state\":0,\"stepsNum\":16},{\"avgDiff\":0.0,\"beginTime\":10000,\"endTime\":20000,\"flag\":0,\"id\":2,\"maxDiff\":0.0,\"minDiff\":1000.0,\"queueNum\":0,\"state\":0,\"stepsNum\":15}]"
+        const val GOLDEN_SPEED_TEXT = "[{\"beginTime\":0,\"distance\":41.5,\"endTime\":10000,\"flag\":0,\"id\":1,\"queueNum\":0,\"state\":0},{\"beginTime\":10000,\"distance\":40.25,\"endTime\":20000,\"flag\":0,\"id\":2,\"queueNum\":0,\"state\":0}]"
     }
 }

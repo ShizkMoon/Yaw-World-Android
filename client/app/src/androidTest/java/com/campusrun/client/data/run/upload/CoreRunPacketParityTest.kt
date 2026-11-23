@@ -4,7 +4,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.run.track.SpeedPerTenSec
-import com.campusrun.client.data.run.track.StepIntervalDiffs
 import com.campusrun.client.data.run.track.StepsPerTenSec
 import com.campusrun.client.data.run.track.TrackSample
 import com.google.gson.JsonObject
@@ -117,22 +116,19 @@ class CoreRunPacketParityTest {
         val windows = (0 until 6).map { index ->
             val begin = start + index * 10_000L
             val stepsNum = 16 + (index % 3)
-            // 行里的抖动由 `stepsNum` + 该行 seed 推导，与抽样器写行时同一口径；core 侧也是
-            // 从同样的两个输入推出来的，所以这里不需要手写 maxDiff/minDiff/avgDiff。
-            val diffs = StepIntervalDiffs.of(stepsNum, StepIntervalDiffs.seed(start, index))
+            // 三值列是常量（官方真机 0/0/1000），core 侧同样不读步数。
             StepsPerTenSec(
-                stepsNum = stepsNum,
                 beginTime = begin,
                 endTime = begin + 10_000,
                 flag = start,
-                maxDiff = diffs.maxDiff,
-                minDiff = diffs.minDiff,
-                avgDiff = diffs.avgDiff,
+                id = index + 1,
+                stepsNum = stepsNum,
             ) to SpeedPerTenSec(
                 distance = 41.5 + index,
                 beginTime = begin,
                 endTime = begin + 10_000,
                 flag = start,
+                id = index + 1,
                 queueNum = if (index < 3) 0 else 1,
             )
         }

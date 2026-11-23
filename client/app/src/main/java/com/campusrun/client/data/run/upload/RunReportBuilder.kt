@@ -221,8 +221,19 @@ object RunReportBuilder {
      * 行里写「未知」，本机收点判定则按「未知按最差算」取该维度的最低档 15 分
      * （[com.campusrun.client.data.run.track.TrackPointScore.GPS_STATUS_POINTS]）—— 两者说的是
      * 同一件事，不是两个值。
+     *
+     * 真机记录把这一列的真实分布给出来了：GPS 定点（`locType = 1`）全部是 `1`，`-1` 只出现在
+     * `locType = 4/5` 的补点行上（1231 行 `1`、10 行 `-1`，三条记录无其他取值）。所以这一列按
+     * **定位源**取值：GPS 定点写 `GPS_ACCURACY_GOOD`，非 GPS 写 `BDG_UNKNOWN`。这是官方同一个
+     * 映射，不是按精度猜等级——精度仍只进 `radius` 一列。
      */
     private const val BDG_UNKNOWN = -1
+
+    /** `AMapLocation.getGpsAccuracyStatus()` 的 `GPS_ACCURACY_GOOD` 一档。 */
+    private const val GPS_ACCURACY_GOOD = 1
+
+    /** `AMapLocation.getLocationType()` 的 GPS 档：1 = 卫星定位，4 = 网络，5 = 离线缓存。 */
+    private const val LOCATION_TYPE_GPS = 1
 
     /** 行 `radius` 在精度未知时的哨兵值，语义同 [ERROR_CODE_UNCHECKED]：-1 = 这个值没有测量。 */
     private const val RADIUS_UNKNOWN = -1f
@@ -302,6 +313,9 @@ object RunReportBuilder {
      * field to know which datum `gLat/gLng` are in.
      */
     private const val COORD_TYPE_GCJ = "gcj02"
+
+    /** `rrid` 列的明文：服务端尚未回填记录号时是单个字符 `0`（真机三条样本一致）。 */
+    private const val RRID_UNSET = "0"
 
     /**
      * `DateUtil` formats with the device zone; the campus is in China, so the zone is pinned and
@@ -440,11 +454,17 @@ object RunReportBuilder {
         points: List<RowPoint>,
         speedRowStates: List<Int>,
     ): TenSecondRows = TenSecondRows(
-        steps = input.stepsPerTenSec.map { row ->
-            row.copy(queueNum = queueNumAt(points, row.endTime, input.timeIntervalSeconds))
+        steps = input.stepsPerTenSec.mapIndexed { index, row ->
+            row.copy(
+                // 行号从 1 起连续：官方同一记录内连续、起点任意、从不为 0（真机样本 1..260、
+                // 1575..1870、173..232）。行自己带了号（> 0）就用它。
+                id = if (row.id > 0) row.id else index + 1,
+                queueNum = queueNumAt(points, row.endTime, input.timeIntervalSeconds),
+            )
         },
         speeds = input.speedPerTenSec.mapIndexed { index, row ->
             row.copy(
+                id = if (row.id > 0) row.id else index + 1,
                 queueNum = queueNumAt(points, row.endTime, input.timeIntervalSeconds),
                 state = speedRowStates.getOrNull(index) ?: row.state,
             )
@@ -708,33 +728,28 @@ object RunReportBuilder {
             target.addProperty(key, gzipBase64(plaintext))
         }
         return JsonObject().apply {
-            put(this, "rrid", rrid)
+            // 顶层键序照真机记录抄：`uid, run_data, step_freq_json, speed_json, runFaceCheck,
+            // laps_json, uuid, rrid, segment_json, fixed_point_json`。客户端没填的列**直接缺键**，
+            // 不写空串：三条真机记录分别是 11 / 10 / 9 个键，缺的就是没有内容的列。
             put(this, "uid", input.uid.toString())
-            put(this, "uuid", input.uuid)
             put(this, "run_data", locJson)
             // `step_freq_json` / `speed_json` 是 10 秒行的 Gson 文本，再走同一层 gzip+Base64
             // （`core/o0Oo0oo.java:109-114` 对 `RunDataEntity` 的两个 String 直接 `OooO00o(bytes)`）：
-            // 传进来的必须是明文 JSON，不能预先编码。行的产生依据是 `core/sport/plugin/OooOo00.java:39-56`
-            // （每 10 个跑步秒写一行）、`oo00oO/OooOO0O.java:228-272`（窗口内取增量而非累计）
-            // 以及 `core/o0Oo0oo.java:109-114` 的压缩链路。空列表输出 `[]`，与不足 10 秒的官方记录一致。
+            // 传进来的必须是明文 JSON，不能预先编码。
             put(this, "step_freq_json", gson.toJson(tenSecond.steps))
             put(this, "speed_json", gson.toJson(tenSecond.speeds))
-            // `segment_json` 是 `AnalysisStateDB` 列表的 Gson 文本（`CreditRunPIml.java:191-200` 的
-            // `runDataEntity.OooOo(json)`，走 `RunDataEntity.segment_json` → `core/o0Oo0oo.java:127`）。
-            // 没有 10 秒行时写 `""`：官方同分支（`json = ""`），**不是** `gzip("[]")`。
-            // 有行时写明文数组，压缩交给 `put` 里同一个 `gzipBase64`。
+            put(this, "runFaceCheck", "")
+            // `laps_json` 在不足一圈时整个键不出现（真机 1312394412 就是 9 键那种）：官方
+            // `core/o0Oo0oo.java:157-170` 对空字符串走 `"".getBytes()` 的分支，再 gzip+Base64，
+            // 而真机记录里那种情况下键直接没有。按后者写。
+            if (laps.isNotEmpty()) put(this, "laps_json", gson.toJson(laps))
+            put(this, "uuid", input.uuid)
+            // `rrid` 这一列的明文是一个字符 `0`（不是 uuid）：真机三条样本都是这样，服务端还没
+            // 回填记录号。
+            put(this, "rrid", RRID_UNSET)
+            // `segment_json` 总是有：真机三条记录都带这个键，空表时官方写空字符串，不是缺键。
             put(this, "segment_json", if (segments.isEmpty()) "" else gson.toJson(segments))
             put(this, "fixed_point_json", fixedPointJson)
-            put(this, "runFaceCheck", "")
-            put(this, "extension_json", "")
-            // `laps_json` 与 `step_freq_json` / `speed_json` **不同**：官方在
-            // `core/o0Oo0oo.java:157-170` 对它先做长度门，
-            // `strOooO0Oo == null || strOooO0Oo.length() == 0` → `"".getBytes()`，再 gzip+Base64。
-            // 这个门只吞**空字符串**：`CreditRunPIml.java:181` 的 `String json2 = ""` 只在读表
-            // 抛异常（DbException）时保留，空表会被 `:202` 覆盖成 `"[]"`（长度 2），门放它过去。
-            // 所以「表里没数据」和「读不出表」在官方是两种字节。本客户端的圈总是至少有一条收尾
-            // 行；只有轨迹为空时才是空表，那时写 `[]`，与官方空表同形。
-            put(this, "laps_json", if (laps.isEmpty()) "[]" else gson.toJson(laps))
         }.toString()
     }
 
@@ -861,43 +876,9 @@ object RunReportBuilder {
             }
         }
 
-        // ---- 行 `stepDistance`：官方 `Oooo00O` 的累计位移累加器 -------------------
-        // 只有这一列走 [StepDistance]；`totalDis`/`validDis`/`steps` 仍是下面的比例分摊，
-        // 那是「签名总额 = 末行总额」的唯一保证，本轮不动。
-        //
-        // 每个点按 dex 的判定写一次：
-        // - 被拒点（`-1`）不调用 `Oooo00O`，只把连续无效点数 +1（`PluginableLocationManager.java:524-525`）；
-        // - 恢复点（`startsNewSegment`）先置「恢复待处理」，下一个有效点走分支 B（`:170-180`）；
-        //   之所以不在恢复点自身上置位，是因为逐点重算没有 DB 回填那一步，恢复点本身就是
-        //   「恢复后的第一个有效点」；
-        // - 其余点按行 `type` 决定配速门：`7` 行（或「距离没计进里程」的行）按官方 `Oooo` 的口径
-        //   落在 `< 2.0` 分支，传 `0.0`；正常行传 `rowPaceMinutesPerKm`（含首行/恢复点传 0，
-        //   但首行没有基线、恢复点走分支 B，都到不了配速门）。
-        //
-        // 围栏逐点状态与模式位 A 我们都没有（见 [StepDistance.advance] 的参数说明），分别恒传
-        // `inFence = true`、`modeA = false`。
-        val stepDistanceState = StepDistanceState()
-        val stepDistanceAt = DoubleArray(samples.size)
-        for (index in samples.indices) {
-            val sample = samples[index]
-            if (sample.rowType == TrackSample.TYPE_REJECTED) {
-                StepDistance.reject(stepDistanceState)
-                stepDistanceAt[index] = stepDistanceState.stepDistance
-                continue
-            }
-            if (index > 0 && sample.startsNewSegment) StepDistance.requestResume(stepDistanceState)
-            val hopInRow = if (index == 0) 0.0 else steps[index]
-            val elapsedForPace = if (index == 0) {
-                0L
-            } else {
-                (sample.timestampMillis - samples[index - 1].timestampMillis).coerceAtLeast(0L)
-            }
-            // `Oooo` 的配速门：这一跳被判定「不计里程」（`steps[index] == 0`）等价于官方
-            // `d2 < 2.0`（或 `d2 == 0`）；`TrackMath.hopDistanceMeters` 用的正是同一个判定。
-            val pace = if (hopInRow > 0.0) rowPaceMinutesPerKm(hopInRow, elapsedForPace) else 0.0
-            StepDistance.advance(stepDistanceState, sample.point, pace)
-            stepDistanceAt[index] = stepDistanceState.stepDistance
-        }
+        // 行 `stepDistance` 恒写 0.0：官方三条真机记录的 1241 行全是 0.0，包括被拒行与恢复行。
+        // 旧实现按 dex 的 `Oooo00O` 累加器逐点重算，真机数据否掉了那条路。
+        // 行 JSON 里的 `stepDistance` 因此是常量，见下面的 `addProperty("stepDistance", 0.0)`。
 
         return samples.mapIndexed { index, sample ->
             val previous = samples.getOrNull(index - 1)
@@ -980,7 +961,7 @@ object RunReportBuilder {
                 // 不提供任何 GPS 质量等级，见 analysis/findings/2026-11-02-point-filter-scoring-plan.md
                 // §1.2），所以只能如实写「未知」`-1`。它**不是**由 `accuracyMeters` 派生的，
                 // 也不参与本机任何判定；旧实现在这里按精度猜 1/2，是把精度重复计了第二遍，已删除。
-                addProperty("bdG", BDG_UNKNOWN)
+                addProperty("bdG", if (sample.locType == LOCATION_TYPE_GPS) GPS_ACCURACY_GOOD else BDG_UNKNOWN)
                 // `bdS` 是 `AMapLocation.getSpeed()`（m/s），按**一段**算，不是整场平均：分母取
                 // 距上一个**已接收**行（`previous`，与 `speed`/`avgSpeed` 用的
                 // `segmentMilliseconds` 同一个数）的墙钟差，而不是距首点的 `elapsed`——后者在
@@ -1007,13 +988,13 @@ object RunReportBuilder {
                 // `createTime`，会被开跑后的 `gmttime` 校准（`Oooo0o(long)` :512-516）；`flag` 仍是
                 // 开跑时 `setTimestamp` 写下的原值，不跟着变。所以两者可以不相等，这是官方正常形态。
                 addProperty("flag", input.flagMillis)
-                addProperty("gLat", sample.point.latitude)
-                addProperty("gLng", sample.point.longitude)
+                addProperty("gLat", storedCoordinate(sample.point.latitude, sample.locType))
+                addProperty("gLng", storedCoordinate(sample.point.longitude, sample.locType))
                 addProperty("gainTime", GAIN_TIME.format(Instant.ofEpochMilli(sample.timestampMillis)))
                 addProperty("id", index + 1)
                 addProperty("lat", -1.0)
                 addProperty("lng", -1.0)
-                addProperty("locType", 1)
+                addProperty("locType", sample.locType)
                 addProperty("locationId", "")
                 // `queueNum` 是**分析分段号**（官方开跑归零，有效 GPS 点到分析间隔时 +1），不是行号：
                 // 同一段里的所有点同号。行的跑步秒就是上面铺好的 `totalTime`（暂停已扣除，与官方
@@ -1029,13 +1010,13 @@ object RunReportBuilder {
                 addProperty("speed", segmentSpeed)
                 // `state` 是**屏幕状态码**，不是暂停码：1 = 亮屏（官方默认）/ 2 = 息屏 / 3 = 解锁
                 // （plugin/OooOOO0.java:249-259，`plugin/OooO0O0.java` 的广播接收，`plugin/OooOo00.java`）。
-                // 官方从不写 0，所以这里写 1。暂停不改 state；真正的屏幕状态跟随要监听三个系统广播，
-                // 已列入后续，在此之前不伪造 2/3。
-                addProperty("state", 1)
-                // `MyLocation.stepDistance`：官方 `PluginableLocationManager.java:529` 原样写
-                // `ctx.OooOOoo()`，`double`、**不取整**（报告 §2.1）。起点行按
-                // `RunStartViewModel.java:230-236` 是 0.0，[stepDistanceAt] 第 0 项自然就是 0.0。
-                addProperty("stepDistance", stepDistanceAt[index])
+                // 官方从不写 0。真机记录里一次跑步的 `state` 单调 1→2→3（1312394412 全程 1；
+                // 1348067741 第 265 行转 2、516 行转 3），所以「何时息屏、何时解锁」是记录端的事，
+                // 由样本自带，行写入不再写死 1。
+                addProperty("state", sample.rowState)
+                // `MyLocation.stepDistance`：官方三条真机记录的 1241 行**全部是 0.0**，包括被拒行、
+                // 恢复行和收尾行。常量写入，不再累加（旧实现对不上真机数据，已删）。
+                addProperty("stepDistance", 0.0)
                 addProperty("totalDis", totalDis)
                 addProperty("totalTime", totalTime)
                 // `type` 优先取 [derivedRowTypes]（0 有效 / -1 被拒 / 7 不计里程 / 8 恢复），只保留
@@ -1056,6 +1037,15 @@ object RunReportBuilder {
         }
     }
 
+    /**
+     * 行 `gLat`/`gLng` 的存储形态：GPS 定点原样存 double，非 GPS 补点（`locType` 4/5）舍到
+     * 6 位小数。真机记录里那些行的坐标就是 `22.48265` 这种 6 位小数值，GPS 行是全精度。
+     */
+    private fun storedCoordinate(value: Double, locType: Int): Double =
+        if (locType == LOCATION_TYPE_GPS) value else round6(value)
+
+    private fun round6(value: Double): Double = kotlin.math.round(value * 1e6) / 1e6
+
     // ---- checkpoint container ------------------------------------------------
 
     /**
@@ -1075,18 +1065,22 @@ object RunReportBuilder {
         input.fivePoints.map { point -> fivePointJson(point, input.flagMillis) }
             .joinToString(prefix = "[", postfix = "]")
 
+    /**
+     * 一个检查点行。键序是**字典序**（真机记录的 `fivePointJson` 行从 `flag` 起头），不是
+     * `FivePoint.java` 的声明顺序；四个坐标都舍到 6 位小数（真机 `lat` 是 `22.48265` 这种形态）。
+     */
     private fun fivePointJson(point: RunFivePoint, flag: Long): String {
         val bd09 = CoordinateTransforms.gcj02ToBd09(point.gcj02.asSystem(CoordinateSystem.GCJ02))
         return JsonObject().apply {
+            addProperty("flag", flag)
+            addProperty("glat", round6(point.gcj02.latitude))
+            addProperty("glon", round6(point.gcj02.longitude))
             addProperty("id", point.id)
-            addProperty("lat", bd09.latitude)
-            addProperty("lon", bd09.longitude)
-            addProperty("glat", point.gcj02.latitude)
-            addProperty("glon", point.gcj02.longitude)
-            addProperty("pointName", point.name)
             addProperty("isFixed", if (point.isFixed) 1 else 0)
             addProperty("isPass", point.passed)
-            addProperty("flag", flag)
+            addProperty("lat", round6(bd09.latitude))
+            addProperty("lon", round6(bd09.longitude))
+            addProperty("pointName", point.name)
             addProperty("position", point.position)
             addProperty("state", 0)
         }.toString()

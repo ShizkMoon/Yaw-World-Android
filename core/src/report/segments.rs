@@ -9,7 +9,7 @@ use super::rows::RowPoint;
 use super::series::Window;
 use super::{
     ceil2, MIN_ANALYSIS_SEGMENT_SECONDS, STATE_OTHER_512, STATE_OTHER_65536, STATE_SPEED_FAST,
-    STATE_STEP_SLOW, TEN_SECOND_STATE_PENDING, TEN_SECOND_STATE_REJECTED,
+    STATE_STEP_SLOW, TEN_SECOND_STATE_REJECTED,
 };
 
 /// One `AnalysisStateDB` row, in its column order.
@@ -76,12 +76,9 @@ pub fn segments_of(
     speed_top: f64,
     time_interval_seconds: i32,
 ) -> SegmentSettlement {
-    let pending_state = if time_interval_seconds >= MIN_ANALYSIS_SEGMENT_SECONDS {
-        TEN_SECOND_STATE_PENDING
-    } else {
-        0
-    };
-    let mut speed_row_states = vec![pending_state; steps.len()];
+    // A row the settlement never reached keeps 0: no real `speed_json` row carries anything but
+    // 0 (settled clean) or 2 (settled against a rejected segment).
+    let mut speed_row_states = vec![0; steps.len()];
     if points.is_empty() {
         return SegmentSettlement {
             segments: Vec::new(),
@@ -347,7 +344,7 @@ mod tests {
         let steps = qualified_steps(2);
         let settlement = segments_of(&points, &steps, 1_000, 0, 240, 120.0, 180, 4.0, 30);
         assert!(settlement.segments.is_empty());
-        assert_eq!(settlement.speed_row_states, vec![1, 1], "nothing settled, rows stay pending");
+        assert_eq!(settlement.speed_row_states, vec![0, 0], "nothing settled, rows carry 0");
     }
 
     #[test]

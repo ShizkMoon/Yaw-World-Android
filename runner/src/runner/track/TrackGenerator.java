@@ -46,8 +46,11 @@ public final class TrackGenerator {
     public static final int GPS_ACCURACY_GOOD = 1;
 
     /** Horizontal accuracy of a moving fix, metres. The official gate rejects fixes worse than 50 m. */
-    private static final double ACCURACY_MIN_METERS = 4.0;
-    private static final double ACCURACY_MAX_METERS = 18.0;
+    /** 真机 `radius` 的分布：中位数与最小值都是 3.79，其余落在 3.8..10.2。 */
+    private static final double GPS_RADIUS_FLOOR_METERS = 3.79;
+    private static final double ACCURACY_MIN_METERS = 3.8;
+    private static final double ACCURACY_MAX_METERS = 10.2;
+    private static final double RADIUS_FLOOR_SHARE = 0.70;
 
     /**
      * The start fix is a good lock, not a jittered one: the app waits for a usable fix before it
@@ -55,15 +58,27 @@ public final class TrackGenerator {
      * 10 speed points. It still has to clear `PointFilter`, which needs the other three tiers at
      * full marks.
      */
-    private static final double START_ACCURACY_METERS = 5.0;
-    private static final int START_SATELLITES = 16;
+    private static final double START_ACCURACY_METERS = GPS_RADIUS_FLOOR_METERS;
+    private static final int START_SATELLITES = 48;
 
     /** Satellites used in the fix; a clear-sky campus fix sits above the 8- and 15-satellite steps. */
-    private static final int SATELLITES_MIN = 9;
-    private static final int SATELLITES_MAX = 17;
+    /** 真机 `count`：6..71、中位 48（1241 行）。 */
+    private static final int SATELLITES_MIN = 6;
+    private static final int SATELLITES_MAX = 71;
 
-    /** One fix in this many reports a status other than GPS_ACCURACY_GOOD, as a real receiver does. */
-    private static final int GPS_STATUS_SLIP_EVERY = 20;
+    /**
+     * 补点段的行数区间与总占比：真机是 1..6 行的整段，占 14/1241 = 1.13%。
+     */
+    private static final int REJECTED_BURST_MIN = 3;
+    private static final int REJECTED_BURST_MAX = 6;
+    private static final double REJECTED_ROW_SHARE = 0.011;
+
+    /** `type = 2` 行的占比：真机 13/1241 = 1.05%。 */
+    private static final double TYPE_TWO_SHARE = 0.010;
+
+    /** `AMapLocation.getLocationType()` 的非 GPS 分档。 */
+    public static final int LOCATION_TYPE_NETWORK = 4;
+    public static final int LOCATION_TYPE_OFFLINE = 5;
 
     /** Lateral wander: two smooth position channels plus per-fix jitter, metres. */
     private static final double WANDER_AMPLITUDE_METERS = 0.9;
@@ -196,14 +211,15 @@ public final class TrackGenerator {
             boolean startFix = i == 0;
             double accuracy = startFix
                     ? START_ACCURACY_METERS
-                    : round1(ACCURACY_MIN_METERS
-                            + random.nextDouble() * (ACCURACY_MAX_METERS - ACCURACY_MIN_METERS));
+                    : radiusMeters(random);
+            // 真机 `count` 的分布是 min 6、p10 35、中位 48、p90 60、max 71：抽 48 附近的正态，
+            // 夹到 6..71，而不是均匀撒满区间。
             int satellites = startFix
                     ? START_SATELLITES
-                    : SATELLITES_MIN + random.nextInt(SATELLITES_MAX - SATELLITES_MIN + 1);
-            int gpsStatus = startFix || random.nextInt(GPS_STATUS_SLIP_EVERY) != 0
-                    ? GPS_ACCURACY_GOOD
-                    : random.nextBoolean() ? 0 : 2;
+                    : (int) Math.round(48 + random.nextGaussian() * 9);
+            satellites = Math.max(SATELLITES_MIN, Math.min(SATELLITES_MAX, satellites));
+            // 真机 GPS 行的 `bdG` 全是 1：`-1` 只出现在网络补点行上，由 `blendRowShape` 写。
+            int gpsStatus = GPS_ACCURACY_GOOD;
             double altitude = altitudeMeters(
                     travelled, altitudeBase, altitudePhaseSwell, altitudePhaseRipple, random);
             track.add(new TrackSample(
@@ -212,7 +228,82 @@ public final class TrackGenerator {
             // `hops[i]` is the advance from fix i-1 to fix i, so fix i is followed by `hops[i + 1]`.
             travelled += i + 1 < samples ? hops[i + 1] : 0;
         }
-        return track;
+        return blendRowShape(track, random);
+    }
+
+    /**
+     * 行 `radius`：真机 70% 的行是 3.79（高德在 GPS 良好时的常数），其余 3.8..10.2。
+     * 网络补点行的 30.0 由 {@link #blendRowShape} 写。
+     */
+    private static double radiusMeters(Random random) {
+        if (random.nextDouble() < RADIUS_FLOOR_SHARE) {
+            return GPS_RADIUS_FLOOR_METERS;
+        }
+        double drawn = ACCURACY_MIN_METERS
+                + random.nextDouble() * (ACCURACY_MAX_METERS - ACCURACY_MIN_METERS);
+        return round1(drawn);
+    }
+
+    /**
+     * 官方行形态的掺入：`type = -1` 的网络补点行、`type = 2` 的零星行，以及屏幕状态 1→2→3。
+     *
+     * 三条真机记录 1241 行的占比：`type` 0 = 97.18%、-1 = 1.13%、2 = 1.05%（其余是首末 5/6 与恢复
+     * 8）；`locType` 1 = 99.19%、4 = 0.73%、5 = 0.08%；`state` 1 = 77.68%、3 = 18.21%、2 = 4.11%。
+     *
+     * 补点行不是新插的行，而是把一个已有时定点改成补点：官方那些行的坐标钉在上一个点上（里程
+     * 因此不涨，`totalDis` 跟着冻结）、`count = 0`、`radius = 30.0`、`locType` 4 或 5，并且连着来
+     * 3..6 行。改而不插，是因为轨迹几何与 10 秒窗口都按时间轴算，插行会把窗口相位推歪。
+     *
+     * `state` 是屏幕状态码（`plugin/OooO0O0.java` 的广播接收），官方一次跑步里单调
+     * 1（亮屏）→2（息屏）→3（解锁），从不回退。
+     */
+    private static List<TrackSample> blendRowShape(List<TrackSample> track, Random random) {
+        List<TrackSample> out = new ArrayList<>(track);
+        int size = out.size();
+        if (size < 12) {
+            return out;
+        }
+
+        if (random.nextBoolean()) {
+            int offAt = 1 + random.nextInt(Math.max(1, ((size - 2) * 4) / 5));
+            int unlockAt = offAt + 2 + random.nextInt(40);
+            for (int i = 0; i < size; i++) {
+                int state = i < offAt ? 1 : i < unlockAt ? 2 : 3;
+                out.set(i, out.get(i).withRowState(state));
+            }
+        }
+
+        int target = Math.max(1, Math.round((float) (size * REJECTED_ROW_SHARE)));
+        int covered = 0;
+        int cursor = 1;
+        while (covered < target && cursor < size - 1) {
+            int span = REJECTED_BURST_MIN
+                    + random.nextInt(REJECTED_BURST_MAX - REJECTED_BURST_MIN + 1);
+            int end = Math.min(cursor + span, size - 1);
+            if (end <= cursor) {
+                break;
+            }
+            TrackSample pinned = out.get(cursor - 1);
+            for (int i = cursor; i < end; i++) {
+                int reason = random.nextInt(4) == 0 ? LOCATION_TYPE_OFFLINE : LOCATION_TYPE_NETWORK;
+                out.set(i, out.get(i).asNetworkFix(pinned.point, reason));
+                pinned = out.get(i);
+                covered++;
+            }
+            // 两段之间至少隔几行正常点，免得整场都被补点吃掉。
+            cursor = end + 1 + random.nextInt(8);
+        }
+
+        int typeTwoTarget = Math.max(1, Math.round((float) (size * TYPE_TWO_SHARE)));
+        int marked = 0;
+        for (int i = 1; i < size - 1 && marked < typeTwoTarget; i++) {
+            if (out.get(i).rowType == 0) {
+                out.set(i, out.get(i).withRowType(TrackSample.TYPE_TWO));
+                marked++;
+                i += 6 + random.nextInt(20);
+            }
+        }
+        return out;
     }
 
     /**

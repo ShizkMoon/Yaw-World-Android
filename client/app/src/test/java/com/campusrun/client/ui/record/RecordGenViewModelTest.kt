@@ -243,7 +243,8 @@ class RecordGenViewModelTest {
             assertEquals(673, run.samples.size)
             assertEquals(336, run.stepsPerTenSec.size)
             assertEquals(336, run.speedPerTenSec.size)
-            assertTrue(run.samples.all { it.rowType == 0 || it.rowType == 5 || it.rowType == 6 })
+            // 真机的行类型里有 -1（网络补点）与 2（1.05% 那种零星行），生成器现在也会掺入。
+            assertTrue(run.samples.all { it.rowType in setOf(-1, 0, 2, 5, 6) })
             assertTrue(run.samples.first().point.isValid)
         }
 

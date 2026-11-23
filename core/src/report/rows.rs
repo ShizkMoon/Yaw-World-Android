@@ -4,16 +4,29 @@
 //! Ported from `client/app/src/main/java/com/campusrun/client/data/run/upload/RunReportBuilder.kt`
 //! (`rowsOf`, `measuredHops`, `rowPaceMinutesPerKm`, `dexRound2`, `bdAOf`) and
 //! `.../track/RowSeries.kt` (`SegmentClock`, `RowPoint`, `pointsOf`).
+//!
+//! Row shape follows the official recordings: keys in dictionary order, `id` counted from 1,
+//! `stepDistance` always `0.0`, `bdG` `1` on a GPS fix and `-1` on a network fallback, `locType`
+//! `1` for GPS and `4`/`5` for a fallback fix the gate rejected, and `state` a phase counter that
+//! only ever steps 1 → 2 → 3.
 
 use serde::Deserialize;
 
 use super::json::{JObj, JVal};
 use super::{
     bd_a_of, dex_round2, format_gain_time, row_avg_speed_meters_per_second, row_pace_minutes_per_km,
-    ReportInput, BDG_UNKNOWN, COORD_TYPE_GCJ, MAX_HOP_METERS, MIN_ANALYSIS_SEGMENT_SECONDS,
-    MIN_HOP_PACE_MINUTES_PER_KM, RADIUS_UNKNOWN, TYPE_FINISH, TYPE_REJECTED, TYPE_START,
-    TYPE_TOO_FAST, TYPE_VALID,
+    ReportInput, BDG_UNKNOWN, COORD_TYPE_GCJ, GPS_ACCURACY_GOOD, LOCATION_TYPE_GPS,
+    MAX_HOP_METERS, MIN_ANALYSIS_SEGMENT_SECONDS, MIN_HOP_PACE_MINUTES_PER_KM, RADIUS_UNKNOWN,
+    TYPE_FINISH, TYPE_REJECTED, TYPE_START, TYPE_TOO_FAST, TYPE_VALID,
 };
+
+fn location_type_gps() -> i32 {
+    LOCATION_TYPE_GPS
+}
+
+fn one() -> i32 {
+    1
+}
 
 /// A GCJ-02 coordinate. `GeoMath` / `GeoPoint` in the client, `runner.track.GeoPoint` in Java.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -77,6 +90,15 @@ pub struct ReportSample {
     pub row_type: i32,
     #[serde(default)]
     pub starts_new_segment: bool,
+    /// `AMapLocation.getLocationType()`: `1` for a GPS fix, `4`/`5` for the network and cached
+    /// fixes the official gate rejects but still archives. A fallback fix is the one row kind whose
+    /// coordinates are the six-decimal ones the location SDK hands out.
+    #[serde(default = "location_type_gps")]
+    pub loc_type: i32,
+    /// `MyLocation.state`, copied from the row the recorder archived. Real recordings only ever
+    /// step `1` → `2` → `3` and never back, so this is a phase counter, not a per-fix verdict.
+    #[serde(default = "one")]
+    pub row_state: i32,
 }
 
 impl ReportSample {
@@ -94,6 +116,25 @@ impl ReportSample {
 
     fn starts_new_segment(&self) -> bool {
         self.starts_new_segment
+    }
+
+    /// `AMapLocation.getGpsAccuracyStatus()`: a GPS fix reports a grade, a network fallback does
+    /// not and stores `-1`.
+    fn gps_status(&self) -> i32 {
+        if self.loc_type == LOCATION_TYPE_GPS {
+            GPS_ACCURACY_GOOD
+        } else {
+            BDG_UNKNOWN
+        }
+    }
+
+    /// A fallback fix keeps only the six decimals the location SDK returns.
+    fn stored_point(&self, value: f64) -> f64 {
+        if self.loc_type == LOCATION_TYPE_GPS {
+            value
+        } else {
+            round_to_places(value, 6)
+        }
     }
 }
 
@@ -163,7 +204,6 @@ pub fn rows_of(input: &ReportInput, duration: i64) -> Rows {
     let last_index = samples.len() - 1;
     let last_accepted_index = samples.iter().rposition(|s| s.row_type != TYPE_REJECTED);
     let derived_row_types = derived_row_types(samples, &steps, path_length, last_accepted_index, last_index);
-    let step_distance_at = step_distance_series(samples, &steps);
 
     let mut distance_so_far = 0.0;
     let mut rows = Vec::with_capacity(samples.len());
@@ -253,25 +293,25 @@ pub fn rows_of(input: &ReportInput, duration: i64) -> Rows {
         row.put("avgSpeed", JVal::F64(average_speed))
             .put("bdA", JVal::F64(bd_a))
             .put("bdD", JVal::F32(bd_d))
-            .put("bdG", JVal::Int(BDG_UNKNOWN as i64))
+            .put("bdG", JVal::Int(sample.gps_status() as i64))
             .put("bdS", JVal::F32(bd_s))
             .put("coorType", JVal::Str(COORD_TYPE_GCJ.to_string()))
             .put("count", JVal::Int(sample.satellites as i64))
             .put("dtr", JVal::F64(0.0))
             .put("flag", JVal::Int(input.flag_millis()))
-            .put("gLat", JVal::F64(sample.lat))
-            .put("gLng", JVal::F64(sample.lng))
+            .put("gLat", JVal::F64(sample.stored_point(sample.lat)))
+            .put("gLng", JVal::F64(sample.stored_point(sample.lng)))
             .put("gainTime", JVal::Str(format_gain_time(sample.timestamp_millis)))
             .put("id", JVal::Int(index as i64 + 1))
             .put("lat", JVal::F64(-1.0))
             .put("lng", JVal::F64(-1.0))
-            .put("locType", JVal::Int(1))
+            .put("locType", JVal::Int(sample.loc_type as i64))
             .put("locationId", JVal::Str(String::new()))
             .put("queueNum", JVal::Int(queue_num as i64))
             .put("radius", JVal::F32(radius))
             .put("speed", JVal::F64(segment_speed))
-            .put("state", JVal::Int(1))
-            .put("stepDistance", JVal::F64(step_distance_at[index]))
+            .put("state", JVal::Int(sample.row_state as i64))
+            .put("stepDistance", JVal::F64(0.0))
             .put("totalDis", JVal::F64(total_dis))
             .put("totalTime", JVal::Int(total_time))
             .put("type", JVal::Int(row_type as i64))
@@ -374,92 +414,11 @@ fn hop_distance_meters(previous: &ReportSample, current: &ReportSample, elapsed_
     }
 }
 
-/// `MyLocation.stepDistance`: the official accumulator (`StepDistance.advance`), one value per row.
-fn step_distance_series(samples: &[ReportSample], steps: &[f64]) -> Vec<f64> {
-    let mut state = StepDistanceState::default();
-    let mut at = vec![0.0; samples.len()];
-    for (index, sample) in samples.iter().enumerate() {
-        if sample.row_type == TYPE_REJECTED {
-            state.consecutive_invalid += 1;
-            at[index] = state.step_distance;
-            continue;
-        }
-        if index > 0 && sample.starts_new_segment() {
-            state.resume_pending = true;
-            state.paused = false;
-        }
-        let hop_in_row = if index == 0 { 0.0 } else { steps[index] };
-        let elapsed_for_pace = if index == 0 {
-            0
-        } else {
-            (sample.timestamp_millis - samples[index - 1].timestamp_millis).max(0)
-        };
-        let pace = if hop_in_row > 0.0 {
-            row_pace_minutes_per_km(hop_in_row, elapsed_for_pace)
-        } else {
-            0.0
-        };
-        state.advance(sample.point(), pace);
-        at[index] = state.step_distance;
-    }
-    at
-}
-
-/// `StepDistanceState`: the official `Oooo00O` accumulator. Fence state and mode bit A are not
-/// available to the client, so `in_fence` is always true and `mode_a` always false.
-#[derive(Default)]
-struct StepDistanceState {
-    step_distance: f64,
-    total_dis: f64,
-    pending: f64,
-    side_accum: f64,
-    last_accepted: Option<GeoPoint>,
-    resume_pending: bool,
-    paused: bool,
-    consecutive_invalid: i32,
-}
-
-impl StepDistanceState {
-    /// Returns the official row type (0/3/7/8); the packet only keeps `step_distance`.
-    fn advance(&mut self, point: GeoPoint, pace_min_per_km: f64) -> i32 {
-        let last = match self.last_accepted {
-            None => {
-                self.last_accepted = Some(point);
-                self.consecutive_invalid = 0;
-                return TYPE_VALID;
-            }
-            Some(last) => last,
-        };
-        let d = last.distance_meters(point);
-        let hop = d - self.side_accum - self.pending;
-        let abs_hop = if hop < 0.0 { -hop } else { 0.0 };
-        self.consecutive_invalid = 0;
-
-        if self.resume_pending {
-            self.step_distance += self.pending;
-            self.resume_pending = false;
-            self.paused = false;
-            self.finish(point);
-            return 8;
-        }
-        if pace_min_per_km < 2.0 {
-            // The official sets `hop = 0` here and then adds it, i.e. the row adds nothing.
-            self.step_distance += self.pending;
-            self.total_dis += 0.0;
-            self.finish(point);
-            return TYPE_TOO_FAST;
-        }
-        self.step_distance += abs_hop;
-        self.total_dis += if hop > 0.0 { hop } else { 0.0 };
-        self.finish(point);
-        TYPE_VALID
-    }
-
-    fn finish(&mut self, point: GeoPoint) {
-        self.pending = 0.0;
-        self.side_accum = 0.0;
-        self.last_accepted = Some(point);
-    }
+/// `float`/`double` rounded to `places` decimals, the way the location SDK hands a coordinate over:
+/// `Math.round(value * 10^places) / 10^places`.
+fn round_to_places(value: f64, places: u32) -> f64 {
+    let scale = 10f64.powi(places as i32);
+    (value * scale).round() / scale
 }
 
 #[cfg(test)]
@@ -476,6 +435,8 @@ mod tests {
             satellites: 12,
             row_type,
             starts_new_segment: false,
+            loc_type: LOCATION_TYPE_GPS,
+            row_state: 1,
         }
     }
 

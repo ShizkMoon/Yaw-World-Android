@@ -3,7 +3,6 @@ package com.campusrun.client.data.run.upload
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.run.track.SpeedPerTenSec
-import com.campusrun.client.data.run.track.StepIntervalDiffs
 import com.campusrun.client.data.run.track.StepsPerTenSec
 import com.campusrun.client.data.run.track.TrackSample
 import com.google.gson.JsonObject
@@ -118,10 +117,10 @@ class RunReportCorpusParityTest {
     /**
      * The corpus `input` block as this client's own input type.
      *
-     * The ten-second windows are the one thing the corpus stores raw: the client's rows carry the
-     * three interval statistics, so the test derives them here the way production does
-     * ([StepIntervalDiffs.of] seeded with `flagMillis` and the row index). That keeps the jitter
-     * generator inside the compared surface instead of sidestepping it.
+     * The ten-second windows are the one thing the corpus stores raw. The three interval
+     * statistics (`maxDiff`/`minDiff`/`avgDiff`) are constants now (`0 / 0 / 1000`, every row of
+     * the official device records), so they come from the row defaults and the ids are the
+     * production ones (`index + 1`).
      */
     private fun inputOf(json: JsonObject): RunReportInput {
         val startMillis = json["startMillis"].asLong
@@ -129,16 +128,12 @@ class RunReportCorpusParityTest {
         val windows = json.getAsJsonArray("windows").map { it.asJsonObject }
         val steps = windows.mapIndexed { index, window ->
             val stepsNum = window["stepsNum"].asInt
-            val diffs = StepIntervalDiffs.of(stepsNum, StepIntervalDiffs.seed(flagMillis, index))
             StepsPerTenSec(
                 stepsNum = stepsNum,
                 beginTime = window["beginTime"].asLong,
                 endTime = window["endTime"].asLong,
                 flag = flagMillis,
-                maxDiff = diffs.maxDiff,
-                minDiff = diffs.minDiff,
-                avgDiff = diffs.avgDiff,
-                id = index,
+                id = index + 1,
             )
         }
         val speeds = windows.mapIndexed { index, window ->
@@ -147,7 +142,7 @@ class RunReportCorpusParityTest {
                 beginTime = window["beginTime"].asLong,
                 endTime = window["endTime"].asLong,
                 flag = flagMillis,
-                id = index,
+                id = index + 1,
             )
         }
         return RunReportInput(
@@ -168,6 +163,8 @@ class RunReportCorpusParityTest {
                     startsNewSegment = sample["startsNewSegment"].asBoolean,
                     satellites = sample["satellites"].asInt,
                     rowType = sample["rowType"].asInt,
+                    locType = if (sample.has("locType")) sample["locType"].asInt else 1,
+                    rowState = if (sample.has("rowState")) sample["rowState"].asInt else 1,
                 )
             },
             distanceMeters = json["distanceMeters"].asDouble,

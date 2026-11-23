@@ -3,7 +3,6 @@ package com.campusrun.client.data.run.upload
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.run.track.SpeedPerTenSec
-import com.campusrun.client.data.run.track.StepIntervalDiffs
 import com.campusrun.client.data.run.track.StepsPerTenSec
 import com.campusrun.client.data.run.track.TrackSample
 import com.google.gson.JsonObject
@@ -25,7 +24,7 @@ import org.junit.Test
  * server scores differently.
  *
  * The ten-second rows are derived from the corpus `windows` the way production derives them
- * (`StepIntervalDiffs.of` seeded with `flagMillis` and the row index), so the jitter columns are
+ * (three constants now: `0 / 0 / 1000` on every row, matching the official device records), so the columns are
  * inside the compared surface rather than sidestepped. This reader is a copy of the one in
  * `RunReportCorpusParityTest` on purpose: that test is the oracle for the packet bytes and stays
  * frozen while the wire shape is checked here.
@@ -119,7 +118,8 @@ class CoreRunPacketRequestTest {
         val windows = copy.getAsJsonArray("windows")
         for (index in 0 until windows.size()) {
             val row = windows[index].asJsonObject
-            assertEquals("window $index id", index.toLong(), row.remove("id").asLong)
+            // 行号从 1 起连续（真机记录的行号起点任意但从不为 0），所以第 index 行就是 index + 1。
+            assertEquals("window $index id", (index + 1).toLong(), row.remove("id").asLong)
             assertEquals("window $index flag", flagMillis, row.remove("flag").asLong)
         }
         return copy
@@ -141,16 +141,12 @@ class CoreRunPacketRequestTest {
         val windows = json.getAsJsonArray("windows").map { it.asJsonObject }
         val steps = windows.mapIndexed { index, window ->
             val stepsNum = window["stepsNum"].asInt
-            val diffs = StepIntervalDiffs.of(stepsNum, StepIntervalDiffs.seed(flagMillis, index))
             StepsPerTenSec(
                 stepsNum = stepsNum,
                 beginTime = window["beginTime"].asLong,
                 endTime = window["endTime"].asLong,
                 flag = flagMillis,
-                maxDiff = diffs.maxDiff,
-                minDiff = diffs.minDiff,
-                avgDiff = diffs.avgDiff,
-                id = index,
+                id = index + 1,
             )
         }
         val speeds = windows.mapIndexed { index, window ->
@@ -159,7 +155,7 @@ class CoreRunPacketRequestTest {
                 beginTime = window["beginTime"].asLong,
                 endTime = window["endTime"].asLong,
                 flag = flagMillis,
-                id = index,
+                id = index + 1,
             )
         }
         return RunReportInput(
@@ -180,6 +176,8 @@ class CoreRunPacketRequestTest {
                     startsNewSegment = sample["startsNewSegment"].asBoolean,
                     satellites = sample["satellites"].asInt,
                     rowType = sample["rowType"].asInt,
+                    locType = if (sample.has("locType")) sample["locType"].asInt else 1,
+                    rowState = if (sample.has("rowState")) sample["rowState"].asInt else 1,
                 )
             },
             distanceMeters = json["distanceMeters"].asDouble,

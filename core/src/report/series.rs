@@ -1,14 +1,17 @@
-//! The 10-second series and its per-row step-interval jitter.
+//! The 10-second series: `step_freq_json` and `speed_json`.
 //!
 //! Ported from `client/app/src/main/java/com/campusrun/client/data/run/track/TenSecondRow.kt`
-//! (`StepsPerTenSec`, `SpeedPerTenSec`), `.../track/RowSeries.kt` (`queueNumAt`) and
-//! `.../track/StepIntervalDiffs.kt` (the jitter itself).
+//! (`StepsPerTenSec`, `SpeedPerTenSec`) and `.../track/RowSeries.kt` (`queueNumAt`).
+//!
+//! Every row's keys are written in dictionary order, which is what a real recording carries: the
+//! official client serialises its row entities through a sorted map, so `avgDiff` opens a steps row
+//! and `beginTime` opens a pace row.
 
 use serde::Deserialize;
 
 use super::json::{JObj, JVal};
 use super::rows::RowPoint;
-use super::{MIN_ANALYSIS_SEGMENT_SECONDS, TEN_SECOND_STATE_PENDING};
+use super::MIN_ANALYSIS_SEGMENT_SECONDS;
 
 /// One 10-second window as it reaches the packet: the distance increment and the step increment.
 ///
@@ -79,205 +82,98 @@ pub fn ten_second_rows_of(
     points: &[RowPoint],
     speed_row_states: &[i32],
 ) -> TenSecondRows {
-    let pending_state = if time_interval_seconds >= MIN_ANALYSIS_SEGMENT_SECONDS {
-        TEN_SECOND_STATE_PENDING
-    } else {
-        0
-    };
+    let settled_state = time_interval_seconds >= MIN_ANALYSIS_SEGMENT_SECONDS;
     let mut steps = Vec::with_capacity(windows.len());
     let mut speeds = Vec::with_capacity(windows.len());
     for (index, window) in windows.iter().enumerate() {
         let queue_num = queue_num_at(points, window.end_time, time_interval_seconds);
-        // `id` / `flag` 的缺省值就是本 crate 自己造的行：行号与全场恒定的 `flagMillis`。
-        let row_id = window.id.unwrap_or(index as i32) as i64;
+        // `id` / `flag` 的缺省值就是本 crate 自己造的行：行号从 1 起（真实记录的行主键从不为 0），
+        // `flag` 是全场恒定的 `flagMillis`。客户端把它存过的值带过来时以它为准。
+        let row_id = window.id.unwrap_or(index as i32 + 1) as i64;
         let row_flag = window.flag.unwrap_or(flag_millis);
-        let diffs = StepDiffs::of(window.steps_num, StepDiffs::seed(row_flag, index));
+        // The official client never fills the three interval columns: every real row is
+        // `avgDiff 0`, `maxDiff 0`, `minDiff 1000`, the "no sample" sentinel.
         let mut step_row = JObj::new();
         step_row
-            .put("stepsNum", JVal::Int(window.steps_num as i64))
+            .put("avgDiff", JVal::F32(STEP_DIFF_AVG))
             .put("beginTime", JVal::Int(window.begin_time))
             .put("endTime", JVal::Int(window.end_time))
             .put("flag", JVal::Int(row_flag))
-            .put("maxDiff", JVal::F32(diffs.max_diff))
-            .put("minDiff", JVal::F32(diffs.min_diff))
-            .put("avgDiff", JVal::F32(diffs.avg_diff))
-            .put("state", JVal::Int(0))
+            .put("id", JVal::Int(row_id))
+            .put("maxDiff", JVal::F32(STEP_DIFF_MAX))
+            .put("minDiff", JVal::F32(STEP_DIFF_MIN))
             .put("queueNum", JVal::Int(queue_num as i64))
-            .put("id", JVal::Int(row_id));
+            .put("state", JVal::Int(0))
+            .put("stepsNum", JVal::Int(window.steps_num as i64));
         steps.push(step_row);
 
+        let state = if settled_state {
+            speed_row_states.get(index).copied().unwrap_or(0)
+        } else {
+            0
+        };
         let mut speed_row = JObj::new();
         speed_row
-            .put("distance", JVal::F64(window.distance))
             .put("beginTime", JVal::Int(window.begin_time))
+            .put("distance", JVal::F64(window.distance))
             .put("endTime", JVal::Int(window.end_time))
             .put("flag", JVal::Int(row_flag))
-            .put("state", JVal::Int(speed_row_states.get(index).copied().unwrap_or(pending_state) as i64))
+            .put("id", JVal::Int(row_id))
             .put("queueNum", JVal::Int(queue_num as i64))
-            .put("id", JVal::Int(row_id));
+            .put("state", JVal::Int(state as i64));
         speeds.push(speed_row);
     }
     TenSecondRows { steps, speeds }
 }
 
-/// The three float columns of a steps row, `0 / 1000 / 0` when the window has no samples.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct StepDiffs {
-    pub max_diff: f32,
-    pub min_diff: f32,
-    pub avg_diff: f32,
-}
-
-impl StepDiffs {
-    pub const NO_SAMPLE_MAX_DIFF: f32 = 0.0;
-    pub const NO_SAMPLE_MIN_DIFF: f32 = 1000.0;
-    pub const NO_SAMPLE_AVG_DIFF: f32 = 0.0;
-    const WINDOW_MILLIS: f64 = 10_000.0;
-    const JITTER_FRACTION: f64 = 0.08;
-    const MIN_VALID_INTERVAL: f64 = 0.01;
-    /// Spreads the row number over the seed bits (`StepIntervalDiffs.ROW_SEED_STRIDE`).
-    const ROW_SEED_STRIDE: i64 = 0x2545_F491_4F6C_DD1D;
-
-    /// `StepIntervalDiffs.seed(flagMillis, rowIndex)`.
-    pub fn seed(flag_millis: i64, row_index: usize) -> i64 {
-        flag_millis ^ (row_index as i64).wrapping_mul(Self::ROW_SEED_STRIDE)
-    }
-
-    /// `StepIntervalDiffs.of`: n steps over 10 s means a mean interval of `10000/n` ms, jittered by
-    /// ±8 %, then folded with the official `max`/`min`/`avg` rules.
-    pub fn of(steps_num: i32, seed: i64) -> StepDiffs {
-        if steps_num <= 0 {
-            return StepDiffs {
-                max_diff: Self::NO_SAMPLE_MAX_DIFF,
-                min_diff: Self::NO_SAMPLE_MIN_DIFF,
-                avg_diff: Self::NO_SAMPLE_AVG_DIFF,
-            };
-        }
-        let mean = Self::WINDOW_MILLIS / steps_num as f64;
-        let mut random = XorWow::from_seed(seed);
-        let mut max = 0.0;
-        let mut min = Self::NO_SAMPLE_MIN_DIFF as f64;
-        let mut sum = 0.0;
-        let mut count = 0;
-        for _ in 0..steps_num {
-            let interval = mean * (1.0 + Self::JITTER_FRACTION * (random.next_double() * 2.0 - 1.0));
-            max = if interval > max { interval } else { max };
-            if interval > Self::MIN_VALID_INTERVAL {
-                min = if interval < min { interval } else { min };
-                sum += interval;
-                count += 1;
-            }
-        }
-        StepDiffs {
-            max_diff: max as f32,
-            min_diff: min as f32,
-            avg_diff: (sum / count as f64) as f32,
-        }
-    }
-}
-
-/// `kotlin.random.Random(seed)` — Kotlin's default generator is `XorWowRandom`, not SplitMix64.
-///
-/// The jitter is the packet's only randomness, so this is the one place where the client's exact
-/// PRNG matters: `Random(seed)` is `XorWowRandom(seed.toInt(), (seed ushr 32).toInt())`, whose
-/// constructor discards 64 outputs before the first draw.
-struct XorWow {
-    x: i32,
-    y: i32,
-    z: i32,
-    w: i32,
-    v: i32,
-    addend: i32,
-}
-
-impl XorWow {
-    fn from_seed(seed: i64) -> Self {
-        XorWow::new(seed as i32, (seed >> 32) as i32)
-    }
-
-    fn new(seed1: i32, seed2: i32) -> Self {
-        let mut random = XorWow {
-            x: seed1,
-            y: seed2,
-            z: 0,
-            w: 0,
-            v: !seed1,
-            addend: (seed1 << 10) ^ ((seed2 as u32 >> 4) as i32),
-        };
-        for _ in 0..64 {
-            random.next_int();
-        }
-        random
-    }
-
-    fn next_int(&mut self) -> i32 {
-        let mut t = self.x;
-        t ^= (t as u32 >> 2) as i32;
-        self.x = self.y;
-        self.y = self.z;
-        self.z = self.w;
-        self.w = self.v;
-        let v0 = self.v;
-        self.v = v0 ^ (v0 << 4) ^ (t ^ (t << 1));
-        self.addend = self.addend.wrapping_add(362_437);
-        self.v.wrapping_add(self.addend)
-    }
-
-    fn next_bits(&mut self, bits: i32) -> i32 {
-        (self.next_int() as u32 >> (32 - bits)) as i32
-    }
-
-    fn next_double(&mut self) -> f64 {
-        let hi = self.next_bits(26) as f64;
-        let lo = self.next_bits(27) as f64;
-        (hi * (1u64 << 27) as f64 + lo) / (1u64 << 53) as f64
-    }
-}
+/// The three interval columns of a steps row, as the official client writes them: it never derives
+/// an interval from the window's step count, so every row carries the no-sample sentinel.
+pub const STEP_DIFF_MAX: f32 = 0.0;
+pub const STEP_DIFF_MIN: f32 = 1000.0;
+pub const STEP_DIFF_AVG: f32 = 0.0;
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Pinned against `kotlin.random.Random(seed).nextDouble()` on kotlin-stdlib 2.3.21.
-    #[test]
-    fn xorwow_matches_kotlin_random() {
-        let mut first = XorWow::from_seed(1_730_999_000_000);
-        assert_eq!(first.next_double(), 0.3173046214851424);
-        assert_eq!(first.next_double(), 0.6279503186682637);
-        assert_eq!(first.next_double(), 0.06944965537036552);
-
-        let mut second = XorWow::from_seed(1_730_999_000_001);
-        assert_eq!(second.next_double(), 0.6573944241559524);
-
-        let mut third = XorWow::from_seed(4_541_129_657_938_252_143);
-        assert_eq!(third.next_double(), 0.9787847513428842);
+    fn window(distance: f64, steps_num: i32, begin: i64, end: i64) -> Window {
+        Window { distance, steps_num, begin_time: begin, end_time: end, id: None, flag: None }
     }
 
-    #[test]
-    fn a_window_without_steps_is_the_official_no_sample_sentinel() {
-        let diffs = StepDiffs::of(0, 42);
-        assert_eq!(diffs.max_diff, 0.0);
-        assert_eq!(diffs.min_diff, 1000.0);
-        assert_eq!(diffs.avg_diff, 0.0);
+    fn point(timestamp_millis: i64, total_time: i64, total_dis: f64) -> RowPoint {
+        RowPoint {
+            index: 0,
+            timestamp_millis,
+            total_time,
+            total_dis,
+            queue_num: 0,
+            altitude_meters: 0.0,
+        }
     }
 
+    /// The official client writes the three interval columns as constants on every row, from the
+    /// empty window to the fattest one: `avgDiff 0`, `maxDiff 0`, `minDiff 1000`.
     #[test]
-    fn diffs_stay_inside_the_jitter_band_and_are_stable() {
-        let first = StepDiffs::of(43, StepDiffs::seed(1_730_999_000_000, 3));
-        let again = StepDiffs::of(43, StepDiffs::seed(1_730_999_000_000, 3));
-        assert_eq!(first, again, "same seed must reproduce the row exactly");
-        let mean = 10_000.0 / 43.0;
-        assert!(first.max_diff as f64 <= mean * 1.08 + 1e-3);
-        assert!(first.min_diff as f64 >= mean * 0.92 - 1e-3);
-        assert!(first.avg_diff < first.max_diff);
-        assert!(first.avg_diff > first.min_diff);
+    fn the_interval_columns_are_the_official_constants() {
+        let windows: Vec<Window> = [0, 1, 17, 33]
+            .iter()
+            .enumerate()
+            .map(|(index, steps)| window(28.0, *steps, index as i64 * 10_000, index as i64 * 10_000 + 10_000))
+            .collect();
+        let points = vec![point(0, 0, 0.0)];
+        let rows = ten_second_rows_of(&windows, 1_730_999_000_000, 30, &points, &[0, 0, 0, 0]);
+        for row in &rows.steps {
+            assert_eq!(row.float("avgDiff"), 0.0);
+            assert_eq!(row.float("maxDiff"), 0.0);
+            assert_eq!(row.float("minDiff"), 1000.0);
+        }
     }
 
     #[test]
     fn queue_num_reads_the_next_row_and_carries_one_past_the_end() {
         let points = vec![
-            RowPoint { index: 0, timestamp_millis: 1_000, total_time: 0, total_dis: 0.0, queue_num: 0, altitude_meters: 0.0 },
-            RowPoint { index: 1, timestamp_millis: 11_000, total_time: 10, total_dis: 30.0, queue_num: 0, altitude_meters: 0.0 },
+            point(1_000, 0, 0.0),
+            point(11_000, 10, 30.0),
             RowPoint { index: 2, timestamp_millis: 31_000, total_time: 30, total_dis: 90.0, queue_num: 1, altitude_meters: 0.0 },
             RowPoint { index: 3, timestamp_millis: 41_000, total_time: 40, total_dis: 120.0, queue_num: 1, altitude_meters: 0.0 },
         ];
@@ -291,50 +187,64 @@ mod tests {
 
     #[test]
     fn rows_carry_the_state_the_settlement_assigned() {
-        let windows = vec![
-            Window { distance: 30.0, steps_num: 43, begin_time: 0, end_time: 10_000, id: None, flag: None },
-            Window { distance: 31.0, steps_num: 44, begin_time: 10_000, end_time: 20_000, id: None, flag: None },
-        ];
-        let points = vec![RowPoint { index: 0, timestamp_millis: 0, total_time: 0, total_dis: 0.0, queue_num: 0, altitude_meters: 0.0 }];
-        let rows = ten_second_rows_of(&windows, 1_730_999_000_000, 30, &points, &[1, 2]);
-        assert_eq!(rows.speeds[0].int("state"), 1);
+        let windows = vec![window(30.0, 18, 0, 10_000), window(31.0, 19, 10_000, 20_000)];
+        let points = vec![point(0, 0, 0.0)];
+        let rows = ten_second_rows_of(&windows, 1_730_999_000_000, 30, &points, &[0, 2]);
+        assert_eq!(rows.speeds[0].int("state"), 0);
         assert_eq!(rows.speeds[1].int("state"), 2);
         assert_eq!(rows.steps[0].int("state"), 0);
         assert_eq!(rows.steps[1].int("state"), 0);
         assert_eq!(rows.distances(), vec![30.0, 31.0]);
     }
 
+    /// A run whose rows were never settled (`timeIntervalSeconds` under the 10 s floor) writes 0,
+    /// not a pending marker: no real `speed_json` row carries a state other than 0 or 2.
+    #[test]
+    fn an_unsettled_run_writes_state_zero() {
+        let windows = vec![window(30.0, 18, 0, 10_000)];
+        let points = vec![point(0, 0, 0.0)];
+        let rows = ten_second_rows_of(&windows, 1_730_999_000_000, 0, &points, &[2]);
+        assert_eq!(rows.speeds[0].int("state"), 0);
+    }
+
+    /// Row keys are dictionary-ordered, keyed from 1, and both series agree on `id` and `flag`.
+    #[test]
+    fn rows_are_sorted_by_key_and_counted_from_one() {
+        let windows = vec![window(30.0, 18, 0, 10_000), window(31.0, 19, 10_000, 20_000)];
+        let points = vec![point(0, 0, 0.0)];
+        let rows = ten_second_rows_of(&windows, 1_730_999_000_000, 30, &points, &[0, 0]);
+        assert_eq!(
+            rows.steps[0].keys(),
+            vec![
+                "avgDiff", "beginTime", "endTime", "flag", "id", "maxDiff", "minDiff",
+                "queueNum", "state", "stepsNum"
+            ]
+        );
+        assert_eq!(
+            rows.speeds[1].keys(),
+            vec!["beginTime", "distance", "endTime", "flag", "id", "queueNum", "state"]
+        );
+        assert_eq!(rows.steps[0].int("id"), 1);
+        assert_eq!(rows.speeds[1].int("id"), 2);
+        assert_eq!(rows.speeds[0].int("flag"), 1_730_999_000_000);
+    }
+
     /// The client's stored rows carry their own `id` and `flag`; when the request spells them out
     /// the two series rows must copy those values instead of the row number and `flagMillis`, which
     /// is what makes the core's packet identical to the one the Kotlin chain builds from the same
-    /// rows. Both keys absent (the corpus) keeps the old numbering.
+    /// rows.
     #[test]
     fn a_window_carrying_its_own_id_and_flag_keeps_them() {
         let windows = vec![
-            Window { distance: 30.0, steps_num: 43, begin_time: 0, end_time: 10_000, id: Some(0), flag: Some(0) },
-            Window { distance: 31.0, steps_num: 44, begin_time: 10_000, end_time: 20_000, id: Some(0), flag: Some(0) },
+            Window { distance: 30.0, steps_num: 18, begin_time: 0, end_time: 10_000, id: Some(1575), flag: Some(7) },
+            Window { distance: 31.0, steps_num: 19, begin_time: 10_000, end_time: 20_000, id: Some(1576), flag: Some(7) },
         ];
-        let points = vec![RowPoint { index: 0, timestamp_millis: 0, total_time: 0, total_dis: 0.0, queue_num: 0, altitude_meters: 0.0 }];
+        let points = vec![point(0, 0, 0.0)];
         let rows = ten_second_rows_of(&windows, 1_730_999_000_000, 30, &points, &[0, 0]);
-        assert_eq!(rows.steps[0].int("id"), 0);
-        assert_eq!(rows.steps[1].int("id"), 0);
-        assert_eq!(rows.speeds[1].int("id"), 0);
-        // The jitter seed follows the row's own flag, exactly as `StepIntervalDiffs.seed(flag, i)`
-        // does in the sampler; with flag 0 it is the row index alone.
-        let expected = StepDiffs::of(44, StepDiffs::seed(0, 1));
-        let max_diff = format!("\"maxDiff\":{}", crate::report::java_float(expected.max_diff));
-        assert!(rows.steps[1].to_json().contains(&max_diff), "{}", rows.steps[1].to_json());
-        assert_eq!(rows.steps[1].int("flag"), 0);
-        assert_eq!(rows.speeds[0].int("flag"), 0);
-
-        // Same two windows without the two keys: row numbers and `flagMillis`, which is what the
-        // corpus stores and what the packet has always carried for a core-built input.
-        let plain: Vec<Window> = windows
-            .iter()
-            .map(|window| Window { id: None, flag: None, ..window.clone() })
-            .collect();
-        let defaulted = ten_second_rows_of(&plain, 1_730_999_000_000, 30, &points, &[0, 0]);
-        assert_eq!(defaulted.steps[1].int("id"), 1);
-        assert_eq!(defaulted.steps[0].int("flag"), 1_730_999_000_000);
+        assert_eq!(rows.steps[0].int("id"), 1575);
+        assert_eq!(rows.steps[1].int("id"), 1576);
+        assert_eq!(rows.speeds[1].int("id"), 1576);
+        assert_eq!(rows.steps[1].int("flag"), 7);
+        assert_eq!(rows.speeds[0].int("flag"), 7);
     }
 }

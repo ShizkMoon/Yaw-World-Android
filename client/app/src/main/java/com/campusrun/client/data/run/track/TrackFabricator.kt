@@ -25,6 +25,46 @@ import kotlin.math.sin
  * walks a closed tour with a lateral wander, which is what the debug record has always been.
  */
 object TrackFabricator {
+    /** 冲刺窗口的比例与倍数：真机 616 个窗口里 30 步以上的是少数几个。 */
+    private const val SPRINT_WINDOW_CHANCE = 0.04f
+    private const val SPRINT_WINDOW_GAIN = 1.35
+
+    /** 一个窗口最少几步：真机有 `stepsNum = 0` 的空窗（暂停），本生成器没有暂停，取 6 作下限。 */
+    private const val MIN_WINDOW_STEPS = 6
+
+    /** 真机 616 个窗口的 `stepsNum` 上限是 33（10 秒 33 步 ≈ 200 步/分），超过就是冲刺过冲。 */
+    private const val MAX_WINDOW_STEPS = 33
+
+    /**
+     * 走/停的一段：连续三个窗口步数降到 4..8 步，30 秒段平均下来就低于步频下限，段自己带上
+     * `131072`、段内 `speed_json` 行的 `state` 变成 2。真机 198 段里有 6 段是这样（3%）。
+     */
+    private const val SLOW_STRETCH_WINDOWS = 3
+    private const val SLOW_STRETCH_CHANCE = 0.011f
+    private const val SLOW_WINDOW_STEPS_MIN = 4
+    private const val SLOW_WINDOW_STEPS_MAX = 8
+
+    /** `AMapLocation.getLocationType()`：1 = GPS，4 = 网络定位，5 = 离线缓存。 */
+    const val LOCATION_TYPE_GPS = 1
+    const val LOCATION_TYPE_NETWORK = 4
+    const val LOCATION_TYPE_OFFLINE = 5
+
+    /** `AMapLocation.getGpsAccuracyStatus()` 的 `GPS_ACCURACY_GOOD` 一档（真机 GPS 行全是它）。 */
+    const val GPS_ACCURACY_GOOD = 1
+
+    /** 网络补点行的 `radius`：真机那 10 行全是 30.0。 */
+    private const val RADIUS_NETWORK = 30.0f
+
+    /** 补点行连续出现的行数区间：真机是 1..6 行的整段。 */
+    private const val REJECTED_BURST_MIN = 3
+    private const val REJECTED_BURST_MAX = 6
+
+    /** 补点行占总行数的目标比例：真机 14/1241 = 1.13%。 */
+    private const val REJECTED_ROW_SHARE = 0.011
+
+    /** `type = 2` 行的占比：真机 13/1241 = 1.05%，形态与被接收的行一致。 */
+    private const val TYPE_TWO_SHARE = 0.010
+
     /** Official sampling cadence of the live recorder (`docs/17`). */
     const val SAMPLE_INTERVAL_MILLIS = 5_000L
 
@@ -70,8 +110,8 @@ object TrackFabricator {
     private const val PACE_MAX_FACTOR = 1.12
 
     /** Steps per minute drawn when the caller asks for "whatever a runner does" (`0`). */
-    const val MIN_AUTO_STEP_FREQUENCY = 170
-    const val MAX_AUTO_STEP_FREQUENCY = 190
+    const val MIN_AUTO_STEP_FREQUENCY = 96
+    const val MAX_AUTO_STEP_FREQUENCY = 120
 
     /** What to build. Coordinates are GCJ-02; times are phone-wall-clock epoch milliseconds. */
     data class Plan(
@@ -206,11 +246,11 @@ object TrackFabricator {
                 TrackSample(
                     point = fix,
                     timestampMillis = plan.startEpochMillis + index * SAMPLE_INTERVAL_MILLIS,
-                    accuracyMeters = 4.2f + random.nextFloat() * 13.7f,
+                    accuracyMeters = radiusMeters(random),
                     altitudeMeters = altitude,
-                    // The first three fixes are pinned high: the official app's scoring rejects a
-                    // run whose early points look like a network fix.
-                    satellites = if (index < 3) 16 else 9 + random.nextInt(9),
+                    // 真机 `count` 是 6..71、中位 48 的卫星数（1241 行）。前三个点钉在高位：
+                    // 官方评分对「开场像网络定位」的记录直接判不合格。
+                    satellites = satellitesFor(index, random),
                     provider = "gps",
                     speedMetersPerSecond = speed,
                     rowType = when (index) {
@@ -221,6 +261,8 @@ object TrackFabricator {
                 ),
             )
         }
+
+        blendOfficialRowShape(samples, random)
 
         val rows = rowsFor(
             samples = samples,
@@ -338,35 +380,46 @@ object TrackFabricator {
         // Cadence wanders within ±8 SPM of the base the same way pace wanders in the core: a slow
         // AR(1) walk holds a step band for a minute or two, a fast one adds the per-window fidget.
         var cadenceWalk = 0.0
+        var slowWindows = 0
         for (window in 0 until windowCount) {
             val windowStart = window * TEN_SECOND_INTERVAL_MILLIS
             val windowEnd = windowStart + TEN_SECOND_INTERVAL_MILLIS
             cadenceWalk = 0.90 * cadenceWalk + (random.nextDouble() * 2.0 - 1.0) * 1.2
-            val stepsNum = (stepsPerTen + cadenceWalk / 6.0 + random.nextGaussian() * 1.5)
-                .toInt()
-                .coerceAtLeast(20)
+            // 每窗口步数就是官方 `stepsNum`：真机 616 个窗口是 0..33、均值 20.1（≈ 120 步/分），
+            // 这里按 96..120 步/分的带上加慢走游走与逐窗抖动，偶尔一窗冲刺（真机有 30 以上的窗口）。
+            if (slowWindows == 0 && random.nextFloat() < SLOW_STRETCH_CHANCE) {
+                slowWindows = SLOW_STRETCH_WINDOWS
+            }
+            val sprint = if (random.nextFloat() < SPRINT_WINDOW_CHANCE) SPRINT_WINDOW_GAIN else 1.0
+            val stepsNum = if (slowWindows > 0) {
+                slowWindows -= 1
+                SLOW_WINDOW_STEPS_MIN +
+                    random.nextInt(SLOW_WINDOW_STEPS_MAX - SLOW_WINDOW_STEPS_MIN + 1)
+            } else {
+                ((stepsPerTen + cadenceWalk / 6.0 + random.nextGaussian() * 2.5) * sprint)
+                    .toInt()
+                    .coerceIn(MIN_WINDOW_STEPS, MAX_WINDOW_STEPS)
+            }
             totalSteps += stepsNum
             val queueNum = queueNumAt(pointRows, startEpochMillis + windowEnd, timeIntervalSeconds)
-            // 逐步间隔三值：与 `TenSecondSampler` 同一个反推口径，种子是（起跑时刻, 窗口号）。
-            val diffs = StepIntervalDiffs.of(stepsNum, StepIntervalDiffs.seed(startEpochMillis, window))
+            // 三值列走常量（官方真机 0/0/1000），不再从窗口步数反推间隔。
             stepRows.add(
                 StepsPerTenSec(
-                    stepsNum = stepsNum,
                     beginTime = startEpochMillis + windowStart,
                     endTime = startEpochMillis + windowEnd,
                     flag = startEpochMillis,
-                    maxDiff = diffs.maxDiff,
-                    minDiff = diffs.minDiff,
-                    avgDiff = diffs.avgDiff,
+                    id = window + 1,
                     queueNum = queueNum,
+                    stepsNum = stepsNum,
                 ),
             )
             speedRows.add(
                 SpeedPerTenSec(
-                    distance = windowMeters[window],
                     beginTime = startEpochMillis + windowStart,
+                    distance = windowMeters[window],
                     endTime = startEpochMillis + windowEnd,
                     flag = startEpochMillis,
+                    id = window + 1,
                     queueNum = queueNum,
                 ),
             )
@@ -402,6 +455,111 @@ object TrackFabricator {
     private fun routeOf(ring: List<GeoPoint>, waypoints: List<GeoPoint>): List<GeoPoint> {
         val picked = waypoints.filter { it.isValid }
         return if (picked.size >= 1) picked else insetFence(ring)
+    }
+
+    /** 真机 `radius` 的高德常数：最小值与中位数都是它。 */
+    private const val GPS_RADIUS_FLOOR = 3.79f
+
+    /**
+     * 行 `radius`（`AMapLocation.getAccuracy()`）：真机 70% 的行是 3.79，其余落在 3.8..10.2。
+     * 网络补点行的 30.0 由 [blendOfficialRowShape] 单独写。
+     */
+    private fun radiusMeters(random: Random): Float {
+        if (random.nextFloat() < 0.7f) return GPS_RADIUS_FLOOR
+        val drawn = 3.8 + random.nextDouble() * 6.4
+        return (Math.round(drawn * 100.0) / 100.0).toFloat()
+    }
+
+    /**
+     * 官方行形态的掺入：`type = -1` 的网络补点行、`type = 2` 的零星行，以及屏幕状态 1→2→3。
+     *
+     * 三条真机记录 1241 行的占比是：`type` 0 = 97.18%、-1 = 1.13%、2 = 1.05%（其余是首末行 5/6
+     * 与恢复行 8）；`locType` 1 = 99.19%、4 = 0.73%、5 = 0.08%；`state` 1 = 77.68%、3 = 18.21%、
+     * 2 = 4.11%。
+     *
+     * 补点行不是新插的行，而是把一个已有时定点改成补点：官方那些行的坐标钉在上一个点上（里程
+     * 因此不涨，`totalDis` 跟着冻结）、`count = 0`、`radius = 30.0`、`locType` 4 或 5，并且连着
+     * 来 3..6 行。改而不插，是因为轨迹几何与 10 秒窗口都按时间轴算，插行会把窗口相位推歪。
+     *
+     * `state` 是屏幕状态码（`plugin/OooO0O0.java` 的广播接收），官方一次跑步里单调
+     * 1（亮屏）→2（息屏）→3（解锁），从不回退：1312394412 全程亮屏，1348067741 在第 265 行
+     * 息屏、516 行解锁。
+     */
+    private fun blendOfficialRowShape(samples: MutableList<TrackSample>, random: Random) {
+        if (samples.size < 12) return
+
+        if (random.nextBoolean()) {
+            val interior = samples.size - 2
+            val offAt = 1 + random.nextInt((interior * 4) / 5)
+            val unlockAt = offAt + 2 + random.nextInt(40)
+            for (index in samples.indices) {
+                samples[index] = samples[index].copy(
+                    rowState = when {
+                        index < offAt -> 1
+                        index < unlockAt -> 2
+                        else -> 3
+                    },
+                )
+            }
+        }
+
+        val target = Math.round(samples.size * REJECTED_ROW_SHARE).toInt().coerceAtLeast(1)
+        var covered = 0
+        var cursor = 1
+        while (covered < target && cursor < samples.size - 1) {
+            val span = REJECTED_BURST_MIN + random.nextInt(REJECTED_BURST_MAX - REJECTED_BURST_MIN + 1)
+            val end = (cursor + span).coerceAtMost(samples.size - 1)
+            if (end <= cursor) break
+            var pinned = samples[cursor - 1]
+            for (index in cursor until end) {
+                samples[index] = samples[index].copy(
+                    point = pinned.point,
+                    accuracyMeters = RADIUS_NETWORK,
+                    satellites = 0,
+                    // 网络定位不报速度：真机这些行的 `speed`/`avgSpeed` 都是 0。
+                    speedMetersPerSecond = 0f,
+                    provider = "network",
+                    rowType = TrackSample.TYPE_REJECTED,
+                    locType = if (random.nextInt(4) == 0) LOCATION_TYPE_OFFLINE else LOCATION_TYPE_NETWORK,
+                )
+                pinned = samples[index]
+                covered++
+            }
+            // 两段之间至少隔一段正常点，免得整场都被补点吃掉。
+            cursor = end + 1 + random.nextInt(8)
+        }
+
+        // 补点把坐标挪上去了，行里存的 `bdS` 必须跟着重算：速度是相邻两点之间的位移，
+        // 位置改了而速度不改，那一行就会自相矛盾（官方这一列也是按存储位置算的）。
+        val intervalSeconds = SAMPLE_INTERVAL_MILLIS / 1000.0
+        for (index in 1 until samples.size) {
+            val row = samples[index]
+            if (row.locType != LOCATION_TYPE_GPS) continue
+            val hop = GeoMath.distanceMeters(samples[index - 1].point, row.point)
+            samples[index] = row.copy(speedMetersPerSecond = (hop / intervalSeconds).toFloat())
+        }
+
+        val typeTwoTarget = Math.round(samples.size * TYPE_TWO_SHARE).toInt().coerceAtLeast(1)
+        var marked = 0
+        var index = 1
+        while (marked < typeTwoTarget && index < samples.size - 1) {
+            if (samples[index].rowType == TrackSample.TYPE_VALID) {
+                samples[index] = samples[index].copy(rowType = TrackSample.TYPE_TWO)
+                marked++
+                index += 7 + random.nextInt(20)
+            } else {
+                index++
+            }
+        }
+    }
+
+    /**
+     * `count` 是卫星数：真机 1241 行的分布是 min 6、p10 35、中位 48、p90 60、max 71，
+     * 所以按 48 附近的正态抽、夹到 6..71，而不是均匀撒满区间。
+     */
+    private fun satellitesFor(index: Int, random: Random): Int {
+        if (index < 3) return 48 + random.nextInt(13)
+        return (48 + random.nextGaussian() * 9).toInt().coerceIn(6, 71)
     }
 
     private fun stepsPerWindow(stepFrequency: Int, random: Random): Double {

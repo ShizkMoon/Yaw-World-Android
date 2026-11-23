@@ -10,7 +10,7 @@ use std::io::Write;
 
 use base64::Engine;
 
-use super::json::{array_of, JObj, JVal};
+use super::json::{JObj, JVal};
 use super::rows::GeoPoint;
 use super::{
     decimal_round_half_up, format_object_hour, median3, bd_a_of, ceil2, ReportInput,
@@ -293,16 +293,18 @@ fn five_points_json(input: &ReportInput) -> String {
         .iter()
         .map(|point| {
             let bd09 = point.point().to_bd09();
+            // Keys in dictionary order and coordinates at the six decimals the location SDK
+            // hands out, which is what every archived checkpoint row carries.
             let mut row = JObj::new();
-            row.put("id", JVal::Int(point.id))
-                .put("lat", JVal::F64(bd09.latitude))
-                .put("lon", JVal::F64(bd09.longitude))
-                .put("glat", JVal::F64(point.gcj02_lat))
-                .put("glon", JVal::F64(point.gcj02_lng))
-                .put("pointName", JVal::Str(point.name.clone()))
+            row.put("flag", JVal::Int(input.flag_millis()))
+                .put("glat", JVal::F64(round6(point.gcj02_lat)))
+                .put("glon", JVal::F64(round6(point.gcj02_lng)))
+                .put("id", JVal::Int(point.id))
                 .put("isFixed", JVal::Int(i64::from(point.is_fixed)))
                 .put("isPass", JVal::Bool(point.passed))
-                .put("flag", JVal::Int(input.flag_millis()))
+                .put("lat", JVal::F64(round6(bd09.latitude)))
+                .put("lon", JVal::F64(round6(bd09.longitude)))
+                .put("pointName", JVal::Str(point.name.clone()))
                 .put("position", JVal::Int(point.position))
                 .put("state", JVal::Int(0));
             row
@@ -390,11 +392,20 @@ pub fn object_key(input: &ReportInput) -> String {
     )
 }
 
-/// The 11-key envelope. Every value is gzip+Base64 of the plaintext, which is what the PUT body
-/// carries; the parity fixture does not compare these bytes.
+/// The OBS object: one gzip+Base64 column per key, in the order a real object carries them.
+///
+/// The order is the official client's `HashMap` iteration order, which three recordings reproduce
+/// to the key: `uid, run_data, step_freq_json, [extension_json], speed_json, runFaceCheck,
+/// [laps_json], uuid, rrid, segment_json, fixed_point_json`. A column the client never filled is
+/// absent from the object rather than present and empty, which is why an incomplete record has no
+/// `laps_json` and a record without an extension has no `extension_json`; `runFaceCheck` is the one
+/// key the client always puts, empty when there is nothing to check.
+///
+/// `rrid` is the literal `"0"`: at upload time the record has no server id yet, so that is what the
+/// device stores in its own copy of the object.
 pub fn envelope_of(
     input: &ReportInput,
-    rrid: &str,
+    _rrid: &str,
     loc_json: &str,
     five_point_json: &str,
     steps_json: &str,
@@ -406,18 +417,26 @@ pub fn envelope_of(
     let mut put = |key: &str, plaintext: &str| {
         envelope.put(key, JVal::Str(gzip_base64(plaintext)));
     };
-    put("rrid", rrid);
     put("uid", &input.uid.to_string());
-    put("uuid", &input.uuid);
     put("run_data", loc_json);
     put("step_freq_json", steps_json);
     put("speed_json", speeds_json);
+    put("runFaceCheck", "");
+    if !laps_json.is_empty() {
+        put("laps_json", laps_json);
+    }
+    put("uuid", &input.uuid);
+    put("rrid", "0");
+    // `segment_json` 总是有：真机三条记录都带这个键，官方的空表分支写的是空字符串
+    // （`CreditRunPIml.java:201-205`），不是缺键。缺键的只有 `extension_json` 和空圈的 `laps_json`。
     put("segment_json", segments_json);
     put("fixed_point_json", five_point_json);
-    put("runFaceCheck", "");
-    put("extension_json", "");
-    put("laps_json", if laps_json.is_empty() { "[]" } else { laps_json });
     envelope.to_json()
+}
+
+/// Six decimals, the resolution the location SDK stores a checkpoint coordinate at.
+fn round6(value: f64) -> f64 {
+    (value * 1_000_000.0).round() / 1_000_000.0
 }
 
 /// `gzipBase64`: gzip the UTF-8 bytes, then Base64 with padding and no line breaks.

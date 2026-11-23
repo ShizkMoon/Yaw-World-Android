@@ -70,7 +70,8 @@ object AnalysisLaps {
                 if (climb > 0.0) lapAscent += climb
             }
             previousAltitude = point.altitudeMeters
-            if (point.totalDis - lapStartDis >= LAP_METERS) {
+            // 末点不在这里开满圈：满圈判定跳过最后一行，最后一行永远归收尾圈。
+            if (point.totalDis - lapStartDis >= LAP_METERS && index + 1 < points.size) {
                 laps += lap(
                     id = laps.size + 1L,
                     lapIndex = lapIndex,
@@ -93,10 +94,11 @@ object AnalysisLaps {
         }
 
         val lastPoint = points.last()
-        // `OooOo0()` 收尾**只写一行**：剩余 ≥ 1000 时这一行按满圈写（`distance = 1000`、
-        // `isFullLap = true`），零头随这一行一起丢掉，不再补残圈；否则就是残圈。
+        // 收尾只写一行，且**永远是残圈**（`isFullLap = false`）：真机记录的最后一行都带完整的
+        // 统计（1348067741 是 168.5 m / 172 s / 355 步 / 配速 17.01），哪怕剩余正好 1000 m。
+        // 旧实现在「剩余 ≥ 1000」时把这行写成满圈并把零头丢掉，跑在整公里上时还会写出一整行 0。
         val remaining = lastPoint.totalDis - lapStartDis
-        val full = remaining >= LAP_METERS
+        val full = false
         laps += lap(
             id = laps.size + 1L,
             lapIndex = lapIndex,

@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * `SportRecord.address`：官方 `gaode/OooO.java:19-29` 的 `province + city + district` 拼接，
+ * `SportRecord.address`：真机记录里存的是**市**一段（「中山市」），不是省市区三段拼接；
  * 失败写空串。两个来源（高德 Web、Nominatim）的 JSON → 字符串部分是纯函数，全在这里测；
  * 网络本身用假 provider 注入到 [ReverseGeocoder] 里测，不打真实接口。
  */
@@ -17,26 +17,26 @@ class AddressTextTest {
     private fun json(text: String) = JsonParser.parseString(text).asJsonObject
 
     @Test
-    fun amapTakesProvinceCityDistrictVerbatim() {
+    fun amapTakesTheCitySegment() {
         val root = json(
             """
             {"status":"1","info":"OK","regeocode":{"addressComponent":
               {"province":"广东省","city":"深圳市","district":"南山区","citycode":"0755"}}}
             """.trimIndent(),
         )
-        assertEquals("广东省深圳市南山区", AddressText.fromAmap(root))
+        assertEquals("深圳市", AddressText.fromAmap(root))
     }
 
     @Test
-    fun amapKeepsTheDuplicateDirectMunicipalitySegmentsTheOfficialClientKeeps() {
-        // 官方是三段直接相加，不去重：直辖市 city 与 province 同值，出来就是「北京市北京市海淀区」。
+    fun amapTakesTheCityVerbatimEvenInAMunicipality() {
+        // 只取 city 一段：直辖市 city 与 province 同值时仍是一个「北京市」，不再拼成三段。
         val root = json(
             """
             {"status":"1","regeocode":{"addressComponent":
               {"province":"北京市","city":"北京市","district":"海淀区"}}}
             """.trimIndent(),
         )
-        assertEquals("北京市北京市海淀区", AddressText.fromAmap(root))
+        assertEquals("北京市", AddressText.fromAmap(root))
     }
 
     @Test
@@ -54,21 +54,21 @@ class AddressTextTest {
     }
 
     @Test
-    fun nominatimTakesStateCityCounty() {
+    fun nominatimTakesTheCitySegment() {
         val root = json(
             """
             {"display_name":"南山区, 深圳市, 广东省, 中国","address":
               {"state":"广东省","city":"深圳市","county":"南山区","country":"中国"}}
             """.trimIndent(),
         )
-        assertEquals("广东省深圳市南山区", AddressText.fromNominatim(root))
+        assertEquals("深圳市", AddressText.fromNominatim(root))
     }
 
     @Test
-    fun nominatimFallsBackThroughTheAlternateKeys() {
-        // 县城没有 `city`：`county` 当市、`town` 当区，顺序仍是省→市→区，不是「省镇县」。
+    fun nominatimFallsBackThroughTheAlternateCityKeys() {
+        // 县城没有 `city`，`county` 顶上；地级市常在 `municipality`。
         assertEquals(
-            "广东省英德市浛洸镇",
+            "英德市",
             AddressText.fromNominatim(
                 json(
                     """
@@ -78,7 +78,7 @@ class AddressTextTest {
             ),
         )
         assertEquals(
-            "广东省深圳市南山区",
+            "深圳市",
             AddressText.fromNominatim(
                 json("""{"address":{"province":"广东省","municipality":"深圳市","district":"南山区"}}"""),
             ),
@@ -86,13 +86,13 @@ class AddressTextTest {
     }
 
     @Test
-    fun nominatimCollapsesAnAdjacentRepeatedSegment() {
+    fun nominatimReturnsTheCityOnceWhenTheStateRepeatsIt() {
         val root = json(
             """
             {"address":{"state":"北京市","city":"北京市","county":"海淀区"}}
             """.trimIndent(),
         )
-        assertEquals("北京市海淀区", AddressText.fromNominatim(root))
+        assertEquals("北京市", AddressText.fromNominatim(root))
     }
 
     @Test
