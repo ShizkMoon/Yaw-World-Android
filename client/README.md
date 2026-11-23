@@ -127,7 +127,7 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
   - **换学校**：`../tools/osm/campus-roads.py --fence <getGeoFenceForRun 原始响应>`，frame 直接取
     服务端围栏的 `glat/glon` 包围盒，不用改脚本里的常量。
   - **兼容**：资产里存了生成时的 `frame`；运行时若服务端围栏和它重叠不足 25%（换了校区/学校），
-    底图整体不画，只留跑区、点位、轨迹——宁可没有底图，也不在别的校园里画出广药的宿舍楼
+    底图整体不画，只留跑区、点位、轨迹——宁可没有底图，也不在别的校园里画出这所学校的宿舍楼
     （`CampusRoads.forFence`，测试 `aBasemapThatDoesNotBelongToTheFenceIsNotDrawn`）。
   - 有测试（`CampusRoadsTest.theBundledAssetIsNotSilentlyEmpty` / `…CarriesAreasAndNames` /
     `…IsScopedToTheFenceItWasGeneratedFor`）保证资产不会悄悄变空、丢多边形或换错学校。
@@ -149,6 +149,33 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
     失败按退避重试，uuid 跨重试复用；`10304` 视为已存在即成功；签名被拒时按 dex 的路径补发
     `{uuid, originalSign}` 后停止重试。无轨迹的跑步两种构建都不上传，界面写「本次无轨迹·未上传」。
 - 未绑定老师时**照常可以开始跑**，按钮上方只多一行可忽略提示「未绑定老师，本次成绩不会记入课程」（`RunViewModel.UNBOUND_NOTE`）；绑定只影响成绩归属，不是起跑门禁。
+
+### 记录（生成并上传）
+
+- 记录页（`ui/record/`）是**记录构造器**，不是历史列表：地图上点选途经点，四个滑杆定距离/配速/
+  步频/开始时间，一个按钮「生成并上传」。生成的轨迹先落 `TrackStore`，再交给同一条上传链。
+- **校内路网叠加**：地图上叠一层账号所属学校的路网（`campus-nav` 发布的 GCJ-02 GeoJSON），
+  与底图是两个独立数据源。按 `SchoolKey`（校名 NFKC 归一后去掉空白/标点/括号，再取 SHA-256）
+  查**由 `campus-nav` 维护的清单** `assets/school-roads.json`（jsDelivr，`@main`），表项给出
+  钉住某个 commit 的几何 URL；文件取一次后缓存在 `files/school-roads/<digest>.json`，之后离线可用。
+  - **可扩展**：新增一所学校 = 在 `campus-nav` 提一个 PR（放一份 GeoJSON + 清单加一行），
+    不改客户端代码、不发版、不打包几何。
+  - **清单只有一份**：就是 `campus-nav` 里那份，APK **不**内置副本。内置副本会变成第二个事实源，
+    别人加一所学校它就静默过期；而且副本里的条目同样指向 jsDelivr，救不了它想救的离线场景。
+    清单在第一次查表时按需拉取（不在启动时预热），拉不到就报「清单下载失败」并下次重试。
+  - 校名归一化是契约：服务端同一校区会带空格、不带空格、用全角或半角括号，几种拼写必须落到
+    同一个 digest（`SchoolRoadsCatalogTest` 用合成校名钉死规则）。
+  - **仓库里不出现真实校名**：只提交 digest（SHA-256 不可逆），测试用合成校名验证归一化规则。
+  - **画法**：普通道路细棕线、`traverse:"ring"`（跑道/环岛）琥珀色虚线、`traverse:"area"`（广场）
+    淡填充、`random_exclude` 的门侧路段单独一层细虚线——「在路网里、但生成点位时永不选用」这件事
+    要看得见。四个 source 自成一组（`school-road` / `school-ring` / `school-area` / `school-gate`），
+    只有记录页传入，跑步页不画。
+  - **失败不阻塞**：这所学校没有清单条目（`SchoolNotPublishedException`）、下载失败、文件解析不出来，
+    都只在图卡底部写一行原因，跑区和生成照常可用；「重新加载路网」与「重新加载跑区」是两个独立按钮。
+  - **调试**：debug 包可在 `Android/data/com.campusrun.client.debug/files/school-roads.geojson`
+    放一份文档，它优先于清单与网络（和 `zones.json` 同一思路），release 不读这个路径。
+  - **跑步页也用它**：跑步页拿到路网后不再画底图的 `highway=*`（OSM 描路缘、路网是寻路中心线，
+    两套叠一起会读成两张地图），只保留建筑/水体/绿地；没有清单条目的学校仍画 OSM 道路。
 
 ### 老师绑定
 
@@ -402,7 +429,7 @@ client/app/src/main/java/com/campusrun/client/
     api/          Retrofit 契约、端点、签名、请求头、响应解析
     auth/         AuthRepository + Demo/Remote 实现、GeeTest
     session/      token/uid 会话持久化
-    location/     定位源、GCJ-02、几何、校园区与打卡点仓库
+    location/     定位源、GCJ-02、几何、校园区与打卡点仓库；校名 digest 与校内路网（SchoolRoads*）
     map/          MapLibre 离线 style 与 source 构造（OfflineMapStyle）
     teacher/      老师仓库（读取/绑定/解绑）与当前选择
     run/track/    CheckpointTracker、TrackSample、本机 TrackStore
@@ -419,7 +446,7 @@ client/app/src/main/java/com/campusrun/client/
     profile/      我的 + HistoryScreen（跑步记录二级页）
     components/   通用卡片、空/错误/加载态
     theme/        Material 3 色板、字体与动效（跟随系统深浅色）
-app/src/test/                JVM 单元测试（835）
+app/src/test/                JVM 单元测试（863）
 app/src/androidTest/         Compose 主流程测试（5）
 app/src/main/assets/map/     离线 MapLibre style
 screenshots/                 360×740dp 截图矩阵（16-* 起是本版）

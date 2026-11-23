@@ -14,6 +14,8 @@ import com.campusrun.client.data.location.GeoMath
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.location.RunZoneCache
 import com.campusrun.client.data.location.RunZoneData
+import com.campusrun.client.data.location.SchoolRoads
+import com.campusrun.client.data.location.SchoolRoadsRepository
 import com.campusrun.client.data.run.RunMode
 import com.campusrun.client.data.run.track.CheckpointState
 import com.campusrun.client.data.run.track.RunTrackStore
@@ -93,6 +95,15 @@ data class RecordGenUiState(
     val runId: String? = null,
     val uploadState: UploadState? = null,
     val uploadTask: RunUploadTask? = null,
+    /**
+     * The account's school road network (`campus-nav`), drawn under the run area.
+     *
+     * Null until it loads, and null forever when the school has no published network — the page
+     * then says so in [schoolRoadsError] and keeps working on the basemap alone.
+     */
+    val schoolRoads: SchoolRoads? = null,
+    val schoolRoadsLoading: Boolean = false,
+    val schoolRoadsError: String? = null,
 ) {
     /** The distance the plan will record, in metres. */
     val distanceMeters: Double get() = distanceKm * 1000.0
@@ -135,6 +146,13 @@ class RecordGenViewModel(
     private val uploadUnauthorized: () -> Int = { 0 },
     /** Where the runner is, so the repository picks the campus they stand on; null is "unknown". */
     private val locationAnchor: () -> GeoPoint? = { null },
+    /**
+     * The account's school name (`campusName` from the profile), which selects the road network.
+     * Null in a build with no session; the school network is then simply not loaded.
+     */
+    private val school: () -> String? = { null },
+    /** The school → network manifest lookup. Null disables the overlay entirely (old builds). */
+    private val schoolRoadsRepository: SchoolRoadsRepository? = null,
     private val nowMillis: () -> Long = { System.currentTimeMillis() },
     /**
      * Where the trajectory is built. Injected so a test can pin it to the dispatcher its clock runs
@@ -156,9 +174,13 @@ class RecordGenViewModel(
 
     private var zoneJob: Job? = null
     private var generateJob: Job? = null
+    private var schoolRoadsJob: Job? = null
 
     /** Whether this ViewModel has already asked for the run area; [ensureZone]'s latch. */
     private var zoneRequested = false
+
+    /** Whether the school network has been asked for; its own latch, so both loads stay cheap. */
+    private var schoolRequested = false
 
     init {
         observeUploads()
@@ -177,6 +199,60 @@ class RecordGenViewModel(
     fun ensureZone() {
         if (zoneRequested) return
         loadZone()
+    }
+
+    // ---- school road network ----------------------------------------------
+
+    /**
+     * The record page's second first-composition call: load the account's school network once.
+     *
+     * Separate from [ensureZone] on purpose. The two come from different places (the server's run
+     * chain vs. a jsDelivr-hosted `campus-nav` document), fail for different reasons, and one must
+     * never block the other: a school with no published network still gets its run area, and a
+     * server hiccup still gets the overlay if it was cached.
+     */
+    fun ensureSchoolRoads() {
+        if (schoolRequested) return
+        loadSchoolRoads()
+    }
+
+    /**
+     * Fetches (or reads from cache) the network for [school]. [force] is 「重新加载路网」.
+     *
+     * The school is resolved per call rather than stored: the profile can load after this page is
+     * first composed, and a `campusName` that arrives late must still pick the right network.
+     */
+    fun loadSchoolRoads(force: Boolean = false) {
+        if (schoolRoadsJob?.isActive == true) return
+        val repository = schoolRoadsRepository ?: return
+        // A blank name is handed to the repository rather than rejected here: in a debug build an
+        // on-device document is the source of truth regardless of what the account says, and the
+        // repository is where "which source applies" is decided.
+        val name = school().orEmpty()
+        schoolRequested = true
+        schoolRoadsJob = viewModelScope.launch {
+            _uiState.update { it.copy(schoolRoadsLoading = true, schoolRoadsError = null) }
+            repository.load(name, force)
+                .onSuccess { roads ->
+                    DiagnosticsLog.i(
+                        TAG,
+                        "school network ${roads.label}: ${roads.roads.size} roads, " +
+                            "${roads.rings.size} rings, ${roads.areas.size} areas",
+                    )
+                    _uiState.update {
+                        it.copy(schoolRoads = roads, schoolRoadsLoading = false, schoolRoadsError = null)
+                    }
+                }
+                .onFailure { error ->
+                    // The page keeps working: the basemap and the run area are enough to plan.
+                    // The sentence says which of the two it is — not published, or not reachable.
+                    val message = error.message?.takeIf { it.isNotBlank() } ?: "校内路网加载失败"
+                    DiagnosticsLog.w(TAG, "school network load failed: $message")
+                    _uiState.update {
+                        it.copy(schoolRoadsLoading = false, schoolRoadsError = message)
+                    }
+                }
+        }
     }
 
     /**
@@ -621,6 +697,8 @@ class RecordGenViewModel(
                     uploadSession = { container.sessionStore.session.value },
                     uploadUnauthorized = { container.unauthorized },
                     locationAnchor = { container.locationProvider.currentFix()?.gcj02 },
+                    school = { container.sessionStore.session.value?.school },
+                    schoolRoadsRepository = container.schoolRoadsRepository,
                 )
             }
         }

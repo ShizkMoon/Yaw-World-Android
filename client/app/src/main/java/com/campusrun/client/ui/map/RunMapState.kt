@@ -2,6 +2,7 @@ package com.campusrun.client.ui.map
 
 import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.location.SchoolRoads
 import com.campusrun.client.data.run.track.CheckpointState
 
 /**
@@ -9,7 +10,8 @@ import com.campusrun.client.data.run.track.CheckpointState
  *
  * All coordinates are GCJ-02, like the fence, the checkpoints and the device fix. [fences] are the
  * server's rings (open, first vertex not repeated); [roads] is the campus basemap, which the map
- * drops when it belongs to a different fence.
+ * drops when it belongs to a different fence. [schoolRoads] is the account's school network from
+ * `campus-nav` — an overlay, not a basemap, so it is drawn whenever it is loaded.
  */
 data class RunMapState(
     val runner: GeoPoint? = null,
@@ -28,4 +30,6 @@ data class RunMapState(
      */
     val waypoints: List<GeoPoint> = emptyList(),
     val roads: CampusRoads? = null,
+    /** The school's `campus-nav` road network. Null until it loads, or on the run console. */
+    val schoolRoads: SchoolRoads? = null,
 )

@@ -23,6 +23,8 @@ import com.campusrun.client.data.location.RunChainStage
 import com.campusrun.client.data.location.RunChainUnavailable
 import com.campusrun.client.data.location.RunZoneCache
 import com.campusrun.client.data.location.RunZoneData
+import com.campusrun.client.data.location.SchoolRoads
+import com.campusrun.client.data.location.SchoolRoadsRepository
 import com.campusrun.client.data.run.RunMode
 import com.campusrun.client.data.run.session.InMemoryRunSessionStore
 import com.campusrun.client.data.run.session.RunLaunch
@@ -128,6 +130,16 @@ data class RunUiState(
     val basemap: CampusRoads? = null,
     /** How much of the campus basemap there is, and why it is missing when it is. */
     val basemapStats: BasemapStats? = null,
+    /**
+     * The account's school road network (`campus-nav`), drawn as the campus road layer.
+     *
+     * When present the basemap's own OSM `highway=*` lines are not drawn: OSM traces kerbs and the
+     * network is the routing centerline, so drawing both leaves two road systems over the same
+     * ground. Buildings, water and green stay — they are what makes the campus recognisable. Null
+     * while loading, and null forever for a school with no published network, which keeps the OSM
+     * roads so the map is never emptier than it was.
+     */
+    val schoolRoads: SchoolRoads? = null,
 ) {
     data class BasemapStats(
         val roads: Int = 0,
@@ -163,6 +175,14 @@ class RunViewModel(
      * should not stay blank just because a run cannot start.
      */
     private val fenceRepository: RunFenceRepository? = null,
+    /**
+     * The account's school road network, drawn instead of OSM's `highway=*` lines.
+     *
+     * Null disables it, and the basemap's own roads are drawn as they always were.
+     */
+    private val schoolRoadsRepository: SchoolRoadsRepository? = null,
+    /** The signed-in account's `campusName`, which selects the network. */
+    private val school: () -> String? = { null },
     /** The app-scoped retry queue; null in demo mode, where there is nothing to send to. */
     private val uploadQueue: RunUploadQueue? = null,
     /**
@@ -215,8 +235,12 @@ class RunViewModel(
     private var locationJob: Job? = null
     private var zoneJob: Job? = null
     private var basemapJob: Job? = null
+    private var schoolRoadsJob: Job? = null
     private var cacheJob: Job? = null
     private var outsideJob: Job? = null
+
+    /** Whether the school network has been asked for; its latch. */
+    private var schoolRoadsRequested = false
 
     private var checkpointTracker = CheckpointTracker.empty()
 
@@ -581,6 +605,9 @@ class RunViewModel(
      * it happens to cover this campus (see `RunMapView`).
      */
     private fun ensureBasemap(data: RunZoneData) {
+        // The school's own network is independent of the basemap: it comes from a different host,
+        // and it is what replaces the basemap's road lines. Ask for it here, on the same event.
+        ensureSchoolRoads()
         if (basemapRepository == null) return
         // Same campus already built or being built: the fence shifts by metres between requests,
         // and rebuilding on every refresh would be a network call per tab switch.
@@ -590,6 +617,31 @@ class RunViewModel(
         basemapJob = viewModelScope.launch {
             val frame = known ?: fenceFrame() ?: return@launch
             ensureRoads(frame)
+        }
+    }
+
+    /**
+     * The account's `campus-nav` network, drawn as the campus road layer.
+     *
+     * Latched like the record page's copy: a tab switch, a rotation or a zone refresh must not
+     * re-fetch. Failure is not an error state — the basemap's OSM roads stay, and the map is
+     * exactly what it was before this feature existed.
+     */
+    private fun ensureSchoolRoads() {
+        val repository = schoolRoadsRepository ?: return
+        if (schoolRoadsRequested) return
+        schoolRoadsRequested = true
+        schoolRoadsJob = viewModelScope.launch {
+            repository.load(school().orEmpty())
+                .onSuccess { roads ->
+                    DiagnosticsLog.i(RUN_TAG, "school network ${roads.label} for the run map")
+                    _uiState.update { it.copy(schoolRoads = roads) }
+                }
+                .onFailure { error ->
+                    DiagnosticsLog.w(RUN_TAG, "school network unavailable: ${error.message}")
+                    // Deliberately silent on screen: the record page is where the network is the
+                    // subject. Here it only decides which road lines are drawn.
+                }
         }
     }
 
@@ -1436,6 +1488,8 @@ class RunViewModel(
                     teacherRepository = container.teacherRepository,
                     basemapRepository = container.campusBasemapRepository,
                     fenceRepository = container.runFenceRepository,
+                    schoolRoadsRepository = container.schoolRoadsRepository,
+                    school = { container.sessionStore.session.value?.school },
                     uploadQueue = container.runUploadQueue,
                     uploadSession = { container.sessionStore.session.value },
                     uploadUnauthorized = { container.unauthorized },

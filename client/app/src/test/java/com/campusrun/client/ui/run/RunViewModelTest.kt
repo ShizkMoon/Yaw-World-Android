@@ -22,6 +22,8 @@ import com.campusrun.client.data.location.RunChainUnavailable
 import com.campusrun.client.data.location.RunCheckpoint
 import com.campusrun.client.data.location.RunFence
 import com.campusrun.client.data.location.RunZoneCache
+import com.campusrun.client.data.location.SchoolRoads
+import com.campusrun.client.data.location.SchoolRoadsRepository
 import com.campusrun.client.data.location.RunZoneData
 import com.campusrun.client.data.model.RunStatus
 import com.campusrun.client.data.model.Teacher
@@ -720,6 +722,58 @@ class RunViewModelTest {
             assertTrue("basemap was never delivered to the map", viewModel.uiState.value.basemap != null)
         }
 
+    /**
+     * The run console draws the account's school network, not OSM's own road lines.
+     *
+     * OSM traces kerbs and the network is the routing centerline; the style drops one when the
+     * other is present, so the view model has to deliver it. It is fetched on the same event as
+     * the basemap and latched, so a tab switch or a zone refresh costs nothing.
+     */
+    @Test
+    fun theRunMapUsesTheAccountSSchoolNetwork() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repository = RecordingSchoolRoadsRepository()
+            val viewModel = newViewModel(
+                now = { 0L },
+                source = FakeLocationSource(),
+                schoolRoads = repository,
+                school = "Demo University Main Campus",
+            )
+            advanceUntilIdle()
+
+            assertEquals(listOf("Demo University Main Campus"), repository.requests)
+            assertEquals("GDPU ZS", viewModel.uiState.value.schoolRoads?.label)
+
+            // A zone refresh re-runs the chain; the network is already loaded and stays loaded.
+            viewModel.refreshZone()
+            advanceUntilIdle()
+            assertEquals("one fetch per process", 1, repository.requests.size)
+            assertEquals("GDPU ZS", viewModel.uiState.value.schoolRoads?.label)
+        }
+
+    @Test
+    fun anUnpublishedSchoolLeavesTheBasemapRoadsInPlace() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repository = RecordingSchoolRoadsRepository(
+                failure = IllegalStateException("这所学校还没有发布校内路网"),
+            )
+            val basemap = RecordingBasemapRepository()
+            val viewModel = newViewModel(
+                now = { 0L },
+                source = FakeLocationSource(),
+                basemap = basemap,
+                schoolRoads = repository,
+                school = "不存在大学",
+            )
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertNull("a missing network is not a run error", state.zoneError)
+            assertNull(state.schoolRoads)
+            // The basemap still arrives, so its OSM roads are what the map draws.
+            assertTrue("basemap must still be built", state.basemap != null)
+        }
+
     @Test
     fun aSecondRefreshDoesNotRebuildTheSameCampus() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
@@ -837,6 +891,42 @@ class RunViewModelTest {
                     ),
                     frame = frame,
                     name = "测试校区",
+                ),
+            )
+        }
+    }
+
+    /**
+     * The school network source, recording every ask so the latch can be asserted.
+     *
+     * It answers with a document-shaped network (`label` + one road) rather than the real file:
+     * the view model only decides *whether* to draw it, and the parser has its own tests.
+     */
+    private class RecordingSchoolRoadsRepository(
+        private val failure: Exception? = null,
+    ) : SchoolRoadsRepository {
+        val requests = mutableListOf<String>()
+
+        override suspend fun load(school: String, force: Boolean): Result<SchoolRoads> {
+            requests += school
+            failure?.let { return Result.failure(it) }
+            return Result.success(
+                SchoolRoads(
+                    digest = "digest",
+                    label = "GDPU ZS",
+                    sourceUrl = "https://example.invalid/map.geojson",
+                    roads = listOf(
+                        SchoolRoads.Way(
+                            name = "Campus Road - Central Avenue",
+                            points = listOf(
+                                GeoPoint(22.4781, 113.4153, CoordinateSystem.GCJ02),
+                                GeoPoint(22.4782, 113.4160, CoordinateSystem.GCJ02),
+                            ),
+                        ),
+                    ),
+                    rings = emptyList(),
+                    areas = emptyList(),
+                    frame = null,
                 ),
             )
         }
@@ -1615,6 +1705,8 @@ class RunViewModelTest {
         fences: RunFenceRepository? = null,
         zoneCache: RunZoneCache? = null,
         wallClock: () -> Long = { 0L },
+        schoolRoads: SchoolRoadsRepository? = null,
+        school: String? = null,
     ): RunViewModel = newHarness(
         now = now,
         source = source,
@@ -1630,6 +1722,8 @@ class RunViewModelTest {
         fences = fences,
         zoneCache = zoneCache,
         wallClock = wallClock,
+        schoolRoads = schoolRoads,
+        school = school,
     ).viewModel
 
     private fun newHarness(
@@ -1648,6 +1742,8 @@ class RunViewModelTest {
         fences: RunFenceRepository? = null,
         zoneCache: RunZoneCache? = null,
         wallClock: () -> Long = { 0L },
+        schoolRoads: SchoolRoadsRepository? = null,
+        school: String? = null,
     ): Harness {
         val teacherStore = SelectedTeacherStore().apply { selectedTeacher?.let(::select) }
         val repository = FakeCheckpointRepository(
@@ -1673,6 +1769,8 @@ class RunViewModelTest {
             fenceRepository = fences,
             zoneCache = zoneCache,
             wallClock = wallClock,
+            schoolRoadsRepository = schoolRoads,
+            school = { school },
         )
         return Harness(viewModel, repository)
     }
