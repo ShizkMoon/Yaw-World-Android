@@ -403,6 +403,154 @@ pub fn api_call_traced_json(input: &str) -> String {
     api_call_traced_with(&crate::http::UreqHttpClient::new(), input)
 }
 
+/// PUT one presigned OBS object: the second half of the run upload.
+///
+/// Input JSON: `{"url":"https://…","headers":{"x-obs-…":"…"},"body":"…"}`. The URL carries
+/// the signature in its query string, so the request never follows a redirect
+/// (`crate::http::put_bytes`). Output JSON: `{"status":200,"body":"","location":null,
+/// "failure":null}`. `status` is 0 when the request never left the process, and `failure`
+/// then holds the transport sentence; a 403 is an answer the upload chain reports, not an
+/// error document, because a signed URL must not be retried with another body.
+#[no_mangle]
+pub extern "C" fn campus_obs_put(input: *const c_char) -> *mut c_char {
+    match str_of(input) {
+        Some(s) => cstr(&obs_put_json(s)),
+        None => cstr(&err("invalid input")),
+    }
+}
+
+/// Body of [`campus_obs_put`], shared with the JNI `obsPut` export.
+pub fn obs_put_json(input: &str) -> String {
+    obs_put_with(&crate::http::UreqHttpClient::new(), input)
+}
+
+fn obs_put_with(client: &dyn crate::http::HttpClient, input: &str) -> String {
+    let request: serde_json::Value = match serde_json::from_str(input) {
+        Ok(value) => value,
+        Err(error) => return err(&format!("invalid input: {error}")),
+    };
+    let url = match request.get("url").and_then(serde_json::Value::as_str) {
+        Some(url) if !url.is_empty() => url.to_string(),
+        _ => return err("missing url"),
+    };
+    let headers: Vec<(String, String)> = request
+        .get("headers")
+        .and_then(serde_json::Value::as_object)
+        .map(|headers| {
+            headers
+                .iter()
+                .map(|(name, value)| {
+                    let value = match value {
+                        serde_json::Value::String(text) => text.clone(),
+                        other => other.to_string(),
+                    };
+                    (name.clone(), value)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let body = request
+        .get("body")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    match crate::http::put_bytes(client, &url, &headers, body.as_bytes()) {
+        Ok(response) => json!({
+            "status": response.status,
+            "body": response.text_lossy(),
+            "location": response.header("location"),
+            "failure": serde_json::Value::Null,
+        })
+        .to_string(),
+        Err(error) => json!({
+            "status": 0,
+            "body": "",
+            "location": serde_json::Value::Null,
+            "failure": error.to_string(),
+        })
+        .to_string(),
+    }
+}
+
+/// The haversine of one pinned pair, bit for bit: what the row geometry accumulates.
+///
+/// Input JSON: `{"from":[lat,lng],"to":[lat,lng]}`. Output JSON: `{"meters":<f64>,
+/// "bits":"0x…"}`. The instrumentation case `CoreRunPacketParityTest` compares the ART
+/// result against `bits`: the shipped `.so` runs on ART/bionic, and `std` trigonometry is what
+/// agrees with the JVM oracle on x64.
+#[no_mangle]
+pub extern "C" fn campus_geo_distance(input: *const c_char) -> *mut c_char {
+    match str_of(input) {
+        Some(s) => cstr(&geo_distance_json(s)),
+        None => cstr(&err("invalid input")),
+    }
+}
+
+/// Body of [`campus_geo_distance`], shared with the JNI `haversineBits` export.
+pub fn geo_distance_json(input: &str) -> String {
+    let request: serde_json::Value = match serde_json::from_str(input) {
+        Ok(value) => value,
+        Err(error) => return err(&format!("invalid input: {error}")),
+    };
+    let from = match point_of(&request, "from") {
+        Some(point) => point,
+        None => return err("missing from"),
+    };
+    let to = match point_of(&request, "to") {
+        Some(point) => point,
+        None => return err("missing to"),
+    };
+    let meters = from.distance_meters(to);
+    json!({
+        "meters": meters,
+        "bits": format!("0x{:016x}", meters.to_bits()),
+    })
+    .to_string()
+}
+
+/// One `[lat,lng]` pair of [`geo_distance_json`].
+fn point_of(request: &serde_json::Value, name: &str) -> Option<crate::report::GeoPoint> {
+    let pair = request.get(name)?.as_array()?;
+    Some(crate::report::GeoPoint {
+        latitude: pair.first()?.as_f64()?,
+        longitude: pair.get(1)?.as_f64()?,
+    })
+}
+
+/// The run domain's per-request body signature.
+///
+/// Input JSON: `{"path":"api/v560/get/1/distance/2000","origin":"https://…","salt":"…"}`;
+/// `origin` defaults to the gateway and `salt` to `headers::SALT5`. Output JSON: `{"sign":"…"}`.
+/// The field name in the body is `sign`, and core does not add it: the five-point body belongs to
+/// the caller, exactly as `runner/src/runner/cmd/FetchPointsCommand.java:210-216` builds it.
+#[no_mangle]
+pub extern "C" fn campus_path_sign(input: *const c_char) -> *mut c_char {
+    match str_of(input) {
+        Some(s) => cstr(&path_sign_json(s)),
+        None => cstr(&err("invalid input")),
+    }
+}
+
+/// Body of [`campus_path_sign`], shared with the JNI `pathSign` export.
+pub fn path_sign_json(input: &str) -> String {
+    let request: serde_json::Value = match serde_json::from_str(input) {
+        Ok(value) => value,
+        Err(error) => return err(&format!("invalid input: {error}")),
+    };
+    let path = match request.get("path").and_then(serde_json::Value::as_str) {
+        Some(path) if !path.is_empty() => path,
+        _ => return err("missing path"),
+    };
+    let origin = request
+        .get("origin")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or(crate::session::DEFAULT_BASE_URL);
+    let salt = request
+        .get("salt")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or(crate::headers::SALT5);
+    json!({ "sign": crate::headers::path_sign(origin, path, salt) }).to_string()
+}
+
 fn api_call_traced_with(client: &dyn crate::http::HttpClient, input: &str) -> String {
     let prepared = match api_prepared(input) {
         Ok(prepared) => prepared,
@@ -1165,5 +1313,134 @@ mod run_packet_ffi_tests {
             .as_str()
             .expect("error")
             .contains("input"));
+    }
+}
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+
+    /// A client that records what it was asked to send.
+    struct Recording {
+        status: u16,
+        body: &'static str,
+        seen: std::cell::RefCell<Vec<crate::http::HttpRequest>>,
+    }
+
+    impl Recording {
+        fn new(status: u16, body: &'static str) -> Self {
+            Self {
+                status,
+                body,
+                seen: std::cell::RefCell::new(Vec::new()),
+            }
+        }
+    }
+
+    impl crate::http::HttpClient for Recording {
+        fn execute(
+            &self,
+            request: &crate::http::HttpRequest,
+        ) -> Result<crate::http::HttpResponse, crate::http::HttpError> {
+            self.seen.borrow_mut().push(request.clone());
+            Ok(crate::http::HttpResponse {
+                status: self.status,
+                headers: vec![("Location".to_string(), "/bucket/object".to_string())],
+                body: self.body.as_bytes().to_vec(),
+            })
+        }
+    }
+
+    /// A client whose socket never opens.
+    struct Offline;
+
+    impl crate::http::HttpClient for Offline {
+        fn execute(
+            &self,
+            _request: &crate::http::HttpRequest,
+        ) -> Result<crate::http::HttpResponse, crate::http::HttpError> {
+            Err(crate::http::HttpError::Transport("dns".to_string()))
+        }
+    }
+
+    #[test]
+    fn the_obs_put_sends_the_signed_headers_and_the_text_body() {
+        let client = Recording::new(200, "");
+        let out: serde_json::Value = serde_json::from_str(&obs_put_with(
+            &client,
+            r#"{"url":"https://obs.test/run_data/1?Signature=x",
+                "headers":{"x-obs-acl":"private","Content-Type":"text/plain"},
+                "body":"row\n"}"#,
+        ))
+        .expect("json");
+
+        let seen = client.seen.borrow();
+        let request = seen.first().expect("one request");
+        assert_eq!(request.method.as_str(), "PUT");
+        assert_eq!(request.url, "https://obs.test/run_data/1?Signature=x");
+        // `serde_json` objects are sorted, so the header pairs arrive in key order; HTTP header
+        // order carries no meaning to OBS and the signature lives in the query string.
+        assert_eq!(
+            request.headers,
+            vec![
+                ("Content-Type".to_string(), "text/plain".to_string()),
+                ("x-obs-acl".to_string(), "private".to_string()),
+            ]
+        );
+        assert_eq!(request.body.as_deref(), Some(b"row\n".as_ref()));
+        assert!(!request.follow_redirects, "a signed URL must not be re-sent");
+        assert_eq!(out["status"], json!(200));
+        assert_eq!(out["failure"], serde_json::Value::Null);
+        assert_eq!(out["location"], json!("/bucket/object"));
+    }
+
+    #[test]
+    fn a_rejected_put_is_an_answer_not_an_error_document() {
+        let out: serde_json::Value =
+            serde_json::from_str(&obs_put_with(&Recording::new(403, "AccessDenied"), r#"{"url":"https://obs.test/x"}"#))
+                .expect("json");
+        assert_eq!(out["status"], json!(403));
+        assert_eq!(out["body"], json!("AccessDenied"));
+        assert_eq!(out["failure"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn a_transport_failure_puts_the_sentence_in_failure() {
+        let out: serde_json::Value =
+            serde_json::from_str(&obs_put_with(&Offline, r#"{"url":"https://obs.test/x"}"#))
+                .expect("json");
+        assert_eq!(out["status"], json!(0));
+        assert_eq!(out["failure"], json!("transport: dns"));
+    }
+
+    #[test]
+    fn an_input_without_a_url_is_refused_before_anything_is_sent() {
+        let client = Recording::new(200, "");
+        let out: serde_json::Value =
+            serde_json::from_str(&obs_put_with(&client, r#"{"headers":{}}"#)).expect("json");
+        assert_eq!(out["error"], json!("missing url"));
+        assert!(client.seen.borrow().is_empty());
+    }
+
+    /// The pinned pair of `core/src/report/rows.rs`'s
+    /// `haversine_matches_the_java_oracle_bit_for_bit`, through the export the instrumentation
+    /// case calls. If this ever changes, the device case and the JVM oracle disagree.
+    #[test]
+    fn the_pinned_pair_keeps_its_haversine_bits() {
+        let out: serde_json::Value = serde_json::from_str(&geo_distance_json(
+            r#"{"from":[22.474531663857494,113.41360107257938],
+                "to":[22.474604142169984,113.41370359905383]}"#,
+        ))
+        .expect("json");
+        assert_eq!(out["bits"], json!("0x402a8710916b1b9f"));
+    }
+
+    #[test]
+    fn a_pair_without_both_points_is_refused() {
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&geo_distance_json(r#"{"from":[1,2]}"#))
+                .expect("json")["error"],
+            json!("missing to")
+        );
     }
 }
