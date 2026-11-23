@@ -3,12 +3,17 @@
 //!
 //! netseckit encrypt channel 0 produces {d,h,k,p,t}:
 //!   key = random 16-char printable ASCII (per call)
-//!   wrapper = {"data":b64(body),"keyDataFour":...,"keyDataOne":...,
-//!              "keyDataThree":...,"keyDataTwo":...,"platform":2,"timeStamp":N}
-//!   d = base64(AES-128-CBC(wrapper, key, IV=0))
-//!   h = MD5(wrapper) hex
+//!   plaintext = {"data":b64(body),"keyDataFour":...,"keyDataOne":...,
+//!               "keyDataThree":...,"keyDataTwo":...,"platform":2,"timeStamp":N}\n
+//!   d = base64(AES-128-CBC(plaintext, key, IV=0))
+//!   h = MD5(plaintext) hex
 //!   k = base64(RSA-1024-PKCS1v1.5-encrypt(key, RSA_PUBKEY_DER))
 //!   p = "101", t = channel
+//!
+//! The trailing newline is part of the plaintext: the official plaintext is
+//! one byte longer than the compact wrapper JSON and its last byte is 0x0a
+//! (`.tmp/unidbg-diff/official.json`, case `body-run.json#1`: `jsonLen` 7900,
+//! the decrypted text ends `}` then `\n`).
 
 use rand::Rng;
 use serde::Serialize;
@@ -173,13 +178,10 @@ struct Wrapper {
     time_stamp: i64,
 }
 
-/// Generate a random 16-character printable ASCII key, excluding characters
-/// that require JSON escaping (" \ and control chars). Range: 0x21..0x7e
-/// minus 0x22 (") and 0x5C (\).
+/// Generate a random 16-character printable ASCII key over the full 0x21..=0x7e range.
+/// Official keys contain '"' and '\' freely (verified: 'uPsP$!=E:ti"RO=y' from seed1,
+/// '6}mm!$e7xFC|\o^>' from seed9); JSON escapes them inside the wrapper string.
 pub fn gen_session_key() -> String {
-    // Full printable ASCII range — official keys contain '"' and '\' freely
-    // (verified: 'uPsP$!=E:ti"RO=y' from seed1, '6}mm!$e7xFC|\o^>' from seed9).
-    // JSON escapes them inside the wrapper string.
     let mut rng = rand::thread_rng();
     (0..16).map(|_| rng.gen_range(0x21u8..=0x7e) as char).collect()
 }
@@ -190,9 +192,33 @@ fn rand_hex(len: usize) -> String {
     (0..len).map(|_| format!("{:x}", rng.gen_range(0..16))).collect()
 }
 
-/// Build the wrapper JSON, matching the official format.
-/// keyDataFour = 0-3 junk chars + 1-11 key chars at random offset.
-/// keyDataOne = 8 hex, keyDataTwo = 9 hex, keyDataThree = 11 hex.
+/// `keyDataFour`: a short printable junk prefix followed by one contiguous run
+/// of session-key characters.
+///
+/// The official library copies a random window out of the buffer that holds the
+/// key, so the field opens with whatever junk sits in front of the window
+/// (`analysis/dump/netsec-key-recovery.md`: "1 to 11 consecutive key characters
+/// at a random offset, after 0 to 3 junk characters"). Observed values: key
+/// `$yV}qz#s(vZt5+y)` with `keyDataFour` `yV}qz#s(vZt5` (`.tmp/unidbg-diff/
+/// official.json`, plain `key[1..13]`); key `-qZ3N*X-:c5*8jM?` with
+/// `4337-qZ3N*X-`; key `SbY1$<*jG}1$w=/h` with `bY1$<*jG}`. The slice never
+/// carries the whole key, so the key itself still travels in `k`.
+fn build_key_data_four(session_key: &str) -> String {
+    let mut rng = rand::thread_rng();
+    let key_len = session_key.len();
+    let slice_len = rng.gen_range(1..=12.min(key_len));
+    let offset = rng.gen_range(0..=(key_len - slice_len));
+    let junk_len = rng.gen_range(0..=4);
+    let junk: String = (0..junk_len)
+        .map(|_| rng.gen_range(0x21u8..=0x7e) as char)
+        .collect();
+    format!("{}{}", junk, &session_key[offset..offset + slice_len])
+}
+
+/// Build the wrapper plaintext, matching the official format.
+/// keyDataFour = 0-4 junk chars + 1-12 key chars at a random offset.
+/// keyDataOne/Two/Three = 8-12 hex chars.
+/// The trailing `\n` is part of the plaintext (see the module comment).
 fn build_wrapper(body_b64: &str, session_key: &str) -> String {
     let mut rng = rand::thread_rng();
     let ts = SystemTime::now()
@@ -200,24 +226,20 @@ fn build_wrapper(body_b64: &str, session_key: &str) -> String {
         .unwrap_or_default()
         .as_secs() as i64;
 
-    // keyDataFour: key PREFIX slice (fixed 11 chars to match observed official).
-    // Server-side key extraction likely requires enough key material to validate;
-    // a single-char prefix may fail intermittently. All observed official samples
-    // use exactly key[0:11] with no junk prefix.
-    let key_data_four = session_key[..11.min(session_key.len())].to_string();
-
     // keyDataOne/Two/Three: random hex strings, variable length
     // (observed 8-12 chars across official dumps, not fixed).
     let w = Wrapper {
         data: body_b64.to_string(),
-        key_data_four,
+        key_data_four: build_key_data_four(session_key),
         key_data_one: rand_hex(rng.gen_range(8..=12)),
         key_data_three: rand_hex(rng.gen_range(8..=12)),
         key_data_two: rand_hex(rng.gen_range(8..=12)),
         platform: 2,
         time_stamp: ts,
     };
-    serde_json::to_string(&w).unwrap_or_default()
+    let mut plain = serde_json::to_string(&w).unwrap_or_default();
+    plain.push('\n');
+    plain
 }
 
 /// Encrypt a body string into the {d,h,k,p,t} envelope (netseckit channel 0).
@@ -233,14 +255,14 @@ pub fn encrypt_envelope(body: &str, channel: &str) -> crate::envelope::Envelope 
     key_16.copy_from_slice(&session_key.as_bytes()[..16]);
     let iv = [0u8; 16];
 
-    // 2. Build wrapper JSON
+    // 2. Build the wrapper plaintext (JSON + trailing newline)
     let body_b64 = B64.encode(body.as_bytes());
     let wrapper_json = build_wrapper(&body_b64, &session_key);
 
-    // 3. h = MD5(wrapper)
+    // 3. h = MD5(plaintext)
     let h = md5_hex(wrapper_json.as_bytes());
 
-    // 4. d = AES-128-CBC(wrapper, key=session_key, IV=zeros) → base64
+    // 4. d = AES-128-CBC(plaintext, key=session_key, IV=zeros) → base64
     let ciphertext = aes128_cbc_encrypt(&key_16, &iv, wrapper_json.as_bytes());
     let d = B64.encode(&ciphertext);
 
@@ -1170,5 +1192,102 @@ mod response_key_tests {
 
     fn unquoted(field: &str) -> &str {
         field.trim_matches('\'')
+    }
+}
+
+#[cfg(test)]
+mod wrapper_tests {
+    use super::*;
+    use base64::{engine::general_purpose::STANDARD as B64, Engine};
+
+    fn session_key_16(key: &str) -> [u8; 16] {
+        let mut out = [0u8; 16];
+        out.copy_from_slice(key.as_bytes());
+        out
+    }
+
+    /// The official plaintext is the wrapper JSON plus one 0x0a; both `h` and `d`
+    /// cover that byte (`.tmp/unidbg-diff/official.json`, `jsonLen` 7900 with
+    /// `trailing` "\n").
+    #[test]
+    fn wrapper_plaintext_ends_with_a_newline() {
+        let key = gen_session_key();
+        let plain = build_wrapper("Ym9keQ==", &key);
+        assert_eq!(plain.matches('\n').count(), 1, "{plain:?}");
+        assert!(plain.ends_with("}\n"), "{plain:?}");
+        let fields: serde_json::Value = serde_json::from_str(&plain).expect("wrapper parses");
+        assert_eq!(fields["data"], "Ym9keQ==");
+        assert_eq!(fields["platform"], 2);
+    }
+
+    /// `h` hashes the plaintext including the newline; hashing the JSON alone
+    /// would give a different digest.
+    #[test]
+    fn h_and_d_cover_the_newline() {
+        let key = gen_session_key();
+        let key_16 = session_key_16(&key);
+        let plain = build_wrapper("Ym9keQ==", &key);
+        let ct = aes128_cbc_encrypt(&key_16, &[0u8; 16], plain.as_bytes());
+
+        assert_eq!(
+            aes128_cbc_decrypt(&key_16, &[0u8; 16], &ct).unwrap(),
+            plain.as_bytes().to_vec()
+        );
+        assert_eq!(ct.len(), plain.len().div_ceil(16) * 16);
+        assert_ne!(md5_hex(plain.as_bytes()), md5_hex(plain.trim_end_matches('\n').as_bytes()));
+    }
+
+    /// keyDataFour is a junk prefix plus one contiguous slice of the session key,
+    /// never the whole key. Official capture: key `$yV}qz#s(vZt5+y)`, field
+    /// `yV}qz#s(vZt5` (one junk char, then `key[1..13]`).
+    #[test]
+    fn key_data_four_is_a_junk_prefix_plus_a_key_slice() {
+        for _ in 0..200 {
+            let key = gen_session_key();
+            let field = build_key_data_four(&key);
+            let (junk, slice) = split_key_data_four(&field, &key).unwrap_or_else(|| {
+                panic!("{field:?} is not junk + a key slice of {key:?}")
+            });
+            assert!(junk.len() <= 4, "junk {:?}", junk);
+            assert!((1..=12).contains(&slice.len()), "slice {:?}", slice);
+            assert!(slice.len() < key.len());
+            assert!(junk.chars().all(|c| ('!'..='~').contains(&c)));
+        }
+    }
+
+    /// The splitter the shape test uses: drop 0-4 leading junk chars, then the
+    /// remainder has to be one run of key characters.
+    fn split_key_data_four<'a>(field: &'a str, key: &'a str) -> Option<(&'a str, &'a str)> {
+        (0..=4.min(field.len())).find_map(|junk_len| {
+            let (junk, slice) = field.split_at(junk_len);
+            key.contains(slice).then_some((junk, slice))
+        })
+    }
+
+    /// The envelope the JNI/C ABI call returns is the official field order.
+    #[test]
+    fn envelope_json_is_p_d_t_h_k() {
+        let env = encrypt_envelope("{}", "0");
+        let json = crate::envelope::to_json(&env);
+        assert!(json.starts_with(r#"{"p":"101","d":""#), "{json}");
+        let t = json.find(r#","t":"0""#).expect("t member");
+        let h = json.find(r#","h":""#).expect("h member");
+        let k = json.find(r#","k":""#).expect("k member");
+        assert!(t < h && h < k, "{json}");
+    }
+
+    /// The debug entry point must describe the bytes the plain entry point seals:
+    /// same plaintext, same hash, same ciphertext.
+    #[test]
+    fn debug_envelope_matches_its_wrapper() {
+        let (key, wrapper, env) = encrypt_envelope_debug("{\"a\":1}", "0");
+        let key_16 = session_key_16(&key);
+        let ct = B64.decode(&env.d).expect("d is base64");
+        assert_eq!(
+            aes128_cbc_decrypt(&key_16, &[0u8; 16], &ct).unwrap(),
+            wrapper.as_bytes().to_vec()
+        );
+        assert_eq!(env.h, md5_hex(wrapper.as_bytes()));
+        assert!(wrapper.ends_with("}\n"), "{wrapper:?}");
     }
 }
