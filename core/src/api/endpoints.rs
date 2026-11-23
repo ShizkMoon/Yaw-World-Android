@@ -126,6 +126,20 @@ pub const HOME_PAGE: Endpoint = post("homePage", "api/v77/home/page");
 
 pub const DATA_INDEX: Endpoint = get("dataIndex", "api/v70100/run/data/index");
 
+/// `GET api/v69/student/get/class` — the class a student is bound to (`TeaClassResModel`),
+/// read by the teacher-binding screen. No `@ApiCrypto`, and the path is not on `NORMAL_URL`,
+/// so the default envelope policy applies.
+pub const STUDENT_CLASS: Endpoint = get("studentClass", "api/v69/student/get/class");
+
+/// `POST api/v43/student/cancel/class` — unbind. The method has no `@Body`: only the header
+/// block goes out, which is why the caller passes no params.
+pub const CANCEL_STUDENT_CLASS: Endpoint =
+    post("cancelStudentClass", "api/v43/student/cancel/class");
+
+/// `POST api/v67/student/choose/class` — bind the class chosen on the teacher screen.
+pub const CHOOSE_STUDENT_CLASS: Endpoint =
+    post("chooseStudentClass", "api/v67/student/choose/class");
+
 pub const HOME_PAGE_HEAD: Endpoint = get_query("homePageHead", "api/v70/user/homePageHead", "uid={uid}");
 
 /// `POST api/v55/runnings/recordssummary/semester` — one semester's mileage / count.
@@ -192,6 +206,9 @@ pub const ALL: &[&Endpoint] = &[
     &HOME_PAGE_BASE_USER_INFO,
     &HOME_PAGE,
     &DATA_INDEX,
+    &STUDENT_CLASS,
+    &CANCEL_STUDENT_CLASS,
+    &CHOOSE_STUDENT_CLASS,
     &HOME_PAGE_HEAD,
     &SEMESTER_SUMMARY,
     &PERSONAL_SEMESTER_INFO,
@@ -288,6 +305,9 @@ mod tests {
                 "homePageBaseUserInfo GET api/v76/user/homePageBaseUserInfo?uid={uid}",
                 "homePage POST api/v77/home/page",
                 "dataIndex GET api/v70100/run/data/index",
+                "studentClass GET api/v69/student/get/class",
+                "cancelStudentClass POST api/v43/student/cancel/class",
+                "chooseStudentClass POST api/v67/student/choose/class",
                 "homePageHead GET api/v70/user/homePageHead?uid={uid}",
                 "semesterSummary POST api/v55/runnings/recordssummary/semester",
                 "personalSemesterInfo POST api/v41/running/getPersonalSemesterInfo",

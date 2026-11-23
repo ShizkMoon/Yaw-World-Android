@@ -457,6 +457,23 @@ mod tests {
         );
     }
 
+    /// The pre-computed `sign` values of docs/25 §3.3, used verbatim by the five-point body.
+    /// `client/.../CheckpointRepository.kt` asks core for exactly this string.
+    #[test]
+    fn path_sign_matches_the_run_chain_vectors() {
+        for (path, expected) in [
+            ("/api/v560/get/1/distance/2000", "45732c140c185c94e096316a297a6065"),
+            ("/api/v560/get/destinationRun/points", "959eb81bf04b7cf124f1a7c58ff5e7c0"),
+            ("api/v560/get/1/distance/1500", "aaea477fee58402c79f9f4d1bbcff3c5"),
+        ] {
+            assert_eq!(
+                path_sign("https://run.gxapp.iydsj.com", path, SALT5),
+                expected,
+                "{path}"
+            );
+        }
+    }
+
     #[test]
     fn path_sign_replaces_https_with_http() {
         // Utils.OooO0Oo does String.replace("https","http") on origin+path before hashing.

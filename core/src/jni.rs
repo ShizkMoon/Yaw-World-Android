@@ -158,6 +158,66 @@ mod bridge {
         jstr(&mut env, &crate::ffi::api_call_json(&input))
     }
 
+    /// Send one password login and hand back the session the answer describes.
+    /// Same input and the same implementation as the C ABI's `campus_login`: `{"session":<the
+    /// anonymous session>,"account":..,"password":..,"loginType":1,"uuid":..}`, and the
+    /// answer is `{"request","result","session","sessionError"}`. The body, the `Authorization`
+    /// header and both envelopes are built in core, so the app never composes a login request.
+    /// Java signature: String login(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_login(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::login_json(&input))
+    }
+
+    /// PUT one presigned OBS object.
+    /// Same input and the same implementation as the C ABI's `campus_obs_put`:
+    /// `{"url","headers","body"}` in, `{"status","body","location","failure"}` out.
+    /// Java signature: String obsPut(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_obsPut(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::obs_put_json(&input))
+    }
+
+    /// The haversine of one pinned pair, as f64 bits.
+    /// Same input and the same implementation as the C ABI's `campus_geo_distance`:
+    /// `{"from":[lat,lng],"to":[lat,lng]}` in, `{"meters","bits":"0x…"}` out. The
+    /// instrumentation case `CoreRunPacketParityTest` is the only caller; the app's own geometry
+    /// goes through `genRunTrack`/`buildRunPacket`.
+    /// Java signature: String haversineBits(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_haversineBits(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::geo_distance_json(&input))
+    }
+
+    /// The run domain's per-request body signature.
+    /// Same input and the same implementation as the C ABI's `campus_path_sign`:
+    /// `{"path","origin"?,"salt"?}` in, `{"sign"}` out.
+    /// Java signature: String pathSign(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_pathSign(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::path_sign_json(&input))
+    }
+
     /// Version string.
     /// Java signature: String version()
     #[no_mangle]
