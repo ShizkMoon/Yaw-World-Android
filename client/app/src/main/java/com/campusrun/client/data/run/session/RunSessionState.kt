@@ -75,6 +75,13 @@ data class RunSessionState(
     val speedPerTenSec: List<SpeedPerTenSec> = emptyList(),
     val samples: List<TrackSample> = emptyList(),
     val distanceMeters: Double = 0.0,
+    /**
+     * 行里的屏幕列 `MyLocation.state`（1 亮屏 / 2 息屏 / 3 息屏超 60 秒），一场内单调。
+     *
+     * 引擎持有这个计数器，这里只是它的副本：最后一行可能比最后一次息屏广播更早，所以列本身
+     * 必须随会话落盘，否则进程重建后它会从 2 退回 1。
+     */
+    val rowState: Int = 1,
     /** Every checkpoint the server issued for the run area, with its pass flag and last distance. */
     val checkpoints: List<CheckpointState> = emptyList(),
     val sequential: Boolean = false,
@@ -178,6 +185,12 @@ sealed interface RunSessionEvent {
 
     /** The service was destroyed mid-run (swiped away / system kill), so the clock was frozen. */
     data object ServiceStopped : RunSessionEvent
+
+    /**
+     * 判定引擎（`.so` 的 collector 入口）没答。最要紧的一处是起跑：引擎是唯一的判定层，
+     * 没有它就写不出一行合规的轨迹，所以起跑直接被拒，而不是降级录一段。
+     */
+    data class EngineUnavailable(val reason: String) : RunSessionEvent
 }
 
 /** The result of ending a run: the record (when it could be built) and why saving failed, if it did. */

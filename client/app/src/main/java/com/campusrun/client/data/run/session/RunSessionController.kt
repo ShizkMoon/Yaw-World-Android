@@ -10,11 +10,12 @@ import com.campusrun.client.data.location.LocationState
 import com.campusrun.client.data.run.sensor.RunSensorRecorder
 import com.campusrun.client.data.run.sensor.RunSensorSummary
 import com.campusrun.client.data.run.track.CHECKPOINT_RADIUS_METERS
+import com.campusrun.client.data.run.track.CheckpointTracker
 import com.campusrun.client.data.run.track.RunTrackStore
-import com.campusrun.client.data.run.track.SampleRejection
 import com.campusrun.client.data.run.track.SavedRun
-import com.campusrun.client.data.run.track.TenSecondRows
-import com.campusrun.client.data.run.track.TenSecondSampler
+import com.campusrun.client.data.run.track.SpeedPerTenSec
+import com.campusrun.client.data.run.track.StepsPerTenSec
+import com.campusrun.client.data.run.track.TrackSample
 import com.campusrun.client.data.run.upload.RunCompletion
 import com.campusrun.client.data.run.upload.RunFivePoint
 import java.time.Instant
@@ -81,23 +82,24 @@ class RunSessionController(
     private val tickIntervalMillis: Long = 1_000L,
     private val persistIntervalMillis: Long = 5_000L,
     private val idFactory: () -> String = { "local-${System.currentTimeMillis()}" },
-    checkpointRadiusMeters: Double = CHECKPOINT_RADIUS_METERS,
-) {
-    private val machine = RunSessionMachine(checkpointRadiusMeters)
-
+    private val checkpointRadiusMeters: Double = CHECKPOINT_RADIUS_METERS,
     /**
-     * 每 10 个跑步秒两行的采样累加器（`step_freq_json` / `speed_json`）。
-     *
-     * 已知差异（与官方 dex 相比，无法或不必复现的部分）：
-     *
-     * - **一次跳多个边界只结算一行**：进程被冻结后计时器一次越过多个 10 秒点时，按当前时刻
-     *   写一行（这段时间传感器也没有读数，补行等于伪造增量）。
-     * - **进程重建后的第一个窗口从恢复瞬间起算**：已落盘的行接上，但「最后一次写行」的墙钟
-     *   随进程消失，所以第一个新窗口的 `beginTime` 取恢复瞬间，而不是上一次写行的时刻。最多
-     *   丢最后一次持久化（≤5 秒）之后新增的行，以及不满 10 秒的零头。
-     * - `resume()` 不重置窗口快照与边界，所以暂停前的零头会并入恢复后的第一行，与官方一致。
+     * 判定层：默认是 Rust 引擎（`core/src/collect/mod.rs`）。JVM 单测注入脚本化实现，因为
+     * `System.loadLibrary` 在测试 JVM 上不成立，而判定本身的正确性已经由语料钉住
+     * （`core/tests/collector_corpus.rs`）。
      */
-    private val tenSecondSampler = TenSecondSampler()
+    private val engine: RunCollectorEngine = NativeRunCollector,
+) {
+    /**
+     * 发布中的这一跑。
+     *
+     * 引擎持有跑步钟、轨迹和 10 秒行；这个类只持有引擎不管的东西：启动事实（`launch`）、
+     * 打卡点、服务器钟校准、谁在托管这一跑。两边的交界就是 [RunSessionState]：引擎答一份快照，
+     * 控制器把它合并进来再发布/落盘。
+     */
+    private var run: RunSessionState = RunSessionState.IDLE
+
+    private var tracker = CheckpointTracker(emptyList(), checkpointRadiusMeters, false)
 
     private val _state = MutableStateFlow(RunSessionState.IDLE)
     val state: StateFlow<RunSessionState> = _state.asStateFlow()
@@ -132,7 +134,7 @@ class RunSessionController(
      * continues while the app is visible and the reason is surfaced as an event.
      */
     fun start(launch: RunLaunch): Boolean {
-        if (machine.state.live) return false
+        if (run.live) return false
         // The foreground-service rule this task exists for: no location grant, no service.
         // (The screen checks first and shows the gate card; this is the last line of defence for
         // any other caller.)
@@ -146,26 +148,54 @@ class RunSessionController(
         // `OooOo.java:412-418` 用它同时写 `timestamp`（每行 `flag` 的基准）与 `createTime`。
         val startElapsed = clock()
         val requestedStartWall = serverClock.now()
-        machine.start(resolved, startElapsed, requestedStartWall)
+        // 判定在 Rust：`.so` 装不上或没给出状态就不起跑，不留一个只有 Kotlin 半边状态的话事人。
+        var engineError: String? = null
+        val snapshot = runCatching {
+            engine.begin(
+                CollectorJson.begin(
+                    nowElapsedMillis = startElapsed,
+                    nowWallMillis = requestedStartWall,
+                    timeIntervalSeconds = resolved.timeIntervalSeconds,
+                    fence = CollectorJson.fenceRing(resolved.geoFencesJson),
+                ),
+            )
+        }.fold(
+            onSuccess = { CollectorJson.snapshot(it) },
+            onFailure = { error ->
+                engineError = error.describe()
+                null
+            },
+        )
+        if (snapshot == null) {
+            val reason = engineError ?: "判定引擎没有回应起跑"
+            DiagnosticsStore.append(DiagnosticsStore.LEVEL_ERROR, NOTE_TAG, "起跑被拒：$reason")
+            _events.tryEmit(RunSessionEvent.EngineUnavailable(reason))
+            return false
+        }
+        tracker = CheckpointTracker(resolved.checkpoints, checkpointRadiusMeters, resolved.sequential)
+        run = RunSessionState(
+            status = snapshot.status,
+            startedAtEpochMillis = requestedStartWall,
+            accumulatedMillis = snapshot.accumulatedMillis,
+            runningSinceMillis = startElapsed,
+            savedAtElapsedMillis = startElapsed,
+            elapsedMillis = snapshot.elapsedMillis,
+            distanceMeters = snapshot.distanceMeters,
+            rowState = snapshot.rowState,
+            checkpoints = tracker.all,
+            sequential = resolved.sequential,
+            launch = resolved,
+        )
         lastPersistAt = Long.MIN_VALUE / 2
         locationWasActive = false
         locationLossNotified = false
-        runCatching { sensorRecorder.start(machine.state.startedAtEpochMillis) }
-        // 第 1 行对齐起跑那一秒：跑步秒 0 / 累计 0 / 墙钟 = startedAtEpochMillis，flag 同值。
-        tenSecondSampler.begin(
-            runningElapsedMillis = 0L,
-            wallMillis = machine.state.startedAtEpochMillis,
-            stepsSoFar = 0L,
-            distanceMeters = 0.0,
-            flag = machine.state.startedAtEpochMillis,
-            timeIntervalSeconds = resolved.timeIntervalSeconds,
-        )
+        runCatching { sensorRecorder.start(run.startedAtEpochMillis) }
         DiagnosticsStore.append(
             DiagnosticsStore.LEVEL_INFO,
             NOTE_TAG,
-            "起跑 过点=${machine.state.checkpointsTotal} 点标=${resolved.checkpoints.size} unid=${resolved.unid}",
+            "起跑 过点=${run.checkpointsTotal} 点标=${resolved.checkpoints.size} unid=${resolved.unid}",
         )
-        publish(machine.state, persist = true)
+        publish(run, persist = true)
         startTicker()
         startLocation()
         requestStartTime(startElapsed)
@@ -173,7 +203,7 @@ class RunSessionController(
         if (serviceStart.isFailure) {
             val reason = serviceStart.exceptionOrNull()?.message ?: "无法启动前台服务"
             DiagnosticsStore.append(DiagnosticsStore.LEVEL_WARN, NOTE_TAG, "前台服务启动失败：$reason")
-            publish(machine.state.copy(serviceActive = false), persist = true)
+            publish(run.copy(serviceActive = false), persist = true)
             _events.tryEmit(RunSessionEvent.ServiceUnavailable(reason))
         }
         return true
@@ -204,7 +234,7 @@ class RunSessionController(
             val serverMillis = runCatching { serverTimeSource() }.getOrNull() ?: return@launch
             serverClock.sync(serverMillis)
             val calibrated = serverClock.now() - (clock() - startElapsed).coerceAtLeast(0L)
-            val current = machine.state
+            val current = run
             // 只在这一次 `start()` 的会话上生效：被 `finish()`/`abandon()` 收尾后状态已不是 live，
             // 迟到的回调不能把开跑时刻改回来。
             if (!current.live) return@launch
@@ -213,11 +243,8 @@ class RunSessionController(
                 NOTE_TAG,
                 "开跑时刻已按服务器钟校准 Δ=${calibrated - current.startedAtEpochMillis}ms",
             )
-            // 两个持有者都要写：`machine.state` 的每次 `copy` 都以它自己为底，之后每个 tick/ingest
-            // 的 `publish(machine.state, …)` 会拿旧副本把流里的校准值覆盖掉；`buildSavedRun` 收的
-            // 也是 `machine.finish()` 的结果。只写 `_state` 的话校准值活不过下一次定位回调。
-            machine.applyCalibratedStart(calibrated)
-            val next = machine.state
+            val next = current.copy(calibratedStartMillis = calibrated)
+            run = next
             _state.value = next
             // 落盘不经过 `publish` 的节流：`publish` 会给非 RUNNING 的会话直接写一次，而这里
             // 状态仍是 RUNNING，靠 `lastPersistAt` 判会拖到下一次 tick。校准值必须立刻上盘。
@@ -227,32 +254,38 @@ class RunSessionController(
     }
 
     fun pause(): Boolean {
-        if (machine.state.status != RunSessionStatus.RUNNING) return false
-        machine.pause(clock())
+        if (run.status != RunSessionStatus.RUNNING) return false
+        if (clockCommand(engine::pause, clock(), runningSinceMillis = 0L) == null) {
+            // 引擎没答：钟必须合法地停下（后台服务已经不在，继续“跑”就是假数），
+            // 所以冻结在最后一次已知的跑步钟上，并把失败记成错误。
+            run = run.copy(status = RunSessionStatus.PAUSED, runningSinceMillis = 0L)
+        }
         tickerJob?.cancel()
         tickerJob = null
         provider.stop()
         DiagnosticsStore.append(
             DiagnosticsStore.LEVEL_INFO,
             NOTE_TAG,
-            "暂停 ${machine.state.distanceMeters.roundToInt()}m 采样=${machine.state.samples.size}",
+            "暂停 ${run.distanceMeters.roundToInt()}m 采样=${run.samples.size}",
         )
-        publish(machine.state, persist = true)
+        publish(run, persist = true)
         return true
     }
 
     fun resume(): Boolean {
-        if (machine.state.status != RunSessionStatus.PAUSED) return false
-        machine.resume(clock())
-        // 窗口快照与下一边界都不重置：暂停前的零头并入恢复后的第一行，beginTime 仍停在暂停前
-        // 最后一次写行的时刻（官方一样，暂停期间不写行）。
-        sampleTenSecondWindow(machine.state)
+        if (run.status != RunSessionStatus.PAUSED) return false
+        val now = clock()
+        if (clockCommand(engine::resume, now, runningSinceMillis = now) == null) {
+            run = run.copy(status = RunSessionStatus.RUNNING, runningSinceMillis = now)
+        }
+        // 10 秒窗口不在「继续」这一刻结算：引擎只在自己的 `tick` 里结窗口，而跑步钟在暂停
+        // 期间不动，恢复后的第一拍会给出与旧 Kotlin 采样器同样的那一行。
         DiagnosticsStore.append(
             DiagnosticsStore.LEVEL_INFO,
             NOTE_TAG,
-            "继续 ${machine.state.distanceMeters.roundToInt()}m 采样=${machine.state.samples.size}",
+            "继续 ${run.distanceMeters.roundToInt()}m 采样=${run.samples.size}",
         )
-        publish(machine.state, persist = true)
+        publish(run, persist = true)
         startTicker()
         startLocation()
         return true
@@ -266,11 +299,21 @@ class RunSessionController(
      * result instead of silently dropping it. A save failure is returned, not thrown.
      */
     fun finish(): RunSessionFinish {
-        val current = machine.state
+        val current = run
         if (!current.live) {
             return RunSessionFinish(current.status, run = null, error = null)
         }
-        val final = machine.finish(clock()) ?: current
+        // 收尾是把钟停在一个确定的数上；引擎没答时宁可停在最后一次已知值，也不能把跑者
+        // 按下的「结束」变成「丢弃」。
+        if (clockCommand(engine::finish, clock(), runningSinceMillis = 0L) == null) {
+            DiagnosticsStore.append(
+                DiagnosticsStore.LEVEL_ERROR,
+                NOTE_TAG,
+                "判定引擎没有回应收尾，记录按最后一次已知状态落库",
+            )
+            run = current.copy(status = RunSessionStatus.FINISHED, runningSinceMillis = 0L)
+        }
+        val final = run.copy(lastAccuracyMeters = null)
         tickerJob?.cancel()
         tickerJob = null
         // 结束之后迟到的 `gmttime` 不能再改这一跑的 startTime；`stopTime` 已在此刻定下。
@@ -325,7 +368,7 @@ class RunSessionController(
 
     /** Throw a paused run away without writing anything. RUNNING is refused, like the screen. */
     fun abandon(): Boolean {
-        if (machine.state.status != RunSessionStatus.PAUSED) return false
+        if (run.status != RunSessionStatus.PAUSED) return false
         tickerJob?.cancel()
         tickerJob = null
         provider.stop()
@@ -333,11 +376,15 @@ class RunSessionController(
         DiagnosticsStore.append(
             DiagnosticsStore.LEVEL_INFO,
             NOTE_TAG,
-            "放弃本次 ${machine.state.distanceMeters.roundToInt()}m 采样=${machine.state.samples.size}",
+            "放弃本次 ${run.distanceMeters.roundToInt()}m 采样=${run.samples.size}",
         )
-        machine.abandon()
+        // 引擎没有“丢弃”入口：收尾到 FINISHED 只是让它不再持有一个可写的活会话，答案被丢掉；
+        // 卡盘那一行由 [stateStore.clear] 负责，记录仓库一行不写。
+        clockCommand(engine::finish, clock(), runningSinceMillis = 0L)
+        run = RunSessionState.IDLE
+        tracker = CheckpointTracker(emptyList(), checkpointRadiusMeters, false)
         stateStore.clear()
-        publish(machine.state, persist = false)
+        publish(run, persist = false)
         serviceControl.stop()
         host?.onSessionFinished()
         return true
@@ -345,8 +392,10 @@ class RunSessionController(
 
     /** Clear a finished session. The saved record is untouched. */
     fun reset(): Boolean {
-        if (!machine.reset()) return false
-        publish(machine.state, persist = false)
+        if (run.status != RunSessionStatus.FINISHED) return false
+        run = RunSessionState.IDLE
+        tracker = CheckpointTracker(emptyList(), checkpointRadiusMeters, false)
+        publish(run, persist = false)
         return true
     }
 
@@ -358,13 +407,15 @@ class RunSessionController(
      * the runner can continue the run from the in-app button. Returns true when it paused.
      */
     fun onServiceDestroyed(): Boolean {
-        if (machine.state.status != RunSessionStatus.RUNNING) return false
-        machine.pause(clock())
+        if (run.status != RunSessionStatus.RUNNING) return false
+        if (clockCommand(engine::pause, clock(), runningSinceMillis = 0L) == null) {
+            run = run.copy(status = RunSessionStatus.PAUSED, runningSinceMillis = 0L)
+        }
         tickerJob?.cancel()
         tickerJob = null
         provider.stop()
         DiagnosticsStore.append(DiagnosticsStore.LEVEL_WARN, NOTE_TAG, "前台服务被系统终止，跑步自动暂停")
-        publish(machine.state, persist = true)
+        publish(run, persist = true)
         _events.tryEmit(RunSessionEvent.ServiceStopped)
         return true
     }
@@ -382,7 +433,7 @@ class RunSessionController(
      */
     fun adoptLocationProvider(newProvider: DefaultLocationProvider) {
         if (newProvider === provider) return
-        val running = machine.state.status == RunSessionStatus.RUNNING
+        val running = run.status == RunSessionStatus.RUNNING
         provider.stop()
         provider = newProvider
         bridgeTo(newProvider)
@@ -411,7 +462,7 @@ class RunSessionController(
      * is already hosting it.
      */
     fun ensureServiceForRestoredRun() {
-        if (!machine.state.live || host != null) return
+        if (!run.live || host != null) return
         val result = runCatching { serviceControl.ensureStarted() }
         result.exceptionOrNull()?.let { error ->
             _events.tryEmit(
@@ -432,7 +483,7 @@ class RunSessionController(
     }
 
     private fun onLocationState(locationState: LocationState) {
-        val running = machine.state.status == RunSessionStatus.RUNNING
+        val running = run.status == RunSessionStatus.RUNNING
         if (locationState is LocationState.Active) {
             locationWasActive = true
             locationLossNotified = false
@@ -441,29 +492,62 @@ class RunSessionController(
         }
         if (locationWasActive && running && !locationLossNotified) {
             locationLossNotified = true
-            machine.clearAccuracy()
-            publish(machine.state, persist = true)
+            run = run.copy(lastAccuracyMeters = null)
+            publish(run, persist = true)
             _events.tryEmit(RunSessionEvent.LocationLost(locationState))
         }
         locationWasActive = false
     }
 
     private fun handleFix(fix: LocationFix) {
-        val outcome = machine.ingest(fix, clock()) ?: return
-        outcome.newlyPassed.forEach { passed ->
+        val answer = runCatching { engine.fix(CollectorJson.fix(clock(), fix)) }
+            .onFailure { noteEngineFailure(it) }
+            .getOrNull()
+            ?.let { CollectorJson.fixAnswer(it, fix) }
+            ?: return
+        // 过点是控制器自己的判定（引擎不管打卡点），顺序仍与旧状态机一致：先问引擎，再刷 tracker。
+        val newlyPassed = tracker.update(fix.gcj02)
+        run = merged(
+            answer.snapshot,
+            samples = answer.row?.let { run.samples + it } ?: run.samples,
+            runningSinceMillis = run.runningSinceMillis,
+        ).copy(
+            checkpoints = tracker.all,
+            lastAccuracyMeters = fix.accuracyMeters.takeIf { it.isFinite() },
+            lastFixMock = fix.isMock,
+            usedMockFix = run.usedMockFix || fix.isMock,
+        )
+        newlyPassed.forEach { passed ->
             DiagnosticsStore.append(
                 DiagnosticsStore.LEVEL_INFO,
                 NOTE_TAG,
-                "过点 ${machine.state.checkpointsPassed}/${machine.state.checkpointsTotal} ${passed.name}",
+                "过点 ${run.checkpointsPassed}/${run.checkpointsTotal} ${passed.name}",
             )
             _events.tryEmit(RunSessionEvent.CheckpointPassed(passed.name))
         }
-        // 收点判定换成官方打分制后，「被拒」不再有单一原因（星数、精度、速度、非 GPS 都算），
-        // 所以事件名与文案都不能再说「精度不足」。时机不变：仍然只在有样本被拒时发一次。
-        if (!outcome.appended && outcome.rejection == SampleRejection.SIGNAL) {
+        // 收点判定是官方的打分制，「被拒」没有单一原因（星数、精度、速度、非 GPS 都算），
+        // 所以事件名与文案都不能再说「精度不足」。时机不变：仍然只在被拒时发一次。
+        if (!answer.appended && answer.rejection == REJECTION_SIGNAL) {
             _events.tryEmit(RunSessionEvent.WeakSignal)
         }
-        publish(machine.state, persist = true)
+        publish(run, persist = true)
+    }
+
+    /**
+     * 屏幕亮/灭广播（适配层转进来）。行里的 `rowState` 只进不退：1 亮屏 / 2 息屏 / 3 息屏超过 60 秒。
+     *
+     * 立刻落盘：列是会话状态的一部分，而最后一行可能比最后一次广播更早，不落盘就会在进程重建时
+     * 退回 1。
+     */
+    fun onScreenState(screenOff: Boolean) {
+        if (!run.live) return
+        val answer = runCatching { engine.screenState(CollectorJson.screen(screenOff, wallClockNow())) }
+            .onFailure { noteEngineFailure(it) }
+            .getOrNull()
+            ?: return
+        val snapshot = CollectorJson.snapshot(answer) ?: return
+        run = merged(snapshot, runningSinceMillis = run.runningSinceMillis)
+        publish(run, persist = true)
     }
 
     // ---- ticker / persistence --------------------------------------------
@@ -473,40 +557,88 @@ class RunSessionController(
         tickerJob = scope.launch {
             while (isActive) {
                 delay(tickIntervalMillis)
-                if (machine.state.status != RunSessionStatus.RUNNING) break
-                val tickedAt = clock()
-                machine.tick(tickedAt)
-                sampleTenSecondWindow(machine.state)
-                publish(machine.state, persist = true)
+                if (run.status != RunSessionStatus.RUNNING) break
+                tick(clock())
+                publish(run, persist = true)
             }
         }
     }
 
     /**
-     * 跑步计时检查点：每满 10 个跑步秒把窗口的步数/距离增量写进当前状态。
+     * 跑步计时的一拍：推进跑步钟，并在满 10 个跑步秒时结一个窗口。
      *
-     * 计时用 [RunSessionState.elapsedMillis]（暂停不推进的跑步时钟），不是墙钟。调用点只有
-     * ticker 的每秒一拍与「继续」；窗口关闭逻辑全部在 [TenSecondSampler] 里，传感器回调
-     * 只做累加，这里每 10 秒读一次累计值做差。
+     * 窗口逻辑（边界、差值、`queueNum`、一次跳多个边界只结一行）全在引擎里
+     * （`core/src/collect/sampler.rs`）；控制器只把这一拍的累计步数递进去、把结出来的行接上。
+     * 计时轴是 [RunSessionState.elapsedMillis]（暂停不推进的跑步钟），不是墙钟。
      */
-    private fun sampleTenSecondWindow(state: RunSessionState) {
-        if (state.status != RunSessionStatus.RUNNING) return
-        // 规则里的 `timeInterval` 随启动进入会话（`RunLaunch.timeIntervalSeconds`）；暂停/恢复
-        // 不会改变它，恢复会话由 `launch` 原样带回。0 = 服务端没给，分段不启用。
-        val timeIntervalSeconds = state.launch.timeIntervalSeconds
-        val wrote = tenSecondSampler.onElapsed(
-            runningElapsedMillis = state.elapsedMillis,
-            stepsSoFar = sensorRecorder.currentSteps,
-            distanceMeters = state.distanceMeters,
-            nowWallMillis = wallClockNow(),
-            timeIntervalSeconds = timeIntervalSeconds,
+    private fun tick(nowElapsedMillis: Long) {
+        val answer = runCatching {
+            engine.tick(
+                CollectorJson.tick(
+                    nowElapsedMillis = nowElapsedMillis,
+                    nowWallMillis = wallClockNow(),
+                    stepsSoFar = sensorRecorder.currentSteps,
+                    timeIntervalSeconds = run.launch.timeIntervalSeconds,
+                ),
+            )
+        }.onFailure { noteEngineFailure(it) }.getOrNull()
+            ?.let { CollectorJson.tickAnswer(it) }
+            ?: return
+        val window = answer.row
+        run = merged(
+            answer.snapshot,
+            steps = window?.steps?.let { run.stepsPerTenSec + it } ?: run.stepsPerTenSec,
+            speeds = window?.speeds?.let { run.speedPerTenSec + it } ?: run.speedPerTenSec,
         )
-        if (!wrote) return
-        val rows = tenSecondSampler.rows(timeIntervalSeconds)
-        machine.applyTenSecondRows(rows.steps, rows.speeds)
     }
 
     private fun wallClockNow(): Long = epochMillisOf(nowDateTime())
+
+    /**
+     * 引擎快照是跑步时间轴、轨迹与 10 秒行的唯一来源；其余字段（启动事实、打卡点、校准值、服务
+     * 标记）是控制器自己的，合并时原样保留。
+     *
+     * [base] 默认是当前发布的会话；恢复时传磁盘上的那一份，因为此时引擎答的快照要以它为基础套。
+     */
+    private fun merged(
+        snapshot: CollectorSnapshot,
+        base: RunSessionState = run,
+        samples: List<TrackSample> = base.samples,
+        steps: List<StepsPerTenSec> = base.stepsPerTenSec,
+        speeds: List<SpeedPerTenSec> = base.speedPerTenSec,
+        runningSinceMillis: Long = base.runningSinceMillis,
+    ): RunSessionState = base.copy(
+        status = snapshot.status,
+        elapsedMillis = snapshot.elapsedMillis,
+        accumulatedMillis = snapshot.accumulatedMillis,
+        distanceMeters = snapshot.distanceMeters,
+        rowState = snapshot.rowState,
+        samples = samples,
+        stepsPerTenSec = steps,
+        speedPerTenSec = speeds,
+        runningSinceMillis = runningSinceMillis,
+    )
+
+    /** 时钟类入口（pause / resume / finish）：引擎答一份快照，[run] 跟着它走。 */
+    private fun clockCommand(
+        command: (String) -> String,
+        nowElapsedMillis: Long,
+        runningSinceMillis: Long,
+    ): CollectorSnapshot? {
+        val answer = runCatching { command(CollectorJson.now(nowElapsedMillis)) }
+            .onFailure { noteEngineFailure(it) }
+            .getOrNull()
+            ?: return null
+        val snapshot = CollectorJson.snapshot(answer) ?: return null
+        run = merged(snapshot, runningSinceMillis = runningSinceMillis)
+        return snapshot
+    }
+
+    private fun noteEngineFailure(error: Throwable) {
+        DiagnosticsStore.append(DiagnosticsStore.LEVEL_ERROR, NOTE_TAG, "判定引擎调用失败：${error.describe()}")
+    }
+
+    private fun Throwable.describe(): String = message ?: javaClass.simpleName
 
     private fun publish(next: RunSessionState, persist: Boolean) {
         _state.value = next
@@ -529,22 +661,30 @@ class RunSessionController(
             stateStore.clear()
             return
         }
-        machine.restore(stored, clock())
-        // 接上进程死亡前已经落盘的 10 秒行。恢复时「最后一次写行」的墙钟未知（那一段随进程
-        // 消失），所以第一行的 beginTime 取恢复瞬间；第一次结算从恢复后的下一个 10 秒点开始。
-        tenSecondSampler.begin(
-            runningElapsedMillis = machine.state.elapsedMillis,
-            wallMillis = wallClockNow(),
-            stepsSoFar = 0L,
-            distanceMeters = machine.state.distanceMeters,
-            flag = machine.state.startedAtEpochMillis,
-            initialRows = TenSecondRows(stored.stepsPerTenSec, stored.speedPerTenSec),
-            timeIntervalSeconds = machine.state.launch.timeIntervalSeconds,
-        )
+        val now = clock()
+        val snapshot = runCatching { engine.restore(CollectorJson.restore(stored, now, wallClockNow())) }
+            .onFailure { noteEngineFailure(it) }
+            .getOrNull()
+            ?.let { CollectorJson.snapshot(it) }
+        if (snapshot == null) {
+            // 引擎没答就不能假装接着跑：会话语义在引擎里，Kotlin 这边没有另一半可以独自维持。
+            DiagnosticsStore.append(DiagnosticsStore.LEVEL_ERROR, NOTE_TAG, "恢复失败：判定引擎没有回状态，会话已丢弃")
+            stateStore.clear()
+            return
+        }
+        // 打卡点由控制器重建：跑动中过点的判定不在引擎里，恢复时按存下的行重放一遍 tracker，
+        // 与官方「重放接受过的点」同形（`CheckpointTracker` 自带距离与顺序规则）。
+        tracker = CheckpointTracker(stored.launch.checkpoints, checkpointRadiusMeters, stored.launch.sequential)
+        stored.samples.forEach { tracker.update(it.point) }
+        run = merged(
+            snapshot,
+            base = stored,
+            runningSinceMillis = if (snapshot.status == RunSessionStatus.RUNNING) now else 0L,
+        ).copy(savedAtElapsedMillis = now, checkpoints = tracker.all)
         lastPersistAt = Long.MIN_VALUE / 2
-        _state.value = machine.state
-        if (machine.state.status == RunSessionStatus.RUNNING) {
-            runCatching { sensorRecorder.start(machine.state.startedAtEpochMillis) }
+        _state.value = run
+        if (run.status == RunSessionStatus.RUNNING) {
+            runCatching { sensorRecorder.start(run.startedAtEpochMillis) }
             startTicker()
             startLocation()
         }
@@ -562,8 +702,9 @@ class RunSessionController(
 
     /** The service is now in the foreground; the screen can report that backgrounding is safe. */
     fun markServiceActive(active: Boolean) {
-        if (machine.state.serviceActive == active) return
-        publish(machine.state.copy(serviceActive = active), persist = false)
+        if (run.serviceActive == active) return
+        run = run.copy(serviceActive = active)
+        publish(run, persist = false)
     }
 
     // ---- record -----------------------------------------------------------
@@ -748,7 +889,7 @@ class RunSessionController(
 
     private companion object {
         /** Tag for the curated ring; distinct from `CampusRun` so the summary can be filtered. */
-        const val NOTE_TAG = "RunSession"
+        const val NOTE_TAG = RUN_SESSION_LOG_TAG
     }
 
     private fun localDateTime(epochMillis: Long): LocalDateTime =

@@ -179,7 +179,7 @@ internal object CoreRunPacket {
      * - 两列必须等长：core 的窗口同时写两行，少一行或多一行都无法表示；
      * - 同一窗口的 `beginTime` / `endTime` / `flag` / `id` 必须两列一致：core 一个窗口只写一组值。
      *
-     * 线上两列由 `TenSecondSampler` / `TrackFabricator` 成对写出，落盘再读回来也保持成对；
+     * 线上两列由 `core/src/collect/sampler.rs` / `TrackFabricator` 成对写出，落盘再读回来也保持成对；
      * 这两条用来挡住「存档行自相矛盾」，不是常态分支。核算的代价是一次遍历，换的是「core 产出的
      * 表永远等于存档里的表」。
      */

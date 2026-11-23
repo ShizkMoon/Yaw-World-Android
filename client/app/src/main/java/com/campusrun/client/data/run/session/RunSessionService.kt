@@ -1,13 +1,16 @@
 package com.campusrun.client.data.run.session
 
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
+import com.campusrun.client.data.diagnostics.DiagnosticsStore
 
 /** The four actions the service understands: start (implicit), pause, resume, finish. */
 object RunSessionCommands {
@@ -54,6 +57,9 @@ class RunSessionService : Service(), RunSessionHost {
      */
     private var wakeLock: PowerManager.WakeLock? = null
 
+    /** 屏幕亮/灭的运行时接收器；`onDestroy` 注销（没注册成功时是 null）。 */
+    private var screenReceiver: BroadcastReceiver? = null
+
     /** Set in [onCreate]; null only on a platform without `PowerManager`. */
     private val powerManager: PowerManager? by lazy {
         applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -64,6 +70,38 @@ class RunSessionService : Service(), RunSessionHost {
         controller = RunSessions.obtain(applicationContext)
         controller.bindHost(this)
         controller.markServiceActive(true)
+        registerScreenReceiver()
+    }
+
+    /**
+     * 屏幕亮/灭转给控制器（行里的 `rowState`：1 亮 / 2 息 / 3 息屏超过 60 秒）。
+     *
+     * 用运行时注册而不是清单声明：`ACTION_SCREEN_ON` / `ACTION_SCREEN_OFF` 是只能动态注册的系统
+     * 广播。注册在服务上而不是 Activity 上，是因为跑步期间屏幕本来就应该是灭的，Activity 那时
+     * 已经不在前台。
+     */
+    private fun registerScreenReceiver() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_ON -> controller.onScreenState(screenOff = false)
+                    Intent.ACTION_SCREEN_OFF -> controller.onScreenState(screenOff = true)
+                }
+            }
+        }
+        screenReceiver = receiver
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        runCatching { registerReceiver(receiver, filter) }
+            .onFailure { error ->
+                DiagnosticsStore.append(
+                    DiagnosticsStore.LEVEL_WARN,
+                    RUN_SESSION_LOG_TAG,
+                    "屏幕广播注册失败：${error.message ?: error.javaClass.simpleName}",
+                )
+            }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -117,6 +155,10 @@ class RunSessionService : Service(), RunSessionHost {
         try {
             releaseWakeLock()
         } finally {
+            screenReceiver?.let { receiver ->
+                runCatching { unregisterReceiver(receiver) }
+            }
+            screenReceiver = null
             // Unbind after the release: pausing publishes a state, and the service must not
             // re-post a notification from inside its own destruction.
             controller.unbindHost(this)

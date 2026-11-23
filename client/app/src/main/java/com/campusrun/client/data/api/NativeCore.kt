@@ -26,8 +26,11 @@ object NativeCore {
      * "pathWaypoints":[[lat,lng],...]}`，坐标全部 GCJ-02；`polygon` 是围栏内缩环，
      * `pathWaypoints` 可为空数组（空则按必经点闭环自由走线）。
      *
-     * 返回 `{"samples":[{"lat","lng","alt","acc","speed","sats","type","t"}]}`：
-     * GCJ-02 坐标、海拔米、精度米、m/s、卫星数、行类型（5 起跑 / 0 正常 / 6 收尾）、epoch millis。
+     * 返回 `{"samples":[{"lat","lng","alt","acc","speed","sats","type","t","bdG",
+     * "locType","rowState","stepDistance"}]}`：GCJ-02 坐标、海拔米、精度米、m/s、卫星数、行类型
+     * （5 起跑 / 0 正常 / 6 收尾）、epoch millis，外加报文行要的四列（`bdG` / `locType` /
+     * `rowState` / `stepDistance`，见 `core/src/track.rs:360`）。十二列是**生成器**的行，不是
+     * `buildRunPacket` 的入参：那里的一份采样是十一键，`bdG` 与 `speed` 由 packet 层自己派生。
      * 计划不合法（里程 < 100 m、时长 < 30 s、围栏不足三个顶点）时返回 `{"error":..}`，
      * 调用方必须先查 `error` 再读 `samples`。
      */
@@ -89,6 +92,43 @@ object NativeCore {
      * 只有 androidTest 的三角位级用例调它，App 自己的几何走 genRunTrack/buildRunPacket。
      */
     external fun haversineBits(requestJson: String): String
+
+    // ---- 跑步采集引擎（`core/src/collect/mod.rs`） -------------------------
+    //
+    // 判定层在 Rust：Kotlin 只推事件，引擎持跑步状态并回答。八个入口一一对应
+    // `Collector::begin/restore/fix/tick/screen_state/pause/resume/finish`，全部是
+    // 「一个 JSON 文档进、一个 JSON 文档出」；钟（`nowElapsedMillis` = `SystemClock.elapsedRealtime`，
+    // `nowWallMillis` = `System.currentTimeMillis`）由调用方传，引擎不读平台钟。
+    //
+    // 出口的每一行是报文里的十一键（`lat`/`lng`/`timestampMillis`/`accuracyMeters?`/
+    // `altitudeMeters?`/`satellites`/`rowType`/`startsNewSegment`/`locType`/`rowState`/
+    // `stepDistance`），**没有** `bdG` 与 `speed`：那两列是报文层从 `locType` + `satellites`
+    // 和几何自己派生的（`core/src/report/rows.rs:79-110`）。不要把这里的十一键和 [genRunTrack]
+    // 的十二列混为一谈。文档不成形时返回 `{"error":..}`。
+
+    /** 起跑：`{"nowElapsedMillis","nowWallMillis","timeIntervalSeconds"?,"fence"?}` 进，快照出。 */
+    external fun collectorBegin(requestJson: String): String
+
+    /** 进程死亡后重建：持久化的会话 + `samples`/`stepRows`/`speedRows` + 两个钟进，快照出。 */
+    external fun collectorRestore(requestJson: String): String
+
+    /** 一个定位点：坐标已是 GCJ-02，返回这一行、`appended`、拒绝原因与 `addedMeters`。 */
+    external fun collectorFix(requestJson: String): String
+
+    /** 计时器一拍：推进跑步钟，必要时结一个 10 秒窗口（`row.steps` / `row.speed`）。 */
+    external fun collectorTick(requestJson: String): String
+
+    /** 屏幕亮/灭广播：`{"screenOff":bool,"nowWallMillis":..}`。行里的 `rowState` 只进不退。 */
+    external fun collectorScreenState(requestJson: String): String
+
+    /** 暂停：`{"nowElapsedMillis":..}` 进，快照出；暂停的那段不进跑步钟。 */
+    external fun collectorPause(requestJson: String): String
+
+    /** 继续：恢复后的第一个有效点会写成 8 行、不加距离。 */
+    external fun collectorResume(requestJson: String): String
+
+    /** 收尾：返回最终快照（`distanceMeters` 与跑步钟就是落库记录引用的那两个数）。 */
+    external fun collectorFinish(requestJson: String): String
 
     /** Core library version. */
     external fun version(): String

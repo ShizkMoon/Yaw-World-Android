@@ -73,7 +73,8 @@ impl GeoPoint {
     }
 }
 
-/// One accepted GPS fix. `TrackSample` in `RunTrack.kt`; only the fields the packet reads.
+/// One accepted GPS fix: `TrackSample` in `client/.../data/run/track/TrackSample.kt`; only the
+/// fields the packet reads.
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportSample {

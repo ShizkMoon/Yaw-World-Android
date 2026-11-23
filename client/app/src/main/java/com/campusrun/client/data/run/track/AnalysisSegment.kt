@@ -62,7 +62,7 @@ private const val TEN_SECOND_STATE_REJECTED = 2
  * 官方那套（`core/sport/OooO00o.java:93-131`）按分析插件的分段边界取一段 `MyLocation`，算
  * `totalTime / totalDis / stepsNum`，再经 `OooO0oO`（`:155-196`）算状态位、最后
  * `OooO(bean, flag)`（`:67-79`）落库。本客户端没有那套分段插件，但有**同源**的 10 秒窗口
- * （`TenSecondSampler`，与 `StepsPerTenSec` / `SpeedPerTenSec` 的落库节奏一致），所以这里一个
+ * （引擎的 `core/src/collect/sampler.rs`，与 `StepsPerTenSec` / `SpeedPerTenSec` 的落库节奏一致），所以这里一个
  * 10 秒窗口落一行——数据粒度与官方落库相同，只是边界按 10 秒切而不是按规则切。
  *
  * 为什么不是「一行都不写」：官方正常跑完 `segment_json` 不是空的，服务端与官方详情页都按

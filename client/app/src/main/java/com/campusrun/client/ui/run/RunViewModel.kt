@@ -26,6 +26,8 @@ import com.campusrun.client.data.location.RunZoneData
 import com.campusrun.client.data.run.RunMode
 import com.campusrun.client.data.run.session.InMemoryRunSessionStore
 import com.campusrun.client.data.run.session.RunLaunch
+import com.campusrun.client.data.run.session.NativeRunCollector
+import com.campusrun.client.data.run.session.RunCollectorEngine
 import com.campusrun.client.data.run.session.RunSessionController
 import com.campusrun.client.data.run.session.RunSessionEvent
 import com.campusrun.client.data.run.session.RunSessionState
@@ -172,6 +174,11 @@ class RunViewModel(
      */
     sessionController: RunSessionController? = null,
     /**
+     * 判定引擎的入口。生产只有 `.so` 一份实现（[NativeRunCollector]）；测试注入替身，因为 JVM
+     * 单测加载不了 native 库。只在 [sessionController] 为 null、需要自建控制器时用到。
+     */
+    engine: RunCollectorEngine = NativeRunCollector,
+    /**
      * Last successful run-chain answer, per account, kept between launches.
      *
      * The server allows three point requests per five minutes and answers each one with a
@@ -237,6 +244,7 @@ class RunViewModel(
         scope = viewModelScope,
         serviceControl = RunSessionServiceControl.NONE,
         checkpointRadiusMeters = checkpointRadiusMeters,
+        engine = engine,
     )
 
     init {
@@ -1225,6 +1233,8 @@ class RunViewModel(
         is RunSessionEvent.ServiceUnavailable ->
             "后台服务没能启动（$reason），切到后台可能停止记录"
         RunSessionEvent.ServiceStopped -> "后台服务被系统停止，计时已暂停"
+        is RunSessionEvent.EngineUnavailable ->
+            "判定引擎不可用（$reason），这一跑起不来"
     }
 
     private fun RunUiState.mergedWith(session: RunSessionState): RunUiState = copy(
