@@ -171,8 +171,10 @@ eyJlcnJvciI6MTAwMDMs...
 响应有三种形状（Base64 明文 JSON、明文 JSON、白盒信封），`-- body decrypted --` 是白盒通道的输出，
 它自己还可能是 Base64，`ApiClient.ApiResponse.text()` 会再解一层。
 
-`login`、`upload`、`fetch-body`、`list-records` 还会写一个 `00-api-backend.txt`，内容是 `api=core` 或
-`api=java`。两侧的请求字节是逐字对齐的，光看 `.http.txt` 分不出谁发的；这个文件是唯一的事后标记。
+`login`、`upload`、`fetch-body`、`list-records` 还会写一个 `{nn}-api-backend.txt`（`nn` 是目录内流水号），内容是
+`api=core` 或 `api=java`。两侧的请求字节是逐字对齐的，光看 `.http.txt` 分不出谁发的；除了这个标记，core 路的
+`.http.txt` 还带 `-- note --` 段（Java 路不写 note），同样能事后判别。标记机制是 2026-11-23 12:05 之后的构建才有的，
+更早的 e2e 目录里只有 note 段可看。
 
 ## 5. 当前状态
 

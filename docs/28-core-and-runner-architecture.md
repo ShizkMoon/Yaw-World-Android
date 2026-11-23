@@ -196,7 +196,7 @@ sequenceDiagram
 
 2026-11-18 本机实跑，`save/record` 回 `{"error":10000,"data":{"rrid":1368712352,"completed":true}}`，日志在 `runner/logs/e2e-20261118-164024/03-save-record.http.txt`（不入库，本机现场）。
 
-2026-11-23 同一条链改走 core 再跑一遍：`checkGeeUse`（core 行）、`geevalidate`（core 行）、`login`（`campus_login`）回 `error=10000`；`obs/temporary/url`（core 行，`method:Put`）票据拿到后 `PUT` 回 200；`save/record`（core 行）回 `{"error":10000,"data":{"rrid":1373295892,"completed":true}}`。`login`/`upload`/`fetch-body` 会在自己的日志目录写一个 `00-api-backend.txt`，内容是 `api=core` 或 `api=java`，所以事后看日志能分清哪条路发的字节。
+2026-11-23 同一条链改走 core 再跑一遍：`checkGeeUse`（core 行）、`geevalidate`（core 行）、`login`（`campus_login`）回 `error=10000`；`obs/temporary/url`（core 行，`method:Put`）票据拿到后 `PUT` 回 200；`save/record`（core 行）回 `{"error":10000,"data":{"rrid":1373295892,"completed":true}}`。`login`/`upload`/`fetch-body`/`list-records` 会在自己的日志目录写一个 `{nn}-api-backend.txt`（`nn` 是该目录内的流水号），内容是 `api=core` 或 `api=java`。标记机制晚于上面两次运行：12:01 的 login 目录与 12:02 的 upload 目录里没有这个文件，那两次判别 core 路径看 `.http.txt` 的 `-- note --` 段——core 路的 `CoreApiClient.dumpExchange` 会把 result.message 写成 note，Java 路不写（同目录 `01-gmttime.http.txt` 无 note 段，gmttime 不在 core 路由表里，一有一无判别器成立）。`PUT` 到 OBS 不走 `HttpDump`，「`PUT` 回 200」目前是 stdout 级证据。
 
 ## 8. 约束（踩过的坑）
 
@@ -205,15 +205,15 @@ sequenceDiagram
 3. `runner` 的 classpath 用分号分隔（Windows JVM），换成冒号会找不到类。
 4. `save/record` 的 body 必须是 `gen-run` 写下的那一份字节。两个签名覆盖字段值，重建即破签。
 5. 客户端 release 包不带官方 `.so`，`NeteaseCipher` 只在带 SDK 的 debug 包上生效，别拿 release 包的现象去判断白盒 SDK 的行为。
-6. 行距与方位角一律用 `std` 的三角函数，不引 `libm` crate。JVM 的 `Math.sin/cos/asin/atan2` 与 `std` 在这批坐标上逐位相同，与 fdlibm 端口（`libm` 0.2）在个别输入上差 1 ULP，一个 ULP 就够改掉 `totalDis` 的末位：`gen-run --offline --start 1733000000000 --uuid 11111111-1111-1111-1111-111111111111 --core` 曾经 Java 78.31285764684196、core 78.31285764684193。钉死这条的是 `core/src/report/rows.rs` 的 `haversine_matches_the_java_oracle_bit_for_bit`（22.474531663857494,113.41360107257938 → 22.474604142169984,113.41370359905383 必须是 `0x402a8710916b1b9f`）。别照“对齐取整次序”去改 `to_radians` 的写法：这个 JDK 的 `Math.toRadians(x)` 就是 `x * (PI/180.0)`，改成 `x/180.0*PI` 会把语料顶翻。
+6. 行距与方位角一律用 `std` 的三角函数：无直接 `libm` 依赖、无 `libm::` 调用（`Cargo.lock` 里仍随 `rsa` 经 `num-traits` 传递一份，没人调它）。在与 oracle 同机的 Windows x64 构建机（Temurin 21）上实测，JVM 的 `Math.sin/cos/asin/atan2` 与 `std` 在这批坐标上逐位相同，与 fdlibm 端口（`libm` 0.2）在个别输入上差 1 ULP，一个 ULP 就够改掉 `totalDis` 的末位：`gen-run --offline --start 1733000000000 --uuid 11111111-1111-1111-1111-111111111111 --core` 曾经 Java 78.31285764684196、core 78.31285764684193。钉死这条的是 `core/src/report/rows.rs` 的 `haversine_matches_the_java_oracle_bit_for_bit`（22.474531663857494,113.41360107257938 → 22.474604142169984,113.41370359905383 必须是 `0x402a8710916b1b9f`）。别照“对齐取整次序”去改 `to_radians` 的写法：这个 JDK 的 `Math.toRadians(x)` 就是 `x * (PI/180.0)`，改成 `x/180.0*PI` 会把语料顶翻。Android 端的位级一致性未验证：入库的 `.so` 跑在 ART/bionic 上，oracle 是 JVM；待办一条设备侧 instrumentation 用例，对钉死的这对坐标比较 bits，落地之前「逐字节一致」只在 JVM oracle 语境下成立。
 
 ## 9. 已知不变量：core 与 Java 只在这些前置条件下等价
 
 下面几处两侧写法不同，值之所以一样，靠的是生成器造的正文形态。改形态层（补点、拒点、分段、续跑）之前先看这一节，否则 `gen-run --core` 的双路比对会翻在末行或分段边界上。这些差异只记录，不修：修哪一侧都会让另一侧的输出对不上官方的既有字节。
 
 - 末行 `type`：core 给“最后一个被接受行”写 6（`last_accepted_index`，`core/src/report/rows.rs:295-301`），Java 给“最后一个样本行”写 6（`index == last`，`runner/src/runner/track/RunBodyBuilder.java:505`）。等价条件：最后一个样本就是最后一个被接受的样本，形态层不在末行追加被拒行。失效：末行 `rowType == -1` 时 Java 仍写 6，core 写该行自己的派生类型。
-- `type = 7`（`TYPE_TOO_FAST`）：core 的谓词多一条 `!starts_new_segment()`（`core/src/report/rows.rs:370`），Java 的没有（`RunBodyBuilder.java:496-504`）。这条差异能对冲，是因为 core 的 `measured_hops` 把段起点那一跳的 `countedSteps` 定成 0（`core/src/report/rows.rs:398-402`），Java 的 `countedSteps` 照常算（`RunBodyBuilder.java:371-387`）：同一行 core 是 `steps == 0` 但被排除，Java 是 `steps != 0` 直接不进谓词，两边都保留原类型。等价条件：正文里没有段起点。失效：出现分段时两侧的 `pathLength`、`stepsPerTenSec` 先分叉（core 少算边界那一跳），`type` 反而一致。
-- 续跑行（`type = 8`）：core 的续跑分支早于配速门，所以续跑行即使这一跳计 0 也保持 8（`core/src/report/rows.rs:354-357`）；runner 生成器不造续跑行（`RunBodyBuilder.java:368` 注释写了同一件事），所以这条差异在 runner 的语料上看不出来。失效：把带未完成段的记录喂给 `campus_gen_track`，或让 `gen-run` 支持接着上一段跑。
+- `type = 7`（`TYPE_TOO_FAST`）：core 的谓词多一条 `!starts_new_segment()`（`core/src/report/rows.rs:370`），Java 的没有（`RunBodyBuilder.java:497-504`）。这条差异能对冲，是因为 core 的 `measured_hops` 把段起点那一跳的 `countedSteps` 定成 0（`core/src/report/rows.rs:398-402`），Java 的 `countedSteps` 照常算（`RunBodyBuilder.java:371-387`）：同一行 core 是 `steps == 0` 但被排除，Java 是 `steps != 0` 直接不进谓词，两边都保留原类型。等价条件：正文里没有段起点。失效：出现分段时两侧的 `pathLength`、`stepsPerTenSec` 先分叉（core 少算边界那一跳），`type` 反而一致。
+- 续跑行（`type = 8`）：core 的续跑分支早于配速门，所以续跑行即使这一跳计 0 也保持 8（`core/src/report/rows.rs:354-357`）；runner 生成器不造续跑行（`RunBodyBuilder.java:367` 注释写了同一件事），所以这条差异在 runner 的语料上看不出来。失效：把带未完成段的记录喂给 `campus_gen_track`，或让 `gen-run` 支持接着上一段跑。
 
 ## 10. 路由与自检
 

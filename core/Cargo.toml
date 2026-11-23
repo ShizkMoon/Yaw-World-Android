@@ -13,10 +13,11 @@ serde = { version = "1", features = ["derive"] }
 # `float_roundtrip`: without it the JSON parser is off by one ULP on some doubles, which
 # is enough to move a `totalDis` digit in the packet.
 serde_json = { version = "1", features = ["float_roundtrip"] }
-# No `libm` crate: the row geometry is pinned against the JVM's `Math.sin/cos/asin/atan2`, and the
-# fdlibm port differs from them by one ULP on some inputs (measured on `GeoPoint::distance_meters`,
-# see `haversine_matches_the_java_oracle_bit_for_bit` in `src/report/rows.rs`). `std`'s trig is the
-# one that agrees.
+# No direct `libm` dependency and no `libm::` calls: the row geometry is pinned against the JVM's
+# `Math.sin/cos/asin/atan2`, and the fdlibm port differs from them by one ULP on some inputs
+# (measured on `GeoPoint::distance_meters`, see `haversine_matches_the_java_oracle_bit_for_bit` in
+# `src/report/rows.rs`). `std`'s trig is the one that agrees. (`libm` still rides in `Cargo.lock` as
+# a transitive dependency of `rsa`, via `num-traits`; nothing here calls it.)
 rand = "0.8"
 md5 = "0.7"
 sha2 = "0.10"

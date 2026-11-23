@@ -241,7 +241,10 @@ public final class ApiClient {
         body.put("loginType", loginType);
         body.put("device_model", device.deviceName);
         body.put("os_version", device.osVersion);
-        body.put("uuid", uuid);
+        // Empty uuid is omitted, same as the dex body and the core path (call.rs).
+        if (!uuid.isEmpty()) {
+            body.put("uuid", uuid);
+        }
         String basic = "Basic " + Base64.getEncoder().encodeToString(
                 (account + ":" + password).getBytes(StandardCharsets.UTF_8));
         ApiResponse response = postEncrypted(Endpoints.LOGIN, body.toJSONString(), "login",
