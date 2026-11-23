@@ -21,7 +21,7 @@ import java.util.Locale
  * Four rules shape the implementation:
  *
  * - **The same scrub gate as the ring.** Every accepted line goes through
- *   [DiagnosticsStore.scrub], plus a coordinate mask here: a `RunTrack` debug line that formats a
+ *   [DiagnosticsStore.scrub], plus a coordinate mask here: a track debug line that formats a
  *   fix as `lat=30.5,lon=114.3` would otherwise put the runner's position into a file they forward
  *   to WeChat. One scrub implementation, one place to fix it.
  * - **A whitelist, not a denylist.** logcat is mostly framework chatter (`chatty`, `EGL_emulation`,
@@ -105,7 +105,6 @@ object LogCollector {
         "UploadPacket",
         "RetryUpload",
         "RunSession",
-        "RunTrack",
         "TrackStore",
         "TokenSalt",
         "AndroidRuntime",

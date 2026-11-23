@@ -1141,6 +1141,44 @@ mod tests {
     }
 
     #[test]
+    fn a_restore_without_a_session_column_falls_back_to_the_last_row() {
+        // Sessions persisted before the engine had the column decode as `0` and are filtered out;
+        // the last archived row is then the only record of the screen having been off.
+        let mut restored = Collector::new();
+        restored.restore(&RestoreRequest {
+            now_elapsed_millis: 300_000,
+            now_wall_millis: 1_700_000_260_000,
+            status: Status::Running,
+            accumulated_millis: 0,
+            running_since_millis: 1_000,
+            saved_at_elapsed_millis: 5_000,
+            started_at_epoch_millis: 1_700_000_000_000,
+            distance_meters: 0.0,
+            steps_so_far: 0,
+            time_interval_seconds: 0,
+            row_state: None,
+            fence: None,
+            samples: vec![ReportSample {
+                lat: BASE_LAT,
+                lng: BASE_LNG,
+                timestamp_millis: 1_700_000_000_000,
+                accuracy_meters: Some(5.0),
+                altitude_meters: Some(12.0),
+                satellites: 9,
+                row_type: TYPE_VALID,
+                starts_new_segment: false,
+                loc_type: 1,
+                row_state: ROW_STATE_SCREEN_OFF,
+                step_distance: 0.0,
+            }],
+            step_rows: Vec::new(),
+            speed_rows: Vec::new(),
+        });
+        let next = fix(&mut restored, 1, BASE_LAT + STEP, BASE_LNG);
+        assert_eq!(next.row.expect("row").row_state, ROW_STATE_SCREEN_OFF);
+    }
+
+    #[test]
     fn a_paused_restore_stays_paused_and_does_not_count_the_dead_span() {
         let mut run = begin(0, None);
         fix(&mut run, 0, BASE_LAT, BASE_LNG);

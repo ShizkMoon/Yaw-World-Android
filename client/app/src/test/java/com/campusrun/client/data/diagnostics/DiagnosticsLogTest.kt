@@ -104,7 +104,7 @@ class DiagnosticsLogTest {
 
     @Test
     fun aCoordinateInAMessageNeverReachesTheFile() {
-        DiagnosticsLog.i("RunTrack", "fix lat=30.5123,lon=114.3011 accuracy=8m")
+        DiagnosticsLog.i("TrackStore", "fix lat=30.5123,lon=114.3011 accuracy=8m")
 
         val text = File(directory, LogCollector.CURRENT_FILE).readText()
         assertFalse(text, text.contains("30.5123"))

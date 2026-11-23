@@ -51,7 +51,7 @@ Kotlin 侧的两个对象是这次切换唯一的接口面：`RunCollectorEngine
 
 `bdG` 与 `speed` 不在出口里。`bdG` 由 `locType` 加卫星数在包体层分三档派生（`core/src/report/rows.rs` 的 `gps_status()`），`speed` 由相邻两行的球面距离与时间差算出。引擎若自己写一列，就等于给同一件事造第二个来源，两边迟早对不上。
 
-**别和生成器混。** `genRunTrack`（`core/src/track.rs:360`）吐的是伪造轨迹的 12 列，比采集行多 `bdG`、`speed`、`locType`、`rowState`、`stepDistance` 里被包体吃掉的几项；采集行是 11 键。两者服务不同的链路，键名相同不代表同一张表。
+**别和生成器混。** `genRunTrack` 的 `fixes_json`（`core/src/track.rs:362`）吐的是伪造轨迹的 12 列：`bdG`、`speed` 是生成器有而采集行没有的（包体层自己派生，多一个来源就多一处漂移），`startsNewSegment` 是采集行有而生成器没有的；采集行是 11 键。两者服务不同的链路，键名相同不代表同一张表。
 
 ## 4. 一次 fix 判两次，两次不合并
 
@@ -127,7 +127,7 @@ Kotlin 侧的两个对象是这次切换唯一的接口面：`RunCollectorEngine
 
 场景覆盖：直行 GPS、暂停恢复、被拒点、跳变、围栏外、十秒窗口与 `queueNum`、冻结的计时轴、屏幕列单调、恢复（跑动中／暂停中／息屏后）。比较器按 `expected` 里出现的键名逐个比，`row`／`steps`／`speed` 整结构比，没有容差。
 
-**一次差点被误判成浮点分叉的事故**：第一轮语料报 14 处 `fix.addedMeters` 差 1-2 ULP。两侧把中间量打成 bits 对过（`lat1`、`lat2`、`dLat`、`dLng`、`h`、`sqrt(h)`、`asin`、`dist`），JVM 与 Rust 逐位一致：`straight_gps_run` 第 15 个 op 两侧都是 `dist 40263edf58f5b966`，即 `11.122797756190902`。真正的差在生成器：它记的是 `state.distanceMeters - before`，累计值的减法在这里没有抵消保护（两个操作数不在 2 倍以内），`33.36838994273444 - 22.245592186543533` 恰好是语料里的 `11.122797756190906`。改成引擎答的 `addedMeters`（纯跳距）后 19 处分歧全消，没有加任何容差。结论：两平台的三角调用在这批输入上没有分叉，`docs/28` §8 关于 x64 三角的表述不需要修改，`core/src/report/rows.rs` 里 `haversine_matches_the_java_oracle_bit_for_bit` 继续钉着位级一致。
+**一次差点被误判成浮点分叉的事故**：第一轮语料报 14 处 `fix.addedMeters` 差 1-2 ULP。两侧把中间量打成 bits 对过（`lat1`、`lat2`、`dLat`、`dLng`、`h`、`sqrt(h)`、`asin`、`dist`），JVM 与 Rust 逐位一致：`straight_gps_run` 第 15 个 op 两侧都是 `dist 40263edf58f5b966`，即 `11.122797756190902`。真正的差在生成器：它记的是 `state.distanceMeters - before`，累计值的减法在这里没有抵消保护（两个操作数不在 2 倍以内），`33.36838994273444 - 22.245592186543533` 恰好是语料里的 `11.122797756190906`。改成引擎答的 `addedMeters`（纯跳距）后 19 处分歧全消（另 5 处是同一批 hop 连带出来的 `distanceMeters` 等字段，随 `addedMeters` 一起对齐），没有加任何容差。结论：两平台的三角调用在这批输入上没有分叉，`docs/28` §8 关于 x64 三角的表述不需要修改，`core/src/report/rows.rs` 里 `haversine_matches_the_java_oracle_bit_for_bit` 继续钉着位级一致。
 
 顺带记一笔：`Math.toRadians(x)` 在这个 JDK 上与 `x * (PI / 180)` 逐位相同（Rust 的 `to_radians` 用后者）；写成 `x / 180 * PI` 则可能差 1 ULP。以后看见 `lat2` 的 bits 变了，先查这里。
 

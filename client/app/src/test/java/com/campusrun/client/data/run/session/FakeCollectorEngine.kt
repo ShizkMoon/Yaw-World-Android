@@ -164,9 +164,11 @@ class FakeCollectorEngine : RunCollectorEngine {
         val json = request(requestJson)
         advanceClock(json.long("nowElapsedMillis"))
         // 单测里没有人真的在跑步：超过一小时的拍数只可能是「断言已经失败、ticker 还活着」。
-        // 这时把会话收掉，让 ticker 下一轮看到非 RUNNING 就退出——否则 `runTest` 清场会无限
-        // 推进虚拟时间，把真正的断言失败挂死成 OOM。
-        if (++tickCount > TICK_BUDGET) status = RunSessionStatus.FINISHED
+        // 直接抛出来让 `runTest` 立刻红，比静默收尾更可诊断。TICK_BUDGET 同时是虚拟时间的
+        // 天花板：真要有用例要跑满一小时以上，先抬这个常量。
+        if (++tickCount > TICK_BUDGET) {
+            throw IllegalStateException("ticker 在 $TICK_BUDGET 拍后仍在跑，断言应该已经失败")
+        }
         val answer = snapshotJson()
         val stepsSoFar = json.long("stepsSoFar")
         if (status != RunSessionStatus.RUNNING || elapsedMillis < nextWindowEnd) {
