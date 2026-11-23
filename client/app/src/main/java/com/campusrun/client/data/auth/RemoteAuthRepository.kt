@@ -196,11 +196,14 @@ class RemoteAuthRepository(
      * measured 2026-11-19: the emulator's session blocked the operator's phone for the full
      * hour. Best effort: a slow or failing server must not trap the user in a signed-in state,
      * so the call is bounded and its failure only goes to the log.
+     *
+     * `CommonServer.getLogout` declares no `@Body` (`CommonServer.java:434-436`): the request is
+     * the header block alone, so the body handed to the gateway is empty.
      */
     private suspend fun releaseServerSession() {
         if (sessionStore.session.value == null) return
         val attempt = withTimeoutOrNull(LOGOUT_TIMEOUT_MILLIS) {
-            runCatching { ApiEnvelopes.read(api.logout("{}")) }
+            runCatching { ApiEnvelopes.read(api.logout("")) }
         }
         when {
             attempt == null ->

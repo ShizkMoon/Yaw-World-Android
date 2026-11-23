@@ -107,7 +107,6 @@ object LogCollector {
         "RunSession",
         "RunTrack",
         "TrackStore",
-        "EndpointProbe",
         "TokenSalt",
         "AndroidRuntime",
         "ActivityManager",

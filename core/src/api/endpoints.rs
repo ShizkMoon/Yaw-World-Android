@@ -109,9 +109,9 @@ pub const LOGOUT: Endpoint = post("logout", "api/v6/user/logout");
 
 /// `GET api/v70400/user/info` — the full 57-field profile.
 ///
-/// The client still carries `api/v70390/user/info` as its constant
-/// (`client/.../data/api/ConfirmedEndpoints.kt:18`); v70390 is the previous generation of the
-/// same endpoint and only a fallback if v70400 ever 404s.
+/// The path is decided by this row alone: the client names the row (`userInfo`) and no path of
+/// its own. `CommonServer.java:659` is the v70400 line; v70390 was the previous generation of
+/// the same endpoint and no row carries it.
 pub const USER_INFO: Endpoint = get("userInfo", "api/v70400/user/info");
 
 pub const HOME_PAGE_BASE_USER_INFO: Endpoint = get_query(
@@ -237,7 +237,7 @@ pub fn by_name(name: &str) -> Option<&'static Endpoint> {
 /// A request whose URL contains one of these strings is sent in the clear (both directions).
 /// Most entries are telemetry or third-party hosts; `https://aip.baidubce.com/...` is a full URL,
 /// which is why the match is `contains` and not a path prefix test.
-pub const NORMAL_URL: [&str; 18] = [
+pub const NORMAL_URL: [&str; 19] = [
     "api/v76/datacollection/verify",
     "api/v70260/datacollection/ad/pv",
     "api/v76/startup/pv",
@@ -256,6 +256,7 @@ pub const NORMAL_URL: [&str; 18] = [
     "api/bingbird/v1/unionlogin",
     "api/v70100/run/facecheck/save",
     "api/v70240/run/pv",
+    "api/v70380/run/alipay/auth",
 ];
 
 /// True when the full request URL matches a [`NORMAL_URL`] entry (`String.contains`, the way
@@ -367,8 +368,8 @@ mod tests {
     }
 
     #[test]
-    fn normal_url_list_is_the_official_eighteen() {
-        assert_eq!(NORMAL_URL.len(), 18);
+    fn normal_url_list_is_the_official_nineteen() {
+        assert_eq!(NORMAL_URL.len(), 19);
         assert_eq!(NORMAL_URL[0], "api/v76/datacollection/verify");
         assert_eq!(NORMAL_URL[6], "https://aip.baidubce.com/oauth/2.0/token");
     }

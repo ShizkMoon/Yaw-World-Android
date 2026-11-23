@@ -1161,6 +1161,27 @@ mod tests {
     }
 
     #[test]
+    fn rows_the_dex_declares_without_a_body_send_headers_only() {
+        // `CommonServer.cancelChooseTeacher` and `CommonServer.getLogout` have no `@Body`, so the
+        // request is the 23 common headers plus `headerSign`: no params key, no envelope, and an
+        // empty request body. Callers pass `""` for these two rows; anything else would put a
+        // body on the wire that the dex never sends.
+        for endpoint in [&endpoints::CANCEL_STUDENT_CLASS, &endpoints::LOGOUT] {
+            let prepared = prepared(endpoint, "");
+            assert!(prepared.plaintext_body.is_empty(), "{} plaintext", endpoint.name);
+            // A POST with no `@Body` still carries an empty body on the wire (Content-Length 0),
+            // which is what OkHttp does for the dex's two header-only calls.
+            assert_eq!(prepared.request.body, Some(Vec::new()), "{} request body", endpoint.name);
+            assert!(prepared.wire_body.is_none(), "{} wire body", endpoint.name);
+            assert!(!prepared.encrypted, "{} encrypted", endpoint.name);
+            assert!(prepared.envelopes.body.is_none(), "{} body wrapper", endpoint.name);
+            // The header block is still sealed: only the body is absent.
+            assert_eq!(prepared.headers.pairs().len(), 24, "{} headers", endpoint.name);
+            assert!(prepared.headers.get("headerSign").is_some(), "{} headerSign", endpoint.name);
+        }
+    }
+
+    #[test]
     fn a_normal_url_row_is_sent_in_the_clear() {
         // No row of the table is exempt, so the exemption is exercised through a local row.
         static PV: Endpoint = Endpoint {

@@ -159,6 +159,8 @@ class TeacherBindingTest {
 
         assertTrue(result.exceptionOrNull()?.message, result.isSuccess)
         assertEquals(1, api.cancelCalls)
+        // `cancelChooseTeacher` has no `@Body`: the unbind goes out with no body at all.
+        assertEquals(listOf(""), api.cancelBodies)
     }
 
     @Test
@@ -196,6 +198,7 @@ class TeacherBindingTest {
         var cancelCalls = 0
             private set
         val chooseBodies = mutableListOf<JsonObject>()
+        val cancelBodies = mutableListOf<String>()
 
         override suspend fun studentClass(): ApiReply {
             classCalls++
@@ -213,6 +216,7 @@ class TeacherBindingTest {
 
         override suspend fun cancelStudentClass(body: String): ApiReply {
             cancelCalls++
+            cancelBodies += body
             return accepted()
         }
     }

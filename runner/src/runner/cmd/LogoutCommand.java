@@ -13,8 +13,11 @@ public final class LogoutCommand {
     }
 
     public int run() {
+        // `CommonServer.getLogout` declares no `@Body` (`CommonServer.java:434-436`): the request
+        // is the 23 common headers plus `headerSign`, with no params key and no envelope. `null`
+        // is how both pipelines spell that; `"{}"` would send a body the dex never sends.
         ApiClient.ApiResponse response = api.postEncrypted(
-                Endpoints.LOGOUT, "{}", "logout");
+                Endpoints.LOGOUT, null, "logout");
         JSONObject envelope = ApiClient.requireOk(response);
         System.out.println("logout: " + envelope.toJSONString());
         return envelope.getIntValue("error") == 10000 ? 0 : 1;

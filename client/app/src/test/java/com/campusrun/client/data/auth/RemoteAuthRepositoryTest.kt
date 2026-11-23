@@ -234,6 +234,8 @@ class RemoteAuthRepositoryTest {
         repository.signOut()
 
         assertEquals(listOf("checkGeeUse", "login", "logout"), api.calls.map { it.method })
+        // `getLogout` has no `@Body`, so the gateway is handed an empty body, not `{}`.
+        assertEquals("", api.calls.last().body)
         assertNull("the local session is gone either way", sessions.saved)
     }
 

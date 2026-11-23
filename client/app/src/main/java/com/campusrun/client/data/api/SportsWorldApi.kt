@@ -24,6 +24,9 @@ interface SportsWorldApi {
     /**
      * Ends the server-side session. The account is single-device: until the server is told, the
      * next device to sign in is refused with error=10121 until the session expires.
+     *
+     * No parameters: `getLogout` declares no `@Body` (`CommonServer.java:434-436`), so the body
+     * is `""` and the request carries the header block alone.
      */
     suspend fun logout(body: String): ApiReply
 
@@ -36,6 +39,10 @@ interface SportsWorldApi {
 
     suspend fun chooseStudentClass(body: String): ApiReply
 
+    /**
+     * Unbind: `cancelChooseTeacher` declares no `@Body` (`CommonServer.java:186-188`), so the
+     * body is `""` and only the header block goes out.
+     */
     suspend fun cancelStudentClass(body: String): ApiReply
 
     suspend fun runHistory(body: String): ApiReply
