@@ -141,6 +141,21 @@ mod bridge {
         jstr(&mut env, &crate::ffi::build_run_packet_json(&input))
     }
 
+    /// Send one gateway call and return the opened answer.
+    /// Same input and the same implementation as the C ABI's `campus_api_call`; the answer is
+    /// `{"endpoint","ok","status","error","message","dataJson","raw","decrypted"}`, with
+    /// `status` 0 for a transport failure and `{"error":..}` for input the core cannot use.
+    /// Java signature: String apiCall(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_apiCall(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::api_call_json(&input))
+    }
+
     /// Version string.
     /// Java signature: String version()
     #[no_mangle]

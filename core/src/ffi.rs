@@ -331,6 +331,249 @@ fn packet_json(report: &crate::Report) -> String {
     out.to_json()
 }
 
+/// Assemble one gateway request without sending it.
+///
+/// Input JSON: `{"endpoint":"records","params":<body>,"session":<Session>,"vars":{..},
+/// "authorization":"Basic ..","nonce":"..","timeStamp":<ms>}`.
+///
+/// `params` is the plaintext body. A string is used verbatim, so a caller that already built the
+/// body keeps its member order; an object is serialised by `serde_json`, which sorts members.
+/// `endpoint` is a row name of `api::endpoints` (`records`, `homePage`, ...), `session` is the
+/// document `Session::to_json` writes (the device block travels inside it), `vars` fills the
+/// `{name}` slots of the path and query, and `nonce`/`timeStamp` are pinned only for a replay.
+///
+/// Output JSON: `{"endpoint","method","url","headers":[{"name","value"},..],
+/// "headerSignPlaintext","body","plaintextBody","encrypted"}` or `{"error":..}`.
+#[no_mangle]
+pub extern "C" fn campus_build_api_request(input: *const c_char) -> *mut c_char {
+    match str_of(input) {
+        Some(s) => cstr(&build_api_request_json(s)),
+        None => cstr(&err("invalid input")),
+    }
+}
+
+/// Body of `campus_build_api_request`.
+pub fn build_api_request_json(input: &str) -> String {
+    match api_prepared(input) {
+        Ok(prepared) => api_request_json(&prepared),
+        Err(error) => err(&error),
+    }
+}
+
+/// Send one gateway request and return the opened answer.
+///
+/// Same input as `campus_build_api_request`; the answer is the `ApiResult` JSON of
+/// `api::call::ApiResult::to_json` (`{"endpoint","ok","status","error","message","dataJson",
+/// "raw","decrypted"}`), or `{"error":..}` when the request could not be assembled. A transport
+/// failure is a normal answer with `status` 0, not an error object.
+#[no_mangle]
+pub extern "C" fn campus_api_call(input: *const c_char) -> *mut c_char {
+    match str_of(input) {
+        Some(s) => cstr(&api_call_json(s)),
+        None => cstr(&err("invalid input")),
+    }
+}
+
+/// Body of `campus_api_call`, shared with the JNI `apiCall` export.
+pub fn api_call_json(input: &str) -> String {
+    let prepared = match api_prepared(input) {
+        Ok(prepared) => prepared,
+        Err(error) => return err(&error),
+    };
+    let client = crate::http::UreqHttpClient::new();
+    crate::api::api_call_prepared(&client, &prepared).to_json()
+}
+
+/// The shared reader of both API exports: endpoint name, body, session, and the optional pins.
+fn api_prepared(input: &str) -> Result<crate::api::PreparedCall, String> {
+    let request: serde_json::Value = match serde_json::from_str(input) {
+        Ok(value) => value,
+        Err(error) => return Err(format!("invalid input: {error}")),
+    };
+    let name = request
+        .get("endpoint")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("missing endpoint")?;
+    let endpoint = crate::api::by_name(name).ok_or_else(|| format!("unknown endpoint {name}"))?;
+    let session_text = request.get("session").ok_or("missing session")?.to_string();
+    let session = crate::session::Session::from_json(&session_text).map_err(|e| e.to_string())?;
+
+    let params = match request.get("params") {
+        Some(serde_json::Value::String(text)) => text.clone(),
+        Some(value) => value.to_string(),
+        None => String::new(),
+    };
+    let vars: Vec<(String, String)> = request
+        .get("vars")
+        .and_then(serde_json::Value::as_object)
+        .map(|vars| {
+            vars.iter()
+                .map(|(key, value)| {
+                    let value = match value {
+                        serde_json::Value::String(text) => text.clone(),
+                        other => other.to_string(),
+                    };
+                    (key.clone(), value)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let authorization = request
+        .get("authorization")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string);
+    let nonce = request
+        .get("nonce")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string);
+    let time_stamp_ms = request
+        .get("timeStamp")
+        .and_then(serde_json::Value::as_u64);
+
+    let mut call = crate::api::CallRequest::new(endpoint, &params);
+    call.vars = vars
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .collect();
+    call.authorization = authorization.as_deref();
+    call.nonce = nonce.as_deref();
+    call.time_stamp_ms = time_stamp_ms;
+    crate::api::prepare(&session, &call)
+}
+
+fn api_request_json(prepared: &crate::api::PreparedCall) -> String {
+    let headers: Vec<serde_json::Value> = prepared
+        .headers
+        .pairs()
+        .iter()
+        .map(|(name, value)| json!({ "name": name, "value": value }))
+        .collect();
+    json!({
+        "endpoint": prepared.endpoint.name,
+        "method": prepared.endpoint.method.as_str(),
+        "url": prepared.url,
+        "headers": headers,
+        "headerSignPlaintext": prepared.header_sign_plaintext,
+        "body": prepared.wire_body,
+        "plaintextBody": prepared.plaintext_body,
+        "encrypted": prepared.encrypted,
+    })
+    .to_string()
+}
+
+#[cfg(test)]
+mod api_ffi_tests {
+    use super::*;
+
+    fn session_value() -> serde_json::Value {
+        let session = crate::session::Session {
+            uid: 12345,
+            token: "abc123def456".to_string(),
+            unid: 9617,
+            sid: 9617,
+            account: "13800000000".to_string(),
+            server: None,
+            device: crate::session::DeviceProfile::reference(
+                "0123456789abcdef0123456789abcdef",
+                1_793_000_000_000,
+            ),
+        };
+        serde_json::from_str(&session.to_json().expect("session json")).expect("session")
+    }
+
+    fn build(request: serde_json::Value) -> serde_json::Value {
+        serde_json::from_str(&build_api_request_json(&request.to_string())).expect("json")
+    }
+
+    #[test]
+    fn a_records_request_carries_the_header_block_and_an_envelope() {
+        let out = build(serde_json::json!({
+            "endpoint": "records",
+            "params": "{\"pageNum\":1,\"pageSize\":20,\"sid\":9617,\"type\":1}",
+            "session": session_value(),
+            "nonce": "00000000-0000-4000-8000-000000000000",
+            "timeStamp": 1_793_000_000_000u64,
+        }));
+        assert_eq!(out["endpoint"], json!("records"));
+        assert_eq!(out["method"], json!("POST"));
+        assert_eq!(
+            out["url"],
+            json!("https://run.gxapp.iydsj.com/api/v70230/runnings/records")
+        );
+        assert_eq!(out["encrypted"], json!(true));
+        let headers = out["headers"].as_array().expect("headers");
+        assert_eq!(headers.len(), 24);
+        assert_eq!(headers[23]["name"], json!("headerSign"));
+        // A string `params` is used verbatim, so the body keeps the caller's member order.
+        assert_eq!(
+            out["plaintextBody"],
+            json!("{\"pageNum\":1,\"pageSize\":20,\"sid\":9617,\"type\":1}")
+        );
+        let wire: serde_json::Value =
+            serde_json::from_str(out["body"].as_str().expect("wire body")).expect("envelope");
+        assert_eq!(wire["p"], json!("101"));
+        assert_eq!(wire["t"], json!("0"));
+    }
+
+    #[test]
+    fn a_query_placeholder_comes_from_the_session() {
+        let out = build(serde_json::json!({
+            "endpoint": "zonelist",
+            "session": session_value(),
+        }));
+        assert_eq!(out["method"], json!("GET"));
+        assert_eq!(
+            out["url"],
+            json!("https://run.gxapp.iydsj.com/api/v61101/campus/zonelist?unid=9617")
+        );
+        assert!(out["body"].is_null());
+    }
+
+    #[test]
+    fn an_unknown_endpoint_is_named_in_the_error() {
+        let out = build(serde_json::json!({ "endpoint": "nope", "session": session_value() }));
+        assert_eq!(out["error"], json!("unknown endpoint nope"));
+    }
+
+    #[test]
+    fn a_request_without_a_session_is_refused_before_any_socket() {
+        let out: serde_json::Value =
+            serde_json::from_str(&api_call_json(r#"{"endpoint":"records"}"#)).expect("json");
+        assert_eq!(out["error"], json!("missing session"));
+    }
+
+    #[test]
+    fn malformed_input_is_rejected() {
+        for input in ["", "not json", "[]"] {
+            let out: serde_json::Value = serde_json::from_str(&build_api_request_json(input))
+                .unwrap_or_else(|_| json!({ "error": "not json" }));
+            assert!(out["error"].is_string(), "{input}");
+        }
+    }
+
+    /// The C ABI itself: a `char*` that `campus_free` can release, and an error object rather
+    /// than a null pointer when the input is null.
+    #[test]
+    fn the_c_abi_answers_with_a_freeable_document() {
+        let input = CString::new(r#"{"endpoint":"nope","session":{}}"#).expect("no nul");
+        for pointer in [
+            campus_build_api_request(input.as_ptr()),
+            campus_api_call(input.as_ptr()),
+            campus_build_api_request(std::ptr::null()),
+            campus_api_call(std::ptr::null()),
+        ] {
+            assert!(!pointer.is_null(), "an API export must always return JSON");
+            let text = unsafe { CStr::from_ptr(pointer) }
+                .to_str()
+                .expect("utf-8")
+                .to_string();
+            campus_free(pointer);
+            let out: serde_json::Value = serde_json::from_str(&text).expect("json");
+            assert!(out["error"].is_string(), "{text}");
+        }
+    }
+}
+
 fn parse(p: *const c_char) -> Option<serde_json::Value> {
     let s = str_of(p)?;
     serde_json::from_str(s).ok()
