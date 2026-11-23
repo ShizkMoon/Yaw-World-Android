@@ -409,17 +409,30 @@ fn measured_hops(samples: &[ReportSample]) -> (Vec<f64>, Vec<f64>) {
 }
 
 /// `TrackMath.countsTowardDistance`: a hop over `MAX_HOP_METERS`, a zero/negative gap or an
-/// impossible pace counts nothing.
-fn hop_distance_meters(previous: &ReportSample, current: &ReportSample, elapsed_millis: i64) -> f64 {
+/// impossible pace counts nothing. Shared with the run collector (`collect::Collector::fix`), so
+/// the distance a runner is shown and the distance the packet recomputes cannot disagree.
+pub(crate) fn counts_toward_distance(
+    previous: &ReportSample,
+    current: &ReportSample,
+    elapsed_millis: i64,
+) -> bool {
     if elapsed_millis <= 0 {
-        return 0.0;
+        return false;
     }
     let hop = previous.point().distance_meters(current.point());
     if hop > MAX_HOP_METERS {
-        return 0.0;
+        return false;
     }
-    if row_pace_minutes_per_km(hop, elapsed_millis) >= MIN_HOP_PACE_MINUTES_PER_KM {
-        hop
+    row_pace_minutes_per_km(hop, elapsed_millis) >= MIN_HOP_PACE_MINUTES_PER_KM
+}
+
+pub(crate) fn hop_distance_meters(
+    previous: &ReportSample,
+    current: &ReportSample,
+    elapsed_millis: i64,
+) -> f64 {
+    if counts_toward_distance(previous, current, elapsed_millis) {
+        previous.point().distance_meters(current.point())
     } else {
         0.0
     }

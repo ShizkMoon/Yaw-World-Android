@@ -71,6 +71,9 @@ pub const STATE_OTHER_512: i32 = 512;
 pub const STATE_OTHER_65536: i32 = 65536;
 pub const TYPE_VALID: i32 = 0;
 pub const TYPE_REJECTED: i32 = -1;
+/// `changeInArea(false)`: a valid point that fell outside the run area fence. The official
+/// samples still count its distance, so the type is a label rather than a gate.
+pub const TYPE_OUT_OF_FENCE: i32 = 3;
 pub const TYPE_START: i32 = 5;
 pub const TYPE_FINISH: i32 = 6;
 pub const TYPE_TOO_FAST: i32 = 7;
