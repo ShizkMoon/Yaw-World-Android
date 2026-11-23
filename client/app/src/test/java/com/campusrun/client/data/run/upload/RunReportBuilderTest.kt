@@ -439,10 +439,10 @@ class RunReportBuilderTest {
 
     /**
      * 首点被拒（`type = -1`）时，第 1 行不能从它量距离：官方 `Oooo0O0O` 只把**有效点**当基线，
-     * `RunTrack.append` 里被拒点也从不推进基线，第 1 行从「没有上一个有效点」量起 ⇒ 0.0。
+     * 引擎的 `Collector::fix` 里被拒点也从不推进基线，第 1 行从「没有上一个有效点」量起 ⇒ 0.0。
      *
      * 若第 0 行被无条件当成基线，这里第 1 行会得到约 100 m，`countedStepsMeters` 与
-     * `RunTrack.distanceMeters` 立刻分叉。
+     * 引擎发布的累计里程立刻分叉。
      */
     @Test
     fun aRejectedFirstRowIsNeverTheBaseline() {
@@ -608,102 +608,6 @@ class RunReportBuilderTest {
         val atThreshold = rowsFor(12_000L)
         assertEquals(TrackSample.TYPE_VALID, atThreshold[1].asJsonObject.get("type").asInt)
         assertEquals(199.78, atThreshold.last().asJsonObject.get("totalDis").asDouble, 1.0)
-    }
-
-    /**
-     * Property：200 组随机轨迹上，`rowsOf` 的 `steps[]`（走 [RunReportBuilder.countedStepsMeters]）
-     * 与 `RunTrack.distanceMeters` 必须相等，且签名 / 行内 `totalDis` 与它一致。
-     *
-     * 随机轨迹包含正常 5 s 跑动、40–260 m 的跳变（含超过 150 m 兜底的）、亚米级抖动、
-     * 低精度点与恢复基线。距离取两边的共同值（会话产出的 `distanceMeters` 就是累加值），
-     * 所以「服务端回读最后一行的 `totalDis`」与签名必然一致。
-     */
-    @Test
-    fun rowsAndStepsMatchTheTrackAccumulationOnARandomSample() {
-        val random = java.util.Random(20_261_102L)
-        repeat(200) { round ->
-            val samples = randomSamples(random)
-            val track = com.campusrun.client.data.run.track.RunTrack()
-            samples.forEach { track.append(it) }
-
-            val steps = RunReportBuilder.countedStepsMeters(track.samples)
-            assertTrue("round $round must have some distance", steps.sum() > 0.0)
-            assertEquals(
-                "round $round: steps[] must sum to the distance RunTrack accumulated",
-                track.distanceMeters,
-                steps.sum(),
-                1e-9,
-            )
-
-            val report = RunReportBuilder.build(
-                input(
-                    samples = track.samples,
-                    distanceMeters = steps.sum(),
-                    durationMillis = 120_000L,
-                ),
-                rrid = "0",
-            )
-            val rows = JsonParser.parseString(report.locJson)
-                .asJsonObject.get("allLocJson").asString
-                .let { JsonParser.parseString(it).asJsonArray }
-
-            // 行里的 `totalDis` 是 `round2` 过的（与官方 `OoooOOo` 一样保留两位），签名用 `toInt()`
-            // 截断，所以这里比到 0.005 m。
-            assertEquals(
-                "round $round: last row's totalDis must land on the signed distance",
-                report.distanceMeters,
-                rows.last().asJsonObject.get("totalDis").asDouble,
-                0.005,
-            )
-            assertEquals(
-                "round $round: the body signs the same distance",
-                report.distanceMeters.toInt(),
-                JsonParser.parseString(report.bodyJson).asJsonObject.get("totalDis").asInt,
-            )
-            // 行类型也由同一份抽样决定：被拒点是 -1，不计里程的中间行是 7（或官方恢复分支 8）。
-            // 首行 5 与收尾行 6 是覆盖值，不参与。
-            val lastAcceptedIndex = track.samples.indexOfLast { it.rowType != TrackSample.TYPE_REJECTED }
-            rows.forEachIndexed { index, element ->
-                if (index == 0 || index == rows.size() - 1 || index == lastAcceptedIndex) return@forEachIndexed
-                val type = element.asJsonObject.get("type").asInt
-                val step = steps[index]
-                if (step == 0.0 && type != TrackSample.TYPE_REJECTED && type != TrackSample.TYPE_RESUMED) {
-                    assertEquals("round $round row $index: an uncounted hop is type 7", TrackSample.TYPE_TOO_FAST, type)
-                }
-            }
-        }
-    }
-
-    /**
-     * 随机轨迹：一半的正常跑（5 s 一跳、4–16 m），一半的跳变（40–260 m，可能超过 150 m 上限），
-     * 外加 10% 的亚米级抖动、5% 的低精度点与 10% 的弱信号点（被打分制拒掉）。
-     *
-     * 默认星数/速度是「稳稳过线」的一组（14 星、2.8 m/s ⇒ 85 分），所以只有显式制造的低精度点
-     * 与弱信号点会被拒 —— 这样随机轨迹里既有 `-1` 行，也有正常点，覆盖到两种基线语义。
-     */
-    private fun randomSamples(random: java.util.Random): List<TrackSample> {
-        val start = 1_761_792_000_000L
-        var metres = 0.0
-        var timestamp = start
-        return List(24) { index ->
-            timestamp += 5_000L
-            metres += when {
-                index == 0 -> 0.0
-                random.nextInt(10) == 0 -> random.nextDouble() * 0.4
-                random.nextBoolean() -> 4.0 + random.nextDouble() * 12.0
-                else -> 40.0 + random.nextDouble() * 220.0
-            }
-            val accuracy = if (random.nextInt(20) == 0) 150f else 6f + random.nextFloat() * 4f
-            val weakSignal = index != 0 && random.nextInt(10) == 0
-            TrackSample(
-                point = GeoPoint(30.5 + metres / 111_320.0, 114.4, CoordinateSystem.GCJ02),
-                timestampMillis = timestamp,
-                accuracyMeters = accuracy,
-                satellites = if (weakSignal) 0 else 14,
-                speedMetersPerSecond = if (weakSignal) 0f else 2.8f,
-                provider = "gps",
-            )
-        }
     }
 
     @Test

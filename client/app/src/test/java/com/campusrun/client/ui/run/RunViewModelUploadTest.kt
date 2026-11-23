@@ -1,5 +1,6 @@
 package com.campusrun.client.ui.run
 
+import com.campusrun.client.data.run.session.FakeCollectorEngine
 import com.campusrun.client.MainDispatcherRule
 import com.campusrun.client.data.location.CheckpointRepository
 import com.campusrun.client.data.location.CoordinateSystem
@@ -216,6 +217,7 @@ class RunViewModelUploadTest {
     ): Harness {
         val source = FakeLocationSource()
         val viewModel = RunViewModel(
+            engine = FakeCollectorEngine(),
             trackStore = store,
             checkpointRepository = DemoPoints,
             locationProvider = DefaultLocationProvider(

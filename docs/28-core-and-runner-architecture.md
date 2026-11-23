@@ -66,7 +66,7 @@ JSON 进、JSON 出，返回值是库分配的 `*mut c_char`，调用方一律�
 
 ### 2.2 JNI
 
-`jni-bridge` feature 打开时导出 13 个 `Java_com_campusrun_client_data_api_NativeCore_*` 符号，Kotlin 侧由 `NativeCore` 声明其中 12 个（`decryptEnvelope` 没声明：客户端一律用 `decryptEnvelopeWithKey`，密钥从信封自身取）：
+`jni-bridge` feature 打开时导出 21 个 `Java_com_campusrun_client_data_api_NativeCore_*` 符号，Kotlin 侧由 `NativeCore` 声明其中 20 个（`decryptEnvelope` 没声明：客户端一律用 `decryptEnvelopeWithKey`，密钥从信封自身取）：
 
 ```kotlin
 external fun encryptEnvelope(body: String, channel: String): String
@@ -80,12 +80,20 @@ external fun login(requestJson: String): String             // 登录链：campu
 external fun obsPut(requestJson: String): String            // 预签名 PUT：campus_obs_put
 external fun pathSign(requestJson: String): String          // 五点正文的 sign：campus_path_sign
 external fun haversineBits(requestJson: String): String     // 钉死坐标对的 f64 bits：campus_geo_distance
+external fun collectorBegin(requestJson: String): String     // 采集引擎八个入口，见 docs/32
+external fun collectorRestore(requestJson: String): String
+external fun collectorFix(requestJson: String): String
+external fun collectorTick(requestJson: String): String
+external fun collectorScreenState(requestJson: String): String
+external fun collectorPause(requestJson: String): String
+external fun collectorResume(requestJson: String): String
+external fun collectorFinish(requestJson: String): String
 external fun version(): String
 ```
 
-客户端的全部官方协议请求都从 `apiCall`/`login`/`obsPut` 出去，`encryptEnvelope`/`decryptEnvelopeWithKey` 只留给 debug 工具（`tools/`）做对照，`buildRunPacket`/`genRunTrack` 管生成轨迹与上报包体，`md5Hex`/`sha256Hex`/`pathSign` 管签名。
+客户端的全部官方协议请求都从 `apiCall`/`login`/`obsPut` 出去，`encryptEnvelope`/`decryptEnvelopeWithKey` 只留给 debug 工具（`tools/`）做对照，`buildRunPacket`/`genRunTrack` 管生成轨迹与上报包体，`md5Hex`/`sha256Hex`/`pathSign` 管签名，`collector*` 八个入口管真跑的判定层（C ABI `campus_collector_begin/restore/fix/tick/screen_state/pause/resume/finish`，与 JNI 同源，见 `docs/32-run-collector-engine.md`）。
 
-未开 feature 编出来的 `.so` 只有 C ABI，`System.loadLibrary` 会成功但 `NativeCore` 一调就 `UnsatisfiedLinkError`。当前入库的 `client/app/src/main/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}/libcampusrun_core.so` 带 JNI 符号（`nm -D` 能看到 13 个 `Java_com_campusrun_*`），阶段 3 切网络层时重编过一轮，三个 ABI 的 sha256 与体积记在该次提交的说明里。
+未开 feature 编出来的 `.so` 只有 C ABI，`System.loadLibrary` 会成功但 `NativeCore` 一调就 `UnsatisfiedLinkError`。当前入库的 `client/app/src/main/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}/libcampusrun_core.so` 带 JNI 符号（`nm -D` 能看到 21 个 `Java_com_campusrun_*`，其中 8 个是 `collector*`），阶段 3 切网络层时重编过一轮、采集引擎 M1 又重编过一轮，三个 ABI 的 sha256 与体积记在对应提交的说明里。
 
 ### 2.3 构建与分发
 

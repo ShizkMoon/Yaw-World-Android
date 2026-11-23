@@ -161,6 +161,8 @@ cohort），都在服务端正常结算，说明空 gzip 与缺键两种形态�
   `blend_row_shape`（被拒行、`type = 2`/`3`、屏幕状态 1→2→3、锁定步距），`SATELLITES_MIN = 6`、
   `SATELLITES_MAX = 82`。JNI `genRunTrack` 的每行现在是 12 列（多了 `bdG`、`locType`、`rowState`、
   `stepDistance`），客户端 `parseTrackSamples` 与 `TrackStore` 逐列接住，进程重启不再拍平。
+  这 12 列是**生成器**的出口；真跑的采集行是 11 键，没有 `bdG` 与 `speed`，两列由包体层派生
+  （`docs/32-run-collector-engine.md` §3）。
 - Kotlin 与 Java 的生成器没有 resume 段，`type = 8` 与 `startsNewSegment` 只在 core 的语料里出现。
   同期 cohort 没有 8，不影响冒充。
 - `avgCadence` 131.478 与 `stepsNum` 36 是同一个上界的两种写法，语料用 129.6 与 128.2388 两个值

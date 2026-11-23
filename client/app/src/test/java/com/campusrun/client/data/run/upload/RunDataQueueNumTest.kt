@@ -3,9 +3,11 @@ package com.campusrun.client.data.run.upload
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.run.track.RowPoint
+import com.campusrun.client.data.run.track.SpeedPerTenSec
 import com.campusrun.client.data.run.track.StepsPerTenSec
-import com.campusrun.client.data.run.track.TenSecondSampler
+import com.campusrun.client.data.run.track.TenSecondRows
 import com.campusrun.client.data.run.track.TrackSample
+import com.campusrun.client.data.run.track.analysisQueueNum
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -54,14 +56,36 @@ class RunDataQueueNumTest {
         speedPerTenSec = tenSecondRows(timeIntervalSeconds).speeds,
     )
 
-    /** The same run's 10-second rows, produced by the real sampler on the same running clock. */
-    private fun tenSecondRows(timeIntervalSeconds: Int) = TenSecondSampler().apply {
-        begin(0L, startWall, 0L, 0.0, startWall, timeIntervalSeconds = timeIntervalSeconds)
-        repeat(4) { index ->
-            val elapsed = (index + 1) * 10_000L
-            onElapsed(elapsed, elapsed / 1_000, elapsed / 500.0, startWall + elapsed)
-        }
-    }.rows()
+    /**
+     * 同一跑的 10 秒行：四个窗口，每个窗口 10 步、20 m，结束于跑步秒 10/20/30/40。
+     *
+     * 窗口怎么切、行结束时按哪个跑步秒打号都在判定引擎里（`core/src/collect/sampler.rs`），
+     * 这里按引擎的出口形状直接摆出行，测的是上传层怎么读它们。
+     */
+    private fun tenSecondRows(timeIntervalSeconds: Int): TenSecondRows {
+        fun windowEnd(index: Int): Long = index * 10_000L
+        return TenSecondRows(
+            steps = (1..4).map { index ->
+                StepsPerTenSec(
+                    beginTime = startWall + windowEnd(index) - 10_000L,
+                    endTime = startWall + windowEnd(index),
+                    flag = startWall,
+                    id = index,
+                    queueNum = analysisQueueNum(windowEnd(index) / 1_000, timeIntervalSeconds),
+                    stepsNum = 10,
+                )
+            },
+            speeds = (1..4).map { index ->
+                SpeedPerTenSec(
+                    beginTime = startWall + windowEnd(index) - 10_000L,
+                    distance = 20.0,
+                    endTime = startWall + windowEnd(index),
+                    flag = startWall,
+                    queueNum = analysisQueueNum(windowEnd(index) / 1_000, timeIntervalSeconds),
+                )
+            },
+        )
+    }
 
     private fun runDataQueueNums(
         timeIntervalSeconds: Int,

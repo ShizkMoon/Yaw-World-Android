@@ -219,7 +219,7 @@ object RunReportBuilder {
      * 改回按精度猜的 1/2：那是编数据，且把精度重复计进了第二个维度。
      *
      * 行里写「未知」，本机收点判定则按「未知按最差算」取该维度的最低档 15 分
-     * （[com.campusrun.client.data.run.track.TrackPointScore.GPS_STATUS_POINTS]）—— 两者说的是
+     * （`core/src/collect/score.rs` 的 `GPS_STATUS_POINTS`）—— 两者说的是
      * 同一件事，不是两个值。
      *
      * 真机记录把这一列的真实分布给出来了：GPS 定点（`locType = 1`）全部是 `1`，`-1` 只出现在
@@ -800,17 +800,16 @@ object RunReportBuilder {
      * 被拒点（`type = -1`）照旧出行（官方 `getLocList` 不按 type 过滤），但**既不出距离、也不
      * 当基线**：「上一个有效点」是官方的量法，`dOooO0OO` 取的是当前点与最后一次 `Oooo0O0O` 的
      * 有效点的距离，被拒点从不更新那个基线。**第 0 行没有特权**：首点若是 `-1`，它照样不是
-     * 基线，第 1 行从「没有上一个有效点」量起，得到 0.0 —— 与 [RunTrack.append] 完全同构
-     * （`append` 只在 `previous == null` 之外从不把被拒点设为基线）。旧实现把 `index == 0`
-     * 一律当成基线，于是首点 `-1` 时第 1 行会从被拒的首点量距离，与 `RunTrack.distanceMeters`
-     * 分叉。
+     * 基线，第 1 行从「没有上一个有效点」量起，得到 0.0 —— 与 ``core/src/collect/mod.rs`` 的 `Collector::fix` 完全同构
+     * （它只在没有上一个有效点之外从不把被拒点设为基线）。旧实现把 `index == 0`
+     * 一律当成基线，于是首点 `-1` 时第 1 行会从被拒的首点量距离，与引擎发布的累计里程分叉。
      *
      * `type = 7` 的点是有效点（基线推进），只是它的那一跳不计里程。恢复基线行
      * （`startsNewSegment`）**也不计里程**：官方恢复分支 `totalDis += 0.0`
      * （`PluginableLocationManager.java:179`），且它在配速门之前返回，所以这一跳既不是 7 也不是 0，
-     * 就是 8/9 加 0 距离。本函数与 [RunTrack.append] 同构（那里恢复点同样返回 `addedMeters = 0`）。
+     * 就是 8/9 加 0 距离。本函数与 `Collector::fix` 同构（引擎对恢复行同样给出 `addedMeters = 0`）。
      *
-     * 与 [RunTrack.distanceMeters] 的关系：会话里的距离是从空轨迹逐点累加下来的，而这里是
+     * 与引擎发布的累计里程的关系：会话里的距离是从空轨迹逐点累加下来的，而这里是
      * 整份样本列表的一次重算（含进程重建后回放的行、以及 150 m 上限兜底拦下的跳）。两者用
      * 同一个判定、同一个顺序累加，对同一段轨迹逐位相等；但**签名与行内 `totalDis` 只认
      * `input.distanceMeters`**，这个数组只用来分摊 `distanceShare`。
@@ -845,7 +844,7 @@ object RunReportBuilder {
                 // `d`，`d2 < 2.0` 时只清零累加器，不改配速。
                 hops[index] = GeoMath.distanceMeters(from.point, sample.point)
                 // 计里程的那一列：恢复行按官方 `:179` 的 `totalDis += 0.0` 单独清零；其余仍走
-                // 与 `RunTrack.append` 同一个判定（150 m 兜底 + 配速门）。
+                // 与 `Collector::fix` 同一个判定（150 m 兜底 + 配速门）。
                 steps[index] = if (sample.startsNewSegment) {
                     0.0
                 } else {
@@ -866,8 +865,8 @@ object RunReportBuilder {
         val segmentClock = SegmentClock(input.timeIntervalSeconds)
 
         // 一行「计里程」当且仅当：它是有效点（type != -1）**且**这一跳被
-        // [countedStepsMeters] 收下（官方 `Oooo00O` 的配速分支）。判定与 `RunTrack.append`
-        // 共用同一个函数，逐条对应 [RunTrack.distanceMeters]，两处物理上不可能分叉。
+        // [countedStepsMeters] 收下（官方 `Oooo00O` 的配速分支）。判定与 `Collector::fix`
+        // 共用同一个函数，逐条对应引擎发布的累计里程，两处物理上不可能分叉。
         val steps = countedStepsMeters(samples)
         // 与 [steps] 同一次遍历的原始本跳：行 `speed`/`avgSpeed`/`bdS` 的分子用它。官方
         // `Oooo00O` 的 `d2` 就是从原始 `d` 算的，`d2 < 2.0` 只把累加器清零、不改配速，所以 7 行的
@@ -880,7 +879,7 @@ object RunReportBuilder {
         var distanceSoFar = 0.0
         val lastAcceptedIndex = samples.indexOfLast { it.rowType != TrackSample.TYPE_REJECTED }
         val lastIndex = samples.lastIndex
-        // 行类型在落盘时归档：`RunTrack.append` 会把「这一跳按配速不计」的点写成 7。但行也可以
+        // 行类型在落盘时归档：引擎的 `Collector::fix` 会把「这一跳按配速不计」的点写成 7。但行也可以
         // 来自 `distanceMeters` 与签名的历史路径（会话里的距离是累加下来的，`TrackStore` 只存
         // `rowType != 0` 的行），那时存储的 `0` 无法区分「计了」与「此版本之前没这个判定」。
         // 这里按同一条规则补出来，只补 `0` 行：`-1` / `7` 已经是判定结果，`8` 是官方恢复分支
@@ -947,7 +946,7 @@ object RunReportBuilder {
             // 暂停/重启后的第一个点是**新基线**：它和上一个点之间的墙钟差里含整段暂停，绝不能
             // 当成这段路的用时。官方恢复跑步后正是这么做的：`OooOOO.java:508-522` 的恢复分支
             // （状态 8/9）走 `OoooO0` 重置基线并把该行当新起点行，`setSpeed`/`setAvgSpeed` 都不
-            // 调用，所以该行两个值都是实体的 0 默认。客户端用 `RunTrack.resetBaseline` 打在样本
+            // 调用，所以该行两个值都是实体的 0 默认。客户端用引擎的「恢复行」判定打在样本
             // 上的 [TrackSample.startsNewSegment] 复现这件事；标记随轨迹落盘，进程重建后仍有效。
             // 近似之处：客户端没有落盘暂停区间的起止时间（`RunSessionState` 只存累计的
             // `accumulatedMillis`，不存区间），所以只按「打了标记的点」分界，而不是按恢复瞬间
@@ -1261,7 +1260,7 @@ object RunReportBuilder {
      * ```
      *
      * 本函数是纯函数、不知道行是本次进程写的还是接回来的；[SpeedPerTenSec] 列表本身就是那份
-     * 落库序列（`RunSessionController` 恢复时经 `TenSecondSampler.begin(initialRows=…)` 接回），
+     * 落库序列（`RunSessionController` 恢复时经引擎的 `collectorRestore` 接回），
      * 所以「已算过的段不重算」由「一行只喂一次」保证，不需要额外状态。
      *
      * @param speedPerTenSec `speed_json` 的行，**按跑步顺序**；每行的 [SpeedPerTenSec.distance]

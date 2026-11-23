@@ -1,5 +1,6 @@
 package com.campusrun.client.ui.run
 
+import com.campusrun.client.data.run.session.FakeCollectorEngine
 import com.campusrun.client.MainDispatcherRule
 import com.campusrun.client.data.location.CachedRunZone
 import com.campusrun.client.data.location.CampusBasemapRepository
@@ -1567,6 +1568,7 @@ class RunViewModelTest {
     )
 
     private fun viewModelWithProvider(provider: DefaultLocationProvider): RunViewModel = RunViewModel(
+        engine = FakeCollectorEngine(),
         trackStore = FakeTrackStore(),
         checkpointRepository = FakeCheckpointRepository(),
         locationProvider = provider,
@@ -1579,6 +1581,7 @@ class RunViewModelTest {
         source: FakeLocationSource,
         permission: LocationPermission,
     ): RunViewModel = RunViewModel(
+        engine = FakeCollectorEngine(),
         trackStore = FakeTrackStore(),
         checkpointRepository = FakeCheckpointRepository(),
         locationProvider = DefaultLocationProvider(
@@ -1655,6 +1658,7 @@ class RunViewModelTest {
             pointSets = pointSets,
         )
         val viewModel = RunViewModel(
+            engine = FakeCollectorEngine(),
             teacherRepository = FakeBindingStatusRepository(bindingStatus),
             trackStore = store,
             checkpointRepository = repository,

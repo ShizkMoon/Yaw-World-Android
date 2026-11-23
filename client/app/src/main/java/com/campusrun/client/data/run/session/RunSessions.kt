@@ -21,6 +21,9 @@ import com.campusrun.client.data.session.SessionStore
  * from the application context. `install` upgrades a controller that the service created first
  * instead of replacing it, so its in-memory run is not thrown away.
  */
+/** 跑步域诊断日志的分类。控制器与服务写同一个 tag，诊断页才能按「这一跑」筛到两边的行。 */
+internal const val RUN_SESSION_LOG_TAG = "RunSession"
+
 object RunSessions {
     @Volatile
     private var instance: RunSessionController? = null

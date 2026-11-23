@@ -818,6 +818,8 @@ class RunSessionControllerTest {
         val sink: RecordingSink,
         val sensor: FakeStepRecorder,
         val scope: CoroutineScope,
+        /** 判定引擎的替身：断言时钟怎么传进去、行怎么并回会话。 */
+        val engine: FakeCollectorEngine,
     )
 
     private fun environment(
@@ -831,9 +833,11 @@ class RunSessionControllerTest {
         val stateStore = InMemoryRunSessionStore()
         val service = RecordingServiceControl()
         val sink = RecordingSink()
-        val controller =
-            controller(stateStore, source, trackStore, scope, service, sink, sensor, serverTimeSource)
-        return Env(controller, source, trackStore, stateStore, service, sink, sensor, scope)
+        val engine = FakeCollectorEngine()
+        val controller = controller(
+            stateStore, source, trackStore, scope, service, sink, sensor, serverTimeSource, engine,
+        )
+        return Env(controller, source, trackStore, stateStore, service, sink, sensor, scope, engine)
     }
 
     private fun controller(
@@ -845,6 +849,7 @@ class RunSessionControllerTest {
         sink: RecordingSink = RecordingSink(),
         sensor: FakeStepRecorder = FakeStepRecorder(),
         serverTimeSource: suspend () -> Long? = { null },
+        engine: RunCollectorEngine = FakeCollectorEngine(),
     ): RunSessionController = RunSessionController(
         trackStore = trackStore,
         stateStore = stateStore,
@@ -859,6 +864,7 @@ class RunSessionControllerTest {
         // 测试里手机墙钟 = `wall`，单调钟 = `now`；ServerClock 用同一对注入，才能断言校准值。
         serverClock = ServerClock(wall = { wall }, elapsed = { now }),
         serverTimeSource = serverTimeSource,
+        engine = engine,
     )
 
     private fun launch(
