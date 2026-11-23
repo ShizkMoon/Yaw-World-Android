@@ -143,13 +143,22 @@ fn input_json(input: &ReportInput) -> String {
         .put("fivePoints", JVal::Raw(raw_rows(&input.five_points)))
         .put("geoFencesJson", JVal::Str(input.geo_fences_json.clone()))
         .put("runAreaId", JVal::Int(input.run_area_id))
-        .put("freedomElectronicFence", JVal::Bool(input.freedom_electronic_fence))
+        .put(
+            "freedomElectronicFence",
+            JVal::Bool(input.freedom_electronic_fence),
+        )
         .put("selDistance", JVal::Int(input.sel_distance as i64))
         .put("policy", JVal::Int(input.policy as i64))
         .put("selRunTime", JVal::Int(input.sel_run_time as i64))
-        .put("timeIntervalSeconds", JVal::Int(input.time_interval_seconds as i64))
+        .put(
+            "timeIntervalSeconds",
+            JVal::Int(input.time_interval_seconds as i64),
+        )
         .put("complete", JVal::Bool(input.complete))
-        .put("unCompleteReason", JVal::Int(input.un_complete_reason as i64))
+        .put(
+            "unCompleteReason",
+            JVal::Int(input.un_complete_reason as i64),
+        )
         .put("unauthorized", JVal::Int(input.unauthorized as i64))
         .put("roomId", JVal::Int(input.room_id))
         .put("themeId", JVal::Int(input.theme_id))
@@ -161,7 +170,10 @@ fn input_json(input: &ReportInput) -> String {
         .put("unqualifiedRate", JVal::Int(input.unqualified_rate as i64))
         .put("openTimeInterval", JVal::Bool(input.open_time_interval))
         .put("stepBottom", JVal::F64(input.step_bottom))
-        .put("intervalStepModel", JVal::Int(input.interval_step_model as i64))
+        .put(
+            "intervalStepModel",
+            JVal::Int(input.interval_step_model as i64),
+        )
         .put("speedStandard", JVal::Int(input.speed_standard as i64))
         .put("speedTop", JVal::F64(input.speed_top))
         .put("stepTop", JVal::Int(input.step_top as i64));
@@ -175,18 +187,24 @@ fn raw_rows<T: serde::Serialize>(rows: &[T]) -> String {
     if rows.is_empty() {
         return "[]".to_string();
     }
-    let mut out = String::from("[
-");
+    let mut out = String::from(
+        "[
+",
+    );
     for (index, row) in rows.iter().enumerate() {
         if index > 0 {
-            out.push_str(",
-");
+            out.push_str(
+                ",
+",
+            );
         }
         out.push_str("  ");
         out.push_str(&serde_json::to_string(row).expect("the row types serialise"));
     }
-    out.push_str("
-]");
+    out.push_str(
+        "
+]",
+    );
     out
 }
 
@@ -217,8 +235,14 @@ fn expected_json(report: &Report) -> JObj {
         .put("speed", JVal::Int(report.speed_stored))
         .put("avgStepFreq", JVal::Int(report.avg_step_freq as i64))
         .put("totalAscent", JVal::Int(report.total_ascent as i64))
-        .put("useMobilityTools", JVal::Int(report.use_mobility_tools as i64))
-        .put("status", JVal::Int(status_of(report.use_mobility_tools) as i64));
+        .put(
+            "useMobilityTools",
+            JVal::Int(report.use_mobility_tools as i64),
+        )
+        .put(
+            "status",
+            JVal::Int(status_of(report.use_mobility_tools) as i64),
+        );
     expected
 }
 
@@ -266,7 +290,11 @@ impl Run {
     /// Records `seconds` (a multiple of ten) at `speed`, with `cadence_per_minute` steps per
     /// minute, i.e. `cadence / 6` steps in every window.
     fn leg(&mut self, seconds: i64, speed: f64, cadence_per_minute: i32, resume: bool) -> &mut Run {
-        assert_eq!(seconds % 10, 0, "a leg has to line up with the 10-second windows");
+        assert_eq!(
+            seconds % 10,
+            0,
+            "a leg has to line up with the 10-second windows"
+        );
         for window in 0..seconds / 10 {
             let begin = self.start_millis + self.clock_millis;
             for step in 0..SAMPLES_PER_WINDOW {
@@ -503,7 +531,9 @@ mod tests {
         };
 
         assert_eq!(by_name("all_qualified_baseline").use_mobility_tools, 0);
-        assert!(by_name("all_qualified_baseline").segments_json.contains("\"state\":0"));
+        assert!(by_name("all_qualified_baseline")
+            .segments_json
+            .contains("\"state\":0"));
 
         // 1 350 m: one full lap of 1 000 m and a closing row of 350 m.
         let laps = by_name("closing_partial_lap").laps_json;
@@ -519,12 +549,21 @@ mod tests {
         let mixed = by_name("mixed_unqualified_segments");
         assert_eq!(mixed.use_mobility_tools, 0);
         assert!(mixed.segments_json.contains("\"state\":256"));
-        assert!(mixed.speeds_json.contains("\"state\":2"), "the bad windows are settled as rejected");
-        assert!(mixed.sign_fields.iter().any(|(key, value)| key == "status" && value == "0"));
+        assert!(
+            mixed.speeds_json.contains("\"state\":2"),
+            "the bad windows are settled as rejected"
+        );
+        assert!(mixed
+            .sign_fields
+            .iter()
+            .any(|(key, value)| key == "status" && value == "0"));
 
         let unqualified = by_name("unqualified_segment_status1");
         assert_eq!(unqualified.use_mobility_tools, 1);
-        assert_eq!(unqualified.segments_json.matches("\"state\":256").count(), 10);
+        assert_eq!(
+            unqualified.segments_json.matches("\"state\":256").count(),
+            10
+        );
         assert!(unqualified.speeds_json.contains("\"state\":2"));
         assert!(unqualified
             .sign_fields
@@ -534,16 +573,26 @@ mod tests {
         // 同一版本真机才有、而前三个样本没有的那些形态，一个用例全钉住。
         let anomalies = by_name("same_version_anomalies");
         assert_eq!(anomalies.run_data_json.matches("\"type\":3").count(), 19);
-        assert!(anomalies.run_data_json.contains("\"bdG\":0"), "the weak fix carries no grade");
+        assert!(
+            anomalies.run_data_json.contains("\"bdG\":0"),
+            "the weak fix carries no grade"
+        );
         assert!(anomalies.run_data_json.contains("\"count\":78"));
         assert!(anomalies.run_data_json.contains("\"radius\":260.4519"));
-        assert!(anomalies.run_data_json.contains("\"stepDistance\":99.94087409973136"));
+        assert!(anomalies
+            .run_data_json
+            .contains("\"stepDistance\":99.94087409973136"));
         assert!(anomalies.steps_json.contains("\"stepsNum\":36"));
-        assert!(anomalies.laps_json.contains("\"avgCadence\":12"), "a lap cadence over 128");
+        assert!(
+            anomalies.laps_json.contains("\"avgCadence\":12"),
+            "a lap cadence over 128"
+        );
         assert!(anomalies.five_point_json.contains("30.54201"));
         let flag = START_MILLIS + 4_000_000 - 3_175;
         assert!(
-            anomalies.run_data_json.contains(&format!("\"flag\":{flag}")),
+            anomalies
+                .run_data_json
+                .contains(&format!("\"flag\":{flag}")),
             "every row carries the stamp 3 175 ms under the start"
         );
     }
@@ -560,7 +609,10 @@ mod tests {
             .filter_map(|tail| tail.split([',', '}']).next())
             .filter_map(|value| value.parse::<f64>().ok())
             .fold(f64::MIN, f64::max);
-        assert!(cadence_max > 128.0 && cadence_max <= 131.48, "{cadence_max}");
+        assert!(
+            cadence_max > 128.0 && cadence_max <= 131.48,
+            "{cadence_max}"
+        );
         assert!(report.steps_json.contains("\"stepsNum\":36"));
         assert!(report.run_data_json.contains("\"count\":78"));
     }
@@ -642,7 +694,8 @@ right: {}",
                 serde_json::from_value(entry["input"].clone()).expect("the input parses back");
             let report = build_report(&input, case.rrid, SALT5);
             assert_eq!(
-                report.distance_meters, (case.input.distance_meters as i32),
+                report.distance_meters,
+                (case.input.distance_meters as i32),
                 "{}: the input round-trips unchanged",
                 case.name
             );
@@ -653,12 +706,37 @@ right: {}",
                     .as_str()
                     .unwrap_or_else(|| panic!("{}: expected.{key} is a string", case.name))
             };
-            assert_same_text(&case.name, "runData", &report.run_data_json, text("runData"));
-            assert_same_text(&case.name, "stepsPerTenSec", &report.steps_json, text("stepsPerTenSec"));
-            assert_same_text(&case.name, "speedPerTenSec", &report.speeds_json, text("speedPerTenSec"));
+            assert_same_text(
+                &case.name,
+                "runData",
+                &report.run_data_json,
+                text("runData"),
+            );
+            assert_same_text(
+                &case.name,
+                "stepsPerTenSec",
+                &report.steps_json,
+                text("stepsPerTenSec"),
+            );
+            assert_same_text(
+                &case.name,
+                "speedPerTenSec",
+                &report.speeds_json,
+                text("speedPerTenSec"),
+            );
             assert_same_text(&case.name, "laps", &report.laps_json, text("laps"));
-            assert_same_text(&case.name, "segments", &report.segments_json, text("segments"));
-            assert_same_text(&case.name, "fivePointJson", &report.five_point_json, text("fivePointJson"));
+            assert_same_text(
+                &case.name,
+                "segments",
+                &report.segments_json,
+                text("segments"),
+            );
+            assert_same_text(
+                &case.name,
+                "fivePointJson",
+                &report.five_point_json,
+                text("fivePointJson"),
+            );
             assert_same_text(&case.name, "body", &report.body_json, text("body"));
             assert_eq!(report.object_key, text("objectKey"), "{}", case.name);
             assert_eq!(report.original_sign, text("originalSign"), "{}", case.name);

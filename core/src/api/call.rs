@@ -224,8 +224,14 @@ pub fn prepare(session: &Session, call: &CallRequest<'_>) -> Result<PreparedCall
             header: header_seal.wrapper,
         },
         debug: match (&body_seal, &header_seal.opens) {
-            (Some((_, seal)), Some(header)) => seal.opens.map(|body| EnvelopesOpen { body, header: *header }),
-            (None, Some(header)) => Some(EnvelopesOpen { body: true, header: *header }),
+            (Some((_, seal)), Some(header)) => seal.opens.map(|body| EnvelopesOpen {
+                body,
+                header: *header,
+            }),
+            (None, Some(header)) => Some(EnvelopesOpen {
+                body: true,
+                header: *header,
+            }),
             _ => None,
         },
     })
@@ -310,11 +316,14 @@ pub fn interpret_prepared(prepared: &PreparedCall, response: &HttpResponse) -> A
         // the request sent, the header one first. Nesting it this way means no candidate of one
         // wrapper is exhausted before the other wrapper has had the same order tried, so neither
         // wrapper can be starved by the other's order count.
-        let wrappers: Vec<[String; 4]> = [Some(&prepared.envelopes.header), prepared.envelopes.body.as_ref()]
-            .into_iter()
-            .flatten()
-            .filter_map(|wrapper| wrapper_key_data(wrapper))
-            .collect();
+        let wrappers: Vec<[String; 4]> = [
+            Some(&prepared.envelopes.header),
+            prepared.envelopes.body.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(|wrapper| wrapper_key_data(wrapper))
+        .collect();
         for order in key_orders() {
             for fields in &wrappers {
                 if let Some(plain) = open_with_fields(&sealed, fields, order) {
@@ -334,9 +343,10 @@ pub fn interpret_prepared(prepared: &PreparedCall, response: &HttpResponse) -> A
 fn wrapper_key_data(wrapper: &str) -> Option<[String; 4]> {
     let parsed: Value = serde_json::from_str(wrapper).ok()?;
     let mut fields = [String::new(), String::new(), String::new(), String::new()];
-    for (slot, name) in fields
-        .iter_mut()
-        .zip(["keyDataOne", "keyDataTwo", "keyDataThree", "keyDataFour"])
+    for (slot, name) in
+        fields
+            .iter_mut()
+            .zip(["keyDataOne", "keyDataTwo", "keyDataThree", "keyDataFour"])
     {
         *slot = parsed.get(name)?.as_str()?.to_string();
     }
@@ -728,15 +738,17 @@ pub fn list_records(
     api_call(
         client,
         session,
-        &CallRequest::new(
-            &endpoints::RECORDS,
-            &records_body(page, sid, record_type),
-        ),
+        &CallRequest::new(&endpoints::RECORDS, &records_body(page, sid, record_type)),
     )
 }
 
 /// `POST api/v70320/runnings/get_one_record` — one record, 53 fields on the live account.
-pub fn record_detail(client: &dyn HttpClient, session: &Session, uuid: &str, rrid: i64) -> ApiResult {
+pub fn record_detail(
+    client: &dyn HttpClient,
+    session: &Session,
+    uuid: &str,
+    rrid: i64,
+) -> ApiResult {
     api_call(
         client,
         session,
@@ -749,7 +761,11 @@ pub fn record_detail(client: &dyn HttpClient, session: &Session, uuid: &str, rri
 /// This is the only call that answers the right `semesterInfoModel.sid` (`docs/16` §12), and the
 /// body must be an explicit `{}`: OkHttp refuses a POST without one.
 pub fn fetch_home_sid(client: &dyn HttpClient, session: &Session) -> Result<i32, HomeSidError> {
-    let result = api_call(client, session, &CallRequest::new(&endpoints::HOME_PAGE, "{}"));
+    let result = api_call(
+        client,
+        session,
+        &CallRequest::new(&endpoints::HOME_PAGE, "{}"),
+    );
     if !result.ok() {
         return Err(HomeSidError::Call(Box::new(result)));
     }
@@ -806,7 +822,11 @@ impl std::error::Error for HomeSidError {}
 
 /// `GET api/v70400/user/info` — the 57-field profile.
 pub fn get_user_info(client: &dyn HttpClient, session: &Session) -> ApiResult {
-    api_call(client, session, &CallRequest::new(&endpoints::USER_INFO, ""))
+    api_call(
+        client,
+        session,
+        &CallRequest::new(&endpoints::USER_INFO, ""),
+    )
 }
 
 /// One password login: the answer, and the session it describes.
@@ -829,7 +849,10 @@ impl LoginOutcome {
         let mut out = serde_json::Map::new();
         out.insert("result".to_string(), self.result.to_value());
         out.insert("session".to_string(), self.session_value());
-        out.insert("sessionError".to_string(), Value::from(self.session_error.clone()));
+        out.insert(
+            "sessionError".to_string(),
+            Value::from(self.session_error.clone()),
+        );
         Value::Object(out)
     }
 
@@ -892,7 +915,11 @@ pub fn prepare_login(
 
 /// Read the session out of a login answer. `Err` only for a `data` member that cannot become a
 /// session; whether the call itself succeeded is [`ApiResult::ok`]'s answer.
-pub fn login_outcome(result: ApiResult, account: &str, device: crate::session::DeviceProfile) -> LoginOutcome {
+pub fn login_outcome(
+    result: ApiResult,
+    account: &str,
+    device: crate::session::DeviceProfile,
+) -> LoginOutcome {
     if !result.ok() {
         return LoginOutcome {
             result,
@@ -929,7 +956,10 @@ mod tests {
     const FIXTURE_TIME_STAMP: u64 = 1_793_000_000_000;
 
     fn device() -> DeviceProfile {
-        DeviceProfile::reference("0123456789abcdef0123456789abcdef", FIXTURE_TIME_STAMP as i64)
+        DeviceProfile::reference(
+            "0123456789abcdef0123456789abcdef",
+            FIXTURE_TIME_STAMP as i64,
+        )
     }
 
     fn session() -> Session {
@@ -1122,7 +1152,9 @@ mod tests {
             "https://run.gxapp.iydsj.com/api/v61101/campus/zonelist?unid=9617"
         );
         let head = prepared(&endpoints::HOME_PAGE_BASE_USER_INFO, "");
-        assert!(head.url.ends_with("api/v76/user/homePageBaseUserInfo?uid=12345"));
+        assert!(head
+            .url
+            .ends_with("api/v76/user/homePageBaseUserInfo?uid=12345"));
         assert_eq!(head.request.method, crate::http::HttpMethod::Get);
         assert!(head.request.body.is_none());
         assert!(!head.request.follow_redirects);
@@ -1168,16 +1200,38 @@ mod tests {
         // body on the wire that the dex never sends.
         for endpoint in [&endpoints::CANCEL_STUDENT_CLASS, &endpoints::LOGOUT] {
             let prepared = prepared(endpoint, "");
-            assert!(prepared.plaintext_body.is_empty(), "{} plaintext", endpoint.name);
+            assert!(
+                prepared.plaintext_body.is_empty(),
+                "{} plaintext",
+                endpoint.name
+            );
             // A POST with no `@Body` still carries an empty body on the wire (Content-Length 0),
             // which is what OkHttp does for the dex's two header-only calls.
-            assert_eq!(prepared.request.body, Some(Vec::new()), "{} request body", endpoint.name);
+            assert_eq!(
+                prepared.request.body,
+                Some(Vec::new()),
+                "{} request body",
+                endpoint.name
+            );
             assert!(prepared.wire_body.is_none(), "{} wire body", endpoint.name);
             assert!(!prepared.encrypted, "{} encrypted", endpoint.name);
-            assert!(prepared.envelopes.body.is_none(), "{} body wrapper", endpoint.name);
+            assert!(
+                prepared.envelopes.body.is_none(),
+                "{} body wrapper",
+                endpoint.name
+            );
             // The header block is still sealed: only the body is absent.
-            assert_eq!(prepared.headers.pairs().len(), 24, "{} headers", endpoint.name);
-            assert!(prepared.headers.get("headerSign").is_some(), "{} headerSign", endpoint.name);
+            assert_eq!(
+                prepared.headers.pairs().len(),
+                24,
+                "{} headers",
+                endpoint.name
+            );
+            assert!(
+                prepared.headers.get("headerSign").is_some(),
+                "{} headerSign",
+                endpoint.name
+            );
         }
     }
 
@@ -1212,8 +1266,14 @@ mod tests {
         assert_eq!(envelope.h.len(), 32);
         assert!(envelope.h.chars().all(|c| c.is_ascii_hexdigit()));
         // k is the RSA-1024 block of the session key; d is whole AES blocks.
-        assert_eq!(STANDARD.decode(&envelope.k).expect("k is base64").len(), 128);
-        assert_eq!(STANDARD.decode(&envelope.d).expect("d is base64").len() % 16, 0);
+        assert_eq!(
+            STANDARD.decode(&envelope.k).expect("k is base64").len(),
+            128
+        );
+        assert_eq!(
+            STANDARD.decode(&envelope.d).expect("d is base64").len() % 16,
+            0
+        );
     }
 
     #[test]
@@ -1230,7 +1290,9 @@ mod tests {
             crate::crypto::md5_hex(prepared.header_sign_plaintext.as_bytes()).len(),
             32
         );
-        assert!(prepared.header_sign_plaintext.starts_with(r#"{"physicPixel":"1080x2400""#));
+        assert!(prepared
+            .header_sign_plaintext
+            .starts_with(r#"{"physicPixel":"1080x2400""#));
         assert!(!prepared.header_sign_plaintext.contains("headerSign"));
     }
 
@@ -1295,7 +1357,9 @@ mod tests {
         let body = r#"{"error":10000,"message":"ok","data":[1]}"#;
         let response = wrapped_answer(&prepared.envelopes.header, body, [3, 2, 0, 1]);
         assert_eq!(
-            interpret_prepared(&prepared, &response).decrypted.as_deref(),
+            interpret_prepared(&prepared, &response)
+                .decrypted
+                .as_deref(),
             Some(body)
         );
     }
@@ -1320,7 +1384,11 @@ mod tests {
         let response = wrapped_answer_with_key(&[0x5au8; 16], r#"{"error":10000}"#);
         let result = interpret_prepared(&prepared, &response);
         assert_eq!(result.decrypted, None);
-        assert!(result.message.contains("did not open"), "{}", result.message);
+        assert!(
+            result.message.contains("did not open"),
+            "{}",
+            result.message
+        );
     }
 
     /// A server-shaped answer: AES-CBC of `{"data":"<base64 body>","timeStamp":1}` under the
@@ -1348,7 +1416,11 @@ mod tests {
             "timeStamp": 1,
         })
         .to_string();
-        let r = STANDARD.encode(crate::crypto::aes128_cbc_encrypt(key, &[0u8; 16], inner.as_bytes()));
+        let r = STANDARD.encode(crate::crypto::aes128_cbc_encrypt(
+            key,
+            &[0u8; 16],
+            inner.as_bytes(),
+        ));
         HttpResponse {
             status: 200,
             headers: Vec::new(),
@@ -1370,8 +1442,8 @@ mod tests {
         assert_eq!(request.headers.len(), 24);
         assert_eq!(request.headers[23].0, "headerSign");
         // The body is the envelope; the member order belongs to `envelope`, not to this layer.
-        let body: Value = serde_json::from_slice(request.body.as_ref().expect("a body"))
-            .expect("envelope json");
+        let body: Value =
+            serde_json::from_slice(request.body.as_ref().expect("a body")).expect("envelope json");
         assert_eq!(body["p"], Value::from("101"));
         assert!(body["d"].as_str().is_some_and(|d| !d.is_empty()));
         assert!(body.get("pageNum").is_none());
@@ -1390,7 +1462,11 @@ mod tests {
     #[test]
     fn a_caller_error_never_reaches_the_client() {
         let client = MockClient::json("{}");
-        let result = api_call(&client, &session(), &CallRequest::new(&endpoints::FIVE_POINT, "{}"));
+        let result = api_call(
+            &client,
+            &session(),
+            &CallRequest::new(&endpoints::FIVE_POINT, "{}"),
+        );
         assert!(!result.ok());
         assert_eq!(result.status, 0);
         assert!(result.message.contains("{key}"));
@@ -1402,13 +1478,18 @@ mod tests {
         let response = HttpResponse {
             status: 200,
             headers: Vec::new(),
-            body: r#"{"error":10000,"message":"成功","data":{"a":1}}"#.as_bytes().to_vec(),
+            body: r#"{"error":10000,"message":"成功","data":{"a":1}}"#
+                .as_bytes()
+                .to_vec(),
         };
         let result = interpret(&endpoints::RECORDS, &response);
         assert!(result.ok());
         assert_eq!(result.data_json.as_deref(), Some(r#"{"a":1}"#));
         assert_eq!(result.decrypted, None);
-        assert_eq!(result.raw, r#"{"error":10000,"message":"成功","data":{"a":1}}"#);
+        assert_eq!(
+            result.raw,
+            r#"{"error":10000,"message":"成功","data":{"a":1}}"#
+        );
     }
 
     #[test]
@@ -1431,7 +1512,9 @@ mod tests {
         let response = HttpResponse {
             status: 401,
             headers: Vec::new(),
-            body: r#"{"status":401,"error":"Unauthorized","message":"该用户不存在","data":null}"#.as_bytes().to_vec(),
+            body: r#"{"status":401,"error":"Unauthorized","message":"该用户不存在","data":null}"#
+                .as_bytes()
+                .to_vec(),
         };
         let result = interpret(&endpoints::USER_INFO, &response);
         assert!(!result.ok());
@@ -1447,7 +1530,9 @@ mod tests {
         let response = HttpResponse {
             status: 200,
             headers: Vec::new(),
-            body: r#"{"error":10121,"message":"此账号已在其他设备登录","data":null}"#.as_bytes().to_vec(),
+            body: r#"{"error":10121,"message":"此账号已在其他设备登录","data":null}"#
+                .as_bytes()
+                .to_vec(),
         };
         let result = interpret(&endpoints::USER_INFO, &response);
         assert!(!result.ok());
@@ -1470,7 +1555,11 @@ mod tests {
         assert_eq!(result.error, "");
         assert_eq!(result.raw, raw);
         assert!(result.decrypted.is_none());
-        assert!(result.message.contains("did not open"), "{}", result.message);
+        assert!(
+            result.message.contains("did not open"),
+            "{}",
+            result.message
+        );
     }
 
     #[test]
@@ -1523,15 +1612,19 @@ mod tests {
         let client = MockClient::new(Ok(HttpResponse {
             status: 401,
             headers: Vec::new(),
-            body: r#"{"status":401,"error":"Unauthorized","message":"该用户不存在"}"#.as_bytes().to_vec(),
+            body: r#"{"status":401,"error":"Unauthorized","message":"该用户不存在"}"#
+                .as_bytes()
+                .to_vec(),
         }));
         match fetch_home_sid(&client, &session()) {
             Err(HomeSidError::Call(result)) => assert_eq!(result.status, 401),
             other => panic!("expected Call, got {other:?}"),
         }
-        assert!(HomeSidError::Call(Box::new(ApiResult::failed("homePage", "x")))
-            .to_string()
-            .contains("homePage failed"));
+        assert!(
+            HomeSidError::Call(Box::new(ApiResult::failed("homePage", "x")))
+                .to_string()
+                .contains("homePage failed")
+        );
     }
 
     #[test]
@@ -1540,7 +1633,15 @@ mod tests {
             r#"{"error":10000,"message":"成功","data":{"token":"t0ken","uid":14689001,"unid":18402}}"#,
         );
         let anonymous = Session::anonymous(device());
-        let outcome = login(&client, &anonymous, "13900000000", "secret", 1, "uuid-1", None);
+        let outcome = login(
+            &client,
+            &anonymous,
+            "13900000000",
+            "secret",
+            1,
+            "uuid-1",
+            None,
+        );
         assert!(outcome.ok(), "{}", outcome.result.message);
         let session = outcome.session.expect("a session");
         assert_eq!(session.uid, 14689001);
@@ -1551,7 +1652,11 @@ mod tests {
         assert_eq!(session.device.device_id, anonymous.device.device_id);
 
         let request = client.last();
-        assert!(request.url.ends_with("/api/v70100/login"), "{}", request.url);
+        assert!(
+            request.url.ends_with("/api/v70100/login"),
+            "{}",
+            request.url
+        );
         let header = |name: &str| {
             request
                 .headers
@@ -1559,7 +1664,10 @@ mod tests {
                 .find(|(key, _)| key == name)
                 .map(|(_, value)| value.clone())
         };
-        assert_eq!(header("Authorization"), Some(basic_authorization("13900000000", "secret")));
+        assert_eq!(
+            header("Authorization"),
+            Some(basic_authorization("13900000000", "secret"))
+        );
         // Before login the header block carries the logged-out sentinel, not a zero uid.
         assert_eq!(header("uid").as_deref(), Some("-1"));
         assert_eq!(header("token").as_deref(), Some(""));
@@ -1571,10 +1679,21 @@ mod tests {
     fn a_refused_login_keeps_the_code_and_returns_no_session() {
         let client = MockClient::json(r#"{"error":10003,"message":"验证码已过期","data":null}"#);
         let anonymous = Session::anonymous(device());
-        let outcome = login(&client, &anonymous, "13900000000", "secret", 1, "uuid-1", None);
+        let outcome = login(
+            &client,
+            &anonymous,
+            "13900000000",
+            "secret",
+            1,
+            "uuid-1",
+            None,
+        );
         assert!(!outcome.ok());
         assert!(outcome.session.is_none());
-        assert!(outcome.session_error.is_empty(), "the result carries the reason");
+        assert!(
+            outcome.session_error.is_empty(),
+            "the result carries the reason"
+        );
         assert_eq!(outcome.result.error, "10003");
         assert_eq!(outcome.result.message, "验证码已过期");
     }
@@ -1586,13 +1705,20 @@ mod tests {
         let outcome = login(&client, &anonymous, "a", "b", 1, "uuid-1", None);
         assert!(!outcome.ok());
         assert!(outcome.session.is_none());
-        assert!(outcome.session_error.contains("token"), "{}", outcome.session_error);
+        assert!(
+            outcome.session_error.contains("token"),
+            "{}",
+            outcome.session_error
+        );
         // The exchange itself succeeded, so the code and message stay readable.
         assert!(outcome.result.ok());
         assert_eq!(outcome.result.error, "10000");
         let value = outcome.to_value();
         assert_eq!(value["session"], Value::Null);
-        assert_eq!(value["sessionError"], Value::from(outcome.session_error.clone()));
+        assert_eq!(
+            value["sessionError"],
+            Value::from(outcome.session_error.clone())
+        );
     }
 
     #[test]
@@ -1603,7 +1729,8 @@ mod tests {
             body: r#"{"error":10000,"message":"成功","data":false}"#.as_bytes().to_vec(),
         };
         let value: Value =
-            serde_json::from_str(&interpret(&endpoints::LOGOUT, &response).to_json()).expect("json");
+            serde_json::from_str(&interpret(&endpoints::LOGOUT, &response).to_json())
+                .expect("json");
         assert_eq!(value["ok"], Value::Bool(true));
         assert_eq!(value["status"], Value::from(200));
         assert_eq!(value["error"], Value::from("10000"));

@@ -13,8 +13,8 @@
 //! documented mapping says, so the rule itself is under test here as well.
 
 use campusrun_core::collect::{
-    Collector, FixAnswer, Status, BeginRequest, FixRequest, NowRequest, RestoreRequest,
-    ScreenStateRequest, TickRequest,
+    BeginRequest, Collector, FixAnswer, FixRequest, NowRequest, RestoreRequest, ScreenStateRequest,
+    Status, TickRequest,
 };
 use serde_json::Value;
 
@@ -30,7 +30,11 @@ fn corpus() -> Value {
 #[test]
 fn every_case_replays_to_the_answers_kotlin_gave() {
     let corpus = corpus();
-    assert_eq!(corpus["version"].as_i64(), Some(1), "unknown corpus version");
+    assert_eq!(
+        corpus["version"].as_i64(),
+        Some(1),
+        "unknown corpus version"
+    );
     let cases = corpus["cases"].as_array().expect("cases");
     assert!(cases.len() >= 10, "the corpus covers the judgment branches");
     let mut failures = Vec::new();
@@ -63,7 +67,14 @@ fn every_case_replays_to_the_answers_kotlin_gave() {
                     "windowRows",
                     "rowState",
                 ] {
-                    compare(name, key, &expected[key], &snapshot[key], false, &mut scratch);
+                    compare(
+                        name,
+                        key,
+                        &expected[key],
+                        &snapshot[key],
+                        false,
+                        &mut scratch,
+                    );
                 }
                 failures.extend(scratch);
             }
@@ -76,7 +87,14 @@ fn every_case_replays_to_the_answers_kotlin_gave() {
         for (index, (op, expected)) in ops.iter().zip(expected).enumerate() {
             let actual = run(&mut collector, op);
             let mut scratch = Vec::new();
-            compare(name, &format!("op{index}:{}", op["op"].as_str().unwrap_or("?")), expected, &actual, false, &mut scratch);
+            compare(
+                name,
+                &format!("op{index}:{}", op["op"].as_str().unwrap_or("?")),
+                expected,
+                &actual,
+                false,
+                &mut scratch,
+            );
             failures.extend(scratch);
         }
     }
@@ -121,7 +139,14 @@ fn run(collector: &mut Collector, op: &Value) -> Value {
 
 /// Collects every disagreement instead of stopping at the first, so one run of the test reports the
 /// whole shape of a drift.
-fn compare(case: &str, path: &str, expected: &Value, actual: &Value, exact: bool, out: &mut Vec<String>) {
+fn compare(
+    case: &str,
+    path: &str,
+    expected: &Value,
+    actual: &Value,
+    exact: bool,
+    out: &mut Vec<String>,
+) {
     match expected {
         Value::Null => {
             if !actual.is_null() {
@@ -169,7 +194,11 @@ fn compare(case: &str, path: &str, expected: &Value, actual: &Value, exact: bool
             };
             if exact && fields.len() != want.len() {
                 let mut have: Vec<_> = fields.keys().cloned().collect();
-                let mut missing: Vec<_> = want.keys().filter(|key| !fields.contains_key(*key)).cloned().collect();
+                let mut missing: Vec<_> = want
+                    .keys()
+                    .filter(|key| !fields.contains_key(*key))
+                    .cloned()
+                    .collect();
                 have.sort();
                 missing.sort();
                 out.push(format!(
@@ -186,7 +215,14 @@ fn compare(case: &str, path: &str, expected: &Value, actual: &Value, exact: bool
                 // snapshot, so only the keys the corpus names are compared.
                 let exact_here = exact || matches!(key.as_str(), "row" | "steps" | "speed");
                 match fields.get(key) {
-                    Some(field) => compare(case, &format!("{path}.{key}"), value, field, exact_here, out),
+                    Some(field) => compare(
+                        case,
+                        &format!("{path}.{key}"),
+                        value,
+                        field,
+                        exact_here,
+                        out,
+                    ),
                     None if value.is_null() => {}
                     None => out.push(format!("{case} {path}.{key}: missing, expected {value}")),
                 }
@@ -213,7 +249,11 @@ fn the_snapshot_of_a_finished_run_carries_the_exit_numbers() {
     }
     let snapshot = collector.snapshot();
     // Twelve fixes eleven metres apart, each hop just under the pace gate's 2.0 min/km floor.
-    assert!((snapshot.distance_meters - 122.0).abs() < 2.0, "{}", snapshot.distance_meters);
+    assert!(
+        (snapshot.distance_meters - 122.0).abs() < 2.0,
+        "{}",
+        snapshot.distance_meters
+    );
     assert_eq!(snapshot.status, Status::Finished);
     assert_eq!(snapshot.accumulated_millis, 60_000);
     assert_eq!(snapshot.sample_count, 12);

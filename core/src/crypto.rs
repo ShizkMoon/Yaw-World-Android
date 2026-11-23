@@ -34,7 +34,9 @@ pub const SECRET_KEYS: [&str; 9] = [
 ];
 
 /// Fixed IV at libswsport .data offset 0xab010 (16 bytes).
-pub const AES_IV: [u8; 16] = [0x32,0x30,0x2f,0x27,0x36,0x31,0x30,0x62,0x5c,0x73,0x63,0x74,0x5d,0x5d,0x74,0x58];
+pub const AES_IV: [u8; 16] = [
+    0x32, 0x30, 0x2f, 0x27, 0x36, 0x31, 0x30, 0x62, 0x5c, 0x73, 0x63, 0x74, 0x5d, 0x5d, 0x74, 0x58,
+];
 
 /// RSA-1024 public key for the 'k' envelope field.
 /// Modulus b9a6a953... — runtime-assembled key, verified by unidbg urandom
@@ -44,36 +46,27 @@ pub const AES_IV: [u8; 16] = [0x32,0x30,0x2f,0x27,0x36,0x31,0x30,0x62,0x5c,0x73,
 /// Verified by unidbg urandom hook — 6 calls, all modpow hits.
 /// See analysis/findings/2026-11-18-netseckit-k-field.md.
 pub const RSA_MODULUS: [u8; 128] = [
-    0xb9, 0xa6, 0xa9, 0x53, 0xce, 0xc1, 0x8d, 0x66, 0x4d, 0x51,
-    0xc6, 0x11, 0xf8, 0x3b, 0x8c, 0x77, 0x24, 0xd4, 0xc3, 0x57,
-    0xb1, 0x5b, 0x54, 0x7e, 0xba, 0x98, 0xf7, 0xd6, 0xe6, 0xfd,
-    0x6d, 0x9c, 0x8c, 0xb8, 0xb7, 0x2e, 0xf1, 0xbf, 0xc0, 0xc6,
-    0x30, 0x6e, 0x19, 0x9f, 0xf4, 0xef, 0xb2, 0xdc, 0x25, 0x25,
-    0x67, 0x98, 0x38, 0x00, 0xc7, 0x76, 0x2f, 0x2e, 0x17, 0x6d,
-    0x65, 0x25, 0xa0, 0x6f, 0xce, 0xf3, 0xed, 0x54, 0x48, 0x62,
-    0x7c, 0x75, 0xd9, 0xab, 0xcd, 0xb9, 0x7c, 0x8f, 0x61, 0x19,
-    0x8b, 0x43, 0xa1, 0xa5, 0x50, 0x98, 0x23, 0x7f, 0x35, 0xfb,
-    0x36, 0x74, 0xa9, 0xad, 0xf3, 0xd5, 0xc3, 0xae, 0x1b, 0x65,
-    0xdd, 0x26, 0x71, 0x3b, 0xa4, 0xee, 0x98, 0xe0, 0x93, 0x42,
-    0xdf, 0xb9, 0xa2, 0xa8, 0xc5, 0xd8, 0x9a, 0x37, 0xa3, 0x56,
-    0x2d, 0x90, 0x0c, 0x86, 0xce, 0x36, 0x89, 0x9f,
+    0xb9, 0xa6, 0xa9, 0x53, 0xce, 0xc1, 0x8d, 0x66, 0x4d, 0x51, 0xc6, 0x11, 0xf8, 0x3b, 0x8c, 0x77,
+    0x24, 0xd4, 0xc3, 0x57, 0xb1, 0x5b, 0x54, 0x7e, 0xba, 0x98, 0xf7, 0xd6, 0xe6, 0xfd, 0x6d, 0x9c,
+    0x8c, 0xb8, 0xb7, 0x2e, 0xf1, 0xbf, 0xc0, 0xc6, 0x30, 0x6e, 0x19, 0x9f, 0xf4, 0xef, 0xb2, 0xdc,
+    0x25, 0x25, 0x67, 0x98, 0x38, 0x00, 0xc7, 0x76, 0x2f, 0x2e, 0x17, 0x6d, 0x65, 0x25, 0xa0, 0x6f,
+    0xce, 0xf3, 0xed, 0x54, 0x48, 0x62, 0x7c, 0x75, 0xd9, 0xab, 0xcd, 0xb9, 0x7c, 0x8f, 0x61, 0x19,
+    0x8b, 0x43, 0xa1, 0xa5, 0x50, 0x98, 0x23, 0x7f, 0x35, 0xfb, 0x36, 0x74, 0xa9, 0xad, 0xf3, 0xd5,
+    0xc3, 0xae, 0x1b, 0x65, 0xdd, 0x26, 0x71, 0x3b, 0xa4, 0xee, 0x98, 0xe0, 0x93, 0x42, 0xdf, 0xb9,
+    0xa2, 0xa8, 0xc5, 0xd8, 0x9a, 0x37, 0xa3, 0x56, 0x2d, 0x90, 0x0c, 0x86, 0xce, 0x36, 0x89, 0x9f,
 ];
 
 pub const RSA_PUBKEY_DER: &[u8] = &[
-    0x30, 0x9d, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d,
-    0x01, 0x01, 0x01, 0x05, 0x00, 0x03, 0x8c, 0x00, 0x30, 0x89, 0x02, 0x81,
-    0x81, 0x00, 0xb9, 0xa6, 0xa9, 0x53, 0xce, 0xc1, 0x8d, 0x66, 0x4d, 0x51,
-    0xc6, 0x11, 0xf8, 0x3b, 0x8c, 0x77, 0x24, 0xd4, 0xc3, 0x57, 0xb1, 0x5b,
-    0x54, 0x7e, 0xba, 0x98, 0xf7, 0xd6, 0xe6, 0xfd, 0x6d, 0x9c, 0x8c, 0xb8,
-    0xb7, 0x2e, 0xf1, 0xbf, 0xc0, 0xc6, 0x30, 0x6e, 0x19, 0x9f, 0xf4, 0xef,
-    0xb2, 0xdc, 0x25, 0x25, 0x67, 0x98, 0x38, 0x00, 0xc7, 0x76, 0x2f, 0x2e,
-    0x17, 0x6d, 0x65, 0x25, 0xa0, 0x6f, 0xce, 0xf3, 0xed, 0x54, 0x48, 0x62,
-    0x7c, 0x75, 0xd9, 0xab, 0xcd, 0xb9, 0x7c, 0x8f, 0x61, 0x19, 0x8b, 0x43,
-    0xa1, 0xa5, 0x50, 0x98, 0x23, 0x7f, 0x35, 0xfb, 0x36, 0x74, 0xa9, 0xad,
-    0xf3, 0xd5, 0xc3, 0xae, 0x1b, 0x65, 0xdd, 0x26, 0x71, 0x3b, 0xa4, 0xee,
-    0x98, 0xe0, 0x93, 0x42, 0xdf, 0xb9, 0xa2, 0xa8, 0xc5, 0xd8, 0x9a, 0x37,
-    0xa3, 0x56, 0x2d, 0x90, 0x0c, 0x86, 0xce, 0x36, 0x89, 0x9f, 0x02, 0x03,
-    0x01, 0x00, 0x01,
+    0x30, 0x9d, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05,
+    0x00, 0x03, 0x8c, 0x00, 0x30, 0x89, 0x02, 0x81, 0x81, 0x00, 0xb9, 0xa6, 0xa9, 0x53, 0xce, 0xc1,
+    0x8d, 0x66, 0x4d, 0x51, 0xc6, 0x11, 0xf8, 0x3b, 0x8c, 0x77, 0x24, 0xd4, 0xc3, 0x57, 0xb1, 0x5b,
+    0x54, 0x7e, 0xba, 0x98, 0xf7, 0xd6, 0xe6, 0xfd, 0x6d, 0x9c, 0x8c, 0xb8, 0xb7, 0x2e, 0xf1, 0xbf,
+    0xc0, 0xc6, 0x30, 0x6e, 0x19, 0x9f, 0xf4, 0xef, 0xb2, 0xdc, 0x25, 0x25, 0x67, 0x98, 0x38, 0x00,
+    0xc7, 0x76, 0x2f, 0x2e, 0x17, 0x6d, 0x65, 0x25, 0xa0, 0x6f, 0xce, 0xf3, 0xed, 0x54, 0x48, 0x62,
+    0x7c, 0x75, 0xd9, 0xab, 0xcd, 0xb9, 0x7c, 0x8f, 0x61, 0x19, 0x8b, 0x43, 0xa1, 0xa5, 0x50, 0x98,
+    0x23, 0x7f, 0x35, 0xfb, 0x36, 0x74, 0xa9, 0xad, 0xf3, 0xd5, 0xc3, 0xae, 0x1b, 0x65, 0xdd, 0x26,
+    0x71, 0x3b, 0xa4, 0xee, 0x98, 0xe0, 0x93, 0x42, 0xdf, 0xb9, 0xa2, 0xa8, 0xc5, 0xd8, 0x9a, 0x37,
+    0xa3, 0x56, 0x2d, 0x90, 0x0c, 0x86, 0xce, 0x36, 0x89, 0x9f, 0x02, 0x03, 0x01, 0x00, 0x01,
 ];
 
 /// MD5 lowercase hex.
@@ -144,7 +137,9 @@ pub fn rsa_encrypt_pubkey(_der_pubkey: &[u8], plaintext: &[u8]) -> Option<Vec<u8
         // Random nonzero byte, matching netseckit's re-draw-on-zero loop.
         let b = loop {
             let b = rng.gen_range(0x01u8..=0xff);
-            if b != 0 { break b; }
+            if b != 0 {
+                break b;
+            }
         };
         block.push(b);
     }
@@ -183,13 +178,17 @@ struct Wrapper {
 /// '6}mm!$e7xFC|\o^>' from seed9); JSON escapes them inside the wrapper string.
 pub fn gen_session_key() -> String {
     let mut rng = rand::thread_rng();
-    (0..16).map(|_| rng.gen_range(0x21u8..=0x7e) as char).collect()
+    (0..16)
+        .map(|_| rng.gen_range(0x21u8..=0x7e) as char)
+        .collect()
 }
 
 /// Generate a random hex string of given length (for decoy fields).
 fn rand_hex(len: usize) -> String {
     let mut rng = rand::thread_rng();
-    (0..len).map(|_| format!("{:x}", rng.gen_range(0..16))).collect()
+    (0..len)
+        .map(|_| format!("{:x}", rng.gen_range(0..16)))
+        .collect()
 }
 
 /// `keyDataFour`: a short printable junk prefix followed by one contiguous run
@@ -275,15 +274,17 @@ pub fn encrypt_envelope(body: &str, channel: &str) -> crate::envelope::Envelope 
     let d = B64.encode(&ciphertext);
 
     // 5. k = RSA-1024 encrypt(session_key) → base64
-    let k_bytes = rsa_encrypt_pubkey(RSA_PUBKEY_DER, session_key.as_bytes())
-        .unwrap_or_default();
+    let k_bytes = rsa_encrypt_pubkey(RSA_PUBKEY_DER, session_key.as_bytes()).unwrap_or_default();
     let k = B64.encode(&k_bytes);
 
     crate::envelope::build(&d, &h, &k, channel)
 }
 
 /// Debug: encrypt and return the session key + wrapper for verification.
-pub fn encrypt_envelope_debug(body: &str, channel: &str) -> (String, String, crate::envelope::Envelope) {
+pub fn encrypt_envelope_debug(
+    body: &str,
+    channel: &str,
+) -> (String, String, crate::envelope::Envelope) {
     use base64::{engine::general_purpose::STANDARD as B64, Engine};
 
     let session_key = gen_session_key();
@@ -295,10 +296,13 @@ pub fn encrypt_envelope_debug(body: &str, channel: &str) -> (String, String, cra
     let h = md5_hex(wrapper_json.as_bytes());
     let ciphertext = aes128_cbc_encrypt(&key_16, &iv, wrapper_json.as_bytes());
     let d = B64.encode(&ciphertext);
-    let k_bytes = rsa_encrypt_pubkey(RSA_PUBKEY_DER, session_key.as_bytes())
-        .unwrap_or_default();
+    let k_bytes = rsa_encrypt_pubkey(RSA_PUBKEY_DER, session_key.as_bytes()).unwrap_or_default();
     let k = B64.encode(&k_bytes);
-    (session_key, wrapper_json, crate::envelope::build(&d, &h, &k, channel))
+    (
+        session_key,
+        wrapper_json,
+        crate::envelope::build(&d, &h, &k, channel),
+    )
 }
 
 // ── {r,s,v} response decrypt ───────────────────────────────────────────
@@ -1029,7 +1033,9 @@ mod decrypt_tests {
 
     #[test]
     fn key_candidates_from_raw_and_ascii_payload() {
-        let raw = [0xde, 0xad, 0xbe, 0xef, 0x00, 0x01, 0x02, 0x03, 4, 5, 6, 7, 8, 9, 10, 11];
+        let raw = [
+            0xde, 0xad, 0xbe, 0xef, 0x00, 0x01, 0x02, 0x03, 4, 5, 6, 7, 8, 9, 10, 11,
+        ];
         let keys = key_candidates(&raw, KeyEncoding::Raw16);
         assert_eq!(keys.len(), 1);
         assert_eq!(keys[0].0, raw.to_vec());
@@ -1087,7 +1093,8 @@ mod decrypt_tests {
 
     #[test]
     fn garbage_envelope_stops_at_pkcs1() {
-        let (plain, trace) = decrypt_envelope_traced("test", "test", "101", &DecryptConfig::default());
+        let (plain, trace) =
+            decrypt_envelope_traced("test", "test", "101", &DecryptConfig::default());
         assert!(plain.is_none());
         assert_eq!(trace.stage, "pkcs1");
         assert!(trace.error.is_some());
@@ -1097,7 +1104,8 @@ mod decrypt_tests {
 
     #[test]
     fn unknown_version_is_refused() {
-        let (plain, trace) = decrypt_envelope_traced("test", "test", "99", &DecryptConfig::default());
+        let (plain, trace) =
+            decrypt_envelope_traced("test", "test", "99", &DecryptConfig::default());
         assert!(plain.is_none());
         assert_eq!(trace.stage, "version");
     }
@@ -1107,10 +1115,16 @@ mod decrypt_tests {
         use base64::{engine::general_purpose::STANDARD as B64, Engine};
         let key = [0x11u8; 16];
         let body = b"{\"error\":10000,\"data\":{\"policy\":1}}";
-        let wrapper = format!("{{\"data\":\"{}\",\"timeStamp\":1794968344195}}", B64.encode(body));
+        let wrapper = format!(
+            "{{\"data\":\"{}\",\"timeStamp\":1794968344195}}",
+            B64.encode(body)
+        );
         let key_hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
         let r = B64.encode(aes128_cbc_encrypt(&key, &[0u8; 16], wrapper.as_bytes()));
-        assert_eq!(decrypt_response_with_key(&r, &key_hex).unwrap(), String::from_utf8_lossy(body));
+        assert_eq!(
+            decrypt_response_with_key(&r, &key_hex).unwrap(),
+            String::from_utf8_lossy(body)
+        );
         assert!(decrypt_response_with_key(&r, &"22".repeat(16)).is_none());
         assert!(decrypt_response_with_key(&r, "not-hex").is_none());
     }
@@ -1122,7 +1136,9 @@ mod decrypt_tests {
         let (data, _) = pkcs1_payload(&block, Pkcs1Block::Auto).unwrap();
         let keys = key_candidates(&data, KeyEncoding::Auto);
         assert_eq!(keys[0].1, "hex32");
-        assert!(aes_decrypt_blocks(&keys[0].0, AesMode::Cbc, &[0u8; 16], &[0u8; 15], true).is_none());
+        assert!(
+            aes_decrypt_blocks(&keys[0].0, AesMode::Cbc, &[0u8; 16], &[0u8; 15], true).is_none()
+        );
     }
 }
 
@@ -1136,11 +1152,21 @@ mod response_key_tests {
     #[test]
     fn derive_response_key_matches_the_two_hand_recorded_vectors() {
         assert_eq!(
-            hex_encode(&derive_response_key("d301424a", "17934f2a816", "cd718c7879", "425$W1/)Ms")),
+            hex_encode(&derive_response_key(
+                "d301424a",
+                "17934f2a816",
+                "cd718c7879",
+                "425$W1/)Ms"
+            )),
             "e4c8f88ae6e8cda6cae8f5fe7a793a41"
         );
         assert_eq!(
-            hex_encode(&derive_response_key("ac1a8ed44e", "672ad235e2", "f6b30e32", "b&ChY~#|2f}")),
+            hex_encode(&derive_response_key(
+                "ac1a8ed44e",
+                "672ad235e2",
+                "f6b30e32",
+                "b&ChY~#|2f}"
+            )),
             "a2ecb0d9eabec9aae28a96ba773c1413"
         );
     }
@@ -1150,7 +1176,8 @@ mod response_key_tests {
     /// than a bad expectation.
     #[test]
     fn derive_response_key_replays_recorded_vectors() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/kdf-vectors.txt");
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/kdf-vectors.txt");
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
         let mut checked = 0usize;
@@ -1160,7 +1187,13 @@ mod response_key_tests {
                 continue;
             }
             let fields: Vec<&str> = line.split_whitespace().map(unquoted).collect();
-            assert_eq!(fields.len(), 5, "{}:{}: expected five fields: {line}", path.display(), index + 1);
+            assert_eq!(
+                fields.len(),
+                5,
+                "{}:{}: expected five fields: {line}",
+                path.display(),
+                index + 1
+            );
             let key = derive_response_key(fields[0], fields[1], fields[2], fields[3]);
             assert_eq!(
                 hex_encode(&key),
@@ -1175,19 +1208,29 @@ mod response_key_tests {
             );
             checked += 1;
         }
-        assert!(checked >= 58, "{}: only {checked} vectors read", path.display());
+        assert!(
+            checked >= 58,
+            "{}: only {checked} vectors read",
+            path.display()
+        );
     }
 
     /// Lengths outside 8..=12 are refused by the native routine (return -2 at
     /// 0x3b584, out buffer untouched) and give a zero key here.
     #[test]
     fn derive_response_key_refuses_lengths_outside_the_native_range() {
-        assert_eq!(derive_response_key("abcdefg", "12345678", "12345678", "12345678"), [0u8; 16]);
+        assert_eq!(
+            derive_response_key("abcdefg", "12345678", "12345678", "12345678"),
+            [0u8; 16]
+        );
         assert_eq!(
             derive_response_key("1234567890123", "12345678", "12345678", "12345678"),
             [0u8; 16]
         );
-        assert_ne!(derive_response_key("abcdefgh", "12345678", "12345678", "12345678"), [0u8; 16]);
+        assert_ne!(
+            derive_response_key("abcdefgh", "12345678", "12345678", "12345678"),
+            [0u8; 16]
+        );
     }
 
     /// The four-byte fold cycle: eight identical bytes accumulate to zero.
@@ -1242,7 +1285,10 @@ mod wrapper_tests {
             plain.as_bytes().to_vec()
         );
         assert_eq!(ct.len(), (plain.len() / 16 + 1) * 16);
-        assert_ne!(md5_hex(plain.as_bytes()), md5_hex(plain.trim_end_matches('\n').as_bytes()));
+        assert_ne!(
+            md5_hex(plain.as_bytes()),
+            md5_hex(plain.trim_end_matches('\n').as_bytes())
+        );
     }
 
     /// keyDataFour is a junk prefix plus one contiguous slice of the session key,
@@ -1253,9 +1299,8 @@ mod wrapper_tests {
         for _ in 0..200 {
             let key = gen_session_key();
             let field = build_key_data_four(&key);
-            let (junk, slice) = split_key_data_four(&field, &key).unwrap_or_else(|| {
-                panic!("{field:?} is not junk + a key slice of {key:?}")
-            });
+            let (junk, slice) = split_key_data_four(&field, &key)
+                .unwrap_or_else(|| panic!("{field:?} is not junk + a key slice of {key:?}"));
             assert!(junk.len() <= 4, "junk {:?}", junk);
             assert!(!slice.is_empty(), "slice {:?}", slice);
             assert!(slice.len() < key.len());
@@ -1271,8 +1316,7 @@ mod wrapper_tests {
         for _ in 0..200 {
             let key = gen_session_key();
             let wrapper = build_wrapper("Ym9keQ==", &key);
-            let fields: serde_json::Value =
-                serde_json::from_str(&wrapper).expect("wrapper parses");
+            let fields: serde_json::Value = serde_json::from_str(&wrapper).expect("wrapper parses");
             let field = |name: &str| fields[name].as_str().expect("string field").to_string();
             let four = field("keyDataFour");
             assert!(

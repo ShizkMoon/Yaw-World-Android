@@ -140,16 +140,21 @@ pub const CANCEL_STUDENT_CLASS: Endpoint =
 pub const CHOOSE_STUDENT_CLASS: Endpoint =
     post("chooseStudentClass", "api/v67/student/choose/class");
 
-pub const HOME_PAGE_HEAD: Endpoint = get_query("homePageHead", "api/v70/user/homePageHead", "uid={uid}");
+pub const HOME_PAGE_HEAD: Endpoint =
+    get_query("homePageHead", "api/v70/user/homePageHead", "uid={uid}");
 
 /// `POST api/v55/runnings/recordssummary/semester` — one semester's mileage / count.
-pub const SEMESTER_SUMMARY: Endpoint =
-    post("semesterSummary", "api/v55/runnings/recordssummary/semester");
+pub const SEMESTER_SUMMARY: Endpoint = post(
+    "semesterSummary",
+    "api/v55/runnings/recordssummary/semester",
+);
 
 /// `POST api/v41/running/getPersonalSemesterInfo` — semester list; `semesterGoal` is 0 on the
 /// live account, so only the list is useful.
-pub const PERSONAL_SEMESTER_INFO: Endpoint =
-    post("personalSemesterInfo", "api/v41/running/getPersonalSemesterInfo");
+pub const PERSONAL_SEMESTER_INFO: Endpoint = post(
+    "personalSemesterInfo",
+    "api/v41/running/getPersonalSemesterInfo",
+);
 
 /// `POST api/v70230/runnings/records` — `{pageNum,pageSize,sid,type}`, `pageSize` is 20.
 pub const RECORDS: Endpoint = post("records", "api/v70230/runnings/records");
@@ -333,7 +338,11 @@ mod tests {
     fn every_row_is_encrypted_by_default() {
         for endpoint in ALL {
             assert!(endpoint.encrypt_body, "{} encryptBody", endpoint.name);
-            assert!(endpoint.decrypt_response, "{} decryptResponse", endpoint.name);
+            assert!(
+                endpoint.decrypt_response,
+                "{} decryptResponse",
+                endpoint.name
+            );
             assert!(!endpoint.lite_headers, "{} liteHeaders", endpoint.name);
         }
     }
@@ -376,13 +385,19 @@ mod tests {
 
     #[test]
     fn normal_url_matches_by_substring_on_the_full_url() {
-        assert!(is_normal_url("https://run.gxapp.iydsj.com/api/v76/startup/pv"));
+        assert!(is_normal_url(
+            "https://run.gxapp.iydsj.com/api/v76/startup/pv"
+        ));
         assert!(is_normal_url(
             "https://run.gxapp.iydsj.com/policyBase/baseAPI/sportResource"
         ));
         assert!(is_normal_url("https://aip.baidubce.com/oauth/2.0/token"));
-        assert!(!is_normal_url("https://run.gxapp.iydsj.com/api/v70230/runnings/records"));
-        assert!(!is_normal_url("https://run.gxapp.iydsj.com/api/v70100/login"));
+        assert!(!is_normal_url(
+            "https://run.gxapp.iydsj.com/api/v70230/runnings/records"
+        ));
+        assert!(!is_normal_url(
+            "https://run.gxapp.iydsj.com/api/v70100/login"
+        ));
     }
 
     #[test]

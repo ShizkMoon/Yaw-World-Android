@@ -315,8 +315,14 @@ pub fn generate(plan: &RunPlan) -> Result<Vec<TrackSample>, String> {
         } else {
             let prev = fixes[i - 1];
             round1(bearing_degrees(
-                &Pt { lat: prev.lat, lon: prev.lng },
-                &Pt { lat: fix.lat, lon: fix.lng },
+                &Pt {
+                    lat: prev.lat,
+                    lon: prev.lng,
+                },
+                &Pt {
+                    lat: fix.lat,
+                    lon: fix.lng,
+                },
             ))
         };
         rows.push(TrackSample {
@@ -470,8 +476,8 @@ fn build(
     let hops = hops(samples, step_meters, target_meters * step_scale, &mut rng);
     let drift_phase_north = rng.gen::<f64>() * TAU;
     let drift_phase_east = rng.gen::<f64>() * TAU;
-    let altitude_base = ALTITUDE_BASE_METERS
-        + (rng.gen::<f64>() * 2.0 - 1.0) * ALTITUDE_BASE_SPREAD_METERS;
+    let altitude_base =
+        ALTITUDE_BASE_METERS + (rng.gen::<f64>() * 2.0 - 1.0) * ALTITUDE_BASE_SPREAD_METERS;
     let altitude_phase_low = rng.gen::<f64>() * TAU;
     let mut altitude_walk = rng.gen::<f64>() * 6.0 - 3.0;
 
@@ -479,7 +485,14 @@ fn build(
     let mut travelled = 0.0f64;
     for i in 0..samples {
         let ideal = point_at(loop_points, travelled % loop_length);
-        let at = wander(ring, travelled, &ideal, &mut rng, drift_phase_north, drift_phase_east);
+        let at = wander(
+            ring,
+            travelled,
+            &ideal,
+            &mut rng,
+            drift_phase_north,
+            drift_phase_east,
+        );
         let start_fix = i == 0;
         let accuracy = if start_fix {
             START_ACCURACY_METERS
@@ -526,8 +539,14 @@ fn build(
     for i in 1..samples {
         let (a, b) = (fixes[i - 1], fixes[i]);
         fixes[i].speed = distance_meters(
-            &Pt { lat: a.lat, lon: a.lng },
-            &Pt { lat: b.lat, lon: b.lng },
+            &Pt {
+                lat: a.lat,
+                lon: a.lng,
+            },
+            &Pt {
+                lat: b.lat,
+                lon: b.lng,
+            },
         ) / (SAMPLE_INTERVAL_MILLIS as f64 / 1000.0);
     }
     let last = samples - 1;
@@ -559,8 +578,8 @@ fn radius_meters(rng: &mut StdRng) -> f64 {
     if rng.gen::<f64>() < RADIUS_FLOOR_SHARE {
         return RADIUS_FLOOR_METERS;
     }
-    let drawn = ACCURACY_MIN_METERS
-        + rng.gen::<f64>() * (ACCURACY_MAX_METERS - ACCURACY_MIN_METERS);
+    let drawn =
+        ACCURACY_MIN_METERS + rng.gen::<f64>() * (ACCURACY_MAX_METERS - ACCURACY_MIN_METERS);
     round2(drawn)
 }
 
@@ -677,8 +696,14 @@ fn blend_row_shape(fixes: &mut [TrackFix], rng: &mut StdRng) {
             continue;
         }
         let hop = distance_meters(
-            &Pt { lat: fixes[index - 1].lat, lon: fixes[index - 1].lng },
-            &Pt { lat: fixes[index].lat, lon: fixes[index].lng },
+            &Pt {
+                lat: fixes[index - 1].lat,
+                lon: fixes[index - 1].lng,
+            },
+            &Pt {
+                lat: fixes[index].lat,
+                lon: fixes[index].lng,
+            },
         );
         fixes[index].speed = hop / interval_seconds;
     }
@@ -722,8 +747,7 @@ fn blend_row_shape(fixes: &mut [TrackFix], rng: &mut StdRng) {
 
     // 锁死的步距：真机两条从某一行起整段锁成一个值，另 22 条整场 0.0。
     if rng.gen::<f64>() < STEP_DISTANCE_CHANCE {
-        let draw = STEP_DISTANCE_MIN
-            + rng.gen::<f64>() * (STEP_DISTANCE_MAX - STEP_DISTANCE_MIN);
+        let draw = STEP_DISTANCE_MIN + rng.gen::<f64>() * (STEP_DISTANCE_MAX - STEP_DISTANCE_MIN);
         let value = (draw * 100.0).round() / 100.0;
         let from = 2 + rng.gen_range(0..=size / 8);
         for fix in fixes.iter_mut().skip(from) {
@@ -866,13 +890,7 @@ fn pace_centre_at(along: f64, legs: &[PaceLeg]) -> f64 {
 /// swell, a mean-reverting walk and per-fix receiver jitter. The walk is the barometer's own
 /// drift (it holds its last reading and moves a little), the swell is the ground the route
 /// crosses. One decimal, the resolution `bdA` carries.
-fn altitude_meters(
-    along: f64,
-    base: f64,
-    walk: &mut f64,
-    phase_low: f64,
-    rng: &mut StdRng,
-) -> f64 {
+fn altitude_meters(along: f64, base: f64, walk: &mut f64, phase_low: f64, rng: &mut StdRng) -> f64 {
     *walk = 0.92 * *walk + (rng.gen::<f64>() * 2.0 - 1.0) * ALTITUDE_WALK_STEP;
     let value = base
         + ALTITUDE_LOW_SWELL * (TAU * along / ALTITUDE_LOW_WAVELENGTH + phase_low).sin()
@@ -906,7 +924,11 @@ fn curved_loop(tour: &[Pt], ring: &[Pt], rng: &mut StdRng) -> Vec<Pt> {
             let point = lerp(&a, &b, t);
             let lateral = bend * (PI * t).sin();
             let moved = offset_meters(&point, north * lateral, east * lateral);
-            out.push(if ring_contains(ring, &moved) { moved } else { point });
+            out.push(if ring_contains(ring, &moved) {
+                moved
+            } else {
+                point
+            });
         }
     }
     out
@@ -938,11 +960,13 @@ fn wander(
     phase_north: f64,
     phase_east: f64,
 ) -> Pt {
-    let north = DRIFT_AMPLITUDE_METERS * (TAU * travelled / DRIFT_WAVELENGTH_METERS + phase_north).sin()
+    let north = DRIFT_AMPLITUDE_METERS
+        * (TAU * travelled / DRIFT_WAVELENGTH_METERS + phase_north).sin()
         + WANDER_AMPLITUDE_METERS
             * (TAU * travelled / WANDER_WAVELENGTH_METERS + phase_north * 1.7).sin()
         + (rng.gen::<f64>() * 2.0 - 1.0) * WANDER_JITTER_METERS;
-    let east = DRIFT_AMPLITUDE_METERS * (TAU * travelled / DRIFT_WAVELENGTH_METERS + phase_east).sin()
+    let east = DRIFT_AMPLITUDE_METERS
+        * (TAU * travelled / DRIFT_WAVELENGTH_METERS + phase_east).sin()
         + WANDER_AMPLITUDE_METERS
             * (TAU * travelled / WANDER_EAST_WAVELENGTH_METERS + phase_east * 1.3).sin()
         + (rng.gen::<f64>() * 2.0 - 1.0) * WANDER_JITTER_METERS;
@@ -1047,8 +1071,14 @@ fn path_length(fixes: &[TrackFix]) -> f64 {
     let mut total = 0.0;
     for i in 1..fixes.len() {
         total += distance_meters(
-            &Pt { lat: fixes[i - 1].lat, lon: fixes[i - 1].lng },
-            &Pt { lat: fixes[i].lat, lon: fixes[i].lng },
+            &Pt {
+                lat: fixes[i - 1].lat,
+                lon: fixes[i - 1].lng,
+            },
+            &Pt {
+                lat: fixes[i].lat,
+                lon: fixes[i].lng,
+            },
         );
     }
     total
@@ -1069,7 +1099,10 @@ fn point_at(loop_points: &[Pt], along: f64) -> Pt {
         }
         remaining -= leg;
     }
-    loop_points.first().copied().unwrap_or(Pt { lat: 0.0, lon: 0.0 })
+    loop_points
+        .first()
+        .copied()
+        .unwrap_or(Pt { lat: 0.0, lon: 0.0 })
 }
 
 /// Drops the closing duplicate so a ring is treated as an open polyline.
@@ -1138,7 +1171,12 @@ fn offset_meters(from: &Pt, north: f64, east: f64) -> Pt {
 /// implementation is shared with the run collector (`geo::point_in_ring`), so a fence the generator
 /// treats as inside is inside for a recorded fix as well.
 fn ring_contains(ring: &[Pt], point: &Pt) -> bool {
-    crate::geo::point_in_ring(ring.len(), |i| (ring[i].lat, ring[i].lon), point.lat, point.lon)
+    crate::geo::point_in_ring(
+        ring.len(),
+        |i| (ring[i].lat, ring[i].lon),
+        point.lat,
+        point.lon,
+    )
 }
 
 fn lerp(from: &Pt, to: &Pt, t: f64) -> Pt {
@@ -1174,18 +1212,35 @@ mod tests {
     const START_MILLIS: i64 = 1731000000000;
 
     fn at(north: f64, east: f64) -> (f64, f64) {
-        let p = offset_meters(&Pt { lat: CENTRE.0, lon: CENTRE.1 }, north, east);
+        let p = offset_meters(
+            &Pt {
+                lat: CENTRE.0,
+                lon: CENTRE.1,
+            },
+            north,
+            east,
+        );
         (p.lat, p.lon)
     }
 
     /// A 244 m square fence, already inset 8 m from the 260 m ring in TrackParityTest.java.
     fn ring() -> Vec<(f64, f64)> {
-        vec![at(122.0, -122.0), at(122.0, 122.0), at(-122.0, 122.0), at(-122.0, -122.0)]
+        vec![
+            at(122.0, -122.0),
+            at(122.0, 122.0),
+            at(-122.0, 122.0),
+            at(-122.0, -122.0),
+        ]
     }
 
     /// Four mandatory points, each 60 m from the centre.
     fn checkpoints() -> Vec<(f64, f64)> {
-        vec![at(60.0, 60.0), at(60.0, -60.0), at(-60.0, -60.0), at(-60.0, 60.0)]
+        vec![
+            at(60.0, 60.0),
+            at(60.0, -60.0),
+            at(-60.0, -60.0),
+            at(-60.0, 60.0),
+        ]
     }
 
     fn plan(distance: f64, duration: i64, start: i64) -> RunPlan {
@@ -1200,7 +1255,16 @@ mod tests {
     }
 
     fn distance_between(a: &TrackFix, b: &TrackFix) -> f64 {
-        distance_meters(&Pt { lat: a.lat, lon: a.lng }, &Pt { lat: b.lat, lon: b.lng })
+        distance_meters(
+            &Pt {
+                lat: a.lat,
+                lon: a.lng,
+            },
+            &Pt {
+                lat: b.lat,
+                lon: b.lng,
+            },
+        )
     }
 
     #[test]
@@ -1250,14 +1314,17 @@ mod tests {
     fn the_posted_total_is_not_the_requested_distance() {
         let mut totals = Vec::new();
         for step in 0..8 {
-            let fixes = generate_fixes(&plan(8000.0, 3360, START_MILLIS + step * 1000))
-                .expect("track");
+            let fixes =
+                generate_fixes(&plan(8000.0, 3360, START_MILLIS + step * 1000)).expect("track");
             let total = round2(fixes.last().expect("last").travelled);
             assert!(
                 (total - 8000.0).abs() <= RECORDED_LENGTH_SPREAD_METERS,
                 "total {total} left the spread"
             );
-            assert!((total / 1000.0).fract() != 0.0, "total {total} is a whole kilometre");
+            assert!(
+                (total / 1000.0).fract() != 0.0,
+                "total {total} is a whole kilometre"
+            );
             totals.push(total);
         }
         let distinct: std::collections::HashSet<i64> =
@@ -1273,7 +1340,15 @@ mod tests {
         let outside: Vec<usize> = fixes
             .iter()
             .enumerate()
-            .filter(|(_, f)| !ring_contains(&ring, &Pt { lat: f.lat, lon: f.lng }))
+            .filter(|(_, f)| {
+                !ring_contains(
+                    &ring,
+                    &Pt {
+                        lat: f.lat,
+                        lon: f.lng,
+                    },
+                )
+            })
             .map(|(i, _)| i)
             .collect();
         assert!(outside.is_empty(), "fixes outside the fence: {outside:?}");
@@ -1284,10 +1359,21 @@ mod tests {
         let plan = plan(8000.0, 3360, START_MILLIS);
         let fixes = generate_fixes(&plan).expect("track");
         for (i, (lat, lon)) in checkpoints().iter().enumerate() {
-            let checkpoint = Pt { lat: *lat, lon: *lon };
+            let checkpoint = Pt {
+                lat: *lat,
+                lon: *lon,
+            };
             let nearest = fixes
                 .iter()
-                .map(|f| distance_meters(&checkpoint, &Pt { lat: f.lat, lon: f.lng }))
+                .map(|f| {
+                    distance_meters(
+                        &checkpoint,
+                        &Pt {
+                            lat: f.lat,
+                            lon: f.lng,
+                        },
+                    )
+                })
                 .fold(f64::MAX, f64::min);
             assert!(
                 nearest < CHECKPOINT_RADIUS_METERS,
@@ -1310,17 +1396,31 @@ mod tests {
         let a = generate_fixes(&plan(8000.0, 3360, START_MILLIS)).expect("track");
         let b = generate_fixes(&plan(8000.0, 3360, START_MILLIS + 1000)).expect("track");
         assert_eq!(a.len(), b.len());
-        let moved = a.iter().zip(&b).filter(|(x, y)| x.lat != y.lat || x.lng != y.lng).count();
-        assert!(moved > a.len() / 2, "only {moved} of {} fixes moved", a.len());
+        let moved = a
+            .iter()
+            .zip(&b)
+            .filter(|(x, y)| x.lat != y.lat || x.lng != y.lng)
+            .count();
+        assert!(
+            moved > a.len() / 2,
+            "only {moved} of {} fixes moved",
+            a.len()
+        );
     }
 
     #[test]
     fn the_pace_is_not_constant() {
         let fixes = generate_fixes(&plan(8000.0, 3360, START_MILLIS)).expect("track");
-        let hops: Vec<f64> = fixes.windows(2).map(|w| distance_between(&w[0], &w[1])).collect();
+        let hops: Vec<f64> = fixes
+            .windows(2)
+            .map(|w| distance_between(&w[0], &w[1]))
+            .collect();
         let mean = hops.iter().sum::<f64>() / hops.len() as f64;
         let spread = hops.iter().fold(0.0f64, |acc, h| acc.max((h - mean).abs()));
-        assert!(spread > mean * 0.05, "hop spread {spread:.2} m around {mean:.2} m");
+        assert!(
+            spread > mean * 0.05,
+            "hop spread {spread:.2} m around {mean:.2} m"
+        );
         assert!(fixes[1..]
             .iter()
             .all(|f| f.loc_type != LOCATION_TYPE_GPS || f.speed > 0.0));
@@ -1334,7 +1434,10 @@ mod tests {
         let lowest = altitudes.iter().copied().fold(f64::MAX, f64::min);
         let highest = altitudes.iter().copied().fold(f64::MIN, f64::max);
         // The campus shelf: wide enough for the walk's swings, tight enough to catch a runaway.
-        assert!(lowest > 4.0 && highest < 32.0, "altitude {lowest}..{highest}");
+        assert!(
+            lowest > 4.0 && highest < 32.0,
+            "altitude {lowest}..{highest}"
+        );
         // The walk carries most of the relief, so the sequence is neither flat nor the two-tone
         // sine the swell-and-ripple shape drew.
         let mean = altitudes.iter().sum::<f64>() / altitudes.len() as f64;
@@ -1384,7 +1487,11 @@ mod tests {
                         fix.sats
                     );
                 } else {
-                    assert!((SATELLITES_MIN..=SATELLITES_MAX).contains(&fix.sats), "{}", fix.sats);
+                    assert!(
+                        (SATELLITES_MIN..=SATELLITES_MAX).contains(&fix.sats),
+                        "{}",
+                        fix.sats
+                    );
                 }
             } else {
                 assert_eq!(fix.sats, 0);
@@ -1397,12 +1504,8 @@ mod tests {
         assert!(floor > fixes.len() / 3, "only {floor} fixes at the floor");
         // `bdG` is graded on every GPS fix above four satellites; 0 only appears on the weak
         // rejected fixes the shape pass writes.
-        assert!(fixes[1..]
-            .iter()
-            .any(|f| f.gps_status == BDG_NO_GRADE));
-        assert!(fixes[1..]
-            .iter()
-            .all(|f| f.gps_status != 2));
+        assert!(fixes[1..].iter().any(|f| f.gps_status == BDG_NO_GRADE));
+        assert!(fixes[1..].iter().all(|f| f.gps_status != 2));
     }
 
     /// 上传行靠的是这批列值：每条轨迹都得有 type 3 的一段、被拒行、type 2 的零星行，`state` 只
@@ -1436,8 +1539,7 @@ mod tests {
                 if fix.loc_type == LOCATION_TYPE_GPS {
                     assert!((18.0..=36.0).contains(&fix.acc), "radius {}", fix.acc);
                     assert!(
-                        (WEAK_FIX_SATELLITES_MIN..=REJECTED_GPS_SATELLITES_MAX)
-                            .contains(&fix.sats),
+                        (WEAK_FIX_SATELLITES_MIN..=REJECTED_GPS_SATELLITES_MAX).contains(&fix.sats),
                         "count {}",
                         fix.sats
                     );
@@ -1468,7 +1570,9 @@ mod tests {
             );
 
             let states: Vec<i64> = fixes.iter().map(|f| f.row_state).collect();
-            assert!(states.iter().all(|s| [ROW_STATE_ON, ROW_STATE_OFF, ROW_STATE_UNLOCKED].contains(s)));
+            assert!(states
+                .iter()
+                .all(|s| [ROW_STATE_ON, ROW_STATE_OFF, ROW_STATE_UNLOCKED].contains(s)));
             assert!(
                 states.windows(2).all(|w| w[0] <= w[1]),
                 "screen state went backwards: {states:?}"
@@ -1489,7 +1593,6 @@ mod tests {
             }
         }
     }
-
 
     #[test]
     fn pace_autocorrelation_decays_like_a_runner_not_a_metronome() {
@@ -1526,7 +1629,10 @@ mod tests {
         // later, lag 120 is ten minutes on.
         assert!(c1 > 0.2, "lag-1 pace correlation {c1:.2} too low");
         assert!(c1 > c12, "correlation did not decay: {c1:.2} -> {c12:.2}");
-        assert!(c120.abs() < 0.5, "ten-minute correlation {c120:.2} still periodic");
+        assert!(
+            c120.abs() < 0.5,
+            "ten-minute correlation {c120:.2} still periodic"
+        );
     }
 
     #[test]
@@ -1537,7 +1643,10 @@ mod tests {
         // one above 1.10×mean. A jitter-only model cannot produce 12 consecutive off-centre
         // hops; a band model can.
         let fixes = generate_fixes(&plan(8000.0, 3360, START_MILLIS)).expect("track");
-        let hops: Vec<f64> = fixes.windows(2).map(|w| distance_between(&w[0], &w[1])).collect();
+        let hops: Vec<f64> = fixes
+            .windows(2)
+            .map(|w| distance_between(&w[0], &w[1]))
+            .collect();
         let mean = hops.iter().sum::<f64>() / hops.len() as f64;
         let fast = hops.iter().map(|h| *h < mean * 0.90).collect::<Vec<_>>();
         let slow = hops.iter().map(|h| *h > mean * 1.10).collect::<Vec<_>>();
@@ -1571,20 +1680,43 @@ mod tests {
         let free = generate_fixes(&plan(8000.0, 3360, START_MILLIS)).expect("track");
         let fixes = generate_fixes(&with).expect("track");
         assert_eq!(fixes.len(), free.len());
-        let moved = fixes.iter().zip(&free).filter(|(x, y)| x.lat != y.lat).count();
-        assert!(moved > fixes.len() / 2, "only {moved} of {} fixes moved", fixes.len());
-        let ring = as_points(&with.polygon);
-        assert!(fixes
+        let moved = fixes
             .iter()
-            .all(|f| ring_contains(&ring, &Pt { lat: f.lat, lon: f.lng })));
+            .zip(&free)
+            .filter(|(x, y)| x.lat != y.lat)
+            .count();
+        assert!(
+            moved > fixes.len() / 2,
+            "only {moved} of {} fixes moved",
+            fixes.len()
+        );
+        let ring = as_points(&with.polygon);
+        assert!(fixes.iter().all(|f| ring_contains(
+            &ring,
+            &Pt {
+                lat: f.lat,
+                lon: f.lng
+            }
+        )));
         assert!((path_length(&fixes) - recorded_target(&with)).abs() <= 16.0);
         for (lat, lon) in checkpoints() {
             let checkpoint = Pt { lat, lon };
             let nearest = fixes
                 .iter()
-                .map(|f| distance_meters(&checkpoint, &Pt { lat: f.lat, lon: f.lng }))
+                .map(|f| {
+                    distance_meters(
+                        &checkpoint,
+                        &Pt {
+                            lat: f.lat,
+                            lon: f.lng,
+                        },
+                    )
+                })
                 .fold(f64::MAX, f64::min);
-            assert!(nearest < CHECKPOINT_RADIUS_METERS, "checkpoint {nearest:.1} m away");
+            assert!(
+                nearest < CHECKPOINT_RADIUS_METERS,
+                "checkpoint {nearest:.1} m away"
+            );
         }
     }
 
@@ -1643,10 +1775,18 @@ mod tests {
         assert_eq!(rows[0]["locType"], serde_json::json!(LOCATION_TYPE_GPS));
         assert_eq!(rows[0]["count"], serde_json::json!(START_SATELLITES));
         assert_eq!(rows[0]["coorType"], serde_json::json!("gcj02"));
-        assert_eq!(rows.last().expect("last")["totalTime"], serde_json::json!(900));
-        let total = rows.last().expect("last")["totalDis"].as_f64().expect("totalDis");
+        assert_eq!(
+            rows.last().expect("last")["totalTime"],
+            serde_json::json!(900)
+        );
+        let total = rows.last().expect("last")["totalDis"]
+            .as_f64()
+            .expect("totalDis");
         let target = recorded_target(&plan(2000.0, 900, START_MILLIS));
-        assert!((total - target).abs() <= 0.01, "totalDis {total}, target {target}");
+        assert!(
+            (total - target).abs() <= 0.01,
+            "totalDis {total}, target {target}"
+        );
         assert!(
             (total - 2000.0).abs() <= RECORDED_LENGTH_SPREAD_METERS,
             "totalDis {total}"
@@ -1656,9 +1796,13 @@ mod tests {
     #[test]
     fn an_under_gate_plan_is_rejected() {
         let short = plan(50.0, 900, START_MILLIS);
-        assert!(generate_fixes(&short).unwrap_err().contains("completion gate"));
+        assert!(generate_fixes(&short)
+            .unwrap_err()
+            .contains("completion gate"));
         let brief = plan(2000.0, 20, START_MILLIS);
-        assert!(generate_fixes(&brief).unwrap_err().contains("completion gate"));
+        assert!(generate_fixes(&brief)
+            .unwrap_err()
+            .contains("completion gate"));
         let mut unfenced = plan(2000.0, 900, START_MILLIS);
         unfenced.polygon.clear();
         assert!(generate_fixes(&unfenced).unwrap_err().contains("polygon"));

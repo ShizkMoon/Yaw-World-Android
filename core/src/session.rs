@@ -152,7 +152,8 @@ impl Session {
         account: &str,
         device: DeviceProfile,
     ) -> Result<Self, SessionError> {
-        let data: serde_json::Value = serde_json::from_str(data_json).map_err(SessionError::Json)?;
+        let data: serde_json::Value =
+            serde_json::from_str(data_json).map_err(SessionError::Json)?;
         let token = ["token", "accessToken", "access_token"]
             .iter()
             .filter_map(|key| data.get(*key).and_then(serde_json::Value::as_str))
@@ -222,8 +223,14 @@ mod tests {
         assert_eq!(d.physic_pixel, "1080x2400");
         assert_eq!(d.device_id, "abc");
         // 30 days and 3 days before the supplied clock.
-        assert_eq!(d.app_install_time, (1_790_000_000_000i64 - 86_400_000 * 30).to_string());
-        assert_eq!(d.app_update_time, (1_790_000_000_000i64 - 86_400_000 * 3).to_string());
+        assert_eq!(
+            d.app_install_time,
+            (1_790_000_000_000i64 - 86_400_000 * 30).to_string()
+        );
+        assert_eq!(
+            d.app_update_time,
+            (1_790_000_000_000i64 - 86_400_000 * 3).to_string()
+        );
     }
 
     #[test]
@@ -257,7 +264,10 @@ mod tests {
         session.account = String::new();
         assert!(!session.to_json().unwrap().contains("server"));
         session.server = Some("https://run.example.test".to_string());
-        assert!(session.to_json().unwrap().contains("\"server\":\"https://run.example.test\""));
+        assert!(session
+            .to_json()
+            .unwrap()
+            .contains("\"server\":\"https://run.example.test\""));
     }
 
     #[test]
@@ -288,11 +298,15 @@ mod tests {
     fn missing_device_is_an_error_not_a_default() {
         // A session with no device block would send empty headers; refuse it instead.
         let text = r#"{"uid":1,"token":"t","unid":0,"sid":0}"#;
-        assert!(matches!(Session::from_json(text), Err(SessionError::Json(_))));
+        assert!(matches!(
+            Session::from_json(text),
+            Err(SessionError::Json(_))
+        ));
     }
 
     #[test]
-    fn save_and_load_round_trip_on_disk() {        let dir = std::env::temp_dir().join("campusrun-session-test");
+    fn save_and_load_round_trip_on_disk() {
+        let dir = std::env::temp_dir().join("campusrun-session-test");
         let path = dir.join("session.json");
         let session = Session {
             uid: 7,

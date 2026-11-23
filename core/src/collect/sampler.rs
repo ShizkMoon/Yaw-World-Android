@@ -150,7 +150,8 @@ impl Sampler {
         self.window_begin_wall_millis = wall_millis;
         self.window_steps = steps_so_far;
         self.window_distance = distance_meters;
-        self.next_boundary_millis = next_boundary_after(running_elapsed_millis, self.interval_millis);
+        self.next_boundary_millis =
+            next_boundary_after(running_elapsed_millis, self.interval_millis);
         self.active = true;
     }
 
@@ -207,7 +208,8 @@ impl Sampler {
         self.window_begin_wall_millis = end_wall;
         self.window_steps = steps_so_far;
         self.window_distance = distance_meters;
-        self.next_boundary_millis = next_boundary_after(running_elapsed_millis, self.interval_millis);
+        self.next_boundary_millis =
+            next_boundary_after(running_elapsed_millis, self.interval_millis);
         Some((steps, speed))
     }
 
@@ -256,7 +258,10 @@ mod tests {
         assert_eq!(steps.end_time, 11_000);
         assert_eq!(speed.distance, 30.0);
         assert_eq!(speed.id, 1);
-        assert_eq!((steps.avg_diff, steps.max_diff, steps.min_diff), (0.0, 0.0, 1000.0));
+        assert_eq!(
+            (steps.avg_diff, steps.max_diff, steps.min_diff),
+            (0.0, 0.0, 1000.0)
+        );
     }
 
     #[test]
@@ -338,7 +343,16 @@ mod tests {
             queue_num: 0,
             state: 0,
         }];
-        sampler.begin(12_000, 5_000, 0, 12.0, 7, restored_steps, restored_speeds, 0);
+        sampler.begin(
+            12_000,
+            5_000,
+            0,
+            12.0,
+            7,
+            restored_steps,
+            restored_speeds,
+            0,
+        );
         let (row, _) = sampler.on_elapsed(20_000, 5, 18.0, 6_000, 0).unwrap();
         assert_eq!(row.id, 2);
         assert_eq!(row.begin_time, 5_000);

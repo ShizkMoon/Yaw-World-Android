@@ -4,8 +4,8 @@
 //! library. Callers must free returned strings with campus_free().
 
 #![allow(unused_unsafe)]
-use std::ffi::{c_char, CStr, CString};
 use serde_json::json;
+use std::ffi::{c_char, CStr, CString};
 
 /// Version string.
 #[no_mangle]
@@ -79,11 +79,14 @@ pub extern "C" fn campus_encrypt_debug(input: *const c_char) -> *mut c_char {
         let body = req["body"].as_str().unwrap_or("");
         let channel = req["channel"].as_str().unwrap_or("0");
         let (key, wrapper, env_obj) = crate::crypto::encrypt_envelope_debug(body, channel);
-        cstr(&json!({
-            "sessionKey": key,
-            "wrapper": wrapper,
-            "envelope": crate::envelope::to_json(&env_obj),
-        }).to_string())
+        cstr(
+            &json!({
+                "sessionKey": key,
+                "wrapper": wrapper,
+                "envelope": crate::envelope::to_json(&env_obj),
+            })
+            .to_string(),
+        )
     }
 }
 
@@ -107,7 +110,9 @@ pub extern "C" fn campus_decrypt(input: *const c_char) -> *mut c_char {
 
 /// Body of campus_decrypt, shared with the JNI `decryptEnvelope` export.
 pub fn decrypt_json(input: &str) -> String {
-    use crate::crypto::{decrypt_envelope_traced, AesMode, DecryptConfig, IvMode, KeyEncoding, Pkcs1Block};
+    use crate::crypto::{
+        decrypt_envelope_traced, AesMode, DecryptConfig, IvMode, KeyEncoding, Pkcs1Block,
+    };
 
     let req: serde_json::Value = match serde_json::from_str(input) {
         Ok(v) => v,
@@ -205,11 +210,13 @@ pub fn decrypt_with_wrapper_json(input: &str) -> String {
             Some(v) => *slot = v,
             None => {
                 return json!({ "ok": false, "plaintext": serde_json::Value::Null,
-                               "error": format!("wrapper missing {name}") }).to_string()
+                               "error": format!("wrapper missing {name}") })
+                .to_string()
             }
         }
     }
-    let key = crate::crypto::derive_response_key(key_data[0], key_data[1], key_data[2], key_data[3]);
+    let key =
+        crate::crypto::derive_response_key(key_data[0], key_data[1], key_data[2], key_data[3]);
     let key_hex = crate::crypto::hex_encode(&key);
     match crate::crypto::decrypt_response_with_key(r, &key_hex) {
         Some(plain) => json!({ "ok": true, "plaintext": plain }).to_string(),
@@ -323,7 +330,10 @@ fn packet_json(report: &crate::Report) -> String {
         .put("speed", JVal::Int(report.speed_stored))
         .put("avgStepFreq", JVal::Int(report.avg_step_freq as i64))
         .put("totalAscent", JVal::Int(report.total_ascent as i64))
-        .put("useMobilityTools", JVal::Int(report.use_mobility_tools as i64))
+        .put(
+            "useMobilityTools",
+            JVal::Int(report.use_mobility_tools as i64),
+        )
         .put(
             "status",
             JVal::Int(crate::status_of(report.use_mobility_tools) as i64),
@@ -722,9 +732,7 @@ fn api_prepared(input: &str) -> Result<crate::api::PreparedCall, String> {
         .get("nonce")
         .and_then(serde_json::Value::as_str)
         .map(str::to_string);
-    let time_stamp_ms = request
-        .get("timeStamp")
-        .and_then(serde_json::Value::as_u64);
+    let time_stamp_ms = request.get("timeStamp").and_then(serde_json::Value::as_u64);
     let debug = request
         .get("debug")
         .and_then(serde_json::Value::as_bool)
@@ -911,10 +919,7 @@ mod api_ffi_tests {
         assert_eq!(out["request"]["endpoint"], json!("records"));
         assert_eq!(out["request"]["method"], json!("POST"));
         assert_eq!(
-            out["request"]["headers"]
-                .as_array()
-                .expect("headers")
-                .len(),
+            out["request"]["headers"].as_array().expect("headers").len(),
             24
         );
         assert_eq!(
@@ -922,8 +927,7 @@ mod api_ffi_tests {
             json!("{\"pageNum\":1,\"pageSize\":20,\"sid\":9617,\"type\":1}")
         );
         let wire: serde_json::Value =
-            serde_json::from_str(out["request"]["body"].as_str().expect("body"))
-                .expect("envelope");
+            serde_json::from_str(out["request"]["body"].as_str().expect("body")).expect("envelope");
         assert_eq!(wire["p"], json!("101"));
         assert_eq!(out["result"]["ok"], json!(true));
         assert_eq!(out["result"]["dataJson"], json!("[]"));
@@ -931,10 +935,9 @@ mod api_ffi_tests {
 
     #[test]
     fn the_traced_call_refuses_an_unknown_endpoint_before_it_sends() {
-        let out: serde_json::Value = serde_json::from_str(&api_call_traced_json(
-            r#"{"endpoint":"nope","session":{}}"#,
-        ))
-        .expect("json");
+        let out: serde_json::Value =
+            serde_json::from_str(&api_call_traced_json(r#"{"endpoint":"nope","session":{}}"#))
+                .expect("json");
         assert_eq!(out["error"], json!("unknown endpoint nope"));
     }
 
@@ -1006,12 +1009,10 @@ mod api_ffi_tests {
     }
 
     fn anonymous_session_value() -> serde_json::Value {
-        let session = crate::session::Session::anonymous(
-            crate::session::DeviceProfile::reference(
-                "0123456789abcdef0123456789abcdef",
-                1_793_000_000_000,
-            ),
-        );
+        let session = crate::session::Session::anonymous(crate::session::DeviceProfile::reference(
+            "0123456789abcdef0123456789abcdef",
+            1_793_000_000_000,
+        ));
         serde_json::from_str(&session.to_json().expect("session json")).expect("session")
     }
 
@@ -1058,7 +1059,8 @@ mod api_ffi_tests {
         let refused = Canned::new(r#"{"error":10003,"message":"验证码已过期","data":null}"#);
         let out: serde_json::Value = serde_json::from_str(&login_with(
             &refused,
-            &json!({"session": anonymous_session_value(), "account": "a", "password": "b"}).to_string(),
+            &json!({"session": anonymous_session_value(), "account": "a", "password": "b"})
+                .to_string(),
         ))
         .expect("json");
         assert_eq!(out["session"], serde_json::Value::Null);
@@ -1068,11 +1070,15 @@ mod api_ffi_tests {
         let tokenless = Canned::new(r#"{"error":10000,"message":"成功","data":{"uid":5}}"#);
         let out: serde_json::Value = serde_json::from_str(&login_with(
             &tokenless,
-            &json!({"session": anonymous_session_value(), "account": "a", "password": "b"}).to_string(),
+            &json!({"session": anonymous_session_value(), "account": "a", "password": "b"})
+                .to_string(),
         ))
         .expect("json");
         assert_eq!(out["session"], serde_json::Value::Null);
-        assert!(out["sessionError"].as_str().expect("text").contains("token"));
+        assert!(out["sessionError"]
+            .as_str()
+            .expect("text")
+            .contains("token"));
     }
 
     #[test]
@@ -1103,7 +1109,8 @@ mod api_ffi_tests {
     fn a_login_without_a_session_is_refused_before_any_socket() {
         let client = Canned::new("{}");
         let out: serde_json::Value =
-            serde_json::from_str(&login_with(&client, &json!({"account": "a"}).to_string())).expect("json");
+            serde_json::from_str(&login_with(&client, &json!({"account": "a"}).to_string()))
+                .expect("json");
         assert!(out["error"].as_str().expect("error").contains("session"));
         assert!(client.seen.borrow().is_empty());
     }
@@ -1210,7 +1217,9 @@ fn parse(p: *const c_char) -> Option<serde_json::Value> {
 }
 
 fn str_of(p: *const c_char) -> Option<&'static str> {
-    if p.is_null() { return None; }
+    if p.is_null() {
+        return None;
+    }
     unsafe { CStr::from_ptr(p) }.to_str().ok()
 }
 
@@ -1229,7 +1238,10 @@ mod ffi_tests {
         let c = CString::new(input).expect("no interior nul");
         let p = campus_decrypt(c.as_ptr());
         assert!(!p.is_null(), "campus_decrypt must always return JSON");
-        let out = unsafe { CStr::from_ptr(p) }.to_str().expect("utf-8").to_string();
+        let out = unsafe { CStr::from_ptr(p) }
+            .to_str()
+            .expect("utf-8")
+            .to_string();
         campus_free(p);
         out
     }
@@ -1260,9 +1272,11 @@ mod ffi_tests {
 
     #[test]
     fn config_overrides_are_applied() {
-        let out = call("{\"r\":\"AA==\",\"s\":\"AA==\",\"v\":\"101\",\"config\":\
+        let out = call(
+            "{\"r\":\"AA==\",\"s\":\"AA==\",\"v\":\"101\",\"config\":\
                         {\"mode\":\"ecb\",\"iv\":\"key\",\"block\":\"type2\",\
-                         \"keyEncoding\":\"raw16\",\"unpad\":false}}");
+                         \"keyEncoding\":\"raw16\",\"unpad\":false}}",
+        );
         let v: serde_json::Value = serde_json::from_str(&out).expect("json");
         assert_eq!(v["config"]["mode"], json!("ecb"));
         assert_eq!(v["config"]["iv"], json!("key"));
@@ -1285,7 +1299,10 @@ mod ffi_tests {
     fn null_pointer_is_rejected() {
         let p = campus_decrypt(std::ptr::null());
         assert!(!p.is_null());
-        let out = unsafe { CStr::from_ptr(p) }.to_str().expect("utf-8").to_string();
+        let out = unsafe { CStr::from_ptr(p) }
+            .to_str()
+            .expect("utf-8")
+            .to_string();
         campus_free(p);
         assert!(out.contains("invalid input"));
     }
@@ -1305,14 +1322,19 @@ mod response_key_ffi_tests {
         let c = CString::new(input).expect("no interior nul");
         let p = campus_response_key(c.as_ptr());
         assert!(!p.is_null(), "campus_response_key must always return JSON");
-        let out = unsafe { CStr::from_ptr(p) }.to_str().expect("utf-8").to_string();
+        let out = unsafe { CStr::from_ptr(p) }
+            .to_str()
+            .expect("utf-8")
+            .to_string();
         campus_free(p);
         serde_json::from_str(&out).expect("json")
     }
 
     #[test]
     fn derives_the_key_of_a_recorded_wrapper() {
-        let v = call(r#"{"one":"d301424a","two":"17934f2a816","three":"cd718c7879","four":"425$W1/)Ms"}"#);
+        let v = call(
+            r#"{"one":"d301424a","two":"17934f2a816","three":"cd718c7879","four":"425$W1/)Ms"}"#,
+        );
         assert_eq!(v["ok"], json!(true));
         assert_eq!(v["key"], json!("e4c8f88ae6e8cda6cae8f5fe7a793a41"));
     }
@@ -1338,8 +1360,14 @@ mod run_packet_ffi_tests {
     fn call(input: &str) -> serde_json::Value {
         let c = CString::new(input).expect("no interior nul");
         let p = campus_build_run_packet(c.as_ptr());
-        assert!(!p.is_null(), "campus_build_run_packet must always return JSON");
-        let out = unsafe { CStr::from_ptr(p) }.to_str().expect("utf-8").to_string();
+        assert!(
+            !p.is_null(),
+            "campus_build_run_packet must always return JSON"
+        );
+        let out = unsafe { CStr::from_ptr(p) }
+            .to_str()
+            .expect("utf-8")
+            .to_string();
         campus_free(p);
         serde_json::from_str(&out).expect("json")
     }
@@ -1393,8 +1421,17 @@ mod run_packet_ffi_tests {
             ] {
                 assert_eq!(out[key], expected[key], "{name}: {key}");
             }
-            for key in ["distanceMeters", "durationSeconds", "steps", "calorie", "speed",
-                        "avgStepFreq", "totalAscent", "useMobilityTools", "status"] {
+            for key in [
+                "distanceMeters",
+                "durationSeconds",
+                "steps",
+                "calorie",
+                "speed",
+                "avgStepFreq",
+                "totalAscent",
+                "useMobilityTools",
+                "status",
+            ] {
                 assert_eq!(out[key], expected[key], "{name}: {key}");
             }
         }
@@ -1402,7 +1439,10 @@ mod run_packet_ffi_tests {
 
     #[test]
     fn a_missing_field_is_named_in_the_error() {
-        assert!(call("{}")["error"].as_str().expect("error").contains("rrid"));
+        assert!(call("{}")["error"]
+            .as_str()
+            .expect("error")
+            .contains("rrid"));
         assert!(call("not json")["error"].is_string());
         assert!(call(r#"{"rrid":"x","salt5":"y"}"#)["error"]
             .as_str()
@@ -1483,7 +1523,10 @@ mod transport_tests {
             ]
         );
         assert_eq!(request.body.as_deref(), Some(b"row\n".as_ref()));
-        assert!(!request.follow_redirects, "a signed URL must not be re-sent");
+        assert!(
+            !request.follow_redirects,
+            "a signed URL must not be re-sent"
+        );
         assert_eq!(out["status"], json!(200));
         assert_eq!(out["failure"], serde_json::Value::Null);
         assert_eq!(out["location"], json!("/bucket/object"));
@@ -1491,9 +1534,11 @@ mod transport_tests {
 
     #[test]
     fn a_rejected_put_is_an_answer_not_an_error_document() {
-        let out: serde_json::Value =
-            serde_json::from_str(&obs_put_with(&Recording::new(403, "AccessDenied"), r#"{"url":"https://obs.test/x"}"#))
-                .expect("json");
+        let out: serde_json::Value = serde_json::from_str(&obs_put_with(
+            &Recording::new(403, "AccessDenied"),
+            r#"{"url":"https://obs.test/x"}"#,
+        ))
+        .expect("json");
         assert_eq!(out["status"], json!(403));
         assert_eq!(out["body"], json!("AccessDenied"));
         assert_eq!(out["failure"], serde_json::Value::Null);

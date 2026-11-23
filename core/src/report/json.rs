@@ -122,12 +122,16 @@ impl JObj {
             return "{}".to_string();
         }
         let pad = indent_of(level + 1);
-        let mut out = String::from("{
-");
+        let mut out = String::from(
+            "{
+",
+        );
         for (index, (key, value)) in self.fields.iter().enumerate() {
             if index > 0 {
-                out.push_str(",
-");
+                out.push_str(
+                    ",
+",
+                );
             }
             out.push_str(&pad);
             write_str(key, &mut out);
@@ -200,9 +204,16 @@ pub fn java_float(value: f32) -> String {
 /// Re-lays the shortest digits of `{value:e}` out the way Java does.
 fn format_number(value: f64, shortest: String) -> String {
     if value == 0.0 {
-        return if value.is_sign_negative() { "-0.0" } else { "0.0" }.to_string();
+        return if value.is_sign_negative() {
+            "-0.0"
+        } else {
+            "0.0"
+        }
+        .to_string();
     }
-    let (mantissa, exponent) = shortest.split_once('e').expect("LowerExp always has an exponent");
+    let (mantissa, exponent) = shortest
+        .split_once('e')
+        .expect("LowerExp always has an exponent");
     let negative = mantissa.starts_with('-');
     let digits: String = mantissa.chars().filter(|c| c.is_ascii_digit()).collect();
     let exp: i32 = exponent.parse().expect("LowerExp exponent is an integer");
@@ -314,7 +325,10 @@ mod tests {
         row.put("b", JVal::Int(1));
         row.put("a", JVal::Str("x<y&中".to_string()));
         row.put("c", JVal::F64(0.0));
-        assert_eq!(row.to_json(), "{\"b\":1,\"a\":\"x\\u003cy\\u0026中\",\"c\":0.0}");
+        assert_eq!(
+            row.to_json(),
+            "{\"b\":1,\"a\":\"x\\u003cy\\u0026中\",\"c\":0.0}"
+        );
     }
 
     #[test]
@@ -333,9 +347,15 @@ mod tests {
         inner.put("a", JVal::Int(1));
         inner.put("b", JVal::F64(2.5));
         let mut outer = JObj::new();
-        outer.put("ragged", JVal::Raw("{
+        outer.put(
+            "ragged",
+            JVal::Raw(
+                "{
   \"x\": 1
-}".to_string()));
+}"
+                .to_string(),
+            ),
+        );
         outer.put("inline", JVal::Raw(inner.to_json()));
 
         let expected = [
@@ -346,8 +366,10 @@ mod tests {
             "  \"inline\": {\"a\":1,\"b\":2.5}",
             "}",
         ]
-        .join("
-");
+        .join(
+            "
+",
+        );
         assert_eq!(outer.to_json_pretty(0), expected);
         assert_eq!(JObj::new().to_json_pretty(0), "{}");
     }

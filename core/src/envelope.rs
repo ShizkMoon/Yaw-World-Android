@@ -65,7 +65,10 @@ mod tests {
     #[test]
     fn to_json_writes_d_h_k_p_t() {
         let env = build("ZDM=", "00ff", "aw==", "0");
-        assert_eq!(to_json(&env), r#"{"d":"ZDM=","h":"00ff","k":"aw==","p":"101","t":"0"}"#);
+        assert_eq!(
+            to_json(&env),
+            r#"{"d":"ZDM=","h":"00ff","k":"aw==","p":"101","t":"0"}"#
+        );
     }
 
     /// The reader goes by member name, so a body in any other order parses.
