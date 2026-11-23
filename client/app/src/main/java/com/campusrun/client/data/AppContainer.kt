@@ -8,7 +8,12 @@ import com.campusrun.client.data.diagnostics.DiagnosticsStore
 import com.campusrun.client.data.location.CampusBasemapRepository
 import com.campusrun.client.data.location.FileCampusBasemapCache
 import com.campusrun.client.data.location.FileRunZoneCache
+import com.campusrun.client.data.location.FileSchoolRoadsCache
 import com.campusrun.client.data.location.RemoteCampusBasemapRepository
+import com.campusrun.client.data.location.RemoteSchoolRoadsRepository
+import com.campusrun.client.data.location.SchoolRoadsCatalog
+import com.campusrun.client.data.location.SchoolRoadsDebug
+import com.campusrun.client.data.location.SchoolRoadsRepository
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -332,6 +337,28 @@ class AppContainer(context: Context) {
      */
     val campusBasemapRepository: CampusBasemapRepository = RemoteCampusBasemapRepository(
         cache = FileCampusBasemapCache(java.io.File(appContext.filesDir, "basemaps")),
+    )
+
+    /**
+     * The school's own routing network, one file per school.
+     *
+     * The manifest is published by `campus-nav` (`assets/school-roads.json`, served over jsDelivr)
+     * so a school is added by a pull request there; the APK ships the same document as an offline
+     * seed. The geometry is never bundled: each entry points at jsDelivr, and this fetches it once
+     * and keeps it on disk. A school the manifest does not know reports that plainly and the page
+     * keeps working on the basemap alone — which is also what a demo account sees, because its
+     * campus is fictional.
+     */
+    val schoolRoadsRepository: RemoteSchoolRoadsRepository = RemoteSchoolRoadsRepository(
+        cache = FileSchoolRoadsCache(java.io.File(appContext.filesDir, "school-roads")),
+        catalog = { SchoolRoadsCatalog.bundled(appContext) },
+        debugDocument = {
+            if (BuildConfig.DEBUG) {
+                appContext.getExternalFilesDir(null)?.resolve(SchoolRoadsDebug.FILE_NAME)
+            } else {
+                null
+            }
+        },
     )
 
     /**

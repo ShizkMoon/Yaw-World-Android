@@ -16,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.campusrun.client.data.AppContainer
 import com.campusrun.client.data.diagnostics.DiagnosticsStore
@@ -27,6 +28,7 @@ import com.campusrun.client.ui.auth.AuthViewModel
 import com.campusrun.client.ui.run.FinishRequestBus
 import com.campusrun.client.ui.run.LocalFinishRequest
 import com.campusrun.client.ui.theme.CampusRunTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val container by lazy { AppContainer(applicationContext) }
@@ -52,6 +54,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         runSession
+        // The school manifest is published by `campus-nav`; the APK ships a seed, so this only
+        // ever adds schools. Fire-and-forget: the first map must not wait for it.
+        lifecycleScope.launch {
+            runCatching { container.schoolRoadsRepository.refreshCatalog() }
+        }
         enableEdgeToEdge()
         consumeFinishRequest(intent)
 

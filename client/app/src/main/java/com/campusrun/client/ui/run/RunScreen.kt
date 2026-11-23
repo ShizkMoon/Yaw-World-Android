@@ -200,6 +200,9 @@ fun RunScreen(
         fences = listOfNotNull(uiState.zone.fence?.boundary ?: uiState.zone.zone?.boundary)
             .filter { it.size >= 3 },
         roads = uiState.basemap ?: bundledRoads,
+        // When the school's own network is loaded it replaces the basemap's OSM road lines; the
+        // style drops those lines itself, so both can be passed without drawing two road systems.
+        schoolRoads = uiState.schoolRoads,
     )
 
     val stripModel = statusStripModel(uiState)

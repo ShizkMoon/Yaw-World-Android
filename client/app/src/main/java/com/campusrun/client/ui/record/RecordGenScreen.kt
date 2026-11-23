@@ -60,8 +60,11 @@ fun RecordGenScreen(viewModel: RecordGenViewModel) {
     val roads = remember(context) { CampusRoads.load(context) }
     // The shell builds this ViewModel on cold start, so the run area is asked for here instead, on
     // the first composition of the page that shows it. `ensureZone` is latched: re-entering 记录,
-    // or a rotation, costs nothing.
-    LaunchedEffect(Unit) { viewModel.ensureZone() }
+    // or a rotation, costs nothing. The school network has its own latch for the same reason.
+    LaunchedEffect(Unit) {
+        viewModel.ensureZone()
+        viewModel.ensureSchoolRoads()
+    }
 
     Column(
         modifier = Modifier
@@ -72,6 +75,8 @@ fun RecordGenScreen(viewModel: RecordGenViewModel) {
         RecordTopBar(
             busy = state.phase == RecordGenPhase.GENERATING,
             onReload = { viewModel.loadZone(force = true) },
+            onReloadRoads = { viewModel.loadSchoolRoads(force = true) },
+            roadsLoading = state.schoolRoadsLoading,
         )
         Column(
             modifier = Modifier
@@ -112,10 +117,20 @@ fun RecordGenScreen(viewModel: RecordGenViewModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RecordTopBar(busy: Boolean, onReload: () -> Unit) {
+private fun RecordTopBar(
+    busy: Boolean,
+    onReload: () -> Unit,
+    onReloadRoads: () -> Unit,
+    roadsLoading: Boolean,
+) {
     TopAppBar(
         title = { Text("记录", style = MaterialTheme.typography.titleLarge) },
         actions = {
+            // Two sources, two actions: the run area comes from the server, the network from the
+            // school's published document. One failing must not make the other look stale.
+            TextButton(onClick = onReloadRoads, enabled = !roadsLoading) {
+                Text(if (roadsLoading) "加载路网" else "重新加载路网")
+            }
             TextButton(onClick = onReload, enabled = !busy) { Text("重新加载跑区") }
         },
         colors = TopAppBarDefaults.topAppBarColors(
@@ -130,7 +145,13 @@ private fun MapCard(
     roads: CampusRoads,
     onMapTap: (GeoPoint) -> Unit,
 ) {
-    val mapState = remember(state.checkpoints, state.fences, state.waypoints, roads) {
+    val mapState = remember(
+        state.checkpoints,
+        state.fences,
+        state.waypoints,
+        state.schoolRoads,
+        roads,
+    ) {
         RunMapState(
             runner = null,
             accuracyMeters = 0f,
@@ -140,6 +161,7 @@ private fun MapCard(
             fences = state.fences,
             waypoints = state.waypoints,
             roads = roads,
+            schoolRoads = state.schoolRoads,
         )
     }
     Card(
@@ -166,6 +188,23 @@ private fun MapCard(
                     .align(Alignment.TopCenter)
                     .padding(MAP_OVERLAY_INSET),
             )
+            // The network is context, not a precondition: it reports itself at the bottom of the
+            // card, so the map keeps the whole frame for geometry and the runner still learns why
+            // their school's roads are missing.
+            val roadsNote = when {
+                state.schoolRoads != null -> "校内路网 ${state.schoolRoads.label}"
+                state.schoolRoadsLoading -> "正在加载校内路网"
+                state.schoolRoadsError != null -> state.schoolRoadsError
+                else -> null
+            }
+            if (roadsNote != null) {
+                MapHint(
+                    text = roadsNote,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(MAP_OVERLAY_INSET),
+                )
+            }
         }
     }
 }

@@ -1,0 +1,225 @@
+package com.campusrun.client.data.map
+
+import com.campusrun.client.data.location.CampusRoads
+import com.campusrun.client.data.location.CoordinateSystem
+import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.location.SchoolRoads
+import com.campusrun.client.data.location.SchoolRoadsParser
+import com.google.gson.JsonParser
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The school network is a fourth source group, drawn on the record page only.
+ *
+ * Three things must stay true, and each of them is a bug a screenshot would not show: the overlay
+ * must not leak into the basemap or the run sources (the run console would start drawing it), the
+ * gate roads must be their own layer (otherwise the "never picked" stretch looks like a normal
+ * road), and a map with no school network must be byte-for-byte the map that existed before.
+ */
+class SchoolOverlayStyleTest {
+
+    private val frame = CampusRoads.Frame(south = 22.469, west = 113.411, north = 22.480, east = 113.418)
+
+    private val document: String =
+        javaClass.classLoader!!.getResource("school/guangyao-zhongshan.map.json")!!.readText()
+
+    private val school: SchoolRoads =
+        SchoolRoadsParser.parse(document, "digest", "GDPU ZS", "ref")!!
+
+    private fun p(lat: Double, lon: Double) = GeoPoint(lat, lon, CoordinateSystem.GCJ02)
+
+    private fun count(json: String): Int =
+        JsonParser.parseString(json).asJsonObject.getAsJsonArray("features").size()
+
+    private fun features(roads: SchoolRoads? = school): Map<String, String> =
+        OfflineMapStyle.sourceFeatures(
+            null,
+            OfflineMapStyle.RunLayers(schoolRoads = roads),
+        )
+
+    @Test
+    fun theFourSchoolLayersCarryTheDocumentsOwnSplit() {
+        val sources = features()
+        // 25 LineStrings: 22 plain roads and 3 gate roads; 2 rings (track, roundabout); 1 plaza.
+        assertEquals(22, count(sources.getValue(OfflineMapStyle.SCHOOL_ROAD)))
+        assertEquals(2, count(sources.getValue(OfflineMapStyle.SCHOOL_RING)))
+        assertEquals(1, count(sources.getValue(OfflineMapStyle.SCHOOL_AREA)))
+        assertEquals(3, count(sources.getValue(OfflineMapStyle.SCHOOL_GATE)))
+        // Every way is drawn exactly once across the two line layers.
+        assertEquals(
+            25,
+            count(sources.getValue(OfflineMapStyle.SCHOOL_ROAD)) +
+                count(sources.getValue(OfflineMapStyle.SCHOOL_GATE)),
+        )
+    }
+
+    @Test
+    fun theOverlayDoesNotLeakIntoTheBasemapOrTheRunSources() {
+        val sources = features()
+        OfflineMapStyle.BASEMAP_SOURCE_IDS.forEach { id ->
+            assertEquals("$id must stay empty without a basemap", 0, count(sources.getValue(id)))
+        }
+        OfflineMapStyle.RUN_SOURCE_IDS.forEach { id ->
+            assertEquals("$id must stay empty on a plan-only map", 0, count(sources.getValue(id)))
+        }
+    }
+
+    @Test
+    fun theSchoolNetworkReplacesTheOsmRoadLinesButNotTheCampusBackground() {
+        // OSM and the school network are two drawings of the same ground: one traces kerbs, the
+        // other is the routing centerline. With the network present the road lines must go, or the
+        // map shows two overlapping road systems.
+        val osm = CampusRoads(
+            roads = listOf(
+                CampusRoads.Road(
+                    kind = "residential",
+                    name = "OSM road",
+                    points = listOf(p(22.470, 113.412), p(22.471, 113.413)),
+                ),
+                CampusRoads.Road(
+                    kind = "service",
+                    name = "OSM lane",
+                    points = listOf(p(22.472, 113.412), p(22.4725, 113.413)),
+                ),
+                CampusRoads.Road(
+                    kind = "footway",
+                    name = "OSM path",
+                    points = listOf(p(22.473, 113.412), p(22.4735, 113.413)),
+                ),
+            ),
+            areas = listOf(
+                CampusRoads.Area(
+                    kind = "building",
+                    name = "Dorm",
+                    points = listOf(
+                        p(22.474, 113.414), p(22.474, 113.415), p(22.4745, 113.415), p(22.474, 113.414),
+                    ),
+                ),
+                CampusRoads.Area(
+                    kind = "green",
+                    name = "",
+                    points = listOf(
+                        p(22.475, 113.414), p(22.475, 113.415), p(22.4755, 113.415), p(22.475, 113.414),
+                    ),
+                ),
+            ),
+            frame = frame,
+        )
+
+        val withNetwork = OfflineMapStyle.sourceFeatures(
+            osm,
+            OfflineMapStyle.RunLayers(schoolRoads = school),
+        )
+        OfflineMapStyle.BASEMAP_SOURCE_IDS
+            .filter { it in setOf(OfflineMapStyle.ROAD, OfflineMapStyle.SERVICE, OfflineMapStyle.FOOTPATH) }
+            .forEach { id ->
+                assertEquals("$id must be dropped when the school network is drawn", 0, count(withNetwork.getValue(id)))
+            }
+        // The layers that are not roads stay: they are what makes the campus recognisable.
+        assertEquals(1, count(withNetwork.getValue(OfflineMapStyle.BUILDING)))
+        assertEquals(1, count(withNetwork.getValue(OfflineMapStyle.GREEN)))
+        // And the network itself is still there.
+        assertTrue(count(withNetwork.getValue(OfflineMapStyle.SCHOOL_ROAD)) > 0)
+
+        // A school with no published network keeps the OSM roads: the map is never emptier than
+        // it was before this feature existed.
+        val withoutNetwork = OfflineMapStyle.sourceFeatures(osm, OfflineMapStyle.RunLayers())
+        assertEquals(1, count(withoutNetwork.getValue(OfflineMapStyle.ROAD)))
+        assertEquals(1, count(withoutNetwork.getValue(OfflineMapStyle.SERVICE)))
+        assertEquals(1, count(withoutNetwork.getValue(OfflineMapStyle.FOOTPATH)))
+    }
+
+    @Test
+    fun withoutASchoolNetworkTheSchoolLayersAreEmpty() {
+        val sources = features(roads = null)
+        OfflineMapStyle.SCHOOL_SOURCE_IDS.forEach { id ->
+            assertEquals("$id must be empty without a network", 0, count(sources.getValue(id)))
+        }
+    }
+
+    @Test
+    fun everySchoolSourceIsInlineAndEveryLayerPointsAtItsOwnSource() {
+        val root = JsonParser.parseString(
+            OfflineMapStyle.buildDocument(
+                template = null,
+                roads = null,
+                run = OfflineMapStyle.RunLayers(schoolRoads = school),
+            ),
+        ).asJsonObject
+        val sources = root.getAsJsonObject("sources")
+        OfflineMapStyle.SCHOOL_SOURCE_IDS.forEach { id ->
+            val source = sources.getAsJsonObject(id)
+            assertEquals("geojson", source.get("type").asString)
+            assertEquals(
+                "FeatureCollection",
+                source.getAsJsonObject("data").get("type").asString,
+            )
+        }
+        val layerIds = root.getAsJsonArray("layers").map { it.asJsonObject.get("id").asString }
+        OfflineMapStyle.SCHOOL_SOURCE_IDS.forEach { id ->
+            assertTrue("no layer draws $id", id in layerIds)
+        }
+        // And nothing in the document reaches out to the network.
+        val text = root.toString()
+        assertFalse(text.contains("http://"))
+        assertFalse(text.contains("https://"))
+    }
+
+    @Test
+    fun gateRoadsCarryTheExcludedFlagAndOrdinaryRoadsDoNot() {
+        val sources = features()
+        val gates = JsonParser.parseString(sources.getValue(OfflineMapStyle.SCHOOL_GATE))
+            .asJsonObject.getAsJsonArray("features")
+        gates.forEach { feature ->
+            val properties = feature.asJsonObject.getAsJsonObject("properties")
+            assertTrue("a gate road must be flagged", properties.get("excluded").asBoolean)
+            assertEquals("gate", properties.get("kind").asString)
+        }
+        val roads = JsonParser.parseString(sources.getValue(OfflineMapStyle.SCHOOL_ROAD))
+            .asJsonObject.getAsJsonArray("features")
+        roads.forEach { feature ->
+            val properties = feature.asJsonObject.getAsJsonObject("properties")
+            assertFalse("a plain road must not be flagged", properties.get("excluded").asBoolean)
+            assertEquals("road", properties.get("kind").asString)
+        }
+    }
+
+    @Test
+    fun coordinatesStayInGeoJsonLonLatOrder() {
+        val sources = features()
+        val feature = JsonParser.parseString(sources.getValue(OfflineMapStyle.SCHOOL_RING))
+            .asJsonObject.getAsJsonArray("features")[0].asJsonObject
+        val position = feature.getAsJsonObject("geometry")
+            .getAsJsonArray("coordinates")[0].asJsonArray
+        // Running Track's first vertex: lat 22.47679758, lon 113.41233331.
+        assertEquals(113.41233331, position[0].asDouble, 1e-9)
+        assertEquals(22.47679758, position[1].asDouble, 1e-9)
+    }
+    @Test
+    fun aPolygonWithNoNameStillDraws() {
+        val unnamed = SchoolRoads(
+            digest = "d",
+            label = "L",
+            sourceUrl = "",
+            roads = emptyList(),
+            rings = emptyList(),
+            areas = listOf(
+                SchoolRoads.Area(
+                    name = "",
+                    points = listOf(p(22.470, 113.412), p(22.470, 113.413), p(22.471, 113.413)),
+                ),
+            ),
+            frame = frame,
+        )
+        val sources = features(unnamed)
+        assertEquals(1, count(sources.getValue(OfflineMapStyle.SCHOOL_AREA)))
+        val properties = JsonParser.parseString(sources.getValue(OfflineMapStyle.SCHOOL_AREA))
+            .asJsonObject.getAsJsonArray("features")[0].asJsonObject
+            .getAsJsonObject("properties")
+        assertEquals("", properties.get("name").asString)
+        assertEquals("area", properties.get("kind").asString)
+    }
+}

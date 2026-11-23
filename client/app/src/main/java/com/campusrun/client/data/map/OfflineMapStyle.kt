@@ -3,6 +3,7 @@ package com.campusrun.client.data.map
 import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.location.SchoolRoads
 import com.campusrun.client.data.run.track.CheckpointState
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -50,6 +51,20 @@ object OfflineMapStyle {
     const val WAYPOINT_PATH = "run-waypoint-path"
     const val WAYPOINT_NODE = "run-waypoint-node"
 
+    /**
+     * The school's own road network (`campus-nav` GeoJSON), drawn over the basemap.
+     *
+     * Three layers, because the document distinguishes three things a runner needs to tell apart:
+     * normal centerlines, the one-way/ring stretches (the running track and the roundabout), and
+     * the `random_exclude` gate roads the server never uses for checkpoints. They are a separate
+     * source group from the basemap and from the run, so the record page can show them without a
+     * basemap at all, and the run console (which passes none) is unchanged.
+     */
+    const val SCHOOL_ROAD = "school-road"
+    const val SCHOOL_RING = "school-ring"
+    const val SCHOOL_AREA = "school-area"
+    const val SCHOOL_GATE = "school-gate"
+
     val BASEMAP_SOURCE_IDS: List<String> = listOf(
         GREEN, GROUND, WATER, BUILDING, RESTRICTED, STREAM, ROAD, SERVICE, FOOTPATH, CAMPUS,
     )
@@ -59,7 +74,9 @@ object OfflineMapStyle {
         WAYPOINT_PATH, WAYPOINT_NODE,
     )
 
-    val SOURCE_IDS: List<String> = BASEMAP_SOURCE_IDS + RUN_SOURCE_IDS
+    val SCHOOL_SOURCE_IDS: List<String> = listOf(SCHOOL_ROAD, SCHOOL_RING, SCHOOL_AREA, SCHOOL_GATE)
+
+    val SOURCE_IDS: List<String> = BASEMAP_SOURCE_IDS + RUN_SOURCE_IDS + SCHOOL_SOURCE_IDS
 
     /** Everything the run layer needs. Kept separate from [CampusRoads] so the two can refresh alone. */
     data class RunLayers(
@@ -76,6 +93,11 @@ object OfflineMapStyle {
         val fences: List<List<GeoPoint>> = emptyList(),
         /** Points picked on the map, in visit order: one line through them and one node each. */
         val waypoints: List<GeoPoint> = emptyList(),
+        /**
+         * The school's routing network, drawn under the run layers. Null on the run console, which
+         * does not show it; the record page passes the account's school network here.
+         */
+        val schoolRoads: SchoolRoads? = null,
     )
 
     /**
@@ -122,10 +144,29 @@ object OfflineMapStyle {
         val streams = roads?.streams.orEmpty().mapNotNull(::lineFeature)
         // Three widths, not two: driveways are not streets but they are not footpaths either,
         // and drawing every `service` lane at road width is what made a campus look like a city.
+        //
+        // When the school's own network is on the map, OSM's `highway=*` lines are dropped: they
+        // are a different, coarser drawing of the same ground (OSM traces the kerb, the network is
+        // the routing centerline), and drawing both leaves two overlapping road systems under the
+        // runner. The OSM layers that are *not* roads — buildings, water, green, grounds — stay,
+        // because they are what makes the campus recognisable. A school with no published network
+        // keeps the OSM roads, so the map is never emptier than before.
+        val drawOsmRoads = run.schoolRoads == null
         val vehicular = roads?.roads.orEmpty()
-            .filterNot { it.isFoot || it.isService }.mapNotNull(::lineFeature)
-        val services = roads?.roads.orEmpty().filter { it.isService }.mapNotNull(::lineFeature)
-        val footways = roads?.roads.orEmpty().filter { it.isFoot }.mapNotNull(::lineFeature)
+            .filterNot { it.isFoot || it.isService }
+            .takeIf { drawOsmRoads }
+            .orEmpty()
+            .mapNotNull(::lineFeature)
+        val services = roads?.roads.orEmpty()
+            .filter { it.isService }
+            .takeIf { drawOsmRoads }
+            .orEmpty()
+            .mapNotNull(::lineFeature)
+        val footways = roads?.roads.orEmpty()
+            .filter { it.isFoot }
+            .takeIf { drawOsmRoads }
+            .orEmpty()
+            .mapNotNull(::lineFeature)
         val campus = roads?.campus?.let(::areaFeature)
 
         val fences = run.fences.mapNotNull { ring -> polygonFeature(ring, emptyList(), JsonObject()) }
@@ -169,6 +210,29 @@ object OfflineMapStyle {
             RUNNER to collection(listOfNotNull(runner)),
             WAYPOINT_PATH to collection(listOfNotNull(waypointPath)),
             WAYPOINT_NODE to collection(waypointNodes),
+            SCHOOL_ROAD to collection(
+                // A gate road is drawn once, in its own layer: emitting it here as well would
+                // paint the same line twice and hide the "never picked" distinction.
+                run.schoolRoads?.roads.orEmpty()
+                    .filterNot { it.excluded }
+                    .mapNotNull { wayFeature(it, "road") },
+            ),
+            SCHOOL_RING to collection(
+                run.schoolRoads?.rings.orEmpty().mapNotNull { wayFeature(it, "ring") },
+            ),
+            SCHOOL_AREA to collection(
+                run.schoolRoads?.areas.orEmpty().mapNotNull { area ->
+                    polygonFeature(area.points, emptyList(), JsonObject().apply {
+                        addProperty("name", area.name)
+                        addProperty("kind", "area")
+                    })
+                },
+            ),
+            SCHOOL_GATE to collection(
+                run.schoolRoads?.roads.orEmpty()
+                    .filter { it.excluded }
+                    .mapNotNull { wayFeature(it, "gate") },
+            ),
         )
     }
 
@@ -251,6 +315,55 @@ object OfflineMapStyle {
             )
         },
         fillLayer(FENCE, palette.fenceFill, 0.10f, palette.fenceStroke),
+        // The school's own network sits above the basemap and below the run: it is context for
+        // the plan, never something the plan is confused with. Areas are a faint wash so the
+        // plaza reads as a surface; rings are dashed because they are one-way boundaries; the
+        // gate roads are thinner and dashed in their own colour, which is the honest picture of
+        // "in the graph, never picked by the generator".
+        fillLayer(SCHOOL_AREA, palette.schoolArea, 0.22f, palette.schoolAreaOutline),
+        lineLayer(SCHOOL_ROAD, palette.schoolRoad, 2.6f, 0.85f),
+        JsonObject().apply {
+            addProperty("id", SCHOOL_RING)
+            addProperty("type", "line")
+            addProperty("source", SCHOOL_RING)
+            add(
+                "paint",
+                JsonObject().apply {
+                    addProperty("line-color", palette.schoolRing)
+                    addProperty("line-width", 3f)
+                    addProperty("line-opacity", 0.95f)
+                    add("line-dasharray", JsonArray().apply { add(2); add(1.4) })
+                },
+            )
+            add(
+                "layout",
+                JsonObject().apply {
+                    addProperty("line-cap", "round")
+                    addProperty("line-join", "round")
+                },
+            )
+        },
+        JsonObject().apply {
+            addProperty("id", SCHOOL_GATE)
+            addProperty("type", "line")
+            addProperty("source", SCHOOL_GATE)
+            add(
+                "paint",
+                JsonObject().apply {
+                    addProperty("line-color", palette.schoolGate)
+                    addProperty("line-width", 1.8f)
+                    addProperty("line-opacity", 0.7f)
+                    add("line-dasharray", JsonArray().apply { add(3); add(3) })
+                },
+            )
+            add(
+                "layout",
+                JsonObject().apply {
+                    addProperty("line-cap", "round")
+                    addProperty("line-join", "round")
+                },
+            )
+        },
         lineLayer(TRACK, palette.track, 4.5f, 1f),
         // The picked route is a plan, not a recorded path: thinner than the live track and in its
         // own colour, so a glance cannot mistake one for the other.
@@ -352,6 +465,17 @@ object OfflineMapStyle {
             JsonObject().apply {
                 addProperty("name", road.name)
                 addProperty("kind", road.kind)
+            },
+        )
+
+    /** One `campus-nav` way. [kind] is `road`, `ring` or `gate` (the server's excluded roads). */
+    private fun wayFeature(way: SchoolRoads.Way, kind: String): JsonObject? =
+        lineFeature(
+            way.points,
+            JsonObject().apply {
+                addProperty("name", way.name)
+                addProperty("kind", kind)
+                addProperty("excluded", way.excluded)
             },
         )
 
@@ -485,6 +609,11 @@ object OfflineMapStyle {
         val accuracyStroke: String,
         val waypointLine: String,
         val waypointNode: String,
+        val schoolRoad: String,
+        val schoolRing: String,
+        val schoolArea: String,
+        val schoolAreaOutline: String,
+        val schoolGate: String,
     ) {
         companion object {
             val light = Palette(
@@ -514,6 +643,11 @@ object OfflineMapStyle {
                 accuracyStroke = "#B23A2E",
                 waypointLine = "#1D4ED8",
                 waypointNode = "#2563EB",
+                schoolRoad = "#7C6F5B",
+                schoolRing = "#B07A2E",
+                schoolArea = "#8A7F6A",
+                schoolAreaOutline = "#7C6F5B",
+                schoolGate = "#9A6B6B",
             )
 
             val dark = Palette(
@@ -543,6 +677,11 @@ object OfflineMapStyle {
                 accuracyStroke = "#FF7A5C",
                 waypointLine = "#93C5FD",
                 waypointNode = "#60A5FA",
+                schoolRoad = "#C9B79A",
+                schoolRing = "#F0C070",
+                schoolArea = "#B9A88E",
+                schoolAreaOutline = "#C9B79A",
+                schoolGate = "#C08A8A",
             )
         }
     }

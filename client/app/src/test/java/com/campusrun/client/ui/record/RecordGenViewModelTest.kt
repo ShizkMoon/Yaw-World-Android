@@ -8,6 +8,9 @@ import com.campusrun.client.data.location.GeoMath
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.location.RunZoneCache
 import com.campusrun.client.data.location.RunZoneData
+import com.campusrun.client.data.location.SchoolNotPublishedException
+import com.campusrun.client.data.location.SchoolRoads
+import com.campusrun.client.data.location.SchoolRoadsRepository
 import com.campusrun.client.data.run.RunMode
 import com.campusrun.client.data.run.RunPolicy
 import com.campusrun.client.data.run.track.RunTrackStore
@@ -409,6 +412,8 @@ class RecordGenViewModelTest {
         queue: RunUploadQueue? = null,
         session: UserSession? = null,
         generate: (String) -> String = { error("the core must not be called") },
+        school: String? = null,
+        schoolRoads: FakeSchoolRoads? = null,
     ) = RecordGenViewModel(
         trackStore = store,
         checkpointRepository = points,
@@ -418,11 +423,120 @@ class RecordGenViewModelTest {
         uploadSession = { session },
         uploadUnauthorized = { 0 },
         locationAnchor = { null },
+        school = { school },
+        schoolRoadsRepository = schoolRoads,
         nowMillis = { now },
         computeDispatcher = mainDispatcherRule.dispatcher,
         generateTrack = generate,
         // What `RecordGenScreen`'s LaunchedEffect does on the page's first composition.
-    ).also { it.ensureZone() }
+    ).also {
+        it.ensureZone()
+        it.ensureSchoolRoads()
+    }
+
+    // ---- school road network ---------------------------------------------
+
+    @Test
+    fun theSchoolNetworkLoadsForTheSignedInSchool() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val roads = FakeSchoolRoads(Result.success(sampleSchoolRoads()))
+            val viewModel = viewModel(school = "广东药科大学 中山校区", schoolRoads = roads)
+            advanceUntilIdle()
+
+            assertEquals(listOf("广东药科大学 中山校区"), roads.requests)
+            val state = viewModel.uiState.value
+            assertEquals("GDPU ZS", state.schoolRoads?.label)
+            assertFalse(state.schoolRoadsLoading)
+            assertNull(state.schoolRoadsError)
+        }
+
+    @Test
+    fun aBlankSchoolIsHandedToTheRepositoryWhichExplainsTheGap() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // The page does not second-guess the source: a debug build's on-device document applies
+            // even with no school, so the repository is the one that decides.
+            val roads = FakeSchoolRoads(
+                Result.failure(IllegalStateException("个人信息里没有学校，拿不到校内路网")),
+            )
+            val viewModel = viewModel(school = null, schoolRoads = roads)
+            advanceUntilIdle()
+
+            assertEquals(listOf(""), roads.requests)
+            val state = viewModel.uiState.value
+            assertNull(state.schoolRoads)
+            assertFalse(state.schoolRoadsLoading)
+            assertTrue(
+                "the page must explain the gap: ${state.schoolRoadsError}",
+                state.schoolRoadsError!!.contains("学校"),
+            )
+        }
+
+    @Test
+    fun anUnpublishedSchoolKeepsThePageWorkingAndSaysWhy() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val roads = FakeSchoolRoads(
+                Result.failure(SchoolNotPublishedException("abc")),
+            )
+            val viewModel = viewModel(school = "不存在大学", schoolRoads = roads)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertNull(state.schoolRoads)
+            assertFalse(state.schoolRoadsLoading)
+            assertTrue(state.schoolRoadsError!!.contains("校内路网"))
+            // The run area is unaffected: one failing source must not take the other with it.
+            assertFalse(state.loading)
+            assertTrue(state.canGenerate)
+        }
+
+    @Test
+    fun theNetworkIsAskedForOnceUnlessForced() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val roads = FakeSchoolRoads(Result.success(sampleSchoolRoads()))
+            val viewModel = viewModel(school = "广东药科大学 中山校区", schoolRoads = roads)
+            advanceUntilIdle()
+            assertEquals(1, roads.requests.size)
+
+            // A recomposition calls `ensureSchoolRoads` again; the latch absorbs it.
+            viewModel.ensureSchoolRoads()
+            advanceUntilIdle()
+            assertEquals(1, roads.requests.size)
+
+            // 「重新加载路网」 is the only thing that asks again, and it asks with force.
+            viewModel.loadSchoolRoads(force = true)
+            advanceUntilIdle()
+            assertEquals(2, roads.requests.size)
+            assertEquals(listOf(false, true), roads.forces)
+        }
+
+    private fun sampleSchoolRoads(): SchoolRoads = SchoolRoads(
+        digest = "digest",
+        label = "GDPU ZS",
+        sourceUrl = "https://example.invalid/map.geojson",
+        roads = listOf(
+            SchoolRoads.Way(
+                name = "Campus Road - Central Avenue",
+                points = listOf(
+                    GeoPoint(22.4781, 113.4153, CoordinateSystem.GCJ02),
+                    GeoPoint(22.4782, 113.4160, CoordinateSystem.GCJ02),
+                ),
+            ),
+        ),
+        rings = emptyList(),
+        areas = emptyList(),
+        frame = null,
+    )
+
+    private class FakeSchoolRoads(private val result: Result<SchoolRoads>) : SchoolRoadsRepository {
+        val requests = mutableListOf<String>()
+        val forces = mutableListOf<Boolean>()
+
+        override suspend fun load(school: String, force: Boolean): Result<SchoolRoads> {
+            requests += school
+            forces += force
+            return result
+        }
+    }
 
     private fun queue(uploader: RunUploader, store: FakeStoreWithUploads): RunUploadQueue =
         RunUploadQueue(

@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "schools": [
+    {
+      "digest": "c827ef10144505b65540b30b0a39441f04c54c32fd80d14211e3296d0f63c25e",
+      "label": "GDPU ZS",
+      "url": "https://cdn.jsdelivr.net/gh/demoliisher/campus-nav@1314a2d/src/campus_nav/data/map_gcj02.geojson"
+    }
+  ]
+}
