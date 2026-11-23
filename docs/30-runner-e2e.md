@@ -73,7 +73,13 @@ POST `api/v70270/security/geevalidate`，通过后登录，成功则写 `runner/
 缺一个就换新挑战，默认 4 次，缺口相关得分 <65 的那次直接换、不拖。滑块几何与桌面侧的坑见
 [`docs/18`](18-geetest-automation.md) §11。
 
-探针开关（只为验证协议层，正常不用）：`--plain-body`、`--no-header-sign`、`--skip-geecheck`。
+探针开关（只为验证协议层，正常不用）：`--plain-body`、`--no-header-sign`、`--skip-geecheck`。前两个只对
+`-Drunner.api=java` 有意义：core 永远同时盖 body 与 `headerSign`，所以在 core 路上带它们时 `login` 会额外打一行
+`note:` 提醒。
+
+默认（`-Drunner.api=core`）下 `checkGeeUse`、`geevalidate`、`login` 三步都由 core 的行构造与发送，
+`login` 还由 core 从应答里解出 session（`campus_login` 的 `session` 字段），runner 只负责把滑块 token 送进去、
+把 `session.json` 写下来。见 `docs/28` §10。
 
 ### 3.2 `fetch-points`
 
@@ -165,6 +171,9 @@ eyJlcnJvciI6MTAwMDMs...
 响应有三种形状（Base64 明文 JSON、明文 JSON、白盒信封），`-- body decrypted --` 是白盒通道的输出，
 它自己还可能是 Base64，`ApiClient.ApiResponse.text()` 会再解一层。
 
+`login`、`upload`、`fetch-body`、`list-records` 还会写一个 `00-api-backend.txt`，内容是 `api=core` 或
+`api=java`。两侧的请求字节是逐字对齐的，光看 `.http.txt` 分不出谁发的；这个文件是唯一的事后标记。
+
 ## 5. 当前状态
 
 - 登录已打通：`checkGeeUse` 仍回 `data:false`，`tools/geetest/solve.sh` 过滑块后 `geevalidate` 200，
@@ -176,4 +185,10 @@ eyJlcnJvciI6MTAwMDMs...
   `fivePoints` 仍回 `10137 请求不合法`（历史问题，命令记为 best-effort）。
 - 上传的请求构造已被服务端受理（假 token 得到业务 401 `该用户不存在`，不是签名错误）。
 - 轨迹与包体本地全通，双签名可独立复算。
-- 下一步是真 token 下的 `./runner/run.sh gen-run` + `upload`：`save/record` 是否回 `10000`。
+- 2026-11-23 真 token 下跑通，且整条链走 core（`-Drunner.api=core`，即默认值）：
+  `login` 回 `error=10000`（`api=core`，token 36 字符）；`gen-run --core` 双路 body 逐字节相同
+  （sha256=`43090da0d9b8e3cb7b7fb6f77bff6cc09e064fca794d590b15c1e9c88c6f667b`，5723 字节）；
+  `obs/temporary/url` 的 `Put` 票据与 `PUT` 回 200；`save/record` 回
+  `{"error":10000,"data":{"rrid":1373295892,"completed":true}}`；再 `fetch-body --rrid 1373295892`
+  用 `Get` 票据把自己刚传的 `run_data`（90430 字节、181 行）读回来。票据两个方向至此都是实跑，
+  不再是推论。

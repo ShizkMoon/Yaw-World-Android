@@ -196,6 +196,8 @@ sequenceDiagram
 
 2026-11-18 本机实跑，`save/record` 回 `{"error":10000,"data":{"rrid":1368712352,"completed":true}}`，日志在 `runner/logs/e2e-20261118-164024/03-save-record.http.txt`（不入库，本机现场）。
 
+2026-11-23 同一条链改走 core 再跑一遍：`checkGeeUse`（core 行）、`geevalidate`（core 行）、`login`（`campus_login`）回 `error=10000`；`obs/temporary/url`（core 行，`method:Put`）票据拿到后 `PUT` 回 200；`save/record`（core 行）回 `{"error":10000,"data":{"rrid":1373295892,"completed":true}}`。`login`/`upload`/`fetch-body` 会在自己的日志目录写一个 `00-api-backend.txt`，内容是 `api=core` 或 `api=java`，所以事后看日志能分清哪条路发的字节。
+
 ## 8. 约束（踩过的坑）
 
 1. `.so` 必须带 `jni-bridge` 编，否则 `NativeCore` 全部 `UnsatisfiedLinkError`。
@@ -217,4 +219,31 @@ sequenceDiagram
 
 `-Drunner.api` 只有两个取值，`core`（默认）与 `java`；其它值（包括 `selftest`）会在这里被拒绝：`runner.api must be core or java, not "…"`（`runner/src/runner/api/ApiBackend.java:15-23`）。自检不是这个属性的取值，而是 `run.sh` 的子命令 `./runner/run.sh selftest`：它先 `build`，再跑 `runner.track.TrackParityTest`（Java 行写入器 vs `core/fixtures/run_report_corpus.json` 的逐字节）与 `runner.api.ApiParityTest`（两侧各自构造客户端、钉住 nonce 与时钟逐字段比对），全程不看 `-Drunner.api`，所以 selftest 通过只说明两边能互相对上，不说明命令行走的是哪条路。
 
-`-Drunner.api=core` 的实际覆盖范围写在 `CoreApiClient.servesPath`（`runner/src/runner/api/CoreApiClient.java:73-75`）的那张表里：表里有的 path 走 core，没有的仍走 `ApiClient` 自己的实现。路由判定发生在 `ApiClient.core(path)`（`runner/src/runner/api/ApiClient.java:213-221`），用静态表先判再构造客户端，所以没编 `.so` 的机器上跑一条 Java 路的命令不会因为 `Native.load` 先炸。`-Drunner.api=java` 是 core 的 oracle；表里没有的行在 `core` 模式下也回落到 `ApiClient`，所以“路由到 core”永远是按 path 逐条成立，不是整个进程一个开关。
+`-Drunner.api=core` 的实际覆盖范围写在 `CoreApiClient.servesPath`（`runner/src/runner/api/CoreApiClient.java:73-84`）的那张表里：表里有的 path 走 core，没有的仍走 `ApiClient` 自己的实现。路由判定发生在 `ApiClient.core(path)`（`runner/src/runner/api/ApiClient.java:213-221`），用静态表先判再构造客户端，所以没编 `.so` 的机器上跑一条 Java 路的命令不会因为 `Native.load` 先炸。`-Drunner.api=java` 是 core 的 oracle；表里没有的行在 `core` 模式下也回落到 `ApiClient`，所以“路由到 core”永远是按 path 逐条成立，不是整个进程一个开关。
+
+表里现在是十行，按用途分四组：
+
+| 组 | path | core 行名 |
+| --- | --- | --- |
+| 读侧 | `records`、`get_one_record`（v70320）、`get_one_record`（v70260） | `records`、`recordDetail`、`recordDetailLegacy` |
+| 上传 | `obs/temporary/url`、`runnings/save/record` | `obsTicket`、`saveRecord` |
+| 登录链 | `checkGeeUse`、`geevalidate`、`login`、`logout` | `checkGeeUse`、`geevalidate`、`login`、`logout` |
+| 学期 | `v77/home/page` | `homePage` |
+
+登录链上三个特例，写在这里是因为它们都不在“一行 + 一个 body”的形状里：
+
+1. 登录前没有 session。`ApiClient.core(path)` 在没有 session 时用 `Session.anonymous(device)`（`uid -1`、空 token、真设备块），这正是 App 登录前发的那套头，所以 `checkGeeUse`/`geevalidate` 走的是与 Java 侧同一个 `ApiClient` 实例，不需要为登录再造一条链。
+2. `login` 的 body、`Basic base64(account:password)`、信封、发送与响应解析都在 core 里，一个 FFI 出口 `campus_login`（`core/src/ffi.rs`）回 `{request,result,session,sessionError}`；`session` 里的 token/uid 回落规则与 `Session::from_login_data`（`core/src/session.rs`）一致，Java 侧 `Session.fromLoginData` 是同一套读法。
+3. `Authorization` 是 core 行唯一接受的额外头（`CoreApiClient.authorizationOf`），其它额外头仍然直接报错，因为其余 23 个头由 core 自己生成。
+
+学期 `sid` 与记录列表的关系：`api/v70230/runnings/records` 的 `sid` 由 `api/v77/home/page` 的 `data.semesterInfoModel.sid` 给出，这是唯一准确来源（docs/16 §12）。`list-records --sid current` 会先调这一行（core 路径上是 `campus_home_sid`）再把拿到的整数填进列表请求；`--sid 0` 仍是“全部学期”的入口，默认值不变。
+
+两侧签名的文本必须逐字节相同：`headerSign` 覆盖的是 `new Gson().toJson(map)`，Gson 默认 HTML-safe，`< > & = '` 会写成 unicode 转义。fastjson 不转这些字符，登录行带 `Authorization` 时 Base64 的 `=` 就会让两侧签出不同字节，所以 `ApiClient.gsonEscapeHtml`（`runner/src/runner/api/ApiClient.java`）在 fastjson 输出上补了同一张转义表，core 侧对应 `core/src/headers.rs:370` 的 `gson_escape`。
+
+`run.sh` 不转发 `-D`，所以 `java` 那条 oracle 路要直接起 JVM：
+
+```bash
+"/c/Users/Administrator/agent-src/tools/jdk21/bin/java" \
+  -cp 'runner/out;tools/unidbg/out;tools/unidbg/lib/*' \
+  -Drepo.root=. -Drunner.root=runner -Drunner.api=java runner.RunnerMain login
+```
