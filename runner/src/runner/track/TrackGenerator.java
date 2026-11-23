@@ -12,10 +12,12 @@ import java.util.Set;
  * equal to the requested distance, total elapsed equal to the requested duration.
  *
  * Every fix carries the fields the official `isValidPoint` filter scores, with values a real AMap
- * GPS fix would have: `locType` 1 (GPS), 9 to 17 satellites, `bdG` 1 (GPS_ACCURACY_GOOD) on almost
- * every fix, horizontal accuracy between 4 and 18 m, and a speed derived from the actual hop. The
- * numbers come from one `Random` seeded from the plan's start time, so the same arguments always
- * produce the same track. `PointFilter` encodes the filter those values are scored by.
+ * GPS fix would have: `locType` 1 (GPS) on the fixes the receiver placed, the `count` distribution
+ * of the real rows (median 48, band 6..82), `bdG` 1 (GPS_ACCURACY_GOOD) on a graded GPS fix, the
+ * AMap radius floor 3.79 on most rows with a 3.8..10.2 band and a long tail above it, and a speed
+ * derived from the actual hop. The numbers come from one `Random` seeded from the plan's start
+ * time, so the same arguments always produce the same track. `PointFilter` encodes the filter those
+ * values are scored by.
  *
  * Consecutive fixes are not collinear: a lateral offset (a slow per-lap drift, a sinusoid along
  * the path and a per-fix jitter) moves each fix off the ideal line by a few metres. The offset is
@@ -92,11 +94,12 @@ public final class TrackGenerator {
     private static final double REJECTED_GPS_RADIUS_MAX_METERS = 36.0;
 
     /**
-     * `type = 3` 行（`changeInArea(false)`，出了围栏）：同一版本 230/4877 = 4.7%，每条记录
-     * 1..96 行连成一段。生成器没有逐点围栏状态，所以把一段场内定的行标成 3，几何不动。
+     * `type = 3` 行（`changeInArea(false)`，出了围栏）：同一版本 230/4877 = 4.7%，24 条里每条都
+     * 有，1..96 行连成一段。生成器没有逐点围栏状态，所以把一段场内定的行标成 3，几何不动。
+     * 占比直接生效，没有概率门：带门的时候只有六成轨迹有这一段，总体掉到 2.8%，与注释和真机都
+     * 对不上。
      */
     private static final double TYPE_OUT_OF_FENCE_SHARE = 0.047;
-    private static final double TYPE_OUT_OF_FENCE_CHANCE = 0.6;
 
     /**
      * 锁死的步距：24 条里两条整场锁成一个值（8.97610263824463 / 99.94087409973136），另 22 条全是
@@ -252,8 +255,8 @@ public final class TrackGenerator {
             double accuracy = startFix
                     ? START_ACCURACY_METERS
                     : radiusMeters(random);
-            // 真机 `count` 的分布是 min 6、p10 35、中位 48、p90 60、max 71：抽 48 附近的正态，
-            // 夹到 6..71，而不是均匀撒满区间。
+            // 真机 `count` 的分布是 min 6、p10 35、中位 48、p90 60、max 82：抽 48 附近的正态，
+            // 夹到 6..82，而不是均匀撒满区间。
             int satellites = startFix
                     ? START_SATELLITES
                     : (int) Math.round(48 + random.nextGaussian() * 9);
@@ -352,15 +355,34 @@ public final class TrackGenerator {
         }
 
         // `type = 3`：真机那些行确实在围栏外，生成的轨迹恒在场内（内缩是硬约束），所以这里只标
-        // 列值不动几何。只标还没被别的规则占用的行。
-        if (size >= 40 && random.nextDouble() < TYPE_OUT_OF_FENCE_CHANCE) {
-            int span = Math.max(1, Math.round((float) (size * TYPE_OUT_OF_FENCE_SHARE)));
-            int from = 1 + random.nextInt(Math.max(1, size - span - 2));
-            int last = Math.min(from + span, size - 1);
-            for (int i = from; i < last; i++) {
-                if (out.get(i).rowType == 0) {
-                    out.set(i, out.get(i).withRowType(TrackSample.TYPE_OUT_OF_FENCE));
+        // 列值不动几何。只标还没被别的规则占用的行；起点落在 `type = 0` 的行上，段内其他规则
+        // 占用的行保持原类型，所以每条轨迹至少有这一行 `3`。
+        int span = Math.max(1, Math.round((float) (size * TYPE_OUT_OF_FENCE_SHARE)));
+        int spanFrom = 1 + random.nextInt(Math.max(1, size - span - 2));
+        int spanEnd = Math.min(spanFrom + span, size - 1);
+        int markedOut = 0;
+        for (int i = spanFrom; i < spanEnd; i++) {
+            if (out.get(i).rowType == TrackSample.TYPE_VALID) {
+                out.set(i, out.get(i).withRowType(TrackSample.TYPE_OUT_OF_FENCE));
+                markedOut++;
+            }
+        }
+        if (markedOut == 0) {
+            // 这段落在了别的规则占用的行上（被拒行占 1.1%、type 2 占 1%）；真机的 3 段也得有行。
+            int fallback = -1;
+            for (int i = spanFrom; i < size - 1 && fallback < 0; i++) {
+                if (out.get(i).rowType == TrackSample.TYPE_VALID) {
+                    fallback = i;
                 }
+            }
+            for (int i = spanFrom - 1; i > 0 && fallback < 0; i--) {
+                if (out.get(i).rowType == TrackSample.TYPE_VALID) {
+                    fallback = i;
+                }
+            }
+            if (fallback > 0) {
+                out.set(fallback,
+                        out.get(fallback).withRowType(TrackSample.TYPE_OUT_OF_FENCE));
             }
         }
 

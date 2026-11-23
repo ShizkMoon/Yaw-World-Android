@@ -413,6 +413,21 @@ public final class RunBodyBuilder {
             return rows;
         }
         int last = samples.size() - 1;
+        // `type = 7` 的派生：与 core 的 `derived_row_types` / Kotlin `RunReportBuilder` 同一条规则。
+        // 一个被接受的行，不是首末行、也不是最后一个被接受的行，而这一跳量出来是 0（步频闸门
+        // 判否），就写 7：它推进「上一个有效点」基线，但不计里程。生成器造不出这么快的跳，这条
+        // 规则只在别人把改过的样本交给这个行写入器时生效，与 core 的行为一致。
+        double[] steps = countedSteps(samples);
+        double pathLength = 0;
+        for (double step : steps) {
+            pathLength += step;
+        }
+        int lastAcceptedIndex = 0;
+        for (int index = 0; index <= last; index++) {
+            if (samples.get(index).rowType != TrackSample.TYPE_REJECTED) {
+                lastAcceptedIndex = index;
+            }
+        }
         // `speed` / `avgSpeed` / `bdS` measure from the last **accepted** row, not from the row
         // before: a rejected row adds no distance, and the next accepted row carries the whole
         // stretch at once. `bdD` still reads the immediately previous row, because the bearing is a
@@ -478,7 +493,16 @@ public final class RunBodyBuilder {
             row.put("stepDistance", sample.stepDistance);
             row.put("totalDis", point.totalDis);
             row.put("totalTime", point.totalTime);
-            row.put("type", index == 0 ? 5 : index == last ? 6 : sample.rowType);
+            int rowType = sample.rowType;
+            if (rowType == TrackSample.TYPE_VALID
+                    && index != 0
+                    && index != last
+                    && index != lastAcceptedIndex
+                    && pathLength > 0
+                    && steps[index] == 0.0) {
+                rowType = TrackSample.TYPE_TOO_FAST;
+            }
+            row.put("type", index == 0 ? 5 : index == last ? 6 : rowType);
             row.put("validDis", point.totalDis);
             row.put("validTime", point.totalTime);
             rows.add(row);

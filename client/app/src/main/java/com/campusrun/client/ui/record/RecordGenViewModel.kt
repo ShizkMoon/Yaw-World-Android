@@ -652,12 +652,16 @@ internal fun trackRequestJson(
 }.toString()
 
 /**
- * Reads `{"samples":[{"lat","lng","alt","acc","speed","sats","type","t"}]}` into the app's sample
- * type, or throws with the core's own sentence when it answered `{"error":..}`.
+ * Reads `{"samples":[{"lat","lng","alt","acc","speed","sats","type","t","bdG","locType",
+ * "rowState","stepDistance"}]}` into the app's sample type, or throws with the core's own sentence
+ * when it answered `{"error":..}`.
  *
  * Every fix is tagged GCJ-02 because that is the datum the request was made in; the core never
  * reprojects. A missing key is a broken answer, not a default: an invented altitude or accuracy
- * would be signed into the record.
+ * would be signed into the record. The four row-shape columns are the exception: a `.so` built
+ * before the core carried them answers without them, and the fallback is the sample's own default
+ * (`locType = 1`, `rowState = 1`, `stepDistance = 0.0`), which is the shape those rows really had.
+ * `bdG` is not read here because the client derives it from `locType` and `satellites` itself.
  */
 internal fun parseTrackSamples(raw: String): List<TrackSample> {
     val root = JsonParser.parseString(raw).asJsonObject
@@ -679,9 +683,14 @@ internal fun parseTrackSamples(raw: String): List<TrackSample> {
             accuracyMeters = row.required("acc").toFloat(),
             altitudeMeters = altitude,
             satellites = row.required("sats").toInt(),
-            provider = "gps",
+            provider = if (row.optionalInt("locType", 1) == 1) "gps" else "network",
             speedMetersPerSecond = row.required("speed").toFloat(),
             rowType = row.required("type").toInt(),
+            // 形态层给的三个列值：网络补点的 `locType` 4/5、屏幕状态 1→2→3、锁死的步距。缺了就是
+            // 旧 `.so` 的答案，退回样本自己的缺省值（与那些行当时实际的列值一致）。
+            locType = row.optionalInt("locType", 1),
+            rowState = row.optionalInt("rowState", 1),
+            stepDistanceMeters = row.optionalDouble("stepDistance", 0.0),
         )
     }
 }
@@ -702,6 +711,12 @@ private fun JsonObject.required(key: String): Double {
     if (!element.isJsonPrimitive) throw IllegalStateException("轨迹的 $key 不是数字")
     return element.asDouble
 }
+
+private fun JsonObject.optionalInt(key: String, fallback: Int): Int =
+    get(key)?.takeIf { it.isJsonPrimitive }?.asInt ?: fallback
+
+private fun JsonObject.optionalDouble(key: String, fallback: Double): Double =
+    get(key)?.takeIf { it.isJsonPrimitive }?.asDouble ?: fallback
 
 private fun localDateTimeOf(epochMillis: Long): LocalDateTime =
     Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDateTime()

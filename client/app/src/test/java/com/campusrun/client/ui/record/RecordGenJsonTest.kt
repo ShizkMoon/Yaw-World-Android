@@ -96,6 +96,34 @@ class RecordGenJsonTest {
     }
 
     @Test
+    fun theOfficialRowShapeIsCarriedThroughTheCoreAnswer() {
+        val samples = parseTrackSamples(
+            """
+            {"samples":[
+              {"lat":30.0,"lng":120.0,"alt":16.0,"acc":3.79,"speed":0.0,"sats":48,"type":5,"t":1000,"bdG":1,"locType":1,"rowState":1,"stepDistance":0.0},
+              {"lat":30.0,"lng":120.0,"alt":16.0,"acc":30.0,"speed":0.0,"sats":0,"type":-1,"t":6000,"bdG":-1,"locType":4,"rowState":2,"stepDistance":8.97610263824463},
+              {"lat":30.001,"lng":120.001,"alt":16.2,"acc":6.0,"speed":2.4,"sats":47,"type":3,"t":11000,"bdG":1,"locType":1,"rowState":3,"stepDistance":8.97610263824463}
+            ]}
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf(1, 4, 1), samples.map { it.locType })
+        assertEquals(listOf(1, 2, 3), samples.map { it.rowState })
+        assertEquals(0.0, samples[0].stepDistanceMeters, 0.0)
+        assertEquals(8.97610263824463, samples[1].stepDistanceMeters, 1e-12)
+        assertEquals(TrackSample.TYPE_REJECTED, samples[1].rowType)
+        assertEquals(0, samples[1].satellites)
+        assertEquals("gps", samples[0].provider)
+        // 旧的 `.so` 没有这四列：退回样本自己的缺省值（就是那些行当时实际的列值），不报错。
+        val old = parseTrackSamples(
+            """{"samples":[{"lat":30.0,"lng":120.0,"alt":16.0,"acc":6.0,"speed":2.0,"sats":9,"type":0,"t":1}]}""",
+        ).single()
+        assertEquals(1, old.locType)
+        assertEquals(1, old.rowState)
+        assertEquals(0.0, old.stepDistanceMeters, 0.0)
+    }
+
+    @Test
     fun aRefusedPlanIsReportedInTheCoresWords() {
         val failure = assertThrows(IllegalStateException::class.java) {
             parseTrackSamples("""{"error":"durationSeconds below 30"}""")

@@ -86,11 +86,12 @@ object TrackFabricator {
     private const val REJECTED_GPS_RADIUS_MAX = 36.0
 
     /**
-     * `type = 3` 行（`changeInArea(false)`，出了围栏）：同一版本 230/4877 = 4.7%，每条记录
-     * 1..96 行连成一段。生成器没有逐点围栏状态，所以把一段场内定的行标成 3，几何不动。
+     * `type = 3` 行（`changeInArea(false)`，出了围栏）：同一版本 230/4877 = 4.7%，24 条里每条
+     * 都有，1..96 行连成一段。生成器没有逐点围栏状态，所以把一段场内定的行标成 3，几何不动。
+     * 占比直接生效，没有概率门：少写一个门，期望占比就是 4.7%；带门的时候只有六成轨迹有这一段，
+     * 总体掉到 2.8%，与注释和真机都对不上。
      */
     private const val TYPE_OUT_OF_FENCE_SHARE = 0.047
-    private const val TYPE_OUT_OF_FENCE_CHANCE = 0.6f
 
     /**
      * 锁死的步距：24 条里两条整场锁成一个值（8.97610263824463 / 99.94087409973136），另 22 条全是
@@ -630,15 +631,25 @@ object TrackFabricator {
         }
 
         // `type = 3`：真机那些行确实在围栏外，我们的轨迹恒在场内（围栏内缩是硬约束），所以
-        // 这里只标列值不动几何。只标还没被其他规则占用的行，段长按 4.7% 算。
-        if (samples.size >= 40 && random.nextFloat() < TYPE_OUT_OF_FENCE_CHANCE) {
-            val span = Math.round(samples.size * TYPE_OUT_OF_FENCE_SHARE).toInt().coerceAtLeast(1)
-            val start = 1 + random.nextInt((samples.size - span - 2).coerceAtLeast(1))
-            val end = (start + span).coerceAtMost(samples.size - 1)
-            for (at in start until end) {
-                if (samples[at].rowType == TrackSample.TYPE_VALID) {
-                    samples[at] = samples[at].copy(rowType = TrackSample.TYPE_OUT_OF_FENCE)
-                }
+        // 这里只标列值不动几何。只标还没被其他规则占用的行，段长按 4.7% 算；起点落在 `type = 0`
+        // 的行上，段内其他规则占用的行保持原类型，所以每条轨迹至少有这一行 `3`。
+        val span = Math.round(samples.size * TYPE_OUT_OF_FENCE_SHARE).toInt().coerceAtLeast(1)
+        val from = 1 + random.nextInt((samples.size - span - 2).coerceAtLeast(1))
+        val end = (from + span).coerceAtMost(samples.size - 1)
+        var markedOut = 0
+        for (at in from until end) {
+            if (samples[at].rowType == TrackSample.TYPE_VALID) {
+                samples[at] = samples[at].copy(rowType = TrackSample.TYPE_OUT_OF_FENCE)
+                markedOut++
+            }
+        }
+        if (markedOut == 0) {
+            // 这段落在了别的规则占用的行上（被拒行占 1.1%、type 2 占 1%）；真机的 3 段也得有行。
+            val fallback = (from until samples.size - 1)
+                .firstOrNull { samples[it].rowType == TrackSample.TYPE_VALID }
+                ?: (from - 1 downTo 1).firstOrNull { samples[it].rowType == TrackSample.TYPE_VALID }
+            if (fallback != null) {
+                samples[fallback] = samples[fallback].copy(rowType = TrackSample.TYPE_OUT_OF_FENCE)
             }
         }
 

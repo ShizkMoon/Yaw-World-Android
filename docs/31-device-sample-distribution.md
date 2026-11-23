@@ -10,7 +10,9 @@
 
 12 条反例里 8 条改了生成器（type 3、bdG 0、stepDistance 锁定段、count 上界、radius 长尾、
 avgCadence 与 stepsNum 上界、flag 偏移窗口、type 7 的频率），4 条只记档（segment 256、type 8、
-extension_json、status=1 的记录），因为后四条的观测行全部落在 2025-12 的 cohort 里。
+extension_json、status=1 的记录）。只有 segment 256（18 行）与 type 8（3 行）全部落在 2025-12 的
+旧 cohort；extension_json 空 gzip 的 2 条与 `status = 1` 的 1 条在同期 cohort 里也有，所以这四个
+现象都不是旧客户端的独有特征。
 
 ## 1. 两个 cohort
 
@@ -48,7 +50,7 @@ extension_json、status=1 的记录），因为后四条的观测行全部落在
 | 6 | `radius` 上界 | 260.45193（9 行 > 100） | 260.45193（4 行） | 长尾 0.2 % | `RADIUS_LONG_TAIL_*` |
 | 7 | `laps.avgCadence` 上界 | 131.478 | 无 `laps_json` | 随窗口步数派生 | `MAX_WINDOW_STEPS = 36` |
 | 8 | `stepsNum` 上界 | 36 | 33 | 抬上界 | `MAX_WINDOW_STEPS` 由 33 改 36 |
-| 9 | `status = 1` 的记录 | 0 条 | 2 条 | 不改码 | 本文 §3.2 |
+| 9 | `status = 1` 的记录 | 1 条 | 2 条 | 不改码 | 本文 §3.2 |
 | 10 | `extension_json` 空而不缺 | 缺键 8、空 gzip 2 | 缺键 14 | 不改码 | 本文 §3.3 |
 | 11 | `flag - startTime` | -3664..-2859 ms | -3533..-2686 ms | 改窗口 | `GenRunCommand.flagStamp()`、语料 `flag_millis` |
 | 12 | `fivePointJson` 小数位 | 15 个 5 位、185 个 6 位 | 13 / 267 | 不改码 | `round6` 本来就保留 5 位 |
@@ -63,9 +65,11 @@ extension_json、status=1 的记录），因为后四条的观测行全部落在
 
 ### 3.2 `status = 1` 的记录
 
-两条例外都在旧 cohort：1238841885（`complete = true`，8598 m，4731 s）与 1237958312
-（`complete = false`，17 m，158 s）。同一条 `type = 1` 的记录既能完成 8.6 km 也能只有 17 m，
-`status` 与里程、完成度都不成函数关系，是服务端结算标记。
+三条例外：同期 1 条、旧 2 条。同期是 1310982334（`complete = false`、`unCompleteReason = 9`，
+4 m），旧的是 1238841885（`complete = true`，8598 m）与 1237958312（`complete = false`，17 m）。
+同样一条 `type = 1` 的记录既能完成 8.6 km 也可能只有 4 m，`status` 与里程、完成度都不成函数关系，
+是服务端结算标记。同期那条 4 m 的短记录说明这一版客户端也会留下 `status = 1` 的未完成记录，
+所以生成器不拿 `status` 反推里程或完成度。
 
 仓库里没有“`status = 1` ⇒ 这条记录是我们上传的”这种断言：`status` 出现在
 `RunBodyBuilder` 的报告体里，语义是 `useMobilityTools == 1` 时写 1（selftest
@@ -74,8 +78,9 @@ extension_json、status=1 的记录），因为后四条的观测行全部落在
 ### 3.3 `extension_json`
 
 22 条缺键（同期 8、旧 14），2 条是 `"H4sIAAAAAAAA/wMAAAAAAAAAAAA="`，base64 解出来是 20 字节的
-gzip 头，解压后 0 字节，即空载荷。两条都在同期 cohort，都在服务端正常结算，说明空 gzip 与缺键
-两种形态都收。我们的包不写这个键，落在缺键那 8 条同形，行为不改。
+gzip 头，解压后 0 字节，即空载荷。这两条是 1348067741 与 1366964083，都在同期 cohort（不是旧
+cohort），都在服务端正常结算，说明空 gzip 与缺键两种形态都收。我们的包不写这个键，落在缺键那
+8 条同形，行为不改。
 
 ### 3.4 `type = 8`
 
@@ -104,9 +109,10 @@ gzip 头，解压后 0 字节，即空载荷。两条都在同期 cohort，都�
 
 ### 4.4 `stepDistance`
 
-22 条整场 0.0；1232250725 从第 18 行起 705 行锁成 8.97610263824463，1311029149 从第 440 行起
-71 行锁成 99.94087409973136。两条都跟里程、步数、配速不成比例（不是真步长），是接收机的值直接
-落库。字段改成逐点字段，生成器按 8 % 的概率从 8..100 米里抽一个值从某行起整段锁定。
+22 条整场 0.0；1232250725 从第 19 行（id 3254）起 705 行锁成 8.97610263824463，1311029149
+从第 441 行（id 3344）起 71 行锁成 99.94087409973136，其余 11,704 行是 0.0（776 = 71 + 705）。
+两条都跟里程、步数、配速不成比例（不是真步长），是接收机的值直接落库。字段改成逐点字段，
+生成器按 8 % 的概率从 8..100 米里抽一个值从某行起整段锁定。
 
 ### 4.5 `count` 与 `radius`
 
@@ -124,7 +130,8 @@ gzip 头，解压后 0 字节，即空载荷。两条都在同期 cohort，都�
 
 24 条全部落在 -3664..-2686 ms（同期 -3664..-2859，均值约 -3180）。原窗口 `start - 3450 ± 300`
 上沿只到 -3150，同期 3 条和旧 cohort 一大半都在窗口外。改成 `start - 3175` 加 ±489 ms 的
-确定性抖动，整段覆盖 -3664..-2686。
+确定性抖动，整段覆盖 -3664..-2686。runner 的 `GenRunCommand.flagStamp` 与客户端的
+`RunUploadPacket.flagStamp` 是同一式（客户端之前直接取原始 `startedAtEpochMillis`，偏移 0）。
 
 ### 4.8 `fivePointJson` 小数位
 
@@ -145,14 +152,15 @@ gzip 头，解压后 0 字节，即空载荷。两条都在同期 cohort，都�
 | `same_version_anomalies` | `type = 3` 段、`count = 78`、`avgCadence = 129.6` 与 `128.2388`、`satellites = 2` 且 `bdG = 0` 的弱定点、`radius = 260.45193`、`stepDistance = 99.94087409973136` 的锁定段、`flag = start - 3175`、5 位小数坐标 |
 
 三方钉同一份语料：core 的 `corpus.rs` 重生成测试、Kotlin 的 `RunReportCorpusParityTest`、runner
-的 `TrackParityTest`（`corpusParity`）。这一轮的验证数字：core `cargo test` lib 184 项 + api_pipeline
-8 项全过，runner selftest 全过，client `:app:testDebugUnitTest` 893 项全过。
+的 `TrackParityTest`（`corpusParity`）。这一轮的验证数字：core `cargo test` lib 194 项 + api_pipeline
+8 项全过，runner selftest 353 项全过，client `:app:testDebugUnitTest` 898 项全过。
 
 ## 6. 已知缺口
 
-- `core/src/track.rs` 的 `SATELLITES_MIN = 9`、`SATELLITES_MAX = 17` 没有跟着抬到 0..82。这个文件
-  不在本轮允许改动的范围内，上一轮那 13 项也没动它；轨迹生成的两端（Kotlin `TrackFabricator`、Java
-  `TrackGenerator`）已经按 82 走，只有 core 自己的合成轨迹还窄。
+- 轨迹生成两边已经一致：`core/src/track.rs` 把 Kotlin `TrackFabricator` 的形态层移植成
+  `blend_row_shape`（被拒行、`type = 2`/`3`、屏幕状态 1→2→3、锁定步距），`SATELLITES_MIN = 6`、
+  `SATELLITES_MAX = 82`。JNI `genRunTrack` 的每行现在是 12 列（多了 `bdG`、`locType`、`rowState`、
+  `stepDistance`），客户端 `parseTrackSamples` 与 `TrackStore` 逐列接住，进程重启不再拍平。
 - Kotlin 与 Java 的生成器没有 resume 段，`type = 8` 与 `startsNewSegment` 只在 core 的语料里出现。
   同期 cohort 没有 8，不影响冒充。
 - `avgCadence` 131.478 与 `stepsNum` 36 是同一个上界的两种写法，语料用 129.6 与 128.2388 两个值

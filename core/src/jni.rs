@@ -92,8 +92,10 @@ mod bridge {
     /// Generate a run track for a fence and its mandatory checkpoints.
     /// `inputJson` is {"distanceMeters":8000,"durationSeconds":3360,"startMillis":..,
     /// "checkpoints":[[lat,lng],..],"polygon":[[lat,lng],..],"pathWaypoints":[[lat,lng],..]},
-    /// all GCJ-02. Returns {"samples":[{"lat","lng","alt","acc","speed","sats","type","t"}]},
-    /// or {"error":..} when the plan cannot produce a track.
+    /// all GCJ-02. Returns {"samples":[{"lat","lng","alt","acc","speed","sats","type","t",
+    /// "bdG","locType","rowState","stepDistance"}]}, or {"error":..} when the plan cannot
+    /// produce a track. The last four columns are the official row shape the upload rows carry;
+    /// Kotlin's `parseTrackSamples` reads them into the sample so the packet keeps them.
     /// Java signature: String genRunTrack(String inputJson)
     #[no_mangle]
     pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_genRunTrack(

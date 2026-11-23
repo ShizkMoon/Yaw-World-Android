@@ -40,12 +40,20 @@ public final class TrackSample {
     /** `radius` on a network fallback row: the official rows all carry 30.0. */
     public static final float NETWORK_RADIUS_METERS = 30.0f;
 
+    /** `type` of an ordinary counted row (the official `0`): neither rejected nor sparse. */
+    public static final int TYPE_VALID = 0;
     /** `type` of a rejected fix (the official `-1`). */
     public static final int TYPE_REJECTED = -1;
     /** `type` of the sparse interior rows (the official `2`): shape is a normal row. */
     public static final int TYPE_TWO = 2;
     /** `type` of a fix outside the run area (`changeInArea(false)`): 4.7 % of the 2026-05 rows. */
     public static final int TYPE_OUT_OF_FENCE = 3;
+    /**
+     * `type` of an accepted row whose hop was faster than 30 km/h: the row keeps its place and its
+     * baseline, but the hop counts nothing toward `totalDis`. The row writer derives it from the
+     * measured hop, the same rule as `core/src/report/rows.rs` and Kotlin `RunReportBuilder`.
+     */
+    public static final int TYPE_TOO_FAST = 7;
 
     public TrackSample(
             long timestampMillis,

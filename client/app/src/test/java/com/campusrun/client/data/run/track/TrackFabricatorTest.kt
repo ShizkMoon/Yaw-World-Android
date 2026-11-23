@@ -107,6 +107,47 @@ class TrackFabricatorTest {
     }
 
     /**
+     * `type = 3` 没有概率门：真机 24 条记录每条都有这一段（1..96 行，占比 4.7%）。带门的时候
+     * 只有六成轨迹有，总体掉到 2.8%，与注释和真机都对不上。段内其他规则（被拒行、type 2）占用
+     * 的行保持原类型，但整段里至少得落到一行。
+     */
+    @Test
+    fun everyTrackCarriesOneOutOfFenceSpan() {
+        var rows = 0
+        var outOfFence = 0
+        for (seed in 1L..20L) {
+            val samples = TrackFabricator.fabricate(fabricationPlan(seed)).getOrThrow().samples
+            val span = samples.count { it.rowType == TrackSample.TYPE_OUT_OF_FENCE }
+            assertTrue("seed $seed: no type 3 row", span >= 1)
+            // 一段：首末之间不再有第二个窗口，所以每个 type 3 的下标都落在同一段里。
+            val first = samples.indexOfFirst { it.rowType == TrackSample.TYPE_OUT_OF_FENCE }
+            val last = samples.indexOfLast { it.rowType == TrackSample.TYPE_OUT_OF_FENCE }
+            assertEquals(
+                "seed $seed: type 3 rows are not one span",
+                (first..last).count { samples[it].rowType == TrackSample.TYPE_OUT_OF_FENCE },
+                span,
+            )
+            rows += samples.size
+            outOfFence += span
+        }
+        // 期望占比 4.7%：20 条轨迹合计仍应落在 3..7%。
+        assertTrue(
+            "share ${outOfFence.toDouble() / rows}",
+            outOfFence.toDouble() / rows in 0.03..0.07,
+        )
+    }
+
+    private fun fabricationPlan(seed: Long) = TrackFabricator.Plan(
+        distanceMeters = 3000.0,
+        durationMillis = 1_260_000L,
+        fenceRing = square,
+        startEpochMillis = 1_760_000_000_000L,
+        stepFrequency = 180,
+        timeIntervalSeconds = 10,
+        random = Random(seed),
+    )
+
+    /**
      * Fixes 5 s apart walking a 0.008° ramp, ~9.6 m per hop, wide enough that no window is empty.
      * The latitudes stay inside [square] so the numbers are ones this campus could have produced.
      */

@@ -180,11 +180,12 @@ class RunUploadPacketTest {
     }
 
     /**
-     * `startTime` 取校准后的开跑时刻（`createTime`），而每行 `flag` 仍是原始开跑时刻
-     * （`SportRecord.timestamp`）。两者不相等是官方正常形态，不许为了「一致」把 flag 改掉。
+     * `startTime` 取校准后的开跑时刻（`createTime`），而每行 `flag` 是建记录那刻的
+     * `SportRecord.timestamp`，比它早 2.7..3.7 s。两者不相等是官方正常形态，不许为了「一致」
+     * 把 flag 改成 `startTime`：相等就是客户端每一条包体都自带的指纹。
      */
     @Test
-    fun theCalibratedStartIsStartTimeWhileFlagKeepsTheRawStart() {
+    fun theCalibratedStartIsStartTimeWhileFlagStaysBeforeIt() {
         val rawStart = start
         val calibrated = start + 3_600_000L
         val stored = run().copy(
@@ -197,14 +198,38 @@ class RunUploadPacketTest {
         assertEquals(calibrated, snapshot.startedAtEpochMillis)
         val input = RunUploadPacket.inputOf(stored.copy(upload = snapshot), snapshot, uid = context.uid)
         assertEquals(calibrated, input.startMillis)
-        assertEquals(rawStart, input.flagMillis)
+        assertEquals(RunUploadPacket.flagStamp(rawStart), input.flagMillis)
+        // 窗口是相对**原始**开跑时刻的：`gmttime` 校准把 `startTime` 挪多少是会话的事，
+        // `flag` 永远贴着手机钟那一条。这里校准差 1 h，就是为了把两者分开看。
+        assertTrue(
+            "flag − rawStart = ${input.flagMillis - rawStart}",
+            (input.flagMillis - rawStart) in -3_664L..-2_686L,
+        )
+        assertNotEquals(rawStart, input.flagMillis)
 
         val report = RunReportBuilder.build(input, rrid = "0")
         assertEquals(calibrated.toString(), report.signFields["startTime"])
-        assertEquals(rawStart, JsonParser.parseString(report.locJson).asJsonObject
+        assertEquals(input.flagMillis, JsonParser.parseString(report.locJson).asJsonObject
             .get("allLocJson").asString
             .let { JsonParser.parseString(it).asJsonArray }
             .get(0).asJsonObject.get("flag").asLong)
+    }
+
+    /**
+     * `flag − startTime` 的窗口：真机 24 条全在 −3664..−2686，同一版本那 10 条在 −3664..−2859。
+     * 客户端每一份包体都必须落在这个区间里，无论开跑时刻是哪一个；同一个 start 重算两次同值。
+     */
+    @Test
+    fun theFlagOffsetLandsInTheDeviceWindowForEveryStartTime() {
+        for (offset in 0L until 2_000L) {
+            val startMillis = 1_600_000_000_000L + offset * 4_321_987L
+            val flag = RunUploadPacket.flagStamp(startMillis)
+            assertTrue(
+                "start $startMillis: offset ${flag - startMillis}",
+                (flag - startMillis) in -3_664L..-2_686L,
+            )
+            assertEquals(flag, RunUploadPacket.flagStamp(startMillis))
+        }
     }
 
     /**

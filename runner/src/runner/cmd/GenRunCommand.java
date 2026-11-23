@@ -202,10 +202,18 @@ public final class GenRunCommand {
             row.put("accuracyMeters", sample.accuracyMeters);
             row.put("altitudeMeters", sample.altitudeMeters);
             row.put("satellites", sample.satellites);
-            // A generated track has no rejected fix and no resumed segment, which are the only two
-            // reasons the core's row writer reads these.
-            row.put("rowType", 0);
+            // The generator's shape pass writes rejected (`-1`), sparse (`2`) and out-of-fence (`3`)
+            // rows, and the core's row writer reads all of them: `rowType` decides which hops count
+            // toward `totalDis`, `locType` decides `bdG` and the stored decimals, `rowState` and
+            // `stepDistance` are copy-through columns. Writing `0`/`false` here made every blended
+            // track report a different body on the core side than on the Java side.
+            row.put("rowType", sample.rowType);
+            // The runner has no resume rows: a pause ends one record and opens another, so no
+            // sample starts a new segment.
             row.put("startsNewSegment", false);
+            row.put("locType", sample.locationType);
+            row.put("rowState", sample.rowState);
+            row.put("stepDistance", sample.stepDistance);
             rows.add(row);
         }
         return rows;
