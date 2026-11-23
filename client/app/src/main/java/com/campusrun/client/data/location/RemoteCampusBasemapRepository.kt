@@ -2,7 +2,6 @@ package com.campusrun.client.data.location
 
 import com.campusrun.client.data.diagnostics.DiagnosticsLog
 import com.google.gson.JsonParser
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -185,12 +184,7 @@ class RemoteCampusBasemapRepository(
         private val FORM_MEDIA_TYPE =
             "application/x-www-form-urlencoded; charset=utf-8".toMediaType()
 
-        private val sharedClient: OkHttpClient by lazy {
-            OkHttpClient.Builder()
-                .connectTimeout(20, TimeUnit.SECONDS)
-                .readTimeout(60, TimeUnit.SECONDS)
-                .callTimeout(90, TimeUnit.SECONDS)
-                .build()
-        }
+        /** A slow query by nature; see [ThirdPartyHttp] for why this budget is its own. */
+        private val sharedClient: OkHttpClient by lazy { ThirdPartyHttp.overpass() }
     }
 }

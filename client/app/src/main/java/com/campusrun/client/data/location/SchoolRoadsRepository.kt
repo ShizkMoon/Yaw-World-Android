@@ -4,7 +4,6 @@ import com.campusrun.client.data.api.ErrorMessages
 import com.campusrun.client.data.diagnostics.DiagnosticsLog
 import com.google.gson.JsonObject
 import java.io.File
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -49,34 +48,23 @@ interface SchoolRoadsCache {
     }
 }
 
-class FileSchoolRoadsCache(private val directory: File) : SchoolRoadsCache {
+class FileSchoolRoadsCache(directory: File) : SchoolRoadsCache {
 
-    override fun read(digest: String): String? = runCatching {
-        fileFor(digest)?.takeIf { it.isFile && it.length() in 2..SchoolRoadsCache.MAX_BYTES }?.readText()
-    }.getOrNull()
+    private val files = KeyedFileCache(
+        directory = directory,
+        maxBytes = SchoolRoadsCache.MAX_BYTES,
+        maxEntries = MAX_SCHOOLS,
+        // Only a hex digest reaches the filesystem; anything else is a miss, never a path.
+        fileNameFor = { digest ->
+            digest.takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+        },
+    )
 
-    override fun write(digest: String, json: String) {
-        runCatching {
-            val dir = directory.apply { mkdirs() }
-            fileFor(digest)?.writeText(json)
-            // Oldest-first eviction: the manifest has one entry today, and this keeps the folder
-            // from growing if it grows to many.
-            dir.listFiles()?.filter { it.isFile && it.extension == "json" }
-                ?.sortedBy { it.lastModified() }
-                ?.dropLast(MAX_SCHOOLS)
-                ?.forEach { it.delete() }
-        }
-    }
+    override fun read(digest: String): String? = files.read(digest)
 
-    override fun delete(digest: String) {
-        runCatching { fileFor(digest)?.delete() }
-    }
+    override fun write(digest: String, json: String) = files.write(digest, json)
 
-    /** Only a hex digest reaches the filesystem; anything else is a miss, never a path. */
-    private fun fileFor(digest: String): File? {
-        if (digest.length != 64 || digest.any { it !in '0'..'9' && it !in 'a'..'f' }) return null
-        return File(directory, "$digest.json")
-    }
+    override fun delete(digest: String) = files.delete(digest)
 
     private companion object {
         const val MAX_SCHOOLS = 16
@@ -226,13 +214,8 @@ class RemoteSchoolRoadsRepository(
         private const val TAG = "SchoolRoads"
         private const val USER_AGENT = "campus-run-client/0.5 (school-roads; +https://github.com/demoliisher)"
 
-        private val sharedClient: OkHttpClient by lazy {
-            OkHttpClient.Builder()
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(30, TimeUnit.SECONDS)
-                .callTimeout(45, TimeUnit.SECONDS)
-                .build()
-        }
+        /** A small static document off a CDN; see [ThirdPartyHttp] for why this budget is its own. */
+        private val sharedClient: OkHttpClient by lazy { ThirdPartyHttp.cdn() }
     }
 }
 

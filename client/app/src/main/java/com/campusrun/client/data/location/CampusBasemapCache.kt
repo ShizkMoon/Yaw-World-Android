@@ -26,41 +26,26 @@ interface CampusBasemapCache {
     }
 }
 
-class FileCampusBasemapCache(private val directory: java.io.File) : CampusBasemapCache {
+class FileCampusBasemapCache(directory: java.io.File) : CampusBasemapCache {
 
-    override fun read(key: String): String? = runCatching {
-        fileFor(key)?.takeIf { it.isFile && it.length() <= CampusBasemapCache.MAX_BYTES }?.readText()
-    }.getOrNull()
+    private val files = KeyedFileCache(
+        directory = directory,
+        maxBytes = CampusBasemapCache.MAX_BYTES,
+        maxEntries = CampusBasemapCache.MAX_CAMPUSES,
+        // `campus_30250-120113-30263-120129`: the frame rounded to 3 decimals (~100 m), which is
+        // fine to share a cache entry. Anything else is not a key this cache ever produced.
+        fileNameFor = { key ->
+            key.filter { it.isLetterOrDigit() || it == '-' }.takeIf { it.length in 6..40 }
+        },
+    )
 
-    override fun write(key: String, json: String) {
-        runCatching {
-            val dir = directory.apply { mkdirs() }
-            fileFor(key)?.writeText(json)
-            // Oldest-first eviction: a cache miss costs one Overpass request, disk has no bound.
-            dir.listFiles()?.filter { it.isFile && it.extension == "json" }
-                ?.sortedBy { it.lastModified() }
-                ?.dropLast(CampusBasemapCache.MAX_CAMPUSES)
-                ?.forEach { it.delete() }
-        }
-    }
+    override fun read(key: String): String? = files.read(key)
 
-    override fun delete(key: String) {
-        runCatching { fileFor(key)?.delete() }
-    }
+    override fun write(key: String, json: String) = files.write(key, json)
 
-    override fun keys(): List<String> =
-        runCatching {
-            directory.listFiles()?.filter { it.isFile && it.extension == "json" }
-                ?.map { it.nameWithoutExtension }
-                .orEmpty()
-        }.getOrDefault(emptyList())
+    override fun delete(key: String) = files.delete(key)
 
-    /** File name is the frame rounded to 3 decimals: ~100 m, fine to share a cache entry. */
-    private fun fileFor(key: String): java.io.File? {
-        val safe = key.filter { it.isLetterOrDigit() || it == '-' }.takeIf { it.length in 6..40 }
-            ?: return null
-        return java.io.File(directory, "$safe.json")
-    }
+    override fun keys(): List<String> = files.keys()
 
     companion object {
         fun keyFor(frame: CampusRoads.Frame): String {

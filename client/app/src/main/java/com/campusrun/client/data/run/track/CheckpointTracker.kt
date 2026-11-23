@@ -58,6 +58,27 @@ data class CheckpointState(
 }
 
 /**
+ * The point a runner is working towards, out of [checkpoints].
+ *
+ * Sequential: the first unpassed point — the only one that *can* be passed next, which is what
+ * `RunSequencePImpl` asks the server about. Random/unknown: the nearest unpassed point, which is
+ * what 「下一个」 means when any point is legal.
+ *
+ * This lives here, next to [CheckpointState], because it is a property of a checkpoint list and not
+ * of either holder: [CheckpointTracker] (live, mutable) and `RunSessionState` (the persisted
+ * snapshot) each used to carry a byte-for-byte copy of it, which is one edit away from the live
+ * screen and the saved session disagreeing about which point is next.
+ */
+fun nextCheckpointOf(checkpoints: List<CheckpointState>, sequential: Boolean): CheckpointState? =
+    if (sequential) {
+        checkpoints.firstOrNull { !it.passed }
+    } else {
+        checkpoints.filter { !it.passed }.minByOrNull { state ->
+            if (state.distanceMeters.isNaN()) Double.MAX_VALUE else state.distanceMeters
+        }
+    }
+
+/**
  * Marks checkpoints as passed once the runner is within [radiusMeters] of the point.
  *
  * A server-supplied radius on [RunCheckpoint] wins; otherwise [CHECKPOINT_RADIUS_METERS] applies.
@@ -125,14 +146,7 @@ class CheckpointTracker(
      * Sequential: the first unpassed point (the only one that can be passed next).
      * Random/unknown: the nearest unpassed point, which is what "下一个" meant before.
      */
-    fun nextCheckpoint(): CheckpointState? =
-        if (sequential) {
-            states.firstOrNull { !it.passed }
-        } else {
-            states.filter { !it.passed }.minByOrNull { state ->
-                if (state.distanceMeters.isNaN()) Double.MAX_VALUE else state.distanceMeters
-            }
-        }
+    fun nextCheckpoint(): CheckpointState? = nextCheckpointOf(states, sequential)
 
     /** Index of the first unpassed point, or -1 when every point is done (no index matches). */
     private fun firstUnpassedIndex(): Int = states.indexOfFirst { !it.passed }
