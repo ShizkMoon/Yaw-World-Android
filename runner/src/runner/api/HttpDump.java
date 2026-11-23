@@ -77,6 +77,28 @@ public final class HttpDump {
             Map<String, List<String>> responseHeaders,
             String responseBody,
             String decryptedBody) {
+        return write(slug, method, url, headers, plaintextBody, wireBody, status, elapsedMillis,
+                responseHeaders, responseBody, decryptedBody, null);
+    }
+
+    /**
+     * Writes one exchange with a note. `note` carries a diagnosis that is neither a header nor a
+     * body: the transport error of a request that never left, or the core's account of an answer
+     * it could not open. Without it the file would show a sealed body and no reason.
+     */
+    public Path write(
+            String slug,
+            String method,
+            String url,
+            Map<String, String> headers,
+            String plaintextBody,
+            String wireBody,
+            int status,
+            long elapsedMillis,
+            Map<String, List<String>> responseHeaders,
+            String responseBody,
+            String decryptedBody,
+            String note) {
         seq += 1;
         String name = String.format("%02d-%s.http.txt", seq, slug);
         Path file = dir.resolve(name);
@@ -109,6 +131,9 @@ public final class HttpDump {
         sb.append(responseBody == null ? "<empty>" : responseBody).append("\n\n");
         sb.append("-- body decrypted --\n");
         sb.append(decryptedBody == null ? "<none: raw text is the payload>" : decryptedBody).append('\n');
+        if (note != null) {
+            sb.append("\n-- note --\n").append(note).append('\n');
+        }
         try {
             Files.write(file, sb.toString().getBytes(StandardCharsets.UTF_8),
                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);

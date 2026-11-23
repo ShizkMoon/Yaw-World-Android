@@ -158,8 +158,8 @@ public final class ApiClient {
             boolean encryptBody,
             Map<String, String> extraHeaders,
             String slug) {
-        CoreApiClient core = core();
-        if (core != null && core.serves(path)) {
+        CoreApiClient core = core(path);
+        if (core != null) {
             return core.send(dump, method, path, plaintextBody, encryptBody, extraHeaders, slug);
         }
         PreparedRequest prepared = prepare(method, path, plaintextBody, encryptBody, extraHeaders,
@@ -204,11 +204,14 @@ public final class ApiClient {
     }
 
     /**
-     * The core client, when this client routes through the core and a session is bound.
-     * Lazy because a login client has no session yet and only the read rows go to the core.
+     * The core client, when this client routes through the core, a session is bound, and the path
+     * has a core row.
+     *
+     * Lazy and decided on the static row table before construction: a login client has no session
+     * yet, and a path the core does not serve must not load the dll at all.
      */
-    private CoreApiClient core() {
-        if (backend != ApiBackend.CORE || session == null) {
+    private CoreApiClient core(String path) {
+        if (backend != ApiBackend.CORE || session == null || !CoreApiClient.servesPath(path)) {
             return null;
         }
         if (core == null) {

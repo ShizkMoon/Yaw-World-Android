@@ -2,6 +2,7 @@ package runner.api;
 
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
+import com.alibaba.fastjson.JSONException;
 import com.alibaba.fastjson.JSONObject;
 import com.alibaba.fastjson.parser.Feature;
 import com.sun.jna.Library;
@@ -53,14 +54,29 @@ public final class CoreApiClient {
     public CoreApiClient(Session session) {
         String dir = System.getProperty("repo.root", ".");
         String dll = dir + "/core/target/release/campusrun_core.dll";
-        this.core = Native.load(dll, Core.class);
+        try {
+            this.core = Native.load(dll, Core.class);
+        } catch (UnsatisfiedLinkError e) {
+            // A missing dll is an Error, and an Error walks past every `catch (RuntimeException)`
+            // between here and `RunnerMain`. Turn it into the kind of failure the runner reports.
+            throw new IllegalStateException("cannot load " + dll + ": " + e.getMessage(), e);
+        }
         this.session = session;
         this.minIntervalMillis = Long.getLong("runner.api.minIntervalMs", 0L);
     }
 
+    /**
+     * True when this path has a core row. Static, and the routing decision is made on it before
+     * [`CoreApiClient`] is constructed: asking an instance means loading the dll first, so a
+     * runner without one could not even reach a Java-served path.
+     */
+    public static boolean servesPath(String path) {
+        return ENDPOINTS.containsKey(path);
+    }
+
     /** True when this path has a core row. */
     public boolean serves(String path) {
-        return ENDPOINTS.containsKey(path);
+        return servesPath(path);
     }
 
     /**
@@ -125,7 +141,12 @@ public final class CoreApiClient {
         int status = result.getIntValue("status");
         String raw = result.getString("raw");
         String decrypted = result.getString("decrypted");
-        String failure = result.getString("message");
+        // The core's own account of the exchange: the transport error when nothing left, and
+        // otherwise the reason an answer could not be read. Dropping it leaves the caller with a
+        // bare status and an unreadable sealed body.
+        String diagnosis = result.getString("message");
+        boolean unreadable = decrypted == null
+                && (raw == null || raw.isBlank() || envelopeShaped(raw));
         Path file = dump.write(slug,
                 sent.getString("method"),
                 sent.getString("url"),
@@ -135,13 +156,30 @@ public final class CoreApiClient {
                 status == 0 ? -1 : status,
                 elapsed,
                 null,
-                status == 0 ? "<transport: " + failure + ">" : raw,
-                decrypted);
+                status == 0 ? "<transport: " + diagnosis + ">" : raw,
+                decrypted,
+                diagnosis == null || diagnosis.isEmpty() ? null : diagnosis);
         if (status == 0) {
-            throw new ApiException("transport failure on " + path + ": " + failure, -1, -1,
+            throw new ApiException("transport failure on " + path + ": " + diagnosis, -1, -1,
                     file.toString());
         }
+        if (unreadable && diagnosis != null && !diagnosis.isEmpty()) {
+            throw new ApiException(path + ": " + diagnosis, status, -1, file.toString());
+        }
         return new ApiClient.ApiResponse(status, raw, decrypted, file);
+    }
+
+    /** An `{r,s,v}` body: whitebox-sealed, so nothing above it can read the payload. */
+    private static boolean envelopeShaped(String raw) {
+        try {
+            JSONObject parsed = JSON.parseObject(raw);
+            return parsed != null
+                    && parsed.containsKey("r")
+                    && parsed.containsKey("s")
+                    && parsed.containsKey("v");
+        } catch (JSONException e) {
+            return false;
+        }
     }
 
     /** The FFI input of one call: row name, the body verbatim, and the session document. */
