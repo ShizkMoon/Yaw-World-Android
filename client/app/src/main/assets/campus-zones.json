@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "note": "演示数据：江城大学为虚构校名，坐标按 GCJ-02 摆在杭州西湖（浙江大学玉泉校区一带），仅用于在没有服务端数据时演示定位卡片。兜底底图 assets/campus-roads.json 覆盖同一范围，所以本地演示模式下地图也能画出来。真实校园区来自 api/v560/running/campusZoneList。",
+  "note": "演示数据：江城大学为虚构校名，坐标按 GCJ-02 摆在东经 120.12 / 北纬 30.25 一带，仅用于在没有服务端数据时演示定位卡片。兜底底图 assets/campus-roads.json 覆盖同一范围，所以本地演示模式下地图也能画出来。真实校园区来自 api/v560/running/campusZoneList。",
   "coordinate_system": "GCJ02",
   "zones": [
     {

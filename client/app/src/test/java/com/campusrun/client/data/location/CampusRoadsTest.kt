@@ -3,6 +3,8 @@ package com.campusrun.client.data.location
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -63,11 +65,12 @@ class CampusRoadsTest {
         // Every point must sit near the demo fence (frame ± 500 m), in GCJ-02, or it is off-frame.
         // The box matches `assets/campus-zones.json`: the fallback must be the demo campus itself,
         // not another school 900 km away, or demo mode draws nothing without a network.
-        val offBox = roads.allPoints.count {
+        val points = roads.roads.flatMap { it.points }
+        val offBox = points.count {
             it.latitude !in 30.24..30.27 || it.longitude !in 120.10..120.14
         }
         assertEquals("$offBox road points outside the campus box — wrong datum?", 0, offBox)
-        assertEquals(CoordinateSystem.GCJ02, roads.allPoints.first().system)
+        assertEquals(CoordinateSystem.GCJ02, points.first().system)
     }
 
     /**
@@ -83,14 +86,36 @@ class CampusRoadsTest {
 
         assertTrue("no buildings/water/grounds in the basemap", roads.areas.size >= 10)
         assertTrue("no building polygons", roads.areas.any { it.kind == "building" })
-        assertTrue("no named areas", roads.namedAreas.size >= 5)
-        assertTrue("no vegetation layer", roads.greenAreas.isNotEmpty())
+        assertTrue("no vegetation layer", roads.areas.any { it.kind == "green" })
         assertTrue("no off-limits layer", roads.restricted.isNotEmpty())
         // A ring must be closed and plausible; an open way parsed as an area would draw a wedge.
         roads.areas.forEach { area ->
             assertEquals("${area.name} ring is not closed", area.points.first().latitude, area.points.last().latitude, 1e-9)
             assertEquals(area.points.first().longitude, area.points.last().longitude, 1e-9)
         }
+    }
+
+    /**
+     * The committed basemap must not name a real place.
+     *
+     * OSM labels are the one part of an extract that says *where* it was taken from — building
+     * names, road names, the university's own name. The geometry is a public-data derivative and
+     * stays, but the labels are stripped when the asset is committed (see `docs/33`), and the
+     * campus name is the fictional demo one. A regenerated asset that quietly ships the real names
+     * again would put a school name back in the repository, so it fails here.
+     */
+    @Test
+    fun theBundledAssetNamesNoRealPlace() {
+        val text = java.io.File(ASSET_PATH).takeIf { it.isFile }?.readText()
+        org.junit.Assume.assumeTrue("asset not found at $ASSET_PATH (run from client/)", text != null)
+
+        val roads = CampusRoads.parse(text)
+        assertEquals("the campus name must be the demo one", DEMO_CAMPUS, roads.name)
+        assertEquals(
+            "feature labels must be stripped, not shipped",
+            0,
+            roads.roads.count { it.name.isNotBlank() } + roads.areas.count { it.name.isNotBlank() },
+        )
     }
 
     /**
@@ -110,28 +135,59 @@ class CampusRoadsTest {
                 GeoPoint(22.4701, 113.4121, CoordinateSystem.GCJ02),
             ),
         )
-        val guangyao = CampusRoads(
+        val here = CampusRoads(
             roads = listOf(oneRoad),
             frame = CampusRoads.Frame(22.4698, 113.4119, 22.4796, 113.4175),
         )
         // 5 km north: a different campus in the same city.
         val elsewhere = CampusRoads.Frame(22.5148, 113.4119, 22.5246, 113.4175)
 
-        assertTrue(guangyao.belongsTo(guangyao.frame!!))
-        assertFalse(guangyao.belongsTo(elsewhere))
-        assertTrue("a foreign basemap must degrade to no basemap", guangyao.forFence(elsewhere).isEmpty)
+        assertTrue(here.belongsTo(here.frame!!))
+        assertFalse(here.belongsTo(elsewhere))
 
         // The fence moved by a street: still this campus, still drawn.
         val nudged = CampusRoads.Frame(22.4690, 113.4110, 22.4800, 113.4180)
-        assertTrue(guangyao.belongsTo(nudged))
-        assertFalse(guangyao.forFence(nudged).isEmpty)
-
-        // Unknown fence (still loading): the basemap is the only thing to draw, so keep it.
-        assertFalse(guangyao.forFence(null).isEmpty)
-        // An asset with no frame cannot prove it belongs anywhere; it is kept only when there is
-        // no fence to contradict it.
-        assertTrue(CampusRoads(emptyList()).forFence(elsewhere).isEmpty)
+        assertTrue(here.belongsTo(nudged))
     }
+
+    /**
+     * The draw decision itself: `basemapFor` is what the map calls, so the drop has to happen
+     * there and not only in `belongsTo`.
+     */
+    @Test
+    fun aForeignFenceDrawsNoBasemapGeometry() {
+        val road = CampusRoads.Road(
+            kind = "residential",
+            name = "",
+            points = listOf(
+                GeoPoint(22.4700, 113.4120, CoordinateSystem.GCJ02),
+                GeoPoint(22.4701, 113.4121, CoordinateSystem.GCJ02),
+            ),
+        )
+        val here = CampusRoads(
+            roads = listOf(road),
+            frame = CampusRoads.Frame(22.4698, 113.4119, 22.4796, 113.4175),
+        )
+        val ring = listOf(
+            GeoPoint(22.5148, 113.4119, CoordinateSystem.GCJ02),
+            GeoPoint(22.5148, 113.4175, CoordinateSystem.GCJ02),
+            GeoPoint(22.5246, 113.4175, CoordinateSystem.GCJ02),
+        )
+
+        assertNull("a foreign fence must draw no basemap", basemapFor(here, listOf(ring)))
+        // No fence yet (still loading): the basemap is the only thing to draw, so keep it.
+        assertSame(here, basemapFor(here, emptyList()))
+        // A fence on the same campus keeps it.
+        val home = listOf(
+            GeoPoint(22.4698, 113.4119, CoordinateSystem.GCJ02),
+            GeoPoint(22.4698, 113.4175, CoordinateSystem.GCJ02),
+            GeoPoint(22.4796, 113.4175, CoordinateSystem.GCJ02),
+        )
+        assertSame(here, basemapFor(here, listOf(home)))
+    }
+
+    private fun basemapFor(roads: CampusRoads?, fences: List<List<GeoPoint>>): CampusRoads? =
+        com.campusrun.client.data.map.OfflineMapStyle.basemapFor(roads, fences)
 
     @Test
     fun theBundledAssetIsScopedToTheFenceItWasGeneratedFor() {
@@ -142,7 +198,7 @@ class CampusRoadsTest {
 
         // Generated with `--fence` from the live `getGeoFenceForRun` ring, so the frame is the
         // fence's own bounds — the map fits it exactly.
-        val fence = CampusRoads.Frame.of(roads.allPoints)
+        val fence = CampusRoads.Frame.of(roads.roads.flatMap { it.points })
         assertNotNull("basemap has no frame", roads.frame)
         assertTrue("basemap frame is not this campus", roads.belongsTo(fence!!))
         assertTrue("basemap has no campus outline", roads.campus != null)
@@ -152,5 +208,7 @@ class CampusRoadsTest {
 
     private companion object {
         const val ASSET_PATH = "src/main/assets/campus-roads.json"
+        /** The fictional campus `assets/campus-zones.json` declares; the basemap carries the same. */
+        const val DEMO_CAMPUS = "江城大学 · 东湖校区"
     }
 }

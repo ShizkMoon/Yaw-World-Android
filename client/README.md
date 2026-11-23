@@ -126,11 +126,16 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
     （`aMultipolygonRingIsStitchedFromItsOpenWays` / `aPolygonFarLargerThanTheFrameIsCutDownToWhatTheMapCanShow`）。
   - **换学校**：`../tools/osm/campus-roads.py --fence <getGeoFenceForRun 原始响应>`，frame 直接取
     服务端围栏的 `glat/glon` 包围盒，不用改脚本里的常量。
-  - **兼容**：资产里存了生成时的 `frame`；运行时若服务端围栏和它重叠不足 25%（换了校区/学校），
-    底图整体不画，只留跑区、点位、轨迹——宁可没有底图，也不在别的校园里画出这所学校的宿舍楼
-    （`CampusRoads.forFence`，测试 `aBasemapThatDoesNotBelongToTheFenceIsNotDrawn`）。
+  - **名称不入库**：入库的那份资产把 OSM 名称全部清空，`name` / `campus.n` 改写成虚构的演示校区名。
+    几何是公共数据派生物，名称才是「这是哪所学校」的信息。生成脚本产出的原始名称要先剥掉再提交，
+    `CampusRoadsTest.theBundledAssetNamesNoRealPlace` 盯着这一条。
+  - **兼容**：资产里存了生成时的 `frame`；运行时若服务端围栏判为另一所校园，底图整体不画，
+    只留跑区、点位、轨迹——宁可没有底图，也不在别的校园里画出这所学校的宿舍楼
+    （`OfflineMapStyle.basemapFor` → `CampusRoads.belongsTo`，测试
+    `aForeignFenceDrawsNoBasemapGeometry` / `basemapIsDroppedForAFenceOnAnotherCampus`）。
   - 有测试（`CampusRoadsTest.theBundledAssetIsNotSilentlyEmpty` / `…CarriesAreasAndNames` /
-    `…IsScopedToTheFenceItWasGeneratedFor`）保证资产不会悄悄变空、丢多边形或换错学校。
+    `…IsScopedToTheFenceItWasGeneratedFor` / `…NamesNoRealPlace`）保证资产不会悄悄变空、丢多边形、
+    换错学校或把真实地名带回来。
   不引入高德/百度等地图 SDK。
 - 打卡点来自 Live 四步链：`api/v70103/runModePolicy` →（`policy==2` 就此停止）→
   `api/v1/getGeoFenceForRun` 取几何 → `api/v560/get/1/distance/{minDistance}` 取点；
@@ -370,14 +375,14 @@ ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=com.campusrun.client.MainFlowTest
 ```
 
-结果（0.3.0，2026-11-01 本仓库实跑）：
+结果（0.5.1，2026-11-23 本仓库实跑）：
 
 | 命令 | 结果 |
 | --- | --- |
-| `testDebugUnitTest --offline` | **606 个测试 / 74 个类，0 失败** |
+| `testDebugUnitTest --offline` | **859 个测试 / 92 个类，0 失败**（2 项跳过） |
 | `assembleDebug` + `assembleDebugAndroidTest --offline` | BUILD SUCCESSFUL |
 | `lintDebug --offline` | **0 errors / 21 warnings**（依赖可升级版本与目录提示为主） |
-| `connectedDebugAndroidTest`（`emulator-5560`，`CampusRun_QA` x86_64 / API 36） | **9/9 通过** |
+| `connectedDebugAndroidTest`（`emulator-5560`，`CampusRun_QA` x86_64 / API 36） | **9/9 通过**（2026-11-01 那次；`androidTest` 现有 13 个 `@Test`） |
 
 APK 路径：
 
@@ -446,8 +451,8 @@ client/app/src/main/java/com/campusrun/client/
     profile/      我的 + HistoryScreen（跑步记录二级页）
     components/   通用卡片、空/错误/加载态
     theme/        Material 3 色板、字体与动效（跟随系统深浅色）
-app/src/test/                JVM 单元测试（863）
-app/src/androidTest/         Compose 主流程测试（5）
+app/src/test/                JVM 单元测试（859）
+app/src/androidTest/         仪器测试：主流程、转场动效、采集引擎、包体双路对照（13）
 app/src/main/assets/map/     离线 MapLibre style
 screenshots/                 360×740dp 截图矩阵（16-* 起是本版）
 docs/                        任务记录与发布说明

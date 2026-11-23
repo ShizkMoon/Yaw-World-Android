@@ -170,7 +170,7 @@ data class SchoolRoads(
     /** Bounding box of every vertex, used as a camera fallback when no fence is known. */
     val frame: CampusRoads.Frame?,
 ) {
-    /** A centerline or a ring boundary. [closed] rings repeat their first vertex. */
+    /** A centerline, or a boundary when the feature is a ring (its first vertex is repeated). */
     data class Way(
         val name: String,
         val points: List<GeoPoint>,
@@ -183,8 +183,6 @@ data class SchoolRoads(
         val name: String,
         val points: List<GeoPoint>,
     )
-
-    val isEmpty: Boolean get() = roads.isEmpty() && rings.isEmpty() && areas.isEmpty()
 
     /** Every feature, for the camera fallback and the cache-size bound. */
     val allPoints: List<GeoPoint>

@@ -86,21 +86,6 @@ class CampusRoads(
 
         /** Narrow service lanes (`service`), drawn thinner than a footpath. */
         val isService: Boolean get() = kind == "service"
-
-        /** Bounding box as (south, west, north, east) — cheap intersects without allocating a list. */
-        fun bounds(): DoubleArray {
-            var s = Double.MAX_VALUE
-            var w = Double.MAX_VALUE
-            var n = -Double.MAX_VALUE
-            var e = -Double.MAX_VALUE
-            points.forEach { p ->
-                if (p.latitude < s) s = p.latitude
-                if (p.latitude > n) n = p.latitude
-                if (p.longitude < w) w = p.longitude
-                if (p.longitude > e) e = p.longitude
-            }
-            return doubleArrayOf(s, w, n, e)
-        }
     }
 
     /**
@@ -117,32 +102,10 @@ class CampusRoads(
          * an even-odd fill, so the island is ground again instead of painted water.
          */
         val holes: List<List<GeoPoint>> = emptyList(),
-    ) {
-        fun bounds(): DoubleArray {
-            var s = Double.MAX_VALUE
-            var w = Double.MAX_VALUE
-            var n = -Double.MAX_VALUE
-            var e = -Double.MAX_VALUE
-            points.forEach { p ->
-                if (p.latitude < s) s = p.latitude
-                if (p.latitude > n) n = p.latitude
-                if (p.longitude < w) w = p.longitude
-                if (p.longitude > e) e = p.longitude
-            }
-            return doubleArrayOf(s, w, n, e)
-        }
-    }
+    )
 
     val isEmpty: Boolean get() =
         roads.isEmpty() && areas.isEmpty() && streams.isEmpty() && restricted.isEmpty()
-
-    /** Green enough to read as vegetation: parks, woods, grass, scrub. */
-    val greenAreas: List<Area> get() = areas.filter { it.kind == "green" }
-
-    /** Named areas, e.g. the campus polygon's own name. Not drawn on the map (see `CampusMap`). */
-    val namedAreas: List<Area> get() = areas.filter { it.name.isNotBlank() && it.points.size >= 4 }
-
-    val allPoints: List<GeoPoint> get() = roads.flatMap { it.points }
 
     /**
      * Whether this basemap is the one for [other] — the frame the server is currently serving.
@@ -172,30 +135,6 @@ class CampusRoads(
         )
         return smaller > 0 && overlap / smaller >= 0.25
     }
-
-    /**
-     * This basemap if it is the one for [fence], otherwise an empty one.
-     *
-     * The map is still always drawable: without a basemap it shows the run area and the points,
-     * exactly as it did before any roads were bundled. Drawing another school's geometry is the
-     * one outcome to avoid.
-     *
-     * "Near enough" is decided by [belongsTo], which asks whether the two boxes are the same
-     * campus rather than how much they overlap: the server moves a fence by a few metres between
-     * requests, and a strict overlap rule made the whole basemap vanish on the second render.
-     */
-    fun forFence(fence: Frame?): CampusRoads =
-        if (fence == null || belongsTo(fence)) this else CampusRoads(emptyList())
-
-    /**
-     * [CampusRoads.Road.bounds] precomputed at parse time, index-aligned with [roads].
-     *
-     * `CampusMap` re-fits its projection whenever the device fix moves, and asking "is this road on
-     * screen" by walking 300 vertices per frame would allocate on every animation tick.
-     */
-    val roadBounds: List<DoubleArray> by lazy { roads.map { it.bounds() } }
-
-    val areaBounds: List<DoubleArray> by lazy { areas.map { it.bounds() } }
 
     companion object {
         const val ASSET = "campus-roads.json"
