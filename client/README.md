@@ -405,7 +405,7 @@ client/app/src/main/java/com/campusrun/client/
     location/     定位源、GCJ-02、几何、校园区与打卡点仓库
     map/          MapLibre 离线 style 与 source 构造（OfflineMapStyle）
     teacher/      老师仓库（读取/绑定/解绑）与当前选择
-    run/track/    CheckpointTracker、RunTrack、本机 TrackStore
+    run/track/    CheckpointTracker、TrackSample、本机 TrackStore
     run/session/  前台服务会话：状态机、控制器、通知、宿主
     run/sensor/   步数（COUNTER/DETECTOR）与心率采样
     run/upload/   上传链路：时间门控、OBS 凭证、信封、save/record、重试队列

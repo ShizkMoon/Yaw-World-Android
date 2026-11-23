@@ -61,9 +61,9 @@ class LogCollectorTest {
     @Test
     fun aTagTruncatedByLogcatStillMatches() {
         // logcat cuts tags at 23 characters and marks the cut with a colon.
-        assertTrue(LogCollector.isWanted("RunTrack:"))
+        assertTrue(LogCollector.isWanted("TrackStore:"))
         assertTrue(LogCollector.isWanted("ActivityManager"))
-        assertFalse(LogCollector.isWanted("RunTrackX"))
+        assertFalse(LogCollector.isWanted("TrackStoreX"))
     }
 
     @Test
@@ -82,7 +82,7 @@ class LogCollectorTest {
     @Test
     fun aPhoneNumberAndACoordinateNeverReachTheFilteredLine() {
         val raw = line(
-            "RunTrack",
+            "TrackStore",
             "fix 13900000000 lat=30.5000,lon=114.3000 acc=5.0",
         )
 
@@ -92,7 +92,7 @@ class LogCollectorTest {
         assertFalse(filtered, filtered.contains("30.5000"))
         assertFalse(filtered, filtered.contains("114.3000"))
         assertTrue(filtered, filtered.contains("acc=5.0"))
-        assertTrue(filtered, filtered.contains("RunTrack"))
+        assertTrue(filtered, filtered.contains("TrackStore"))
     }
 
     @Test
