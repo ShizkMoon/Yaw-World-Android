@@ -74,10 +74,11 @@ public final class UploadCommand {
         System.out.println("obs signedUrl host=" + host(ticket.signedUrl)
                 + " headers=" + ticket.headers.keySet());
 
-        ObsUploader.Outcome put = ObsUploader.put(ticket, envelopeJson);
+        ObsUploader.Outcome put = ObsUploader.put(ticket, envelopeJson, api.dump(), "obs-put");
         System.out.println("obs PUT status=" + put.status
                 + (put.failure == null ? "" : " failure=" + put.failure)
-                + (put.body.isEmpty() ? "" : " body=" + preview(put.body)));
+                + (put.body.isEmpty() ? "" : " body=" + preview(put.body))
+                + (api.dump() == null ? "" : " dump=" + api.dump().dir()));
         if (!put.isSuccess()) {
             System.out.println("FAILED at OBS PUT; save/record not attempted");
             return 4;

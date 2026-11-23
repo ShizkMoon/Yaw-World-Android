@@ -155,7 +155,7 @@ Retrofit 里的路径**大多没有前导 `/`**，所以最终 URL = 基址 + `/
 | 载荷 | `data` | — |
 
 **成功码是 `10000`**，不是 `0`（`httpmanager/net/RequestManager$sendRequest$1$job$1.java:70-87`）。
-客户端 `client/.../ApiEnvelope.kt` 里 `successCodes = setOf(0, 10000)` 是额外容忍，服务端只发 10000。
+客户端 `client/app/src/main/java/com/campusrun/client/data/api/ApiEnvelope.kt` 里 `successCodes = setOf(0, 10000)` 仍是这条额外容忍（答案现在由 core 的 `apiCall` 交给 `ApiEnvelopes.read(ApiReply)`，非 2xx 在进 `BasicBean` 之前就变 `ApiException`），服务端只发 10000。
 
 `data` 的类型对每条端点不同，见 §3 各条。列表型端点的 `data` 是**裸数组**，不包 `{list:[…]}`——
 依据是 Retrofit 声明直接是 `BasicBean<List<XxxBean>>`（`CommonServer.java:577`、`:269`、`:457`）。

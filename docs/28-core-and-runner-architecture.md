@@ -54,51 +54,78 @@ JSON 进、JSON 出，返回值是库分配的 `*mut c_char`，调用方一律�
 | `campus_decrypt` | `{"r":"...", ...}` | `{"ok","plaintext","config","trace"}`；解不开也是对象，`plaintext` 为 `null` |
 | `campus_decrypt_with_key` | `{"r":"...","key":"<32 hex>"}` | `{"ok","plaintext"}` |
 | `campus_response_key` | `{"one","two","three","four"}` | `{"ok","key":"<32 hex>"}`，缺字段时 `key` 为 `null` |
+| `campus_build_run_packet` | `{"rrid","salt5","input"}` | 上报包体与信封：`{"ok","body","envelope","objectKey","runData","locJson","stepsPerTenSec","speedPerTenSec","laps","segments","fivePointJson","signFields","originalSign","signature",…}` |
+| `campus_build_api_request` | 见下条 | 只装配不发送：`{"endpoint","method","url","headers":[{"name","value"}],"headerSignPlaintext","body","plaintextBody","encrypted"}` |
+| `campus_api_call` | `{"endpoint","params","vars","session","authorization","nonce","timeStamp"}` | `ApiResult` 文档 `{"endpoint","ok","status","error","message","dataJson","raw","decrypted"}`；传输失败是 `status` 0 的正常答案，不是错误对象 |
+| `campus_api_call_traced` | 同 `campus_api_call` | `{"request":<装配文档>,"result":<ApiResult>}`，给要落 dump 的调用方：再装配一次会换 nonce，dump 里的请求服务端就没见过 |
+| `campus_obs_put` | `{"url","headers","body"}` | `{"status","body","location","failure"}`；预签名 URL 不跟随重定向，`status` 0 表示没发出去、`failure` 给一句传输层原因，403 是答案不是错误 |
+| `campus_geo_distance` | `{"from":[lat,lng],"to":[lat,lng]}` | `{"meters":<f64>,"bits":"0x…"}`，行几何累加用的就是这一跳 |
+| `campus_path_sign` | `{"path","origin"?,"salt"?}` | `{"sign"}`；`origin` 缺省是网关，`salt` 缺省是 `headers::SALT5`。core 只给签名，`sign` 字段由调用方写进五点正文 |
+| `campus_login` | `{"session","account","password","loginType","uuid","smsCode"}` | `{"request","result","session","sessionError"}`；`session` 只在 `error=10000` 且 `data` 带 token 与 uid 时给出，否则 `sessionError` 说明缺什么 |
+| `campus_home_sid` | `{"session"}` | `{"request","result","sid"}`；`sid` 取 `data.semesterInfoModel.sid`，失败时 `null` |
 
 ### 2.2 JNI
 
-`jni-bridge` feature 打开时导出这些符号，Kotlin 侧由 `NativeCore` 声明：
+`jni-bridge` feature 打开时导出 13 个 `Java_com_campusrun_client_data_api_NativeCore_*` 符号，Kotlin 侧由 `NativeCore` 声明其中 12 个（`decryptEnvelope` 没声明：客户端一律用 `decryptEnvelopeWithKey`，密钥从信封自身取）：
 
 ```kotlin
 external fun encryptEnvelope(body: String, channel: String): String
 external fun decryptEnvelopeWithKey(requestJson: String): String
-external fun decryptEnvelope(requestJson: String): String
 external fun genRunTrack(inputJson: String): String
 external fun md5Hex(input: String): String
 external fun sha256Hex(input: String): String
 external fun buildRunPacket(requestJson: String): String   // {"rrid","salt5","input"} → 包体/信封/签名，C ABI campus_build_run_packet 同一实现
+external fun apiCall(requestJson: String): String           // 整个网关：campus_api_call
+external fun login(requestJson: String): String             // 登录链：campus_login
+external fun obsPut(requestJson: String): String            // 预签名 PUT：campus_obs_put
+external fun pathSign(requestJson: String): String          // 五点正文的 sign：campus_path_sign
+external fun haversineBits(requestJson: String): String     // 钉死坐标对的 f64 bits：campus_geo_distance
 external fun version(): String
 ```
 
-未开 feature 编出来的 `.so` 只有 C ABI，`System.loadLibrary` 会成功但 `NativeCore` 一调就 `UnsatisfiedLinkError`。当前入库的 `client/app/src/main/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}/libcampusrun_core.so` 带 JNI 符号（`nm -D` 能看到 `Java_com_campusrun_client_data_api_NativeCore_*`），初版是 commit `f672a06` 重编的产物，`buildRunPacket` 落地后随该轮提交重编（三个 ABI 各 8 个 `Java_com_campusrun_*` 符号）。
+客户端的全部官方协议请求都从 `apiCall`/`login`/`obsPut` 出去，`encryptEnvelope`/`decryptEnvelopeWithKey` 只留给 debug 工具（`tools/`）做对照，`buildRunPacket`/`genRunTrack` 管生成轨迹与上报包体，`md5Hex`/`sha256Hex`/`pathSign` 管签名。
+
+未开 feature 编出来的 `.so` 只有 C ABI，`System.loadLibrary` 会成功但 `NativeCore` 一调就 `UnsatisfiedLinkError`。当前入库的 `client/app/src/main/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}/libcampusrun_core.so` 带 JNI 符号（`nm -D` 能看到 13 个 `Java_com_campusrun_*`），阶段 3 切网络层时重编过一轮，三个 ABI 的 sha256 与体积记在该次提交的说明里。
 
 ### 2.3 构建与分发
 
 ```bash
 cd core
-cargo build --release --target aarch64-linux-android --features jni-bridge
-# 产物 core/target/aarch64-linux-android/release/libcampusrun_core.so
-# 拷到 client/app/src/main/jniLibs/<abi>/libcampusrun_core.so
+cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../client/app/src/main/jniLibs build --release --features jni-bridge
+# 一次出三个 ABI，直接落到 client/app/src/main/jniLibs/<abi>/libcampusrun_core.so
 ```
 
-三个 ABI 各自编一次：`aarch64-linux-android`、`armv7-linux-androideabi`、`x86_64-linux-android`。`.so` 是构建必需产物，随仓库入库；`core/target/` 是编译中间件，不跟踪。
+`--release` 要写在 `build` 之后：写在前面 cargo-ndk 4.1.2 会报 `unexpected argument '--release'`。单 ABI 手编也可以：
+
+```bash
+cargo build --release --target aarch64-linux-android --features jni-bridge
+# 产物 core/target/aarch64-linux-android/release/libcampusrun_core.so，拷到 jniLibs/<abi>/
+```
+
+三个 ABI 各自编一次：`aarch64-linux-android`、`armv7-linux-androideabi`、`x86_64-linux-android`。`.so` 是构建必需产物，随仓库入库；`core/target/` 是编译中间件，不跟踪。同一份源码、同一个 NDK（r27c）编出的 `.so` 逐字节可复现，比对方式是重编后 `sha256sum` 与提交里记的对一遍。
 
 ## 3. `client/`：Android 宿主
 
 Kotlin + Compose，MD3 Expressive，无广告统计推送社交。四个 tab：跑步、记录、我的、设置（老师绑定与历史记录在二级页）。
 
+网络层不在 Kotlin 里。官方协议的装配、签名、信封、发送、解信封全在 core，Kotlin 只剩 UI 与调用编排：每个接口调用给 core 一个行名，拿回一个已经拆好的答案。阶段 3 之前客户端自带一份 `SecureHeadersInterceptor` + `CryptoBodyInterceptor` + `RustCipher` 的实现，和 core 那份已经分叉；现在客户端侧没有第二份协议代码，改协议只改 `core/`。
+
 | 位置 | 角色 |
 | --- | --- |
-| `client/app/src/main/java/com/campusrun/client/data/api/NativeCore.kt` | `System.loadLibrary("campusrun_core")` + 上面 7 个 `external fun` |
-| `.../data/api/RustCipher.kt` | 主加密实现，`{d,h,k,p,t}` 出、`{r,s,v}` 入，不依赖官方 `.so` |
-| `.../data/api/NeteaseCipher.kt` | 官方白盒 SDK 包装（`tools/make-license.sh` 造的授权 APK），只在设备上存在 `libnetseckit` 时可用 |
-| `.../data/api/CampusCipher.kt` | 两个实现共同的接口 |
-| `.../data/AppContainer.kt:92` | `NeteaseCipher.get(appContext) ?: RustCipher.get()`，装哪个在启动日志里打出来 |
+| `client/app/src/main/java/com/campusrun/client/data/api/NativeCore.kt` | `System.loadLibrary("campusrun_core")` + 上面 12 个 `external fun`，Kotlin 侧进 core 的唯一门 |
+| `.../data/api/CoreGateway.kt` | `SportsWorldApi` 的实现，也就是客户端的网络层：方法体只有行名（`records`、`saveRecord`…），装 `{"endpoint","params","vars","session"}` 后在 `Dispatchers.IO` 上调 `apiCall`；登录走 `login`、OBS 票据 PUT 走 `obsPut`、五点正文的签名走 `pathSign`；`GatewayFailure` 把「输入被拒」与「`status` 0」变成异常，其余交回 `ApiReply` |
+| `.../data/api/SportsWorldApi.kt` | 纯 Kotlin 接口，无 retrofit 注解；入参出参都是 `String` 与 `ApiReply`，调用方拿不到任何 HTTP 库类型 |
+| `.../data/api/ApiEnvelope.kt` | `ApiEnvelopes.read(ApiReply)` 把 core 的答案拆成 `BaseBean`：非 2xx 变 `ApiException("HTTP …")`，空白体变「服务器返回了空响应」，剩下照旧走 `error`/`data` |
+| `.../data/api/WireLog.kt` | 日志与 `DiagnosticsStore` 落盘：端点名 + 业务码 + 耗时 + 白名单字段摘要，不落明文 |
+| `.../data/run/upload/ObsUpload.kt` | 票据 PUT 交给 `api.obsPut`，自己只做 `Outcome` 到 `RunUploadGateway` 的映射（包括 403、`Location`、传输失败三种结果） |
+| `.../data/location/CampusBasemap.kt`、`.../data/location/ReverseGeocoder.kt` | 瓦片与高德逆地理仍是 OkHttp：第三方 HTTP，不是官方协议，行名模型装不下，所以这一层不走 core |
 | `.../data/run/track/TrackFabricator.kt` | 走 `genRunTrack`；JNI 不可用时退到 Kotlin 实现 |
 | `.../ui/record/RecordGenViewModel.kt` | 记录页：地图点选路径 → 生成轨迹 → `RunUploadQueue` 上传 |
 | `.../data/api/ErrorMessages.kt` | `10000/10003/10121/10137/10603/11016/401` 到可执行中文的映射，所有失败路径共用 |
 
-release 包已经不带 `libnetseckit-4.2.4.so`、`lsazln.dat`、`gt4-loading.gif`（commit `a195333`），所以实际生效的永远是 `RustCipher`。`NeteaseCipher` 留在代码里是给带 SDK 的 debug 包做对照。
+阶段 3 删掉的重复实现：`ApiClientFactory`、`SecureHeadersInterceptor`（头表与 headerSign）、`CryptoBodyInterceptor`、`CampusCipher`/`RustCipher`/`NeteaseCipher`、`RequestSigner`、`ConfirmedEndpoints`、`EndpointProbe`，连同它们的单测。`retrofit2` 的依赖也一并从 `client/app/build.gradle.kts` 去掉，`okhttp` 留着给上面那一行第三方 HTTP；gson 从 `converter-gson` 的传递依赖改成显式 `2.13.1`，与去掉前的解析结果同版（正文的成员次序靠 gson 写，换版就是换字节）。
+
+release 包不带 `libnetseckit-4.2.4.so`、`lsazln.dat`、`gt4-loading.gif`（commit `a195333`），白盒 SDK 的对照现在只剩 `tools/make-license.sh` 与 `analysis/` 下的样本，客户端的加解密只有 core 一份。
 
 构建：
 
@@ -164,7 +191,7 @@ Phase D 的原决策仍然成立：`libnetseckit-4.2.4.so` 里的 14 个 native 
 
 | 宿主 | 状态 | 说明 |
 | --- | --- | --- |
-| Android | 已实现 | `client/` 0.4.1，`libcampusrun_core.so` 三 ABI |
+| Android | 已实现 | `client/` 0.4.1，`libcampusrun_core.so` 三 ABI；官方协议的 HTTP 层在 core，Kotlin 不再持有网络实现 |
 | 桌面命令行 | 已实现 | `runner/`，JVM + JNA 调同一份 core |
 | Wear OS 手表 | 未开始 | 无代码 |
 | RTOS 手表 | 未开始 | 无代码 |
@@ -172,6 +199,8 @@ Phase D 的原决策仍然成立：`libnetseckit-4.2.4.so` 里的 14 个 native 
 | 鸿蒙 Next | 未开始 | ARM64 + ohos 跑不了 Android `.so`，路径同 iOS |
 
 跨端能复用的是协议与轨迹（`core/` 全部），不能复用的是「在设备本地跑官方 `.so`」这一条。core 的 C ABI 本来就是为这条边界设计的：iOS/鸿蒙侧只调 `campus_*`，签名缺的那一段交给服务端。
+
+Android 这一端已经是「core 就是网络层」的形态：`client/` 里没有第二份头表、信封或签名代码，换宿主时能带走的也只是 `core/` 与那几个 JNI 声明。
 
 ## 7. 一次 e2e 的顺序
 
@@ -196,7 +225,7 @@ sequenceDiagram
 
 2026-11-18 本机实跑，`save/record` 回 `{"error":10000,"data":{"rrid":1368712352,"completed":true}}`，日志在 `runner/logs/e2e-20261118-164024/03-save-record.http.txt`（不入库，本机现场）。
 
-2026-11-23 同一条链改走 core 再跑一遍：`checkGeeUse`（core 行）、`geevalidate`（core 行）、`login`（`campus_login`）回 `error=10000`；`obs/temporary/url`（core 行，`method:Put`）票据拿到后 `PUT` 回 200；`save/record`（core 行）回 `{"error":10000,"data":{"rrid":1373295892,"completed":true}}`。`login`/`upload`/`fetch-body`/`list-records` 会在自己的日志目录写一个 `{nn}-api-backend.txt`（`nn` 是该目录内的流水号），内容是 `api=core` 或 `api=java`。标记机制晚于上面两次运行：12:01 的 login 目录与 12:02 的 upload 目录里没有这个文件，那两次判别 core 路径看 `.http.txt` 的 `-- note --` 段——core 路的 `CoreApiClient.dumpExchange` 会把 result.message 写成 note，Java 路不写（同目录 `01-gmttime.http.txt` 无 note 段，gmttime 不在 core 路由表里，一有一无判别器成立）。`PUT` 到 OBS 不走 `HttpDump`，「`PUT` 回 200」目前是 stdout 级证据。
+2026-11-23 同一条链改走 core 再跑一遍：`checkGeeUse`（core 行）、`geevalidate`（core 行）、`login`（`campus_login`）回 `error=10000`；`obs/temporary/url`（core 行，`method:Put`）票据拿到后 `PUT` 回 200；`save/record`（core 行）回 `{"error":10000,"data":{"rrid":1373295892,"completed":true}}`。`login`/`upload`/`fetch-body`/`list-records` 会在自己的日志目录写一个 `{nn}-api-backend.txt`（`nn` 是该目录内的流水号），内容是 `api=core` 或 `api=java`。标记机制晚于上面两次运行：12:01 的 login 目录与 12:02 的 upload 目录里没有这个文件，那两次判别 core 路径看 `.http.txt` 的 `-- note --` 段——core 路的 `CoreApiClient.dumpExchange` 会把 result.message 写成 note，Java 路不写（同目录 `01-gmttime.http.txt` 无 note 段，gmttime 不在 core 路由表里，一有一无判别器成立）。`PUT` 到 OBS 现在也落 dump：`runner/src/runner/upload/ObsUploader.java` 的 `put(ticket, body, dump, slug)` 在 2xx、4xx、传输失败三条路上都写 `{nn}-obs-put.http.txt`，与网关那些行同一格式（请求行、按发送顺序排的头、两列相同的体、响应状态与响应头、`-- note --`）。2026-11-23 本机用一个本地 `HttpServer` 验过一份：`01-obs-put.http.txt`，请求行 `PUT http://127.0.0.1:56949/run_data%2Fx.json?X-Obs-Date=1`，头序 `Content-Type: text/plain` / `X-Amz-Content-SHA256` / `Authorization`，两列体都是 `{"rrid":"MA=="}`（`len=15`），响应 `status=200`，`-- body decrypted --` 写 `<none: raw text is the payload>`。下一次 e2e 的「`PUT` 回 200」就有文件级证据。头的取法是先装 `Content-Type` 再盖票据的头（同名票据值原位替换），dump 里那三行就是线上发出去的三行。
 
 ## 8. 约束（踩过的坑）
 
@@ -205,7 +234,7 @@ sequenceDiagram
 3. `runner` 的 classpath 用分号分隔（Windows JVM），换成冒号会找不到类。
 4. `save/record` 的 body 必须是 `gen-run` 写下的那一份字节。两个签名覆盖字段值，重建即破签。
 5. 客户端 release 包不带官方 `.so`，`NeteaseCipher` 只在带 SDK 的 debug 包上生效，别拿 release 包的现象去判断白盒 SDK 的行为。
-6. 行距与方位角一律用 `std` 的三角函数：无直接 `libm` 依赖、无 `libm::` 调用（`Cargo.lock` 里仍随 `rsa` 经 `num-traits` 传递一份，没人调它）。在与 oracle 同机的 Windows x64 构建机（Temurin 21）上实测，JVM 的 `Math.sin/cos/asin/atan2` 与 `std` 在这批坐标上逐位相同，与 fdlibm 端口（`libm` 0.2）在个别输入上差 1 ULP，一个 ULP 就够改掉 `totalDis` 的末位：`gen-run --offline --start 1733000000000 --uuid 11111111-1111-1111-1111-111111111111 --core` 曾经 Java 78.31285764684196、core 78.31285764684193。钉死这条的是 `core/src/report/rows.rs` 的 `haversine_matches_the_java_oracle_bit_for_bit`（22.474531663857494,113.41360107257938 → 22.474604142169984,113.41370359905383 必须是 `0x402a8710916b1b9f`）。别照“对齐取整次序”去改 `to_radians` 的写法：这个 JDK 的 `Math.toRadians(x)` 就是 `x * (PI/180.0)`，改成 `x/180.0*PI` 会把语料顶翻。Android 端的位级一致性未验证：入库的 `.so` 跑在 ART/bionic 上，oracle 是 JVM；待办一条设备侧 instrumentation 用例，对钉死的这对坐标比较 bits，落地之前「逐字节一致」只在 JVM oracle 语境下成立。
+6. 行距与方位角一律用 `std` 的三角函数：无直接 `libm` 依赖、无 `libm::` 调用（`Cargo.lock` 里仍随 `rsa` 经 `num-traits` 传递一份，没人调它）。在与 oracle 同机的 Windows x64 构建机（Temurin 21）上实测，JVM 的 `Math.sin/cos/asin/atan2` 与 `std` 在这批坐标上逐位相同，与 fdlibm 端口（`libm` 0.2）在个别输入上差 1 ULP，一个 ULP 就够改掉 `totalDis` 的末位：`gen-run --offline --start 1733000000000 --uuid 11111111-1111-1111-1111-111111111111 --core` 曾经 Java 78.31285764684196、core 78.31285764684193。钉死这条的是 `core/src/report/rows.rs` 的 `haversine_matches_the_java_oracle_bit_for_bit`（22.474531663857494,113.41360107257938 → 22.474604142169984,113.41370359905383 必须是 `0x402a8710916b1b9f`）。别照“对齐取整次序”去改 `to_radians` 的写法：这个 JDK 的 `Math.toRadians(x)` 就是 `x * (PI/180.0)`，改成 `x/180.0*PI` 会把语料顶翻。Android 端的位级一致性 2026-11-23 在 AVD x86_64 API 36 上实测：`client/app/src/androidTest/java/com/campusrun/client/data/run/upload/CoreRunPacketParityTest.kt` 的 `artTrigAndCoreAgreeOnThePinnedHaversineBits` 对同一对坐标比 ART 的 `Math.sin/cos/asin/sqrt` 与入库 `.so` 的产出，两侧都是 `0x402a8710916b1ba1`（13.26379827911825 m），与 JVM oracle 的 `0x402a8710916b1b9f` 差 2 ULP。原因：`.so` 在 Android 上链接 bionic，ART 用的是同一份 bionic，两边同路；桌面 JVM 的实现不同。所以跨平台绝对值由 JVM oracle 的测试钉，设备上的一致性由这条 instrumentation 用例钉（它断言 ART bits == core bits，不写字面值）。aarch64 待真机：同一份源码换 target 编，但 arm64 的 bionic 是否与 x86_64 逐位同答没测，用例已在套件里，真机上跑一次就有数。
 
 ## 9. 已知不变量：core 与 Java 只在这些前置条件下等价
 
@@ -219,7 +248,7 @@ sequenceDiagram
 
 `-Drunner.api` 只有两个取值，`core`（默认）与 `java`；其它值（包括 `selftest`）会在这里被拒绝：`runner.api must be core or java, not "…"`（`runner/src/runner/api/ApiBackend.java:15-23`）。自检不是这个属性的取值，而是 `run.sh` 的子命令 `./runner/run.sh selftest`：它先 `build`，再跑 `runner.track.TrackParityTest`（Java 行写入器 vs `core/fixtures/run_report_corpus.json` 的逐字节）与 `runner.api.ApiParityTest`（两侧各自构造客户端、钉住 nonce 与时钟逐字段比对），全程不看 `-Drunner.api`，所以 selftest 通过只说明两边能互相对上，不说明命令行走的是哪条路。
 
-`-Drunner.api=core` 的实际覆盖范围写在 `CoreApiClient.servesPath`（`runner/src/runner/api/CoreApiClient.java:73-84`）的那张表里：表里有的 path 走 core，没有的仍走 `ApiClient` 自己的实现。路由判定发生在 `ApiClient.core(path)`（`runner/src/runner/api/ApiClient.java:213-221`），用静态表先判再构造客户端，所以没编 `.so` 的机器上跑一条 Java 路的命令不会因为 `Native.load` 先炸。`-Drunner.api=java` 是 core 的 oracle；表里没有的行在 `core` 模式下也回落到 `ApiClient`，所以“路由到 core”永远是按 path 逐条成立，不是整个进程一个开关。
+`-Drunner.api=core` 的实际覆盖范围写在 `CoreApiClient.servesPath`（`runner/src/runner/api/CoreApiClient.java:82-84`）的那张表里：表里有的 path 走 core，没有的仍走 `ApiClient` 自己的实现。路由判定发生在 `ApiClient.core(path)`（`runner/src/runner/api/ApiClient.java:213-221`），用静态表先判再构造客户端，所以没编 `.so` 的机器上跑一条 Java 路的命令不会因为 `Native.load` 先炸。`-Drunner.api=java` 是 core 的 oracle；表里没有的行在 `core` 模式下也回落到 `ApiClient`，所以“路由到 core”永远是按 path 逐条成立，不是整个进程一个开关。
 
 表里现在是十行，按用途分四组：
 
@@ -229,6 +258,21 @@ sequenceDiagram
 | 上传 | `obs/temporary/url`、`runnings/save/record` | `obsTicket`、`saveRecord` |
 | 登录链 | `checkGeeUse`、`geevalidate`、`login`、`logout` | `checkGeeUse`、`geevalidate`、`login`、`logout` |
 | 学期 | `v77/home/page` | `homePage` |
+
+客户端没有开关，也没有回落：能发的行全部经 `CoreGateway` 走 core，一共 22 个行加三个非行入口（登录取 `campus_login`、票据 PUT 取 `campus_obs_put`、五点签名取 `campus_path_sign`）。表里每行对应 `client/app/src/main/java/com/campusrun/client/data/api/CoreGateway.kt` 的一个方法：
+
+| 用途 | core 行名 | 客户端调用方 |
+| --- | --- | --- |
+| 读侧 | `userInfo`、`homePageBaseUserInfo`、`homePage`、`semesterSummary`、`personalSemesterInfo` | `.../data/profile/ProfileRepository.kt` |
+| 读侧 | `records`、`recordDetail` | `.../data/run/RemoteRunRepository.kt` |
+| 跑步链 | `runModePolicy` | `.../data/run/RunPolicy.kt` |
+| 跑步链 | `zonelist`、`geofence` | `.../data/location/RunFence.kt` |
+| 跑步链 | `fivePoint`、`destinationRunPoints` + `campus_path_sign` | `.../data/location/CheckpointRepository.kt` |
+| 上传 | `obsTicket`、`saveRecord`、`originalSign`、`gmttime` + `campus_obs_put` | `.../data/run/upload/HttpRunUploadGateway.kt`、`.../data/run/upload/ObsUpload.kt` |
+| 老师 | `studentClass`、`chooseStudentClass`、`cancelStudentClass` | `.../data/teacher/RemoteTeacherRepository.kt` |
+| 登录链 | `checkGeeUse`、`geevalidate`、`logout` + `campus_login` | `.../data/auth/RemoteAuthRepository.kt` |
+
+客户端不碰的六个行：`loginNoAuth`、`preLogin`、`dataIndex`、`homePageHead`、`recordDetailLegacy`、`obsError`。两个反例是 `.../data/location/CampusBasemap.kt`（离线瓦片）与 `.../data/location/ReverseGeocoder.kt`（高德逆地理）：它们走 OkHttp，但发的是第三方 HTTP，不是网关协议，行名模型装不下，所以不进这张表。
 
 登录链上三个特例，写在这里是因为它们都不在“一行 + 一个 body”的形状里：
 
