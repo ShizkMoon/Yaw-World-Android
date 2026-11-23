@@ -1,0 +1,2 @@
+# 字节钉测试（gen_corpus 直写 LF，逐字节比对）必须以原样字节检出，autocrlf=true 的克隆会把它们换成 CRLF 打炸测试
+core/fixtures/** -text
