@@ -21,7 +21,7 @@ import com.google.gson.annotations.SerializedName
  * `internal` where a repository in the same module reads them.
  */
 
-/** `entity.database.UserInfo` — the 57-field user record. Returned by `api/v70100/login` and `api/v70390/user/info`. */
+/** `entity.database.UserInfo` — the 57-field user record. Returned by `api/v70100/login` and `api/v70400/user/info`. */
 class UserInfo {
     var accountBinding: Int? = null
     var activateEmail: Boolean = false

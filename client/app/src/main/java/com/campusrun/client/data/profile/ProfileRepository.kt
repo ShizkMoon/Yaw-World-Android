@@ -3,7 +3,6 @@ package com.campusrun.client.data.profile
 import com.campusrun.client.data.api.ApiEnvelopes
 import com.campusrun.client.data.api.ApiErrorText
 import com.campusrun.client.data.api.ApiException
-import com.campusrun.client.data.api.ConfirmedEndpoints
 import com.campusrun.client.data.api.EntityCodec
 import com.campusrun.client.data.api.SportsWorldApi
 import com.campusrun.client.data.model.entity.BaseUserInfoEntity
@@ -12,9 +11,6 @@ import com.campusrun.client.data.model.entity.SingleSemesterRunInfo
 import com.campusrun.client.data.model.entity.UserInfo
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * What the 我的 tab shows.
@@ -225,7 +221,7 @@ interface ProfileRepository {
  * Live profile, decoded through the recovered entity classes instead of guessed key names.
  *
  * User:
- *  - `GET api/v70390/user/info` → `entity.database.UserInfo` (`CommonServer.getSplashUserInfo`),
+ *  - `GET api/v70400/user/info` → `entity.database.UserInfo` (`CommonServer.getSplashUserInfo`),
  *    57 fields, the richest source; `username` there is the 5-digit student number;
  *  - fallback `GET api/v76/user/homePageBaseUserInfo?uid=` → `entity.mine.BaseUserInfoEntity`
  *    (no student number, hence the fallback chain).
@@ -283,7 +279,7 @@ class RemoteProfileRepository(
     private suspend fun fetchUser(): Result<ProfileUser> {
         val full = runCatching {
             val envelope = ApiEnvelopes.read(api.userInfo())
-            val info = EntityCodec.decodeObject(envelope.data, UserInfo::class.java, ConfirmedEndpoints.USER_INFO)
+            val info = EntityCodec.decodeObject(envelope.data, UserInfo::class.java, USER_INFO_ENDPOINT)
             ProfileMapping.fromUserInfo(info, fallback.user)
         }.getOrElse { fullError ->
             if (fullError is CancellationException) throw fullError
@@ -305,7 +301,7 @@ class RemoteProfileRepository(
             val entity = EntityCodec.decodeObject(
                 envelope.data,
                 BaseUserInfoEntity::class.java,
-                ConfirmedEndpoints.USER_HOME_PAGE,
+                BASE_USER_ENDPOINT,
             )
             Result.success(ProfileMapping.fromBaseUserInfo(entity, fallback.user))
         } catch (cancelled: CancellationException) {
@@ -384,7 +380,7 @@ class RemoteProfileRepository(
         val info = EntityCodec.decodeObject(
             envelope.data,
             SingleSemesterRunInfo::class.java,
-            ConfirmedEndpoints.SEMESTER_RUN_SUMMARY,
+            "semesterSummary",
         )
         return info.takeUnless { it.isAllZero() }
     }
@@ -429,7 +425,7 @@ class RemoteProfileRepository(
         val page = EntityCodec.decodeObject(
             envelope.data,
             HomePageInfo::class.java,
-            ConfirmedEndpoints.HOME_PAGE,
+            "homePage",
         )
         val model = page.semesterInfoModel
         if (model == null) {
@@ -495,17 +491,16 @@ class RemoteProfileRepository(
         null
     }
 
-    private fun sidBody(sid: Int): RequestBody =
-        JsonObject().apply { addProperty("sid", sid) }.toString().toRequestBody(JSON_MEDIA_TYPE)
+    private fun sidBody(sid: Int): String =
+        JsonObject().apply { addProperty("sid", sid) }.toString()
 
-    private fun emptyBody(): RequestBody = "{}".toRequestBody(JSON_MEDIA_TYPE)
+    private fun emptyBody(): String = "{}"
 
     private companion object {
-        const val USER_INFO_ENDPOINT = "v70390/user/info"
+        const val USER_INFO_ENDPOINT = "v70400/user/info"
         const val TEACHER_CLASS_ENDPOINT = "v69/student/get/class"
         const val TEACHER_FAILED = "老师数据读取失败"
         const val BASE_USER_ENDPOINT = "v76/user/homePageBaseUserInfo"
-        val JSON_MEDIA_TYPE = "application/json;charset=utf-8".toMediaType()
     }
 }
 
@@ -531,7 +526,7 @@ class DemoProfileRepository(
  * The profile facts `save/record` signs into every packet: the body weight and which fallback
  * applies, and the campus/account ids the upload context needs.
  *
- * Read from the same `api/v70390/user/info` the 我的 tab draws, so the packet cannot disagree with
+ * Read from the same `api/v70400/user/info` the 我的 tab draws, so the packet cannot disagree with
  * the page. Remembers the last successful answer for the process so a retry loop does not re-read
  * it on every attempt; a failed read is *not* cached, so the next attempt tries again instead of
  * signing with a stale body weight forever.
@@ -566,6 +561,6 @@ class RunProfileRepository(private val api: SportsWorldApi) {
     }
 
     private companion object {
-        const val USER_INFO_ENDPOINT = "v70390/user/info"
+        const val USER_INFO_ENDPOINT = "v70400/user/info"
     }
 }

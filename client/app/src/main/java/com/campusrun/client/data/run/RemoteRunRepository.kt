@@ -3,7 +3,6 @@ package com.campusrun.client.data.run
 import android.content.Context
 import com.campusrun.client.data.api.ApiEnvelopes
 import com.campusrun.client.data.api.ApiException
-import com.campusrun.client.data.api.ConfirmedEndpoints
 import com.campusrun.client.data.api.EntityCodec
 import com.campusrun.client.data.api.SportsWorldApi
 import com.campusrun.client.data.model.RunOrigin
@@ -15,8 +14,6 @@ import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Live run history.
@@ -45,7 +42,7 @@ class RemoteRunRepository(
             addProperty("pageSize", 20)
             addProperty("sid", 0)
             addProperty("type", 1)
-        }.toString().toRequestBody("application/json;charset=utf-8".toMediaType())
+        }.toString()
 
         val envelope = ApiEnvelopes.read(api.runHistory(body))
         val remote = parseRecords(envelope.data)
@@ -85,12 +82,12 @@ class RemoteRunRepository(
                 addProperty("uuid", uuid.orEmpty())
                 addProperty("rrid", rrid)
                 addProperty("calculateBadge", false)
-            }.toString().toRequestBody("application/json;charset=utf-8".toMediaType())
+            }.toString()
             val envelope = ApiEnvelopes.read(api.runRecord(body))
             val detail = EntityCodec.decodeObject(
                 envelope.data,
                 RunHistoryDetailBean::class.java,
-                ConfirmedEndpoints.RUN_RECORD,
+                "recordDetail",
             )
             Result.success(RunHistoryMapping.toDetail(detail))
         }
@@ -114,7 +111,7 @@ class RemoteRunRepository(
         val beans = EntityCodec.decodeArray(
             data,
             RunHistoryBean::class.java,
-            ConfirmedEndpoints.RUN_HISTORY,
+            "records",
         )
         if (beans.isEmpty()) return emptyList()
         val mapped = beans.mapNotNull(RunHistoryMapping::toRecord)

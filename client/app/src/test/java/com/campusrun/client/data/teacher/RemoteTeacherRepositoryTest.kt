@@ -1,15 +1,13 @@
 package com.campusrun.client.data.teacher
 
+import com.campusrun.client.data.api.ApiReply
+import com.campusrun.client.data.api.FakeGateway
+import com.campusrun.client.data.api.replyOf
 import com.campusrun.client.data.api.SportsWorldApi
 import com.campusrun.client.data.model.entity.TeaClassResModel
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import kotlinx.coroutines.test.runTest
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody
-import okhttp3.ResponseBody
-import okhttp3.ResponseBody.Companion.toResponseBody
-import retrofit2.Response
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -206,40 +204,7 @@ class RemoteTeacherRepositoryTest {
         assertNull("a normal semester has no note", status.sentence())
     }
 
-    private class FakeClassApi(private val body: String) : SportsWorldApi by FakeSportsWorldApi() {
-        override suspend fun studentClass(): Response<ResponseBody> =
-            Response.success(body.toResponseBody("application/json".toMediaType()))
+    private class FakeClassApi(private val body: String) : FakeGateway() {
+        override suspend fun studentClass(): ApiReply = replyOf(body)
     }
-}
-
-/** The mapping tests never touch the network; any call is a test bug. */
-internal class FakeSportsWorldApi : SportsWorldApi {
-    override suspend fun checkGeeUse(body: RequestBody): Response<ResponseBody> = unsupported()
-    override suspend fun geeValidate(body: RequestBody): Response<ResponseBody> = unsupported()
-    override suspend fun login(authorization: String, body: RequestBody): Response<ResponseBody> = unsupported()
-    override suspend fun homePageBaseUserInfo(uid: String): Response<ResponseBody> = unsupported()
-    override suspend fun logout(body: RequestBody): Response<ResponseBody> = unsupported()
-    override suspend fun userInfo(): Response<ResponseBody> = unsupported()
-    override suspend fun studentClass(): Response<ResponseBody> = unsupported()
-    override suspend fun cancelStudentClass(): Response<ResponseBody> = unsupported()
-    override suspend fun chooseStudentClass(body: RequestBody): Response<ResponseBody> = unsupported()
-    override suspend fun runHistory(body: RequestBody): Response<ResponseBody> = unsupported()
-    override suspend fun runRecord(body: RequestBody): Response<ResponseBody> = unsupported()
-    override suspend fun saveRunRecord(body: RequestBody): Response<ResponseBody> = unsupported()
-    override suspend fun campusZoneList(unid: String): Response<ResponseBody> = unsupported()
-    override suspend fun destinationRunPoints(body: RequestBody): Response<ResponseBody> = unsupported()
-    override suspend fun runModePolicy(body: RequestBody): Response<ResponseBody> = unsupported()
-    override suspend fun runDistancePoints(
-        distance: Int,
-        body: RequestBody,
-    ): Response<ResponseBody> = unsupported()
-    override suspend fun runGeoFences(body: RequestBody): Response<ResponseBody> = unsupported()
-    override suspend fun semesterRunSummary(body: RequestBody): Response<ResponseBody> = unsupported()
-    override suspend fun semesterInfo(body: RequestBody): Response<ResponseBody> = unsupported()
-    override suspend fun homePage(body: RequestBody): Response<ResponseBody> = unsupported()
-    override suspend fun obsTemporaryUrl(body: RequestBody): Response<ResponseBody> = unsupported()
-    override suspend fun serverTime(): Response<ResponseBody> = unsupported()
-    override suspend fun uploadOriginalSign(body: RequestBody): Response<ResponseBody> = unsupported()
-
-    private fun unsupported(): Nothing = error("network must not be used by parsing tests")
 }

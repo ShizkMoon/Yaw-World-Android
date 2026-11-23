@@ -1,22 +1,19 @@
 package com.campusrun.client.data.teacher
 
 import com.campusrun.client.data.api.ApiException
+import com.campusrun.client.data.api.ApiReply
+import com.campusrun.client.data.api.FakeGateway
 import com.campusrun.client.data.api.SportsWorldApi
+import com.campusrun.client.data.api.replyOf
 import com.campusrun.client.data.model.Teacher
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.test.runTest
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody
-import okhttp3.ResponseBody
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import retrofit2.Response
 
 /**
  * Bind/unbind are verified, not assumed.
@@ -187,8 +184,8 @@ class TeacherBindingTest {
     /** Nothing may call the write paths except through the verification loop. */
     private class ScriptedApi(
         reads: List<String?>,
-        private val writeOutcome: (index: Int) -> Response<ResponseBody> = { accepted() },
-    ) : SportsWorldApi by FakeSportsWorldApi() {
+        private val writeOutcome: (index: Int) -> ApiReply = { accepted() },
+    ) : FakeGateway() {
         private val queue = ArrayDeque(reads)
         private var lastRead: String? = null
 
@@ -200,36 +197,30 @@ class TeacherBindingTest {
             private set
         val chooseBodies = mutableListOf<JsonObject>()
 
-        override suspend fun studentClass(): Response<ResponseBody> {
+        override suspend fun studentClass(): ApiReply {
             classCalls++
             val next = queue.removeFirstOrNull() ?: lastRead
-            if (next == null) return Response.error(500, "{}".toResponseBody(JSON))
+            if (next == null) return replyOf("{}", status = 500)
             lastRead = next
-            return Response.success(next.toResponseBody(JSON))
+            return replyOf(next)
         }
 
-        override suspend fun chooseStudentClass(body: RequestBody): Response<ResponseBody> {
-            val buffer = Buffer().also { body.writeTo(it) }
-            chooseBodies += JsonParser.parseString(buffer.readUtf8()).asJsonObject
+        override suspend fun chooseStudentClass(body: String): ApiReply {
+            chooseBodies += JsonParser.parseString(body).asJsonObject
             chooseCalls++
             return writeOutcome(chooseCalls - 1)
         }
 
-        override suspend fun cancelStudentClass(): Response<ResponseBody> {
+        override suspend fun cancelStudentClass(body: String): ApiReply {
             cancelCalls++
             return accepted()
         }
     }
 
     private companion object {
-        val JSON = "application/json".toMediaType()
+        fun accepted(): ApiReply = replyOf("""{"error":10000,"message":"成功","data":"1"}""")
 
-        // Fresh body per call: a ResponseBody can only be read once.
-        fun accepted(): Response<ResponseBody> =
-            Response.success("""{"error":10000,"message":"成功","data":"1"}""".toResponseBody(JSON))
-
-        fun refused(): Response<ResponseBody> =
-            Response.success("""{"error":40103,"message":"当前不在选课时间","data":null}""".toResponseBody(JSON))
+        fun refused(): ApiReply = replyOf("""{"error":40103,"message":"当前不在选课时间","data":null}""")
 
         fun classBody(myTeacherMid: Int?): String = buildString {
             append("""{"error":10000,"message":"成功","data":{"quitClass":0,"semesterName":"2026-2027-1","teacherResModels":[""")

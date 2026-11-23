@@ -10,8 +10,8 @@ import org.junit.Test
  *
  * The live acceptance run found `user/info`'s `name` (the student's real name) printed in the
  * clear, and the old key set covered neither it nor `teacherName`/`className`/`telephone`/
- * `psign`/`alias`. These tests pin both halves of the fix: the redaction table, and the
- * interceptor never logging a `data` body at all.
+ * `psign`/`alias`. These tests pin both halves of the fix: the redaction table, and [WireLog]
+ * never logging a `data` body at all.
  */
 class SensitiveKeysTest {
     @Test
@@ -44,7 +44,7 @@ class SensitiveKeysTest {
     fun bodyLogLineCarriesOnlyTheEnvelopeSummary() {
         val body = """{"error":10000,"message":"成功","data":{"name":"张三","telephone":"13900000000"}}"""
 
-        val line = WireLogInterceptor.summary(code = 200, elapsedMs = 137, body = body)
+        val line = WireLog.summary(code = 200, elapsedMs = 137, body = body)
 
         assertTrue(line, line.startsWith("← 200 137ms len="))
         assertTrue(line, line.contains("error=10000"))
@@ -56,23 +56,16 @@ class SensitiveKeysTest {
 
     @Test
     fun nonJsonBodyIsLoggedAsALengthOnly() {
-        val line = WireLogInterceptor.summary(code = 502, elapsedMs = 12, body = "<html>bad gateway</html>")
+        val line = WireLog.summary(code = 502, elapsedMs = 12, body = "<html>bad gateway</html>")
 
         assertEquals("← 502 12ms len=${"<html>bad gateway</html>".length}", line)
     }
 
     @Test
-    fun urlLogKeepsThePathAndParameterNamesButNotTheirValues() {
-        val url = okhttp3.HttpUrl.Builder()
-            .scheme("https")
-            .host("run.example.test")
-            .addPathSegments("api/v61101/campus/zonelist")
-            .addQueryParameter("unid", "14865409")
-            .build()
+    fun theEndpointLineKeepsTheRowAndParameterNamesOnly() {
+        // Values are not even passed: the recording site has no way to leak one.
+        val described = WireLog.describe("zonelist", listOf("unid"))
 
-        val described = WireLogInterceptor.describeUrl(url)
-
-        assertEquals("https://run.example.test/api/v61101/campus/zonelist?{unid}", described)
-        assertFalse(described.contains("14865409"))
+        assertEquals("zonelist{unid}", described)
     }
 }

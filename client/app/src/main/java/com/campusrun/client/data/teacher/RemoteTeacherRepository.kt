@@ -3,7 +3,6 @@ package com.campusrun.client.data.teacher
 import com.campusrun.client.data.api.ApiEnvelopes
 import com.campusrun.client.data.api.ApiErrorText
 import com.campusrun.client.data.api.ApiException
-import com.campusrun.client.data.api.ConfirmedEndpoints
 import com.campusrun.client.data.api.EntityCodec
 import com.campusrun.client.data.api.SportsWorldApi
 import com.campusrun.client.data.model.Teacher
@@ -12,8 +11,6 @@ import com.campusrun.client.data.model.entity.TeaClassResModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Live teacher binding.
@@ -127,9 +124,7 @@ class RemoteTeacherRepository(
             for (variant in body) {
                 val outcome = try {
                     ApiEnvelopes.outcome(
-                        api.chooseStudentClass(
-                            variant.toString().toRequestBody(JSON_MEDIA_TYPE),
-                        ),
+                        api.chooseStudentClass(variant.toString()),
                     )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -189,7 +184,7 @@ class RemoteTeacherRepository(
         try {
             when (
                 val outcome = ApiEnvelopes.outcome(
-                    api.cancelStudentClass(),
+                    api.cancelStudentClass("{}"),
                 )
             ) {
                 is ApiEnvelopes.Outcome.Failed ->
@@ -258,7 +253,7 @@ class RemoteTeacherRepository(
         val model = EntityCodec.decodeObject(
             envelope.data,
             TeaClassResModel::class.java,
-            ConfirmedEndpoints.STUDENT_CLASS,
+            STUDENT_CLASS_ENDPOINT,
         )
         val rows = model.teacherResModels.orEmpty()
         if (rows.isEmpty()) {
@@ -277,8 +272,6 @@ class RemoteTeacherRepository(
 
     internal companion object {
         const val STUDENT_CLASS_ENDPOINT = "v69/student/get/class"
-
-        private val JSON_MEDIA_TYPE = "application/json;charset=utf-8".toMediaType()
 
         /**
          * One sentence naming the read that failed and what to do.

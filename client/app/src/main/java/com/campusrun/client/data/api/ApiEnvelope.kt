@@ -8,8 +8,6 @@ import com.google.gson.JsonParser
 import com.google.gson.JsonSyntaxException
 import com.google.gson.reflect.TypeToken
 import java.io.IOException
-import okhttp3.ResponseBody
-import retrofit2.Response
 
 class ApiException(
     message: String,
@@ -37,15 +35,14 @@ object ApiEnvelopes {
     private val messageKeys = listOf("message", "msg", "desc")
     private val envelopeKeys = codeKeys + messageKeys + "data"
 
-    fun read(response: Response<ResponseBody>): ApiEnvelope {
-        val body = response.body()
-        val raw = runCatching { body?.string().orEmpty() }.getOrDefault("")
+    fun read(reply: ApiReply): ApiEnvelope {
+        val raw = reply.body
 
-        if (!response.isSuccessful) {
-            val fallback = raw.take(240).ifBlank { response.message() }
+        if (reply.status !in 200..299) {
+            val fallback = raw.take(240).ifBlank { "服务器没有返回正文" }
             throw ApiException(
-                "HTTP ${response.code()}: $fallback",
-                code = response.code(),
+                "HTTP ${reply.status}: $fallback",
+                code = reply.status,
             )
         }
         if (raw.isBlank()) {
@@ -103,8 +100,8 @@ object ApiEnvelopes {
         data class Failed(val message: String) : Outcome
     }
 
-    fun outcome(response: Response<ResponseBody>): Outcome = try {
-        Outcome.Accepted(read(response))
+    fun outcome(reply: ApiReply): Outcome = try {
+        Outcome.Accepted(read(reply))
     } catch (error: ApiException) {
         val message = error.message.orEmpty()
         // `read` raises HTTP failures with a `HTTP <status>:` prefix and business refusals with

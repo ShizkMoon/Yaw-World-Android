@@ -4,7 +4,6 @@ import android.content.Context
 import com.campusrun.client.data.api.ApiEnvelopes
 import com.campusrun.client.data.api.ApiErrorText
 import com.campusrun.client.data.api.ApiException
-import com.campusrun.client.data.api.RequestSigner
 import com.campusrun.client.data.api.SportsWorldApi
 import com.campusrun.client.data.run.DemoRunPolicyRepository
 import com.campusrun.client.data.run.RunMode
@@ -18,8 +17,6 @@ import com.google.gson.JsonParser
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * The zone and checkpoint set for the place the runner currently is.
@@ -202,6 +199,9 @@ class RemoteCheckpointRepository(
     ): List<RunCheckpoint> {
         val origin = anchor?.asSystem(CoordinateSystem.GCJ02) ?: fence.centroid()
         val path = "api/v560/get/1/distance/${policy.minDistanceMeters}"
+        // `sign` is core's `md5((origin + path).replace("https","http") + salt5)`; the field
+        // belongs to this body, so it is asked for here rather than added by the row.
+        val sign = api.pathSign(path)
         val body = JsonObject().apply {
             addProperty("longitude", origin.longitude)
             addProperty("latitude", origin.latitude)
@@ -209,10 +209,10 @@ class RemoteCheckpointRepository(
             addProperty("uuid", UUID.randomUUID().toString())
             addProperty("runec", "")
             addProperty("runAreaId", policy.runAreaId)
-            addProperty("sign", RequestSigner.pathSign(path))
-        }.toString().toRequestBody(JSON_MEDIA_TYPE)
+            addProperty("sign", sign)
+        }.toString()
 
-        val response = try {
+        val reply = try {
             api.runDistancePoints(policy.minDistanceMeters, body)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -220,7 +220,7 @@ class RemoteCheckpointRepository(
             throw RunChainUnavailable(ApiErrorText.forDisplay(error, "点位"), RunChainStage.POINTS, error)
         }
         val envelope = try {
-            ApiEnvelopes.read(response)
+            ApiEnvelopes.read(reply)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: ApiException) {
@@ -268,9 +268,6 @@ class RemoteCheckpointRepository(
         return available.minByOrNull { it.distanceToEdgeMeters(gcj) }
     }
 
-    private companion object {
-        val JSON_MEDIA_TYPE = "application/json;charset=utf-8".toMediaType()
-    }
 }
 
 /** Demo source: bundled fictional polygons, a sequential demo policy, no network. */

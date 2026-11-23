@@ -2,26 +2,21 @@ package com.campusrun.client.data.location
 
 import com.campusrun.client.data.api.ApiEnvelopes
 import com.campusrun.client.data.api.ApiException
-import com.campusrun.client.data.api.RequestSigner
+import com.campusrun.client.data.api.ApiReply
+import com.campusrun.client.data.api.FakeGateway
 import com.campusrun.client.data.api.SportsWorldApi
+import com.campusrun.client.data.api.replyOf
 import com.campusrun.client.data.run.RunPolicy
 import com.campusrun.client.data.run.RunPolicyParser
 import com.campusrun.client.data.run.RunPolicyRepository
 import com.google.gson.JsonParser
 import kotlinx.coroutines.test.runTest
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.ResponseBody
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import retrofit2.Response
 
 /**
  * The live run chain: policy → fence → points, with **no bundled fallback**.
@@ -57,7 +52,7 @@ class RemoteCheckpointRepositoryTest {
     fun a404OnThePointRouteIsAReadableFailureAndNotBundledPoints() = runTest {
         val api = FakeApi(
             policyBody = policyOne,
-            pointResponse = Response.error(404, "".toResponseBody(JSON.toMediaType())),
+            pointResponse = replyOf("", status = 404),
         )
 
         val result = repository(api).load(anchor)
@@ -84,7 +79,7 @@ class RemoteCheckpointRepositoryTest {
 
     @Test
     fun aFenceFailureStopsBeforeThePointRequest() = runTest {
-        val api = FakeApi(policyBody = policyOne, fenceResponse = Response.error(404, "".toResponseBody(JSON.toMediaType())))
+        val api = FakeApi(policyBody = policyOne, fenceResponse = replyOf("", status = 404))
 
         val result = repository(api).load(anchor)
 
@@ -128,7 +123,7 @@ class RemoteCheckpointRepositoryTest {
 
     @Test
     fun aFenceFailureHasNothingPartialToCarry() = runTest {
-        val api = FakeApi(policyBody = policyOne, fenceResponse = Response.error(404, "".toResponseBody(JSON.toMediaType())))
+        val api = FakeApi(policyBody = policyOne, fenceResponse = replyOf("", status = 404))
 
         val error = repository(api).load(anchor).exceptionOrNull() as RunChainUnavailable
 
@@ -154,7 +149,8 @@ class RemoteCheckpointRepositoryTest {
 
         // Route: v560/get/1/distance/{minDistance}, and the sign is of exactly that path.
         assertEquals(1500, api.requestedDistance)
-        assertEquals(RequestSigner.pathSign("/api/v560/get/1/distance/1500"), api.body["sign"])
+        assertEquals("api/v560/get/1/distance/1500", api.signedPath)
+        assertEquals(SIGN_1500, api.body["sign"])
 
         assertEquals(113.4200, api.bodyAsDouble("longitude"), 1e-9)
         assertEquals(22.4800, api.bodyAsDouble("latitude"), 1e-9)
@@ -217,7 +213,7 @@ class RemoteCheckpointRepositoryTest {
     /** Answers `runModePolicy` from a canned body, so the repository is exercised end to end. */
     private class FakePolicyRepository(private val api: FakeApi) : RunPolicyRepository {
         override suspend fun fetch(selectUnid: Int): Result<RunPolicy> {
-            val response = api.runModePolicy(emptyBody())
+            val response = api.runModePolicy("{}")
             return try {
                 val envelope = ApiEnvelopes.read(response)
                 val data = envelope.data ?: return Result.failure(ApiException("empty"))
@@ -230,7 +226,7 @@ class RemoteCheckpointRepositoryTest {
 
     private class FakeFenceRepository(private val api: FakeApi) : RunFenceRepository {
         override suspend fun load(): Result<RunFenceSet> = try {
-            val envelope = ApiEnvelopes.read(api.runGeoFences(emptyBody()))
+            val envelope = ApiEnvelopes.read(api.runGeoFences("{}"))
             val data = envelope.data ?: return Result.failure(ApiException("empty"))
             Result.success(RunFenceParser.parse(data))
         } catch (error: Exception) {
@@ -240,69 +236,49 @@ class RemoteCheckpointRepositoryTest {
 
     private class FakeApi(
         private val policyBody: String? = null,
-        private val policyResponse: Response<ResponseBody>? = null,
-        private val fenceResponse: Response<ResponseBody>? = null,
-        private val pointResponse: Response<ResponseBody>? = null,
+        private val policyResponse: ApiReply? = null,
+        private val fenceResponse: ApiReply? = null,
+        private val pointResponse: ApiReply? = null,
         private val pointBody: String = """{"error":10000,"data":{"pointList":[]}}""",
         private val policyError: Exception? = null,
-    ) : SportsWorldApi {
+    ) : FakeGateway() {
         var geoFenceCalls = 0
         var pointCalls = 0
         var requestedDistance: Int? = null
+        var signedPath: String? = null
         var body: Map<String, Any?> = emptyMap()
 
-        override suspend fun runModePolicy(body: RequestBody): Response<ResponseBody> {
+        override suspend fun pathSign(path: String): String {
+            signedPath = path
+            return SIGN_1500
+        }
+
+        override suspend fun runModePolicy(body: String): ApiReply {
             policyError?.let { throw it }
-            return policyResponse ?: Response.success(
-                (policyBody ?: """{"error":10000,"data":{"policy":1,"runRuleModel":{"minDistance":1500}}}""")
-                    .toResponseBody(JSON.toMediaType()),
+            return policyResponse ?: replyOf(
+                policyBody ?: """{"error":10000,"data":{"policy":1,"runRuleModel":{"minDistance":1500}}}""",
             )
         }
 
-        override suspend fun runGeoFences(body: RequestBody): Response<ResponseBody> {
+        override suspend fun runGeoFences(body: String): ApiReply {
             geoFenceCalls += 1
-            return fenceResponse ?: Response.success(GEOFENCE_BODY.toResponseBody(JSON.toMediaType()))
+            return fenceResponse ?: replyOf(GEOFENCE_BODY)
         }
 
-        override suspend fun runDistancePoints(distance: Int, body: RequestBody): Response<ResponseBody> {
+        override suspend fun runDistancePoints(distance: Int, body: String): ApiReply {
             pointCalls += 1
             requestedDistance = distance
-            this.body = JsonParser.parseString(readBody(body)).asJsonObject.entrySet()
+            this.body = JsonParser.parseString(body).asJsonObject.entrySet()
                 .associate { (key, value) -> key to value.asString }
-            return pointResponse ?: Response.success(pointBody.toResponseBody(JSON.toMediaType()))
+            return pointResponse ?: replyOf(pointBody)
         }
 
         fun bodyAsDouble(key: String): Double = bodyString(key).toDouble()
         fun bodyAsInt(key: String): Int = bodyString(key).toInt()
         fun bodyString(key: String): String = body[key] as String
-
-        override suspend fun checkGeeUse(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun geeValidate(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun login(authorization: String, body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun homePageBaseUserInfo(uid: String): Response<ResponseBody> = unsupported()
-        override suspend fun logout(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun userInfo(): Response<ResponseBody> = unsupported()
-        override suspend fun studentClass(): Response<ResponseBody> = unsupported()
-        override suspend fun cancelStudentClass(): Response<ResponseBody> = unsupported()
-        override suspend fun chooseStudentClass(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun runHistory(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun runRecord(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun saveRunRecord(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun campusZoneList(unid: String): Response<ResponseBody> = unsupported()
-        override suspend fun destinationRunPoints(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun semesterRunSummary(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun semesterInfo(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun homePage(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun obsTemporaryUrl(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun serverTime(): Response<ResponseBody> = unsupported()
-        override suspend fun uploadOriginalSign(body: RequestBody): Response<ResponseBody> = unsupported()
-
-        private fun unsupported(): Nothing = error("not used by the run-chain tests; the dead call would be a bug")
     }
 
     private companion object {
-        const val JSON = "application/json"
-
         val POINTS_BODY = """
         {"error":10000,"data":{"pointList":[
           {"id":1,"name":"东门","lat":22.4801,"lng":113.4201},
@@ -323,11 +299,9 @@ class RemoteCheckpointRepositoryTest {
         ]}}
         """
 
-        fun errorResponse(code: Int): Response<ResponseBody> =
-            Response.error(code, "".toResponseBody("application/json".toMediaType()))
+        fun errorResponse(code: Int): ApiReply = replyOf("", status = code)
 
-        fun emptyBody(): RequestBody = "{}".toRequestBody("application/json".toMediaType())
-
-        fun readBody(body: RequestBody): String = Buffer().also { body.writeTo(it) }.readUtf8()
+        /** docs/25 §3.3 vector: the sign of the exact path the point request goes to. */
+        const val SIGN_1500 = "aaea477fee58402c79f9f4d1bbcff3c5"
     }
 }

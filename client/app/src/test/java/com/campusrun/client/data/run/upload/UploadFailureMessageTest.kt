@@ -1,19 +1,16 @@
 package com.campusrun.client.data.run.upload
 
 import com.campusrun.client.data.api.SportsWorldApi
-import com.campusrun.client.data.teacher.FakeSportsWorldApi
+import com.campusrun.client.data.api.ApiReply
+import com.campusrun.client.data.api.FakeGateway
+import com.campusrun.client.data.api.replyOf
 import kotlinx.coroutines.test.runTest
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody
-import okhttp3.ResponseBody
-import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import retrofit2.Response
 
 /**
  * A failed upload must say *what* failed, not just that something did.
@@ -151,25 +148,16 @@ class UploadFailureMessageTest {
         policy = 1,
     )
 
-    /** Answers the OBS endpoints; everything else defers to [FakeSportsWorldApi]. */
+    /** Answers the OBS endpoints; everything else throws if touched. */
     private class TicketApi(
         private val ticketStatus: Int = 200,
         private val ticketBody: String = """{"error":10000,"data":null}""",
         private val saveBody: String = "{}",
-    ) : SportsWorldApi by FakeSportsWorldApi() {
-        override suspend fun obsTemporaryUrl(body: RequestBody): Response<ResponseBody> =
-            if (ticketStatus == 200) {
-                Response.success(ticketBody.toResponseBody(JSON))
-            } else {
-                Response.error(ticketStatus, ticketBody.toResponseBody("text/plain".toMediaType()))
-            }
+    ) : FakeGateway() {
+        override suspend fun obsTemporaryUrl(body: String): ApiReply =
+            replyOf(ticketBody, status = ticketStatus)
 
-        override suspend fun saveRunRecord(body: RequestBody): Response<ResponseBody> =
-            Response.success(saveBody.toResponseBody(JSON))
-
-        private companion object {
-            val JSON = "application/json".toMediaType()
-        }
+        override suspend fun saveRunRecord(body: String): ApiReply = replyOf(saveBody)
     }
 
     private class HappyGateway(private val save: SaveResult = SaveResult.Accepted) : RunUploadGateway {

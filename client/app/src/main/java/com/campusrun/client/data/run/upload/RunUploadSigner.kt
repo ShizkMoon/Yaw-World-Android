@@ -1,6 +1,6 @@
 package com.campusrun.client.data.run.upload
 
-import com.campusrun.client.data.api.RequestSigner
+import java.security.MessageDigest
 import java.util.TreeMap
 
 /**
@@ -21,15 +21,22 @@ import java.util.TreeMap
  * `Integer goalId`, whose "null" spelling is part of the digest.
  */
 object RunUploadSigner {
-    const val SALT5: String = RequestSigner.NATIVE_SALT
+    /** `SportJniUtils.getSecretKey(5)`, the native salt; the same bytes core's `headers::SALT5` holds. */
+    const val SALT5: String = "2slhe02lsfiwowlcixisla_sls-_slaor"
 
     /** `originalSign`: natural key order, `k=v&…`, no salt, MD5 hex lowercase. */
     fun originalSign(fields: Map<String, String?>): String =
-        RequestSigner.md5(join(fields, COMPARATOR_NATURAL) + "")
+        md5(join(fields, COMPARATOR_NATURAL) + "")
 
     /** `signature`: `compareToIgnoreCase` key order, `k=v&…`, salt5 appended verbatim. */
     fun signature(fields: Map<String, String?>, salt: String = SALT5): String =
-        RequestSigner.md5(join(fields, COMPARATOR_IGNORE_CASE) + salt)
+        md5(join(fields, COMPARATOR_IGNORE_CASE) + salt)
+
+    /** MD5 hex, lowercase. Kept here rather than borrowed so this builder stays the oracle. */
+    private fun md5(value: String): String =
+        MessageDigest.getInstance("MD5")
+            .digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString(separator = "") { byte -> "%02x".format(byte) }
 
     private val COMPARATOR_NATURAL: Comparator<String> = naturalOrder()
 

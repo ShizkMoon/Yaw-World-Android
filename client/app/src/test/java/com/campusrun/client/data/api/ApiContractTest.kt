@@ -1,100 +1,107 @@
 package com.campusrun.client.data.api
 
+import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
-import retrofit2.http.GET
-import retrofit2.http.POST
-import retrofit2.http.Path
-import retrofit2.http.Query
 
 /**
- * The wire contract the Retrofit interface encodes: verb, path and query-parameter names.
+ * The Kotlin-to-core row contract.
  *
- * These are the parts a scripted fake cannot catch — a fake `campusZoneList` answers regardless of
- * whether the real annotation POSTs to a 404 path (which is exactly the defect the live run
- * found). Reflecting on the annotations pins them without a server.
+ * After the thin-shell cutover the client no longer carries paths, verbs or headers: it names a row
+ * of `core/src/api/endpoints.rs` and core builds the request. Two defects remain possible on this
+ * side — a row name that core does not have (a runtime "unknown endpoint") and a row name that two
+ * methods share (one call would silently answer for the other). Both are checked here against the
+ * actual Rust table, so the test fails in the same run that introduces the typo.
  */
 class ApiContractTest {
-    private fun method(name: String) = SportsWorldApi::class.java.methods
-        .first { it.name == name }
-
-    /** Suspend functions carry a trailing `Continuation`; only the declared parameters matter. */
-    private fun declaredParameters(name: String) = method(name).parameters
-        .filterNot { it.type.name == "kotlin.coroutines.Continuation" }
-
     @Test
-    fun campusZoneListIsAGetWithTheUnidQuery() {
-        val method = method("campusZoneList")
+    fun everyGatewayRowExistsInTheCoreTable() {
+        val coreRows = coreEndpointNames()
+        assertTrue("core endpoint table looks empty: $coreRows", coreRows.size > 20)
 
-        assertEquals("api/v61101/campus/zonelist", method.getAnnotation(GET::class.java).value)
-        val parameter = declaredParameters(method.name).single()
-        assertEquals("unid", parameter.getAnnotation(Query::class.java).value)
-        assertEquals(String::class.java, parameter.type)
+        val (gateway, unknown) = gatewayRows().partition { it in coreRows }
+
+        assertEquals("rows CoreGateway names but core does not have: $unknown", emptyList<String>(), unknown)
+        assertEquals("CoreGateway row names are not unique", gateway.toSet().size, gateway.size)
     }
 
     @Test
-    fun homePageIsAPostAndCarriesNeitherQueryNorPathParameters() {
-        val method = method("homePage")
-
-        assertEquals("api/v77/home/page", method.getAnnotation(POST::class.java).value)
-        assertEquals(1, declaredParameters("homePage").size)
+    fun theGatewayRowSetIsThePinnedOne() {
+        // A change here is a change to the wire surface; it must be deliberate and paired with a
+        // new row in core/src/api/endpoints.rs.
+        assertEquals(EXPECTED_ROWS, gatewayRows().toSortedSet().toList())
     }
 
     @Test
-    fun homePageBaseUserInfoSendsTheUidAsAString() {
-        val method = method("homePageBaseUserInfo")
+    fun theInterfaceSourceCarriesNoHttpClientOfItsOwn() {
+        val source = sportsWorldApiSource()
+        listOf("retrofit2", "okhttp3", "ResponseBody", "RequestBody").forEach { banned ->
+            assertFalse("SportsWorldApi.kt must not mention $banned", source.contains(banned))
+        }
+    }
 
-        assertEquals("api/v76/user/homePageBaseUserInfo", method.getAnnotation(GET::class.java).value)
-        val parameter = declaredParameters(method.name).single()
-        assertEquals("uid", parameter.getAnnotation(Query::class.java).value)
-        assertEquals(
-            "uid is a string on the wire; an Int parameter would fail on a non-numeric id",
-            String::class.java,
-            parameter.type,
+    /** Row names handed to `CoreGateway.call("...")`, in source order. */
+    private fun gatewayRows(): List<String> {
+        val source = gatewaySource()
+        val pattern = Regex("""call\(\s*"([A-Za-z]+)"""")
+        return pattern.findAll(source).map { it.groupValues[1] }.toList()
+    }
+
+    /** The first string literal of every `get(...)`/`post(...)` row in the Rust table. */
+    private fun coreEndpointNames(): Set<String> {
+        val file = File(repoRoot(), "core/src/api/endpoints.rs")
+        assumeTrue("core endpoint table not present at $file", file.isFile)
+        val pattern = Regex("""\b(?:get|post|put)(?:_query|_path)?\(\s*"([A-Za-z]+)"""")
+        return pattern.findAll(file.readText()).map { it.groupValues[1] }.toSet()
+    }
+
+    private fun gatewaySource(): String = File(gatewayDir(), "CoreGateway.kt").readText()
+
+    private fun sportsWorldApiSource(): String = File(gatewayDir(), "SportsWorldApi.kt").readText()
+
+    private fun gatewayDir(): File {
+        val file = File(repoRoot(), "client/app/src/main/java/com/campusrun/client/data/api")
+        assumeTrue("client api sources not present at $file", file.isDirectory)
+        return file
+    }
+
+    /** `client/app` is the unit test's working directory; walk up to the repo root. */
+    private fun repoRoot(): File {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        while (dir != null) {
+            if (File(dir, "core/src/api/endpoints.rs").isFile) return dir
+            dir = dir.parentFile
+        }
+        return File(".").absoluteFile
+    }
+
+    private companion object {
+        private val EXPECTED_ROWS = listOf(
+            "cancelStudentClass",
+            "checkGeeUse",
+            "chooseStudentClass",
+            "destinationRunPoints",
+            "fivePoint",
+            "geevalidate",
+            "geofence",
+            "gmttime",
+            "homePage",
+            "homePageBaseUserInfo",
+            "logout",
+            "obsTicket",
+            "originalSign",
+            "personalSemesterInfo",
+            "recordDetail",
+            "records",
+            "runModePolicy",
+            "saveRecord",
+            "semesterSummary",
+            "studentClass",
+            "userInfo",
+            "zonelist",
         )
-    }
-
-    /** `runModePolicy` is the only source of the run mode; the verb and path are the contract. */
-    @Test
-    fun runModePolicyIsAPostWithoutParameters() {
-        assertEquals(
-            "api/v70103/runModePolicy",
-            method("runModePolicy").getAnnotation(POST::class.java).value,
-        )
-        assertEquals(1, declaredParameters("runModePolicy").size)
-    }
-
-    /** `{distance}` must be the path segment, not a query parameter. */
-    @Test
-    fun runDistancePointsPutsTheDistanceInThePath() {
-        val method = method("runDistancePoints")
-
-        assertEquals("api/v560/get/1/distance/{distance}", method.getAnnotation(POST::class.java).value)
-        val distance = declaredParameters(method.name).first()
-        assertEquals("distance", distance.getAnnotation(Path::class.java).value)
-        assertEquals(Int::class.javaPrimitiveType, distance.type)
-    }
-
-    /** The polygons come from here; `campus/zonelist` has none. */
-    @Test
-    fun runGeoFencesIsAPostToTheGeofencePath() {
-        assertEquals(
-            "api/v1/getGeoFenceForRun",
-            method("runGeoFences").getAnnotation(POST::class.java).value,
-        )
-    }
-
-    @Test
-    fun semesterSummaryAndInfoArePostsWithNoPathParameters() {
-        assertEquals(
-            "api/v55/runnings/recordssummary/semester",
-            method("semesterRunSummary").getAnnotation(POST::class.java).value,
-        )
-        assertEquals(
-            "api/v41/running/getPersonalSemesterInfo",
-            method("semesterInfo").getAnnotation(POST::class.java).value,
-        )
-        assertEquals(1, declaredParameters("semesterRunSummary").size)
     }
 }
