@@ -193,7 +193,7 @@ fn rand_hex(len: usize) -> String {
 }
 
 /// `keyDataFour`: a short printable junk prefix followed by one contiguous run
-/// of session-key characters.
+/// of session-key characters, 8 to 12 characters in total.
 ///
 /// The official library copies a random window out of the buffer that holds the
 /// key, so the field opens with whatever junk sits in front of the window
@@ -203,12 +203,20 @@ fn rand_hex(len: usize) -> String {
 /// official.json`, plain `key[1..13]`); key `-qZ3N*X-:c5*8jM?` with
 /// `4337-qZ3N*X-`; key `SbY1$<*jG}1$w=/h` with `bY1$<*jG}`. The slice never
 /// carries the whole key, so the key itself still travels in `k`.
+///
+/// The 8 to 12 total is a hard requirement, not a shape preference. The server
+/// derives the response key from these four fields with the routine libnetseckit
+/// runs at 0x3b4b8 ([`derive_response_key`]), which returns -2 for any field
+/// outside [`RESPONSE_KEY_DATA_LEN`]. A wrapper whose `keyDataFour` is shorter
+/// than 8 or longer than 12 characters reaches the server, decrypts, and then
+/// gets an empty 200 back, because the response key was never produced.
 fn build_key_data_four(session_key: &str) -> String {
     let mut rng = rand::thread_rng();
     let key_len = session_key.len();
-    let slice_len = rng.gen_range(1..=12.min(key_len));
+    let total_len = rng.gen_range(RESPONSE_KEY_DATA_LEN);
+    let junk_len = rng.gen_range(0..=4.min(total_len - 1));
+    let slice_len = total_len - junk_len;
     let offset = rng.gen_range(0..=(key_len - slice_len));
-    let junk_len = rng.gen_range(0..=4);
     let junk: String = (0..junk_len)
         .map(|_| rng.gen_range(0x21u8..=0x7e) as char)
         .collect();
@@ -216,7 +224,7 @@ fn build_key_data_four(session_key: &str) -> String {
 }
 
 /// Build the wrapper plaintext, matching the official format.
-/// keyDataFour = 0-4 junk chars + 1-12 key chars at a random offset.
+/// keyDataFour = 0-4 junk chars + a key slice, 8-12 chars in total.
 /// keyDataOne/Two/Three = 8-12 hex chars.
 /// The trailing `\n` is part of the plaintext (see the module comment).
 fn build_wrapper(body_b64: &str, session_key: &str) -> String {
@@ -1249,9 +1257,40 @@ mod wrapper_tests {
                 panic!("{field:?} is not junk + a key slice of {key:?}")
             });
             assert!(junk.len() <= 4, "junk {:?}", junk);
-            assert!((1..=12).contains(&slice.len()), "slice {:?}", slice);
+            assert!(!slice.is_empty(), "slice {:?}", slice);
             assert!(slice.len() < key.len());
             assert!(junk.chars().all(|c| ('!'..='~').contains(&c)));
+        }
+    }
+
+    /// Every keyData field of a generated wrapper is inside the window the native
+    /// response-key routine accepts, `keyDataFour` included: the four fields of a
+    /// real wrapper derive a key instead of the routine's -2 / zero-key answer.
+    #[test]
+    fn generated_wrapper_key_data_passes_the_native_length_gate() {
+        for _ in 0..200 {
+            let key = gen_session_key();
+            let wrapper = build_wrapper("Ym9keQ==", &key);
+            let fields: serde_json::Value =
+                serde_json::from_str(&wrapper).expect("wrapper parses");
+            let field = |name: &str| fields[name].as_str().expect("string field").to_string();
+            let four = field("keyDataFour");
+            assert!(
+                RESPONSE_KEY_DATA_LEN.contains(&four.len()),
+                "keyDataFour {four:?} is {} chars, outside {:?}",
+                four.len(),
+                RESPONSE_KEY_DATA_LEN
+            );
+            assert_ne!(
+                derive_response_key(
+                    &field("keyDataOne"),
+                    &field("keyDataTwo"),
+                    &field("keyDataThree"),
+                    &four,
+                ),
+                [0u8; 16],
+                "the native routine would reject {wrapper:?}"
+            );
         }
     }
 
@@ -1264,16 +1303,19 @@ mod wrapper_tests {
         })
     }
 
-    /// The envelope the JNI/C ABI call returns is the official field order.
+    /// The envelope the JNI/C ABI call returns is in the official field order,
+    /// `d,h,k,p,t` (`.tmp/unidbg-diff/official.json`, the raw string the library
+    /// returned).
     #[test]
-    fn envelope_json_is_p_d_t_h_k() {
+    fn envelope_json_is_d_h_k_p_t() {
         let env = encrypt_envelope("{}", "0");
         let json = crate::envelope::to_json(&env);
-        assert!(json.starts_with(r#"{"p":"101","d":""#), "{json}");
+        assert!(json.starts_with(r#"{"d":""#), "{json}");
         let t = json.find(r#","t":"0""#).expect("t member");
         let h = json.find(r#","h":""#).expect("h member");
         let k = json.find(r#","k":""#).expect("k member");
-        assert!(t < h && h < k, "{json}");
+        let p = json.find(r#","p":"101""#).expect("p member");
+        assert!(h < k && k < p && p < t, "{json}");
     }
 
     /// The debug entry point must describe the bytes the plain entry point seals:

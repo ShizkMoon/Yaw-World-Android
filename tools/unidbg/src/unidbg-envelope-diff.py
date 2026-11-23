@@ -34,11 +34,18 @@ from Crypto.Cipher import AES
 ZERO_IV = bytes(16)
 RSA_E = 65537
 K_LEG_LEN = 128
-# keyDataFour = 0-4 junk chars + 1-12 consecutive key chars (analysis/dump/
+# keyDataFour = 0-4 junk chars + a run of consecutive key chars (analysis/dump/
 # netsec-key-recovery.md; official capture: key `$yV}qz#s(vZt5+y)`, field
 # `yV}qz#s(vZt5`).
 KD4_MAX_JUNK = 4
 KD4_MAX_SLICE = 12
+# Total length window of every keyData field, from core/src/crypto.rs
+# RESPONSE_KEY_DATA_LEN: the response-key routine at libnetseckit 0x3b4b8 returns
+# -2 outside 8..=12, and the server runs that routine over the wrapper of the
+# request it received. A field outside the window still decrypts and then costs
+# the whole response (HTTP 200, empty body), which is why the length is checked
+# here and not just the junk/slice shape.
+KD4_LEN_WINDOW = (8, 12)
 
 
 # --------------------------------------------------------------------- helpers
@@ -181,6 +188,15 @@ class Core:
 
 # --------------------------------------------------------------------- checks
 
+def envelope_member_order(envelope_text):
+    """Member names of the raw envelope string, in the order the library wrote them.
+
+    The values are base64, hex, digits and `101`, so no quote inside a value can
+    be mistaken for a member name.
+    """
+    return re.findall(r'"([A-Za-z]+)":', envelope_text)
+
+
 def envelope_shape(env, label):
     """Field presence, encodings and lengths; shared by both sides."""
     out = {
@@ -223,9 +239,11 @@ def analyse_official(case, modulus):
         "ps_len": None if ps is None else len(ps),
         "ps_zero": None if ps is None else ps.count(0),
         "envelope": env,
-        # The capture rewrites the envelope string through a sorted map, so the
-        # order DiffDriver saw on the wire lives in `envelopeFieldOrder`.
-        "envelope_field_order": case.get("envelopeFieldOrder") or list(env.keys()),
+        # The wire order is the order of the raw string the library returned.
+        # `envelopeFieldOrder` is not it: DiffDriver builds that from a fastjson
+        # JSONObject, which is a HashMap, so it reads `p,d,t,h,k` for any envelope
+        # with these five members.
+        "envelope_field_order": envelope_member_order(case["envelope"]),
         "shape": envelope_shape(env, "official"),
         "d": d,
         "k": k,
@@ -366,6 +384,14 @@ def compare(official, rust, body):
     add("rust_key_data_four_shape", rust_kd4 is not None,
         f"{rust_kd4_field!r}" if rust_kd4 is None else
         f"{rust_kd4['junk']!r} + key[{rust_kd4['key_at']}:{rust_kd4['key_at'] + rust_kd4['slice_len']}]")
+    # The dimension the shape checks above miss: length. Both sides have to sit
+    # inside the window the server's response-key routine accepts, otherwise the
+    # request decrypts and the server answers 200 with an empty body.
+    add("key_data_four_len_window",
+        bool(kd4) and KD4_LEN_WINDOW[0] <= len(kd4) <= KD4_LEN_WINDOW[1]
+        and KD4_LEN_WINDOW[0] <= len(rust_kd4_field) <= KD4_LEN_WINDOW[1],
+        f"{len(kd4 or '')} vs {len(rust_kd4_field)} chars, window "
+        f"{KD4_LEN_WINDOW[0]}..{KD4_LEN_WINDOW[1]}")
     add("key_data_one_two_three_hex",
         all(re.fullmatch(r"[0-9a-f]{8,12}", rust[f"key_data_{f}"] or "")
             for f in ("one", "two", "three")))
