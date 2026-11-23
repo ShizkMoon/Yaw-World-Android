@@ -32,8 +32,11 @@ object TrackFabricator {
     /** 一个窗口最少几步：真机有 `stepsNum = 0` 的空窗（暂停），本生成器没有暂停，取 6 作下限。 */
     private const val MIN_WINDOW_STEPS = 6
 
-    /** 真机 616 个窗口的 `stepsNum` 上限是 33（10 秒 33 步 ≈ 200 步/分），超过就是冲刺过冲。 */
-    private const val MAX_WINDOW_STEPS = 33
+    /**
+     * 真机 616 个窗口的 `stepsNum` 上限本来是 33，24 条全量统计把它推到 36（10 秒 36 步 = 216
+     * 步/分）。超过就是冲刺过冲，只由 [SPRINT_WINDOW_CHANCE] 那一档产生。
+     */
+    private const val MAX_WINDOW_STEPS = 36
 
     /**
      * 走/停的一段：连续三个窗口步数降到 4..8 步，30 秒段平均下来就低于步频下限，段自己带上
@@ -54,6 +57,48 @@ object TrackFabricator {
 
     /** 网络补点行的 `radius`：真机那 10 行全是 30.0。 */
     private const val RADIUS_NETWORK = 30.0f
+
+    /**
+     * `count`（卫星数）的上界：24 条整场是 0..82，同一版本里 1307621556 是 8..82、1302342824
+     * 是 11..81。旧上界 71 只到最初三条样本的最大值。
+     */
+    private const val SATELLITES_MAX = 82
+
+    /**
+     * 长尾 `radius`：24 条里有 13 行超过 100 m，最大 260.45193（同一版本 1302342824 的一行）。
+     * 13/12480 不到 0.2%，抽到才写。
+     */
+    private const val RADIUS_LONG_TAIL_CHANCE = 0.002f
+    private const val RADIUS_LONG_TAIL_MIN = 100.0
+    private const val RADIUS_LONG_TAIL_MAX = 260.45
+
+    /**
+     * 被拒行里的 GPS 定点：真机 115 个被拒行里 45 行 `locType = 1`（网络补点 70 行），其中 `count`
+     * 只有 2 或 3 的那部分接收机给不出精度档，行 `bdG = 0`（24 条共 8 行，同一版本 7 行）。
+     */
+    private const val REJECTED_GPS_SHARE = 0.4f
+    private const val REJECTED_GPS_WEAK_SHARE = 0.2f
+    private const val WEAK_FIX_SATELLITES_MIN = 2
+    private const val WEAK_FIX_SATELLITES_MAX = 3
+    private const val REJECTED_GPS_SATELLITES_MIN = 4
+    private const val REJECTED_GPS_SATELLITES_MAX = 12
+    private const val REJECTED_GPS_RADIUS_MIN = 18.0
+    private const val REJECTED_GPS_RADIUS_MAX = 36.0
+
+    /**
+     * `type = 3` 行（`changeInArea(false)`，出了围栏）：同一版本 230/4877 = 4.7%，每条记录
+     * 1..96 行连成一段。生成器没有逐点围栏状态，所以把一段场内定的行标成 3，几何不动。
+     */
+    private const val TYPE_OUT_OF_FENCE_SHARE = 0.047
+    private const val TYPE_OUT_OF_FENCE_CHANCE = 0.6f
+
+    /**
+     * 锁死的步距：24 条里两条整场锁成一个值（8.97610263824463 / 99.94087409973136），另 22 条全是
+     * 0.0。这两个值跟里程、步数都不成比例（不是真步长），所以照观测幅度抽，不按步长算。
+     */
+    private const val STEP_DISTANCE_CHANCE = 0.08f
+    private const val STEP_DISTANCE_MIN = 8.0
+    private const val STEP_DISTANCE_MAX = 100.0
 
     /** 补点行连续出现的行数区间：真机是 1..6 行的整段。 */
     private const val REJECTED_BURST_MIN = 3
@@ -465,21 +510,29 @@ object TrackFabricator {
      * 网络补点行的 30.0 由 [blendOfficialRowShape] 单独写。
      */
     private fun radiusMeters(random: Random): Float {
+        if (random.nextFloat() < RADIUS_LONG_TAIL_CHANCE) {
+            val tail = RADIUS_LONG_TAIL_MIN +
+                random.nextDouble() * (RADIUS_LONG_TAIL_MAX - RADIUS_LONG_TAIL_MIN)
+            return (Math.round(tail * 100.0) / 100.0).toFloat()
+        }
         if (random.nextFloat() < 0.7f) return GPS_RADIUS_FLOOR
         val drawn = 3.8 + random.nextDouble() * 6.4
         return (Math.round(drawn * 100.0) / 100.0).toFloat()
     }
 
     /**
-     * 官方行形态的掺入：`type = -1` 的网络补点行、`type = 2` 的零星行，以及屏幕状态 1→2→3。
+     * 官方行形态的掺入：`type = -1` 的被拒行、`type = 2` 的零星行、`type = 3` 的连续段、屏幕状态
+     * 1→2→3，以及偶尔锁死的 `stepDistance`。
      *
-     * 三条真机记录 1241 行的占比是：`type` 0 = 97.18%、-1 = 1.13%、2 = 1.05%（其余是首末行 5/6
-     * 与恢复行 8）；`locType` 1 = 99.19%、4 = 0.73%、5 = 0.08%；`state` 1 = 77.68%、3 = 18.21%、
-     * 2 = 4.11%。
+     * 24 条真机记录 12480 行的占比：`type` 0 = 95.33%、3 = 2.38%、-1 = 0.92%、2 = 0.87%（剩下是
+     * 首末 5/6、7/8）；`locType` 1 = 99.44%、4 = 0.51%、5 = 0.05%；`state` 1 = 57.56%、
+     * 2 = 25.67%、3 = 16.77%。
      *
-     * 补点行不是新插的行，而是把一个已有时定点改成补点：官方那些行的坐标钉在上一个点上（里程
-     * 因此不涨，`totalDis` 跟着冻结）、`count = 0`、`radius = 30.0`、`locType` 4 或 5，并且连着
-     * 来 3..6 行。改而不插，是因为轨迹几何与 10 秒窗口都按时间轴算，插行会把窗口相位推歪。
+     * 被拒行不是新插的行，而是把一个已有时定点改成被拒：网络补点行（`locType` 4/5）的坐标钉在
+     * 上一个点上（里程因此不涨，`totalDis` 跟着冻结）、`count = 0`、`radius = 30.0`；GPS 被拒行
+     * （`locType` 1，真机 115 个被拒行里 45 个是这种）坐标是自己的、`radius` 18..36，卫星只有
+     * 2、3 个的那些行接收机给不出精度档，上传行 `bdG` 就是 0。两种都连着来 3..6 行。改而不插，
+     * 是因为轨迹几何与 10 秒窗口都按时间轴算，插行会把窗口相位推歪。
      *
      * `state` 是屏幕状态码（`plugin/OooO0O0.java` 的广播接收），官方一次跑步里单调
      * 1（亮屏）→2（息屏）→3（解锁），从不回退：1312394412 全程亮屏，1348067741 在第 265 行
@@ -512,16 +565,40 @@ object TrackFabricator {
             if (end <= cursor) break
             var pinned = samples[cursor - 1]
             for (index in cursor until end) {
-                samples[index] = samples[index].copy(
-                    point = pinned.point,
-                    accuracyMeters = RADIUS_NETWORK,
-                    satellites = 0,
-                    // 网络定位不报速度：真机这些行的 `speed`/`avgSpeed` 都是 0。
-                    speedMetersPerSecond = 0f,
-                    provider = "network",
-                    rowType = TrackSample.TYPE_REJECTED,
-                    locType = if (random.nextInt(4) == 0) LOCATION_TYPE_OFFLINE else LOCATION_TYPE_NETWORK,
-                )
+                samples[index] = if (random.nextFloat() < REJECTED_GPS_SHARE) {
+                    // 被拒的 GPS 定点：坐标是自己的（不钉在上一针），雷达 18..36 m，速度 0。
+                    // 卫星只有 2、3 个的那些行接收机给不出精度档，上传行 `bdG` 就是 0。
+                    val weak = random.nextFloat() < REJECTED_GPS_WEAK_SHARE
+                    samples[index].copy(
+                        accuracyMeters = (REJECTED_GPS_RADIUS_MIN +
+                            random.nextDouble() *
+                            (REJECTED_GPS_RADIUS_MAX - REJECTED_GPS_RADIUS_MIN)).toFloat(),
+                        satellites = if (weak) {
+                            WEAK_FIX_SATELLITES_MIN +
+                                random.nextInt(WEAK_FIX_SATELLITES_MAX - WEAK_FIX_SATELLITES_MIN + 1)
+                        } else {
+                            REJECTED_GPS_SATELLITES_MIN +
+                                random.nextInt(
+                                    REJECTED_GPS_SATELLITES_MAX - REJECTED_GPS_SATELLITES_MIN + 1,
+                                )
+                        },
+                        speedMetersPerSecond = 0f,
+                        provider = "gps",
+                        rowType = TrackSample.TYPE_REJECTED,
+                        locType = LOCATION_TYPE_GPS,
+                    )
+                } else {
+                    samples[index].copy(
+                        point = pinned.point,
+                        accuracyMeters = RADIUS_NETWORK,
+                        satellites = 0,
+                        // 网络定位不报速度：真机这些行的 `speed`/`avgSpeed` 都是 0。
+                        speedMetersPerSecond = 0f,
+                        provider = "network",
+                        rowType = TrackSample.TYPE_REJECTED,
+                        locType = if (random.nextInt(4) == 0) LOCATION_TYPE_OFFLINE else LOCATION_TYPE_NETWORK,
+                    )
+                }
                 pinned = samples[index]
                 covered++
             }
@@ -551,15 +628,38 @@ object TrackFabricator {
                 index++
             }
         }
+
+        // `type = 3`：真机那些行确实在围栏外，我们的轨迹恒在场内（围栏内缩是硬约束），所以
+        // 这里只标列值不动几何。只标还没被其他规则占用的行，段长按 4.7% 算。
+        if (samples.size >= 40 && random.nextFloat() < TYPE_OUT_OF_FENCE_CHANCE) {
+            val span = Math.round(samples.size * TYPE_OUT_OF_FENCE_SHARE).toInt().coerceAtLeast(1)
+            val start = 1 + random.nextInt((samples.size - span - 2).coerceAtLeast(1))
+            val end = (start + span).coerceAtMost(samples.size - 1)
+            for (at in start until end) {
+                if (samples[at].rowType == TrackSample.TYPE_VALID) {
+                    samples[at] = samples[at].copy(rowType = TrackSample.TYPE_OUT_OF_FENCE)
+                }
+            }
+        }
+
+        // 锁死的步距：真机两条从某一行起整段锁成一个值，另 22 条整场 0.0。
+        if (random.nextFloat() < STEP_DISTANCE_CHANCE) {
+            val value = STEP_DISTANCE_MIN +
+                (Math.round(random.nextDouble() * (STEP_DISTANCE_MAX - STEP_DISTANCE_MIN) * 100.0) / 100.0)
+            val from = 2 + random.nextInt(samples.size / 8 + 1)
+            for (at in from until samples.size) {
+                samples[at] = samples[at].copy(stepDistanceMeters = value)
+            }
+        }
     }
 
     /**
-     * `count` 是卫星数：真机 1241 行的分布是 min 6、p10 35、中位 48、p90 60、max 71，
-     * 所以按 48 附近的正态抽、夹到 6..71，而不是均匀撒满区间。
+     * `count` 是卫星数：真机 24 条的分布是 min 0、中位 48、max 82（同一版本 1307621556 是 8..82、
+     * 1302342824 是 11..81），所以按 48 附近的正态抽、夹到 6..82，而不是均匀撒满区间。
      */
     private fun satellitesFor(index: Int, random: Random): Int {
         if (index < 3) return 48 + random.nextInt(13)
-        return (48 + random.nextGaussian() * 9).toInt().coerceIn(6, 71)
+        return (48 + random.nextGaussian() * 9).toInt().coerceIn(6, SATELLITES_MAX)
     }
 
     private fun stepsPerWindow(stepFrequency: Int, random: Random): Double {

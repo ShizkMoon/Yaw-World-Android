@@ -232,6 +232,18 @@ object RunReportBuilder {
     /** `AMapLocation.getGpsAccuracyStatus()` 的 `GPS_ACCURACY_GOOD` 一档。 */
     private const val GPS_ACCURACY_GOOD = 1
 
+    /**
+     * 同一列的第三档：卫星少于 [WEAK_FIX_SATELLITES] 的 GPS 定点，接收机给不出定级。
+     *
+     * 真机 8 行是 0，全部是被拒行、`count` 只有 2 或 3；12401 行 `count > 3` 的 GPS 行全是 1。
+     * 2026-05 之后那 10 条里有 7 行（1309384093 一行、1311029149 六行），所以这一档在同一版本
+     * 里是常态，不是旧版本的残留。
+     */
+    private const val BDG_NO_GRADE = 0
+
+    /** 低于这个卫星数，GPS 定点不再有精度档位。最小观测值 2、最大 3。 */
+    private const val WEAK_FIX_SATELLITES = 4
+
     /** `AMapLocation.getLocationType()` 的 GPS 档：1 = 卫星定位，4 = 网络，5 = 离线缓存。 */
     private const val LOCATION_TYPE_GPS = 1
 
@@ -715,6 +727,19 @@ object RunReportBuilder {
     private fun median3(a: Double, b: Double, c: Double): Double =
         maxOf(minOf(a, b), minOf(maxOf(a, b), c))
 
+    /**
+     * 行 `bdG`（`AMapLocation.getGpsAccuracyStatus()`）的唯一取值函数。
+     *
+     * 非 GPS 定点没有档位，写 `-1`；卫星少于 [WEAK_FIX_SATELLITES] 的 GPS 定点接收机给不出定级，
+     * 写 `0`；其余 GPS 定点写 `1`。三档全由真机统计定住：`bdG = 0` 的 8 行 `count` 只有 2 或 3，
+     * `count > 3` 的 12401 行全是 1，非 GPS 的 70 行全是 `-1`。
+     */
+    fun bdGOf(sample: TrackSample): Int = when {
+        sample.locType != LOCATION_TYPE_GPS -> BDG_UNKNOWN
+        sample.satellites < WEAK_FIX_SATELLITES -> BDG_NO_GRADE
+        else -> GPS_ACCURACY_GOOD
+    }
+
     private fun envelope(
         input: RunReportInput,
         rrid: String,
@@ -876,9 +901,10 @@ object RunReportBuilder {
             }
         }
 
-        // 行 `stepDistance` 恒写 0.0：官方三条真机记录的 1241 行全是 0.0，包括被拒行与恢复行。
-        // 旧实现按 dex 的 `Oooo00O` 累加器逐点重算，真机数据否掉了那条路。
-        // 行 JSON 里的 `stepDistance` 因此是常量，见下面的 `addProperty("stepDistance", 0.0)`。
+        // 行 `stepDistance` 是接收机的步距：真机 24 条里 22 条整场 0.0，两条从某一行起锁成一个值
+        // （99.94087409973136 连 71 行、8.97610263824463 连 705 行）。所以这一列照样本写，
+        // 不再写常量 0.0——旧实现按 dex 的 `Oooo00O` 累加器逐点重算，真机数据否掉了那条路；
+        // 但「永远 0」也同样被那两条否掉了。
 
         return samples.mapIndexed { index, sample ->
             val previous = samples.getOrNull(index - 1)
@@ -961,7 +987,7 @@ object RunReportBuilder {
                 // 不提供任何 GPS 质量等级，见 analysis/findings/2026-11-02-point-filter-scoring-plan.md
                 // §1.2），所以只能如实写「未知」`-1`。它**不是**由 `accuracyMeters` 派生的，
                 // 也不参与本机任何判定；旧实现在这里按精度猜 1/2，是把精度重复计了第二遍，已删除。
-                addProperty("bdG", if (sample.locType == LOCATION_TYPE_GPS) GPS_ACCURACY_GOOD else BDG_UNKNOWN)
+                addProperty("bdG", bdGOf(sample))
                 // `bdS` 是 `AMapLocation.getSpeed()`（m/s），按**一段**算，不是整场平均：分母取
                 // 距上一个**已接收**行（`previous`，与 `speed`/`avgSpeed` 用的
                 // `segmentMilliseconds` 同一个数）的墙钟差，而不是距首点的 `elapsed`——后者在
@@ -1014,9 +1040,8 @@ object RunReportBuilder {
                 // 1348067741 第 265 行转 2、516 行转 3），所以「何时息屏、何时解锁」是记录端的事，
                 // 由样本自带，行写入不再写死 1。
                 addProperty("state", sample.rowState)
-                // `MyLocation.stepDistance`：官方三条真机记录的 1241 行**全部是 0.0**，包括被拒行、
-                // 恢复行和收尾行。常量写入，不再累加（旧实现对不上真机数据，已删）。
-                addProperty("stepDistance", 0.0)
+                // `MyLocation.stepDistance`：样本带什么写什么，缺省 0.0（见 [TrackSample.stepDistanceMeters]）。
+                addProperty("stepDistance", sample.stepDistanceMeters)
                 addProperty("totalDis", totalDis)
                 addProperty("totalTime", totalTime)
                 // `type` 优先取 [derivedRowTypes]（0 有效 / -1 被拒 / 7 不计里程 / 8 恢复），只保留

@@ -153,6 +153,9 @@ internal object CoreRunPacket {
         // 写行的 `state`。这两列缺了，core 造出来的行就和 Kotlin 链从同一批采样造出来的不一样。
         addProperty("locType", sample.locType)
         addProperty("rowState", sample.rowState)
+        // 步距逐行写：`ReportSample::step_distance` 没有 skip 属性，语料里每行都有这个键，两边
+        // 形状必须一致；真机 22 条整场是 0.0，另两条从某一行起锁成一个值。
+        addProperty("stepDistance", sample.stepDistanceMeters)
     }
 
     private fun fivePointJson(point: RunFivePoint): JsonObject = JsonObject().apply {

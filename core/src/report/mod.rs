@@ -47,6 +47,12 @@ pub const ERROR_CODE_UNCHECKED: i32 = -999;
 pub const BDG_UNKNOWN: i32 = -1;
 /// `AMapLocation.getGpsAccuracyStatus()`: 1 = GPS_ACCURACY_GOOD.
 pub const GPS_ACCURACY_GOOD: i32 = 1;
+/// The same column on a GPS fix the receiver could not grade: `GPS_ACCURACY_UNKNOWN`. Eight real
+/// rows carry it, every one of them a rejected fix with two or three satellites.
+pub const BDG_NO_GRADE: i32 = 0;
+/// Below this satellite count a GPS fix carries no accuracy grade. Every real `bdG = 0` row has
+/// `count` 2 or 3; all 12,401 rows above 3 satellites carry `1`.
+pub const WEAK_FIX_SATELLITES: i32 = 4;
 /// `AMapLocation.getLocationType()`: 1 = a fix the GPS produced.
 pub const LOCATION_TYPE_GPS: i32 = 1;
 /// `AMapLocation`'s "no horizontal accuracy" sentinel.
@@ -695,6 +701,7 @@ pub mod test_support {
                     starts_new_segment: false,
                     loc_type: LOCATION_TYPE_GPS,
                     row_state: 1,
+                    step_distance: 0.0,
                 }
             })
             .collect()
@@ -723,6 +730,7 @@ pub mod test_support {
                     starts_new_segment: false,
                     loc_type: LOCATION_TYPE_GPS,
                     row_state: 1,
+                    step_distance: 0.0,
                 });
             }
         }

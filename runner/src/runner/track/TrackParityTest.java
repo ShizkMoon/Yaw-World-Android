@@ -54,6 +54,7 @@ public final class TrackParityTest {
         stepDiffs();
         uploadWindow();
         address();
+        flagBand();
         determinism();
         corpusParity();
         if (failures > 0) {
@@ -156,12 +157,13 @@ public final class TrackParityTest {
                 notGps++;
             }
             // 真机 `count` 是 6..71（中位 48），网络补点行是 0。
-            if (sample.satellites < 0 || sample.satellites > 71) {
+            if (sample.satellites < 0 || sample.satellites > 82) {
                 satellitesOut++;
             }
-            // 真机 `radius`：GPS 行 3.79 或 3.8..10.2，网络补点行 30.0。
+            // 真机 `radius`：GPS 行 3.79 或 3.8..10.2（长尾到 260.45），网络补点行 30.0，
+            // 被拒的 GPS 定点 18..36。
             if (!Double.isFinite(sample.accuracyMeters)
-                    || sample.accuracyMeters < 3.79 || sample.accuracyMeters > 30.0) {
+                    || sample.accuracyMeters < 3.79 || sample.accuracyMeters > 260.45) {
                 accuracyOut++;
             }
             accuracies.add(sample.accuracyMeters);
@@ -169,8 +171,8 @@ public final class TrackParityTest {
         check("fence: every fix inside the ring", outside == 0, outside + " outside");
         check("locType: the network fallbacks are a small minority",
                 notGps > 0 && notGps * 20 < samples.size(), notGps + " non-GPS of " + samples.size());
-        check("count: satellites in 0..71", satellitesOut == 0, satellitesOut + " out of range");
-        check("radius: accuracy in 3.79..30 m and finite", accuracyOut == 0,
+        check("count: satellites in 0..82", satellitesOut == 0, satellitesOut + " out of range");
+        check("radius: accuracy in 3.79..260.45 m and finite", accuracyOut == 0,
                 accuracyOut + " out of range");
         check("radius: jitters between fixes", accuracies.size() > 5,
                 accuracies.size() + " distinct accuracies");
@@ -229,7 +231,11 @@ public final class TrackParityTest {
         int lowest = Integer.MAX_VALUE;
         int lowestAccepted = Integer.MAX_VALUE;
         int rejected = 0;
-        int rejectedNotNetwork = 0;
+        int rejectedNetwork = 0;
+        int rejectedGps = 0;
+        int oddRejected = 0;
+        int weakFixes = 0;
+        int weakOnAccepted = 0;
         int minusOneRows = 0;
         int notGps = 0;
         int repeated = 0;
@@ -268,12 +274,37 @@ public final class TrackParityTest {
                     row.getDoubleValue("radius"),
                     row.getIntValue("locType"),
                     same);
+            int locType = row.getIntValue("locType");
+            int count = row.getIntValue("count");
+            double radius = row.getDoubleValue("radius");
+            int gpsStatus = row.getIntValue("bdG");
+            if (gpsStatus == TrackSample.GPS_ACCURACY_WEAK && accept) {
+                weakOnAccepted++;
+            }
             if (accept) {
                 lowestAccepted = Math.min(lowestAccepted, score);
             } else {
                 rejected++;
-                if (row.getIntValue("locType") == TrackGenerator.LOCATION_TYPE_GPS) {
-                    rejectedNotNetwork++;
+                if (locType == TrackGenerator.LOCATION_TYPE_GPS) {
+                    rejectedGps++;
+                    // 被拒的 GPS 定点带着自己的坐标：卫星 4..12 颗、radius 18..36 m、bdG 1；只有
+                    // 2、3 颗的那种接收机给不出档位，bdG 是 0。
+                    if (count < TrackGenerator.REJECTED_GPS_SATELLITES_MIN
+                            || count > TrackGenerator.REJECTED_GPS_SATELLITES_MAX
+                            || radius < 18.0 || radius > 36.0
+                            || (gpsStatus != TrackGenerator.GPS_ACCURACY_GOOD
+                                    && gpsStatus != TrackSample.GPS_ACCURACY_WEAK)) {
+                        oddRejected++;
+                    }
+                    if (count < TrackGenerator.WEAK_FIX_SATELLITES) {
+                        weakFixes++;
+                    }
+                } else {
+                    rejectedNetwork++;
+                    if (count != 0 || radius != 30.0 || gpsStatus != TrackSample.GPS_ACCURACY_UNKNOWN
+                            || !same) {
+                        oddRejected++;
+                    }
                 }
                 if (firstRejected.isEmpty()) {
                     firstRejected = "row " + i + " score " + score + " " + row;
@@ -301,29 +332,36 @@ public final class TrackParityTest {
                 stepDistanceCloned++;
             }
         }
-        check("rows: only network fallback rows are rejected",
-                rejectedNotNetwork == 0 && rejected > 0 && rejected * 20 < rows.size(),
-                rejected + " rejected, " + rejectedNotNetwork + " of them GPS "
+        check("rows: the rejected rows are network fallbacks or rejected GPS fixes",
+                oddRejected == 0 && rejected > 0 && rejected * 20 < rows.size(),
+                rejected + " rejected (" + rejectedNetwork + " network, " + rejectedGps + " GPS), "
+                        + oddRejected + " off-shape"
                         + (firstRejected.isEmpty() ? "" : "; " + firstRejected));
         check("rows: the accepted rows clear the threshold", lowestAccepted >= LOWEST_ACCEPTED_SCORE,
                 "lowest accepted " + lowestAccepted + " of 100");
-        check("rows: locType 4/5 only on the rejected rows", notGps == rejected,
-                notGps + " non-GPS rows, " + rejected + " rejected");
+        check("rows: locType 4/5 only on the network fallback rows", notGps == rejectedNetwork,
+                notGps + " non-GPS rows, " + rejectedNetwork + " network fallbacks");
         // 网络行把坐标钉在上一个点上（差只差在 6 位小数舍入上），所以「与上一行相距 < 0.05 m」
         // 的行数必须正好是它们。
-        check("rows: only the network rows sit on the previous fix", repeated == rejected,
-                repeated + " near-repeats, " + rejected + " rejected");
+        check("rows: only the network rows sit on the previous fix", repeated == rejectedNetwork,
+                repeated + " near-repeats, " + rejectedNetwork + " network fallbacks");
         check("rows: radius jitters", radii.size() > 5, radii.size() + " distinct radii");
         check("rows: bdS jitters", speeds.size() > 10, speeds.size() + " distinct bdS values");
         check("rows: count jitters", satelliteCounts.size() > 3,
                 satelliteCounts.size() + " distinct satellite counts");
-        // `bdG` 跟着定位源走：GPS 定点是 `1`（真机 1231/1241 行），网络补点行是 `-1`（那 10 行）。
-        check("rows: bdG is 1 on GPS rows and -1 on the network rows",
-                gpsStatuses.size() == 2
-                        && gpsStatuses.contains(TrackGenerator.GPS_ACCURACY_GOOD)
-                        && gpsStatuses.contains(TrackSample.GPS_ACCURACY_UNKNOWN)
-                        && minusOneRows == rejected,
-                "bdG values " + gpsStatuses + ", " + minusOneRows + " × -1");
+        // `bdG` 三档：GPS 定点 1（真机 1231/1241 行），卫星 2、3 颗的弱 GPS 定点 0（同期 7 行），
+        // 网络补点行 -1（那 10 行）。0 是低频，这一条轨迹里不一定抽得到，所以只断言取值范围和
+        // 「-1 只出现在网络行」。
+        check("rows: bdG is 1 on GPS rows, 0 on weak fixes, -1 on the network rows",
+                gpsStatuses.contains(TrackGenerator.GPS_ACCURACY_GOOD)
+                        && minusOneRows == rejectedNetwork
+                        && weakOnAccepted == 0
+                        && gpsStatuses.stream().allMatch(
+                                value -> value == TrackGenerator.GPS_ACCURACY_GOOD
+                                        || value == TrackSample.GPS_ACCURACY_WEAK
+                                        || value == TrackSample.GPS_ACCURACY_UNKNOWN),
+                "bdG values " + gpsStatuses + ", " + minusOneRows + " × -1, "
+                        + weakFixes + " weak GPS");
         check("rows: stepDistance is the official accumulator, not totalDis",
                 stepDistanceMoved == 0 && stepDistanceCloned == 0,
                 stepDistanceMoved + " moved, " + stepDistanceCloned + " equal to totalDis");
@@ -873,7 +911,7 @@ public final class TrackParityTest {
     // ---- three-way corpus parity --------------------------------------------
 
     /**
-     * `core/fixtures/run_report_corpus.json` holds five recorded runs together with the exact texts
+     * `core/fixtures/run_report_corpus.json` holds six recorded runs together with the exact texts
      * the client produces for them. Building the same plan here has to reproduce every byte, which
      * is what pins the runner to the client without a phone in the loop. The Rust core is the third
      * reader: its own test regenerates that file, so a change on either side breaks a build.
@@ -888,11 +926,11 @@ public final class TrackParityTest {
             return;
         }
         JSONObject document = JSON.parseObject(text);
-        check("corpus: version", document.getIntValue("version") == 1,
+        check("corpus: version", document.getIntValue("version") == 2,
                 "version " + document.getIntValue("version"));
         String salt5 = document.getString("salt5");
         JSONArray cases = document.getJSONArray("cases");
-        check("corpus: five cases", cases.size() == 5, cases.size() + " cases");
+        check("corpus: six cases", cases.size() == 6, cases.size() + " cases");
 
         for (int index = 0; index < cases.size(); index++) {
             JSONObject entry = cases.getJSONObject(index);
@@ -995,23 +1033,32 @@ public final class TrackParityTest {
         List<TrackSample> samples = new ArrayList<>();
         for (int index = 0; index < array.size(); index++) {
             JSONObject row = array.getJSONObject(index);
-            // `bdG` 跟定位源走（与 core 的 `gps_status()` 同一条映射）：GPS 定点 1，非 GPS -1。
+            // `bdG` 与 core 的 `gps_status()` 同一条映射：非 GPS 定点 -1，卫星少于 4 颗的 GPS 定点
+            // 接收机给不出档位（0），其余 GPS 定点 1。
             int locType = row.containsKey("locType")
                     ? row.getIntValue("locType")
                     : TrackGenerator.LOCATION_TYPE_GPS;
+            int satellites = row.getIntValue("satellites");
+            int gpsStatus;
+            if (locType != TrackGenerator.LOCATION_TYPE_GPS) {
+                gpsStatus = TrackSample.GPS_ACCURACY_UNKNOWN;
+            } else if (satellites < TrackGenerator.WEAK_FIX_SATELLITES) {
+                gpsStatus = TrackSample.GPS_ACCURACY_WEAK;
+            } else {
+                gpsStatus = TrackGenerator.GPS_ACCURACY_GOOD;
+            }
             samples.add(new TrackSample(
                     row.getLongValue("timestampMillis"),
                     new GeoPoint(row.getDoubleValue("lat"), row.getDoubleValue("lng"),
                             GeoPoint.Datum.GCJ02),
                     row.getDoubleValue("accuracyMeters"),
-                    row.getIntValue("satellites"),
+                    satellites,
                     row.getDoubleValue("altitudeMeters"),
-                    locType == TrackGenerator.LOCATION_TYPE_GPS
-                            ? TrackGenerator.GPS_ACCURACY_GOOD
-                            : TrackSample.GPS_ACCURACY_UNKNOWN,
+                    gpsStatus,
                     locType,
                     row.containsKey("rowState") ? row.getIntValue("rowState") : 1,
-                    row.containsKey("rowType") ? row.getIntValue("rowType") : 0));
+                    row.containsKey("rowType") ? row.getIntValue("rowType") : 0,
+                    row.containsKey("stepDistance") ? row.getDoubleValue("stepDistance") : 0.0));
         }
         return samples;
     }
@@ -1065,6 +1112,27 @@ public final class TrackParityTest {
 
     private static String slice(String text, int from) {
         return text.substring(from, Math.min(text.length(), from + 140));
+    }
+
+    /**
+     * `flag` 列的偏移窗口：24 条真机记录全部落在 `startTime − 3664..− 2686 ms`，同一版本那 10 条
+     * 是 `−3664..− 2859`。生成器的确定性抖动必须整段盖住这个带，否则上传行的 `flag` 会落在真机
+     * 从没有过的位置上；两端都要真的走得到，否则窗口比注释里说的窄。
+     */
+    private static void flagBand() {
+        long lowest = Long.MAX_VALUE;
+        long highest = Long.MIN_VALUE;
+        boolean inside = true;
+        for (long start = 1_700_000_000_000L; start < 1_700_086_400_000L; start += 7_919) {
+            long offset = GenRunCommand.flagStamp(start) - start;
+            lowest = Math.min(lowest, offset);
+            highest = Math.max(highest, offset);
+            inside &= offset <= -2686 && offset >= -3664;
+        }
+        check("flag: the stamp stays 2 686..3 664 ms under startTime", inside,
+                "range " + lowest + ".." + highest);
+        check("flag: the window reaches both ends of the band",
+                lowest <= -3600 && highest >= -2760, lowest + ".." + highest);
     }
 
     private static void check(String label, boolean ok, String detail) {
