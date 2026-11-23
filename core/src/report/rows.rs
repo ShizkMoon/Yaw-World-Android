@@ -14,10 +14,11 @@ use serde::Deserialize;
 
 use super::json::{JObj, JVal};
 use super::{
-    bd_a_of, dex_round2, format_gain_time, row_avg_speed_meters_per_second, row_pace_minutes_per_km,
-    ReportInput, BDG_NO_GRADE, BDG_UNKNOWN, COORD_TYPE_GCJ, GPS_ACCURACY_GOOD, LOCATION_TYPE_GPS,
-    MAX_HOP_METERS, MIN_ANALYSIS_SEGMENT_SECONDS, MIN_HOP_PACE_MINUTES_PER_KM, RADIUS_UNKNOWN,
-    TYPE_FINISH, TYPE_REJECTED, TYPE_START, TYPE_TOO_FAST, TYPE_VALID, WEAK_FIX_SATELLITES,
+    bd_a_of, dex_round2, format_gain_time, row_avg_speed_meters_per_second,
+    row_pace_minutes_per_km, ReportInput, BDG_NO_GRADE, BDG_UNKNOWN, COORD_TYPE_GCJ,
+    GPS_ACCURACY_GOOD, LOCATION_TYPE_GPS, MAX_HOP_METERS, MIN_ANALYSIS_SEGMENT_SECONDS,
+    MIN_HOP_PACE_MINUTES_PER_KM, RADIUS_UNKNOWN, TYPE_FINISH, TYPE_REJECTED, TYPE_START,
+    TYPE_TOO_FAST, TYPE_VALID, WEAK_FIX_SATELLITES,
 };
 
 fn location_type_gps() -> i32 {
@@ -64,8 +65,7 @@ impl GeoPoint {
         let x_pi = std::f64::consts::PI * 3000.0 / 180.0;
         let z = (self.longitude * self.longitude + self.latitude * self.latitude).sqrt()
             + 0.00002 * (self.latitude * x_pi).sin();
-        let theta = self.latitude.atan2(self.longitude)
-            + 0.000003 * (self.longitude * x_pi).cos();
+        let theta = self.latitude.atan2(self.longitude) + 0.000003 * (self.longitude * x_pi).cos();
         GeoPoint {
             latitude: z * theta.sin() + 0.006,
             longitude: z * theta.cos() + 0.0065,
@@ -215,13 +215,23 @@ pub fn rows_of(input: &ReportInput, duration: i64) -> Rows {
     let ts_span = (samples[samples.len() - 1].timestamp_millis - first_ts).max(0);
     let last_index = samples.len() - 1;
     let last_accepted_index = samples.iter().rposition(|s| s.row_type != TYPE_REJECTED);
-    let derived_row_types = derived_row_types(samples, &steps, path_length, last_accepted_index, last_index);
+    let derived_row_types = derived_row_types(
+        samples,
+        &steps,
+        path_length,
+        last_accepted_index,
+        last_index,
+    );
 
     let mut distance_so_far = 0.0;
     let mut rows = Vec::with_capacity(samples.len());
     for index in 0..samples.len() {
         let sample = &samples[index];
-        let previous = if index == 0 { None } else { Some(&samples[index - 1]) };
+        let previous = if index == 0 {
+            None
+        } else {
+            Some(&samples[index - 1])
+        };
         distance_so_far += steps[index];
         let elapsed = (sample.timestamp_millis - first_ts).max(0);
         let last = index == last_index;
@@ -274,7 +284,11 @@ pub fn rows_of(input: &ReportInput, duration: i64) -> Rows {
         } else {
             row_pace_minutes_per_km(pace_meters, segment_milliseconds)
         };
-        let segment_speed = if index == 0 { 0.0 } else { dex_round2(segment_pace) };
+        let segment_speed = if index == 0 {
+            0.0
+        } else {
+            dex_round2(segment_pace)
+        };
         let average_speed = if index == 0 {
             0.0
         } else {
@@ -292,7 +306,11 @@ pub fn rows_of(input: &ReportInput, duration: i64) -> Rows {
             (pace_meters * 1000.0 / segment_milliseconds as f64) as f32
         };
         let accuracy = sample.accuracy();
-        let radius = if accuracy.is_nan() { RADIUS_UNKNOWN } else { accuracy };
+        let radius = if accuracy.is_nan() {
+            RADIUS_UNKNOWN
+        } else {
+            accuracy
+        };
         let row_type = if index == 0 {
             TYPE_START
         } else if Some(index) == last_accepted_index {
@@ -313,7 +331,10 @@ pub fn rows_of(input: &ReportInput, duration: i64) -> Rows {
             .put("flag", JVal::Int(input.flag_millis()))
             .put("gLat", JVal::F64(sample.stored_point(sample.lat)))
             .put("gLng", JVal::F64(sample.stored_point(sample.lng)))
-            .put("gainTime", JVal::Str(format_gain_time(sample.timestamp_millis)))
+            .put(
+                "gainTime",
+                JVal::Str(format_gain_time(sample.timestamp_millis)),
+            )
             .put("id", JVal::Int(index as i64 + 1))
             .put("lat", JVal::F64(-1.0))
             .put("lng", JVal::F64(-1.0))
