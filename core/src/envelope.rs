@@ -1,4 +1,4 @@
-//! Envelope {p,d,t,h,k} construction — matches the official format.
+//! Envelope {d,h,k,p,t} construction — matches the official format.
 //!
 //! The netseckit whitebox encrypt channel produces this envelope.
 //! d = AES ciphertext (base64), h = hex hash of plaintext,
@@ -12,26 +12,30 @@ pub const CHANNEL_1: &str = "1";
 
 /// Envelope fields as they appear on the wire.
 ///
-/// Field order is the official one, `p,d,t,h,k` (`.tmp/unidbg-diff/official.json`
-/// records it as `envelopeFieldOrder`); `serde` writes fields in declaration
-/// order, so the order of these members is the wire order.
+/// Field order is the official one, `d,h,k,p,t`: that is the order of the raw
+/// string the library returns, `envelope` in `.tmp/unidbg-diff/official.json`
+/// (`{"d":...,"h":...,"k":...,"p":...,"t":...}`). The `envelopeFieldOrder`
+/// member of the same capture is not the wire order: it is the key set of a
+/// fastjson `JSONObject`, which is a hash map, and it reads `p,d,t,h,k` for any
+/// envelope with these five members. `serde` writes fields in declaration order,
+/// so the order of these members is the wire order.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Envelope {
-    pub p: String,
     pub d: String,
-    pub t: String,
     pub h: String,
     pub k: String,
+    pub p: String,
+    pub t: String,
 }
 
 /// Build an envelope from encrypted body + hash + sealed key.
 pub fn build(d_ciphertext_b64: &str, h_hex: &str, k_sealed_b64: &str, channel: &str) -> Envelope {
     Envelope {
-        p: "101".to_string(),
         d: d_ciphertext_b64.to_string(),
-        t: channel.to_string(),
         h: h_hex.to_string(),
         k: k_sealed_b64.to_string(),
+        p: "101".to_string(),
+        t: channel.to_string(),
     }
 }
 
@@ -56,12 +60,12 @@ pub struct ResponseEnvelope {
 mod tests {
     use super::*;
 
-    /// Wire order is the official one, `p,d,t,h,k` (`.tmp/unidbg-diff/official.json`,
-    /// `envelopeFieldOrder`).
+    /// Wire order is the official one, `d,h,k,p,t` (`.tmp/unidbg-diff/official.json`,
+    /// the raw `envelope` string the library returned).
     #[test]
-    fn to_json_writes_p_d_t_h_k() {
+    fn to_json_writes_d_h_k_p_t() {
         let env = build("ZDM=", "00ff", "aw==", "0");
-        assert_eq!(to_json(&env), r#"{"p":"101","d":"ZDM=","t":"0","h":"00ff","k":"aw=="}"#);
+        assert_eq!(to_json(&env), r#"{"d":"ZDM=","h":"00ff","k":"aw==","p":"101","t":"0"}"#);
     }
 
     /// The reader goes by member name, so a body in any other order parses.
