@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # unidbg 0.9.9 harness for the sports-world campus arm64 libs.
-# Usage: ./run.sh {build|swsport|netsec|netsec-sweep|netsec-dec|netsec-decrypt|netsec-lab|netsec-encrypt-key|netsec-key-trace|netsec-k-trace|netsec-k-wrap|netsec-k-rand|netsec-table-dump|netsec-trace|netsec-probe|netsec-bypass|deepknow} [args...]
+# Usage: ./run.sh {build|swsport|netsec|netsec-sweep|netsec-dec|netsec-decrypt|netsec-lab|netsec-encrypt-key|netsec-key-trace|netsec-k-trace|netsec-k-wrap|netsec-k-rand|netsec-diff|netsec-table-dump|netsec-trace|netsec-probe|netsec-bypass|deepknow} [args...]
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -101,6 +101,17 @@ case "${1:-}" in
         fi
         "$JAVA" "${WRAPFLAGS[@]}" -cp "$CP" NetsecKWrap "$NSLIB" "$SWLIB" "${2:-$APK}" "${3:-{\"a\":1}}"
         ;;
+    netsec-diff)
+        build
+        SWLIB="$LIBS/libswsport.so"
+        DIFFFLAGS=()
+        if [ -n "${NETSEC_RAND_SEED:-}" ]; then
+            DIFFFLAGS+=("-Dnetsec.randSeed=$NETSEC_RAND_SEED")
+        fi
+        OUT="${2:?usage: ./run.sh netsec-diff <out.json> <body>...}"
+        shift 2
+        "$JAVA" "${DIFFFLAGS[@]}" -cp "$CP" DiffDriver "$NSLIB" "$SWLIB" "$APK" "$OUT" "$@"
+        ;;
     netsec-k-rand)
         build
         SWLIB="$LIBS/libswsport.so"
@@ -141,7 +152,7 @@ case "${1:-}" in
         "$JAVA" -cp "$CP" DeepknowEmu "$LIBS/libdeepknow-lib.so" "${2:-campus}"
         ;;
     *)
-        echo "usage: ./run.sh {build|swsport|netsec|netsec-sweep|netsec-dec|netsec-decrypt|netsec-lab|netsec-encrypt-key|netsec-key-trace|netsec-k-trace|netsec-k-wrap|netsec-k-rand|netsec-table-dump|netsec-trace|netsec-probe|netsec-bypass|deepknow} [args...]" >&2
+        echo "usage: ./run.sh {build|swsport|netsec|netsec-sweep|netsec-dec|netsec-decrypt|netsec-lab|netsec-encrypt-key|netsec-key-trace|netsec-k-trace|netsec-k-wrap|netsec-k-rand|netsec-diff|netsec-table-dump|netsec-trace|netsec-probe|netsec-bypass|deepknow} [args...]" >&2
         exit 2
         ;;
 esac
