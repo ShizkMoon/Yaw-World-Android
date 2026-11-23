@@ -52,7 +52,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Where the record page is in its one job. */
+/**
+ * Where the record page is in its two-step job: build a route, look at it, then commit it.
+ *
+ * 生成 and 上传 are separate taps on purpose. A generated track is the one thing on this page a
+ * runner has to *see* before it becomes a record — the trajectory is the whole point of the page,
+ * and it is also where a new router (the school's road network, later) is checked by eye. So
+ * building one writes nothing: [PREVIEWED] means the geometry is on the map and on nobody's server,
+ * and only [upload] appends it to the store.
+ */
 enum class RecordGenPhase {
     /** Form is editable; nothing has been generated for the current inputs yet. */
     IDLE,
@@ -60,20 +68,47 @@ enum class RecordGenPhase {
     /** The core (or the Kotlin fallback) is building the track. */
     GENERATING,
 
-    /** A record was appended to the store; [RecordGenUiState.uploadTask] says what the queue did. */
+    /** A track is drawn on the map and waiting for 上传; nothing has been written yet. */
+    PREVIEWED,
+
+    /** 上传 was tapped and the previewed track is being appended to the store. */
+    SAVING,
+
+    /** The previewed track was appended; [RecordGenUiState.uploadTask] says what the queue did. */
     SAVED,
 
-    /** Nothing was saved; [RecordGenUiState.message] says why. */
+    /** The last build or save failed; [RecordGenUiState.message] says why. */
     FAILED,
 }
 
 /**
+ * What 生成 left on the map: the trajectory 上传 will save, in the runner's own numbers.
+ *
+ * [track] is the fix positions only — the same geometry the map draws and the store keeps.
+ * [distanceMeters] is the length of that polyline, not the form's figure: the generator draws a
+ * recorded length inside 50 m of the request, and the saved row and the uploaded `totalDis` both
+ * read this number.
+ *
+ * [source] names the generator (`core` / `kotlin`), because this page is also where a new router is
+ * checked: a preview labelled `core` came from `genRunTrack`, `kotlin` from the fabricator fallback.
+ */
+data class RecordPreview(
+    val track: List<GeoPoint>,
+    val distanceMeters: Int,
+    val durationSeconds: Long,
+    val source: String,
+)
+
+/**
  * The record page's state: the loaded run area, the points picked on the map, the four parameters,
- * and the last generation's outcome.
+ * the previewed trajectory, and the last save's outcome.
  *
  * [uploadTask] is the queue's own object, copied in rather than re-derived: a generation that was
  * never queued (no session, demo build, a run under the upload gate) leaves it null while
  * [uploadState] is also null, and the page says which of those happened in [message].
+ *
+ * [preview] is the only thing 生成 writes. It is dropped whenever an input changes, so what the map
+ * draws and what 上传 would save are always the same plan.
  */
 data class RecordGenUiState(
     val loading: Boolean = true,
@@ -91,6 +126,8 @@ data class RecordGenUiState(
     /** How far the whole run is pushed back from "just now", in minutes. */
     val offsetMinutes: Int = 0,
     val phase: RecordGenPhase = RecordGenPhase.IDLE,
+    /** The trajectory the last 生成 built: on the map, in nobody's store. */
+    val preview: RecordPreview? = null,
     val message: String? = null,
     val runId: String? = null,
     val uploadState: UploadState? = null,
@@ -112,25 +149,40 @@ data class RecordGenUiState(
     val durationSeconds: Long get() = (distanceKm * paceSecondsPerKm).roundToLong()
 
     /**
-     * Whether 生成并上传 can do anything: the run area's points are loaded and no build is running.
+     * Whether 生成 can do anything: the run area's points are loaded and no build is running.
      *
      * The waypoint list is deliberately not required: the Rust core tours the checkpoints and the
      * fence by itself, and a runner who wants the plain loop should not have to place two pins to
      * get one.
      */
     val canGenerate: Boolean
-        get() = !loading && checkpoints.isNotEmpty() && phase != RecordGenPhase.GENERATING
+        get() = !loading && checkpoints.isNotEmpty() &&
+            phase != RecordGenPhase.GENERATING && phase != RecordGenPhase.SAVING
+
+    /**
+     * Whether 上传 can do anything: there is a preview and nothing is being written.
+     *
+     * It is a separate button, not a follow-up to 生成, because the preview is the thing being
+     * approved. 生成 again replaces it, which is how a route is re-rolled.
+     */
+    val canUpload: Boolean get() = phase == RecordGenPhase.PREVIEWED && preview != null
 }
 
 /**
- * The record generator: pick points on the campus map, build a plausible trajectory through them in
- * the Rust core, save it through [RunTrackStore] and hand it to the app's upload queue.
+ * The record generator: pick points on the campus map, build a plausible trajectory through them,
+ * look at it on the map, then commit it to the store and the upload queue.
+ *
+ * The page is deliberately two taps. 生成 builds a track and draws it; it writes nothing anywhere.
+ * 上传 takes the track that is on screen, appends it to [RunTrackStore] and hands it to the app's
+ * upload queue. That split exists so the trajectory can be judged before it becomes a record —
+ * today by the runner, tomorrow by whoever is checking a route planner against the school's road
+ * network — and 生成 again re-rolls it, so a route that reads wrong costs one tap, not one upload.
  *
  * The trajectory comes from `NativeCore.genRunTrack` when the bundled core has it. A core without
  * the symbol (an APK built from an older `libcampusrun_core`), a rejected plan, or a malformed
  * answer falls back to [TrackFabricator], so the page, the store and the upload chain all stay
- * exercisable on the build the phone actually has. Which one produced the record is logged, not
- * shown: the saved row is the same shape either way.
+ * exercisable on the build the phone actually has. Which one produced the record is logged and
+ * shown on the preview line: the saved row is the same shape either way.
  *
  * The run area is read cache-first for the reason the run page is: the server allows three point
  * requests per five minutes, and opening a second page must not spend one of them.
@@ -172,8 +224,18 @@ class RecordGenViewModel(
     /** The answer the map and the saved row are built from; kept out of the UI state on purpose. */
     private var loadedZone: RunZoneData? = null
 
+    /**
+     * The built trajectory behind [RecordGenUiState.preview], with its rows.
+     *
+     * Kept out of the UI state for the same reason as [loadedZone]: the page draws a polyline and
+     * four numbers, not the ten-second rows. It is what 上传 saves, so it is only ever the track
+     * the preview describes — an input change drops both.
+     */
+    private var previewedTrack: PreviewedTrack? = null
+
     private var zoneJob: Job? = null
     private var generateJob: Job? = null
+    private var uploadJob: Job? = null
     private var schoolRoadsJob: Job? = null
 
     /** Whether this ViewModel has already asked for the run area; [ensureZone]'s latch. */
@@ -181,6 +243,16 @@ class RecordGenViewModel(
 
     /** Whether the school network has been asked for; its own latch, so both loads stay cheap. */
     private var schoolRequested = false
+
+    /**
+     * How many 生成 taps this ViewModel has made, which is what makes each one a different track.
+     *
+     * The generators seed from the plan's own numbers, and the only number that changes between two
+     * taps with the same form is the clock. Pushing the plan window back [REROLL_STEP_MILLIS] per
+     * tap moves the seed, and because the whole window moves with it the fixes, the row timestamps
+     * and the saved record's clock all still describe the same run.
+     */
+    private var reroll = 0
 
     init {
         observeUploads()
@@ -326,68 +398,102 @@ class RecordGenViewModel(
     // ---- pick points ------------------------------------------------------
 
     /**
-     * One tap on the map. Ignored while a build is running, so the plan cannot move under it.
+     * One tap on the map. Ignored while a build or a save is running, so the plan cannot move
+     * under it.
      *
      * A tap outside the run area's fence is refused by name: the row is saved as a run that stayed
      * inside the campus, so a pin out in the street would make it a lie.
      */
     fun addWaypoint(point: GeoPoint) {
         if (!point.isValid) return
-        if (_uiState.value.phase == RecordGenPhase.GENERATING) return
+        if (isBusy()) return
         val fence = _uiState.value.fences.firstOrNull()
         if (fence != null && !GeoMath.contains(point, fence)) {
             _uiState.update { it.copy(message = OUTSIDE_FENCE) }
             return
         }
+        dropStalePreview()
         _uiState.update { it.copy(waypoints = it.waypoints + point, message = null) }
     }
 
     fun undoWaypoint() {
-        if (_uiState.value.phase == RecordGenPhase.GENERATING) return
-        _uiState.update {
-            if (it.waypoints.isEmpty()) it else it.copy(waypoints = it.waypoints.dropLast(1))
-        }
+        if (isBusy()) return
+        if (_uiState.value.waypoints.isEmpty()) return
+        dropStalePreview()
+        _uiState.update { it.copy(waypoints = it.waypoints.dropLast(1)) }
     }
 
     fun clearWaypoints() {
-        if (_uiState.value.phase == RecordGenPhase.GENERATING) return
+        if (isBusy()) return
+        dropStalePreview()
         _uiState.update { it.copy(waypoints = emptyList()) }
     }
 
     // ---- parameters -------------------------------------------------------
 
     fun setDistanceKm(value: Float) {
+        dropStalePreview()
         _uiState.update {
             it.copy(distanceKm = value.coerceIn(MIN_DISTANCE_KM, MAX_DISTANCE_KM))
         }
     }
 
     fun setPaceSecondsPerKm(value: Int) {
+        dropStalePreview()
         _uiState.update {
             it.copy(paceSecondsPerKm = value.coerceIn(MIN_PACE_SECONDS, MAX_PACE_SECONDS))
         }
     }
 
     fun setStepFrequency(value: Int) {
+        dropStalePreview()
         _uiState.update { it.copy(stepFrequency = value.coerceIn(0, MAX_STEP_FREQUENCY)) }
     }
 
     fun setOffsetMinutes(value: Int) {
+        dropStalePreview()
         _uiState.update { it.copy(offsetMinutes = value.coerceIn(0, MAX_OFFSET_MINUTES)) }
     }
 
-    // ---- generate ---------------------------------------------------------
+    /** A build or a save owns the plan; taps and sliders wait for it. */
+    private fun isBusy(): Boolean = when (_uiState.value.phase) {
+        RecordGenPhase.GENERATING, RecordGenPhase.SAVING -> true
+        else -> false
+    }
 
     /**
-     * Builds the run for the current plan, appends it to the store and enqueues it.
+     * Drops a drawn preview because the form moved under it.
      *
-     * The order is the one a finished run takes (`RunViewModel.debugInjectAndFinish`): the row is
-     * written first and the queue is handed the same object, so a failed upload can be retried from
-     * 跑步记录 without regenerating anything.
+     * Only a preview is dropped, and only while it is still uncommitted. A record that was already
+     * saved keeps its row and its upload line: that happened, and nudging a slider cannot
+     * un-happen it — the next 生成 starts a new plan and clears the old outcome itself.
+     */
+    private fun dropStalePreview() {
+        val state = _uiState.value
+        val stale = state.phase == RecordGenPhase.PREVIEWED ||
+            (state.phase == RecordGenPhase.FAILED && state.preview != null)
+        if (!stale) return
+        previewedTrack = null
+        _uiState.update { it.copy(phase = RecordGenPhase.IDLE, preview = null) }
+    }
+
+    // ---- generate (preview only) ------------------------------------------
+
+    /**
+     * Builds the route for the current plan and draws it. Writes nothing.
+     *
+     * Every tap re-rolls. The generators seed from the plan's own numbers (`startMillis` first), so
+     * the plan window is pushed back one second per tap: that is what makes a second tap a
+     * different track rather than the same one again, and it keeps the saved record's clock, the
+     * fixes' timestamps and the upload rows on the same stretch of time. A run that ended 8 seconds
+     * ago instead of 0 is what a phone would have logged anyway.
+     *
+     * Nothing is appended to the store here. 上传 is the only thing that commits, and it commits
+     * exactly the geometry on the map.
      */
     fun generate() {
         val state = _uiState.value
-        if (state.phase == RecordGenPhase.GENERATING) return
+        if (isBusy()) return
         val zone = loadedZone
         if (zone == null || zone.checkpoints.isEmpty()) {
             _uiState.update {
@@ -399,14 +505,19 @@ class RecordGenViewModel(
         val request = GenRequest(
             distanceMeters = state.distanceMeters,
             durationSeconds = state.durationSeconds,
-            stopMillis = nowMillis() - state.offsetMinutes * 60_000L,
+            stopMillis = nowMillis() - state.offsetMinutes * 60_000L - reroll * REROLL_STEP_MILLIS,
             waypoints = state.waypoints,
             stepFrequency = state.stepFrequency,
             timeIntervalSeconds = zone.policy.timeIntervalSeconds,
         )
+        // Counted after the request is built, so the first tap is exactly the clock the form says
+        // and every later tap is one step further back.
+        reroll++
+        previewedTrack = null
         _uiState.update {
             it.copy(
                 phase = RecordGenPhase.GENERATING,
+                preview = null,
                 message = null,
                 runId = null,
                 uploadState = null,
@@ -416,7 +527,7 @@ class RecordGenViewModel(
         generateJob = viewModelScope.launch {
             val built = withContext(computeDispatcher) { buildTrack(request, zone) }
             built
-                .onSuccess { track -> save(track, request, zone) }
+                .onSuccess { track -> preview(track, request) }
                 .onFailure { error ->
                     DiagnosticsLog.w(TAG, "generate failed: ${error.message}")
                     _uiState.update {
@@ -427,6 +538,36 @@ class RecordGenViewModel(
                     }
                 }
         }
+    }
+
+    /** Publishes a built track as the preview: the map's polyline and the four numbers above it. */
+    private fun preview(track: GeneratedTrack, request: GenRequest) {
+        // The previewed length is the trajectory's own, not the form's number: the generator draws
+        // a recorded length inside 50 m of the request (a real run never ends on the round figure
+        // the form was filled with), and the packet spreads this value across the rows, so reading
+        // it back off the samples is what keeps the preview, the saved row and the uploaded
+        // `totalDis` in step.
+        val meters = track.samples.zipWithNext { a, b ->
+            GeoMath.distanceMeters(a.point, b.point)
+        }.sum().roundToInt()
+        previewedTrack = PreviewedTrack(track = track, request = request, distanceMeters = meters)
+        _uiState.update {
+            it.copy(
+                phase = RecordGenPhase.PREVIEWED,
+                preview = RecordPreview(
+                    track = track.samples.map { sample -> sample.point },
+                    distanceMeters = meters,
+                    durationSeconds = request.durationSeconds,
+                    source = track.source,
+                ),
+                message = null,
+            )
+        }
+        DiagnosticsLog.i(
+            TAG,
+            "previewed source=${track.source} distance=$meters " +
+                "duration=${request.durationSeconds}s samples=${track.samples.size}",
+        )
     }
 
     /** Core first, [TrackFabricator] second. Pure apart from the injected call; off the main thread. */
@@ -510,7 +651,35 @@ class RecordGenViewModel(
         )
     }
 
-    private fun save(track: GeneratedTrack, request: GenRequest, zone: RunZoneData) {
+    // ---- upload (commit the preview) --------------------------------------
+
+    /**
+     * Commits the previewed track: append it to the store, then hand it to the upload queue.
+     *
+     * This is the only path that writes anything, and it writes exactly what 生成 drew — the
+     * captured [PreviewedTrack], never the form as it stands now. The order is the one a finished
+     * run takes (`RunViewModel.debugInjectAndFinish`): the row is written first and the queue is
+     * handed the same object, so a failed upload can be retried from 跑步记录 without regenerating
+     * anything.
+     *
+     * Nothing here is a network call on the page's own thread: `enqueue` starts the queue's job.
+     */
+    fun upload() {
+        if (!_uiState.value.canUpload) return
+        val previewed = previewedTrack ?: return
+        val zone = loadedZone ?: return
+        uploadJob = viewModelScope.launch {
+            _uiState.update { it.copy(phase = RecordGenPhase.SAVING, message = null) }
+            save(previewed.track, previewed.request, zone, previewed.distanceMeters)
+        }
+    }
+
+    private fun save(
+        track: GeneratedTrack,
+        request: GenRequest,
+        zone: RunZoneData,
+        recordedMeters: Int,
+    ) {
         val session = uploadSession()
         val teacherName = selectedTeacherStore.selected.value?.name ?: UNBOUND_TEACHER
         val unid = session?.unid?.toIntOrNull() ?: -1
@@ -526,13 +695,6 @@ class RecordGenViewModel(
                 position = index,
             )
         }
-        // The row's distance is the trajectory's own length, not the form's number. The core draws
-        // a recorded length inside 50 m of the request (a real run never ends on the round figure
-        // the form was filled with), and the packet spreads this value across the rows, so reading
-        // it back off the samples is what keeps the saved row and the uploaded `totalDis` in step.
-        val recordedMeters = track.samples.zipWithNext { a, b ->
-            GeoMath.distanceMeters(a.point, b.point)
-        }.sum()
         val run = SavedRun(
             id = "gen-${request.startMillis}",
             startedAt = localDateTimeOf(request.startMillis),
@@ -541,7 +703,7 @@ class RecordGenViewModel(
             calibratedStartEpochMillis = request.startMillis,
             stoppedAtEpochMillis = request.stopMillis,
             durationMillis = request.durationSeconds * 1000L,
-            distanceMeters = recordedMeters.roundToInt(),
+            distanceMeters = recordedMeters,
             checkpointsPassed = fivePoints.size,
             checkpointsTotal = fivePoints.size,
             coachName = teacherName,
@@ -562,9 +724,11 @@ class RecordGenViewModel(
         val saveError = runCatching { trackStore.append(run) }.exceptionOrNull()
         if (saveError != null) {
             DiagnosticsLog.w(TAG, "append failed: ${saveError.message}")
+            // The preview survives a failed save: the track is still on the map and 上传 can be
+            // tapped again without rebuilding it.
             _uiState.update {
                 it.copy(
-                    phase = RecordGenPhase.FAILED,
+                    phase = RecordGenPhase.PREVIEWED,
                     message = saveError.message ?: "记录保存失败",
                 )
             }
@@ -602,13 +766,18 @@ class RecordGenViewModel(
 
         DiagnosticsLog.i(
             TAG,
-            "generated source=${track.source} distance=${run.distanceMeters} " +
+            "saved source=${track.source} distance=${run.distanceMeters} " +
                 "duration=${run.durationMillis / 1000}s samples=${run.samples.size} " +
                 "rows=${run.stepsPerTenSec.size} steps=${run.totalSteps} queued=$queued",
         )
+        // The committed track is no longer a preview: it is a record, and 上传 has nothing left to
+        // send until the next 生成. Dropping it here is also what stops a second tap from writing
+        // the same run twice.
+        previewedTrack = null
         _uiState.update {
             it.copy(
                 phase = RecordGenPhase.SAVED,
+                preview = null,
                 runId = run.id,
                 uploadState = if (queued) UploadState.PENDING else null,
                 uploadTask = null,
@@ -657,6 +826,20 @@ class RecordGenViewModel(
         val source: String,
     )
 
+    /**
+     * What 生成 built and 上传 will commit: the track, the plan it was built from, and the length
+     * read off its own samples.
+     *
+     * The request is captured here rather than re-read from the form at 上传 time: a slider nudged
+     * between the two taps would otherwise save a row whose clock and distance disagree with the
+     * geometry under them.
+     */
+    private data class PreviewedTrack(
+        val track: GeneratedTrack,
+        val request: GenRequest,
+        val distanceMeters: Int,
+    )
+
     companion object {
         const val TAG = "RecordGen"
 
@@ -682,6 +865,15 @@ class RecordGenViewModel(
 
         /** What a tap outside the fence says. */
         const val OUTSIDE_FENCE = "点在围栏外，未采用"
+
+        /**
+         * How far each 生成 tap pushes the plan's clock back, in milliseconds.
+         *
+         * Two taps on the same form must not produce the same track, and the generators' seed is
+         * built from the plan's numbers. One second is enough to change the seed and small enough
+         * that a re-roll still reads as "just now" — the page's own offsets are whole minutes.
+         */
+        private const val REROLL_STEP_MILLIS = 1_000L
 
         /** Two sample periods: the slack a core answer's span may differ from the planned clock. */
         private const val DURATION_SLACK_MILLIS = 10_000L

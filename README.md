@@ -23,7 +23,7 @@
 | 端点手册 | 89 条端点机器可读清单，按服务端证据轴分级：**10 confirmed / 72 static / 3 routed / 0 unconfirmed / 2 absent / 2 business-error**（本页数字数自 `analysis/api/endpoint-catalog.json`）。`docs/24` 覆盖去重后 114 条路径 | `docs/24`、`analysis/api/endpoint-catalog.json`、`analysis/api/live-probe-results.json` |
 | 定点跑会话 | 起跑→取点→判定→结束→上传全链路已还原（`sign` 可离线算；`isValidPoint` 是加权打分 > 65；轨迹只在 OBS `run_data` 里）。线上两处都实测堵死：`runModePolicy` 只回 `policy ∈ {0,1}`、`destinationRun/points` 带鉴权仍 404；可用的是 `distance/{minDistance}` | `docs/25`、`analysis/findings/2026-10-30-run-session.md`、`analysis/findings/2026-10-30-run-points-probe-authed.md` |
 | 老师绑定 | 两条写接口调用形态钉死（`choose/class` 唯一 `@Body`；`cancel/class` 无参无 body）；`choose/class` 的 body 字段名被加固器抽成 native，静态不可恢复 | `docs/26`、`analysis/findings/2026-10-30-teacher-binding.md` |
-| 客户端 | 0.4.1 / versionCode 5：跑步 / 记录 / 我的三栏，老师与历史记录在二级页；记录页按账号 `campusName` 自动叠加所属学校的 `campus-nav` 校内路网（校名 digest → jsDelivr 清单，取一次后离线缓存，新学校只加清单一行）；跑完与记录页都按官方链路（时间门控 → OBS → `save/record`）上传；轨迹由 `libcampusrun_core.so` 生成，JNI 不可用时退到 Kotlin 实现；release 包已不带官方 netseckit。单测 859 项（`testDebugUnitTest`，2026-11-23 实跑） | `client/README.md`、`docs/28`、`docs/22` |
+| 客户端 | 0.4.1 / versionCode 5：跑步 / 记录 / 我的三栏，老师与历史记录在二级页；记录页按账号 `campusName` 自动叠加所属学校的 `campus-nav` 校内路网（校名 digest → jsDelivr 清单，取一次后离线缓存，新学校只加清单一行）；记录页「生成」只把轨迹画在图上、不动存储，「上传」才落盘并进上传链；跑完与记录页都按官方链路（时间门控 → OBS → `save/record`）上传；轨迹由 `libcampusrun_core.so` 生成，JNI 不可用时退到 Kotlin 实现；release 包已不带官方 netseckit。单测 864 项（`testDebugUnitTest`，2026-11-24 实跑） | `client/README.md`、`docs/28`、`docs/22` |
 | Rust 协议核心 | `campusrun-core` 0.1.0：`{d,h,k,p,t}` 信封、`{r,s,v}` 解密、响应 KDF（`libnetseckit` 例程 `0x3b4b8` 的移植）、轨迹生成；9 个 C ABI 函数 + 7 个 JNI 符号，`arm64-v8a` / `armeabi-v7a` / `x86_64` 三个 `.so` 入库 | `docs/28`、`core/src/ffi.rs`、`core/src/jni.rs` |
 | runner | Java 21 CLI，`login → fetch-points → gen-run → upload` 全链路已通：2026-11-18 本机 `save/record` 回 `{"error":10000,"data":{"rrid":1368712352}}`；`get-record` 可拉回记录，`logout` 释放账号锁 | `docs/30`、`runner/run.sh`、`analysis/findings/2026-11-17-runner-e2e.md` |
 
@@ -57,7 +57,7 @@
 
 ## 文档索引
 
-`docs/` 下 24 篇现行文档。编号缺 07 与 19：07 曾计划为「广告时序」，随去广告一起废弃；19 未使用。
+`docs/` 下 25 篇现行文档。编号缺 07 与 19：07 曾计划为「广告时序」，随去广告一起废弃；19 未使用。
 
 | 文档 | 讲什么 | 一句话结论 |
 | --- | --- | --- |
@@ -85,6 +85,7 @@
 | `docs/31-device-sample-distribution.md` | 24 条真机记录的全量统计 | 只有与目标版本同期的 10 条进生成器；旧客户端独有的 4 个特征只记档，另 8 个特征据此改过生成器 |
 | `docs/32-run-collector-engine.md` | 采集引擎分层：判定在 Rust，适配在 Kotlin | 判定层只有一份实现（`core/src/collect/`），Kotlin 不再判收点、建行、算十秒窗口；`.so` 装不上即起跑拒绝，没有兜底 |
 | `docs/33-record-school-roads.md` | 记录页 / 跑步页按学校叠加 `campus-nav` 校内路网：清单、取数、画法 | 校名 digest 查表 → jsDelivr → 磁盘缓存；跑步页拿到路网后不再画 OSM 道路线；新学校只加清单一行 |
+| `docs/34-record-generate-preview-upload.md` | 记录页「生成并上传」拆成「生成」+「上传」：预览画什么、什么时候失效、为什么可重掷 | 生成只画不写、每次点击把时间窗后移 1 秒换种子、改输入即丢预览、上传只提交画着的那条 |
 
 12 篇归档文档（去广告研究、脱壳失败路线、已删除的 OEM 皮肤层、被合并的 28/29 原件）在 `docs/archive/`，索引与归档原因见 `docs/archive/README.md`。
 
@@ -138,7 +139,7 @@ cd client
 
 ```bash
 cd client
-./gradlew :app:testDebugUnitTest        # 859 项，基线
+./gradlew :app:testDebugUnitTest        # 864 项，基线
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug   # 一次跑全
 ```
 

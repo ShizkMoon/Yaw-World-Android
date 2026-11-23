@@ -15,6 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -42,12 +43,18 @@ import com.campusrun.client.ui.map.RunMapView
 import com.campusrun.client.ui.theme.PAGE_GUTTER
 
 /**
- * 记录: build a plausible run through points tapped on the campus map, save it, upload it.
+ * 记录: build a plausible run through points tapped on the campus map, look at it, upload it.
  *
- * The page is three things, top to bottom: the map with the fence and the pending points, the four
- * parameters, and one button. No hero, no wizard, no step counter. Every control is a slider
- * because each parameter is a range the runner already thinks in (km, pace, spm, minutes ago), and
- * a slider cannot be typed wrong.
+ * The page is three things, top to bottom: the map with the fence, the pending points and the
+ * previewed route; the four parameters; and two buttons. No hero, no wizard, no step counter. Every
+ * control is a slider because each parameter is a range the runner already thinks in (km, pace, spm,
+ * minutes ago), and a slider cannot be typed wrong.
+ *
+ * 生成 and 上传 are separate because the trajectory is the thing being approved. 生成 draws a route
+ * and writes nothing; 上传 commits exactly that route. Tapping 生成 again re-rolls it, so a plan
+ * that reads wrong costs one tap rather than one uploaded record. That split is also what makes this
+ * page usable as a check bench for a router: the drawn line is the router's answer, before anything
+ * leaves the phone.
  *
  * The map is 300 dp rather than the run console's full-height card: this page's job is the plan, and
  * a plan wants its parameters visible without scrolling past a map.
@@ -73,7 +80,7 @@ fun RecordGenScreen(viewModel: RecordGenViewModel) {
             .testTag("record_screen"),
     ) {
         RecordTopBar(
-            busy = state.phase == RecordGenPhase.GENERATING,
+            busy = state.isBusy,
             onReload = { viewModel.loadZone(force = true) },
             onReloadRoads = { viewModel.loadSchoolRoads(force = true) },
             roadsLoading = state.schoolRoadsLoading,
@@ -100,20 +107,25 @@ fun RecordGenScreen(viewModel: RecordGenViewModel) {
             )
             PointsCard(
                 count = state.waypoints.size,
-                busy = state.phase == RecordGenPhase.GENERATING,
+                busy = state.isBusy,
                 canUndo = state.waypoints.isNotEmpty(),
                 onUndo = viewModel::undoWaypoint,
                 onClear = viewModel::clearWaypoints,
             )
-            GenerateButton(
-                enabled = state.canGenerate,
-                generating = state.phase == RecordGenPhase.GENERATING,
-                onClick = viewModel::generate,
+            ActionButtons(
+                state = state,
+                onGenerate = viewModel::generate,
+                onUpload = viewModel::upload,
             )
+            PreviewLine(state.preview)
             Outcome(state)
         }
     }
 }
+
+/** Whether a build or a save owns the plan, so the page can grey out what would move it. */
+private val RecordGenUiState.isBusy: Boolean
+    get() = phase == RecordGenPhase.GENERATING || phase == RecordGenPhase.SAVING
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -145,11 +157,16 @@ private fun MapCard(
     roads: CampusRoads,
     onMapTap: (GeoPoint) -> Unit,
 ) {
+    // The previewed route is drawn through the map's own `track` layer, which is the layer the run
+    // console paints a recorded path with: a preview is exactly that — the path a record would have
+    // — so it must read as a track, not as a second kind of line with its own colour.
+    val previewTrack = state.preview?.track.orEmpty()
     val mapState = remember(
         state.checkpoints,
         state.fences,
         state.waypoints,
         state.schoolRoads,
+        state.preview,
         roads,
     ) {
         RunMapState(
@@ -157,7 +174,7 @@ private fun MapCard(
             accuracyMeters = 0f,
             checkpoints = state.checkpoints,
             nextCheckpoint = null,
-            track = emptyList(),
+            track = previewTrack,
             fences = state.fences,
             waypoints = state.waypoints,
             roads = roads,
@@ -181,6 +198,8 @@ private fun MapCard(
                 text = when {
                     state.loadError != null -> "跑区没加载出来"
                     state.checkpoints.isEmpty() -> "正在找点位"
+                    state.phase == RecordGenPhase.GENERATING -> "正在生成路线"
+                    state.preview != null -> "预览路线 ${state.preview.track.size} 点"
                     state.waypoints.isEmpty() -> "点一下地图加路径点"
                     else -> "已选 ${state.waypoints.size} 个点"
                 },
@@ -378,24 +397,90 @@ private fun PointsCard(
     }
 }
 
+/**
+ * The two taps: 生成 builds and draws, 上传 commits what is drawn.
+ *
+ * Side by side and equal width, because neither is a step of the other — 生成 is repeatable and 上传
+ * is final. The upload button is the tonal one while it has something to send, so the page's
+ * "next thing to do" is visible without a third status line; before a build it is simply disabled.
+ */
 @Composable
-private fun GenerateButton(enabled: Boolean, generating: Boolean, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .testTag("record_generate"),
+private fun ActionButtons(
+    state: RecordGenUiState,
+    onGenerate: () -> Unit,
+    onUpload: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP),
     ) {
-        Text(if (generating) "生成中…" else "生成并上传", style = MaterialTheme.typography.titleMedium)
+        Button(
+            onClick = onGenerate,
+            enabled = state.canGenerate,
+            modifier = Modifier
+                .weight(1f)
+                .height(BUTTON_HEIGHT)
+                .testTag("record_generate"),
+        ) {
+            Text(
+                text = when {
+                    state.phase == RecordGenPhase.GENERATING -> "生成中…"
+                    state.preview != null -> "重新生成"
+                    else -> "生成"
+                },
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        FilledTonalButton(
+            onClick = onUpload,
+            enabled = state.canUpload,
+            modifier = Modifier
+                .weight(1f)
+                .height(BUTTON_HEIGHT)
+                .testTag("record_upload_button"),
+        ) {
+            Text(
+                text = if (state.phase == RecordGenPhase.SAVING) "上传中…" else "上传",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
     }
 }
+
+/**
+ * What 生成 drew, in the runner's words — the line that makes the preview checkable at a glance.
+ *
+ * It reports the recorded length rather than the form's figure (they differ by up to 50 m on
+ * purpose), and names the generator: on this page `kotlin` means the bundled core refused the plan
+ * or does not have the symbol, which is the one thing a person checking a route needs to know
+ * before uploading it.
+ */
+@Composable
+private fun PreviewLine(preview: RecordPreview?) {
+    if (preview == null) return
+    Text(
+        text = "预览 ${formatMeters(preview.distanceMeters)} · " +
+            "${formatDuration(preview.durationSeconds)} · " +
+            "${preview.track.size} 点 · ${sourceLabel(preview.source)}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag("record_preview"),
+    )
+}
+
+private fun sourceLabel(source: String): String = when (source) {
+    RecordGenViewModel.SOURCE_CORE -> "核心生成"
+    RecordGenViewModel.SOURCE_KOTLIN -> "Kotlin 兜底"
+    else -> source
+}
+
+private fun formatMeters(meters: Int): String =
+    if (meters >= 1_000) "%.2f km".format(meters / 1_000.0) else "$meters m"
 
 /** The one place the page reports: a refused tap, a build that failed, or a record that landed. */
 @Composable
 private fun Outcome(state: RecordGenUiState) {
-    if (state.phase == RecordGenPhase.GENERATING) {
+    if (state.isBusy) {
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
     }
     val error = when (state.phase) {
@@ -466,6 +551,8 @@ private fun formatDuration(seconds: Long): String =
 private val RECORD_CARD_GAP = 12.dp
 private val MAP_HEIGHT = 300.dp
 private val MAP_OVERLAY_INSET = 8.dp
+private val BUTTON_HEIGHT = 52.dp
+private val BUTTON_GAP = 12.dp
 
 private const val DISTANCE_STEPS = 40
 private const val PACE_STEPS = 77
