@@ -97,7 +97,9 @@ class AnalysisLapsTest {
      * `distance` 0、`duration` 0、两个公式都因分母条件不成立留 0。
      */
     @Test
-    fun anExactKilometreStillGetsAClosingRowOfZeros() {
+    fun anExactKilometreIsOneClosingLapWithRealStats() {
+        // 整公里落在末行上：满圈判定跳过最后一行，所以这一公里由收尾圈带走，统计是真的。
+        // 真机收尾圈从来不是一行 0（1348067741 是 168.5 m / 172 s / 355 步 / 配速 17.01）。
         val laps = AnalysisLaps.rowsOf(
             points = listOf(
                 point(index = 0, seconds = 0L, totalDis = 0.0, altitude = 0.0),
@@ -107,26 +109,23 @@ class AnalysisLapsTest {
             flagMillis = flag,
         )
 
-        assertEquals(2, laps.size)
-        val closing = laps[1]
+        assertEquals(1, laps.size)
+        val closing = laps[0]
         assertFalse(closing.isFullLap)
-        assertEquals(0.0, closing.distance, 0.0)
-        assertEquals(0L, closing.duration)
-        assertEquals(0, closing.step)
-        assertEquals(0.0, closing.avgCadence, 0.0)
-        assertEquals(0.0, closing.avgPace, 0.0)
-        assertEquals(0.0, closing.avgStride, 0.0)
-        // `cumulativeDuration` 是最后一个点的跑步秒，不是整场的时长。
+        assertEquals(1_000.0, closing.distance, 0.0)
+        assertEquals(500L, closing.duration)
+        assertTrue(closing.step > 0)
         assertEquals(500L, closing.cumulativeDuration)
+        assertEquals(closing.step * 60.0 / 500.0, closing.avgCadence, 1e-9)
+        assertEquals(500.0 * 1000.0 / (1_000.0 * 60.0), closing.avgPace, 1e-9)
     }
 
     /**
-     * 收尾**只写一行**：最后一个点一次跨过两公里时，圈循环只在它身上结算一圈，剩下的 1 400 m
-     * 只写成**一条满圈**（`distance` 1000、`isFullLap` true），零头与这一行一起丢掉，不会再补
-     * 一条残圈（`OooOo0()`）。旧写法会补一条滿圈再补一条 400 m 的残圈，共 4 行。
+     * 收尾**只写一行**：最后一个点一次跨过两公里时，圈循环跳过它，剩下的一整圈加零头都由这一行
+     * 带走，`isFullLap = false`，统计按残圈公式算。
      */
     @Test
-    fun aClosingRowThatStillCoversAKilometreIsOneFullLapAndNoResidual() {
+    fun aClosingRowThatStillCoversMoreThanAKilometreIsOneResidualLap() {
         val laps = AnalysisLaps.rowsOf(
             points = listOf(
                 point(index = 0, seconds = 0L, totalDis = 0.0, altitude = 0.0),
@@ -137,15 +136,14 @@ class AnalysisLapsTest {
             flagMillis = flag,
         )
 
-        assertEquals(3, laps.size)
-        assertEquals(listOf(true, true, true), laps.map { it.isFullLap })
-        val closing = laps[2]
-        assertEquals(1_000.0, closing.distance, 0.0)
-        // 这一圈没有跨任何时间：圈起点已被最后一个点推到 "1 500 s。
-        assertEquals(0L, closing.duration)
+        assertEquals(2, laps.size)
+        assertEquals(listOf(true, false), laps.map { it.isFullLap })
+        val closing = laps[1]
+        assertEquals(2_400.0, closing.distance, 0.0)
+        assertEquals(1_000L, closing.duration)
         assertEquals(1_500L, closing.cumulativeDuration)
-        assertEquals(0, closing.step)
-        assertEquals(0.0, closing.avgPace, 0.0)
+        assertTrue(closing.step > 0)
+        assertEquals(1_000.0 * 1000.0 / (2_400.0 * 60.0), closing.avgPace, 1e-9)
     }
 
     @Test

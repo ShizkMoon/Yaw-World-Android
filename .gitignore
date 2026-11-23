@@ -76,5 +76,8 @@ tools/unidbg/tmp/
 # 本地临时截图（曾经被误提交）
 .tmp_phone*.png
 
+# 本地工作目录：官方抓包样本、差分产物、tok.txt 会话凭据（绝不入库）
+.tmp/
+
 # Kotlin compiler session artifacts
 client/.kotlin/

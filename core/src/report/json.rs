@@ -91,9 +91,15 @@ impl JObj {
     pub fn float(&self, key: &str) -> f64 {
         match self.get(key) {
             Some(JVal::F64(v)) => *v,
+            Some(JVal::F32(v)) => *v as f64,
             Some(JVal::Int(i)) => *i as f64,
             _ => 0.0,
         }
+    }
+
+    /// The keys in write order, for tests that pin a row's column order.
+    pub fn keys(&self) -> Vec<&str> {
+        self.fields.iter().map(|(key, _)| key.as_str()).collect()
     }
 
     pub fn to_json(&self) -> String {

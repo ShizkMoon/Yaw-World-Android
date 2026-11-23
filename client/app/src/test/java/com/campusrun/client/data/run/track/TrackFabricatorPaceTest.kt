@@ -49,7 +49,7 @@ class TrackFabricatorPaceTest {
 
     @Test
     fun theAdvanceVariesAroundTheAveragePace() {
-        val hops = hopsOf(fabricate().samples)
+        val hops = gpsHopsOf(fabricate().samples)
         val mean = hops.average()
         val stddev = sqrt(hops.sumOf { (it - mean) * (it - mean) } / hops.size)
 
@@ -105,6 +105,15 @@ class TrackFabricatorPaceTest {
 
     private fun hopsOf(samples: List<TrackSample>): List<Double> =
         samples.zipWithNext { a, b -> GeoMath.distanceMeters(a.point, b.point) }
+
+    /**
+     * 只量两个 GPS 定点之间的位移：网络补点行按官方形态把坐标钉在上一个点上（位移 0），补点结束后
+     * 的那一跳又把整段补点的距离一次补齐（一跳五六倍），两者都不是「步长抖动」，量出来会把带宽撑爆。
+     */
+    private fun gpsHopsOf(samples: List<TrackSample>): List<Double> =
+        samples.zipWithNext { a, b -> a to b }
+            .filter { (a, b) -> a.locType == 1 && b.locType == 1 }
+            .map { (a, b) -> GeoMath.distanceMeters(a.point, b.point) }
 
     private fun correlation(xs: List<Double>, ys: List<Double>): Double {
         val mx = xs.average()

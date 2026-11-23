@@ -47,8 +47,10 @@ impl AnalysisLap {
     }
 }
 
-/// `AnalysisLaps.rowsOf`. The closing row is unconditional: a run that ends exactly on a kilometre
-/// still gets a `distance = 0` partial lap, because the official finish path writes it.
+/// `AnalysisLaps.rowsOf`. The closing row is unconditional, and it owns the last point: a kilometre
+/// boundary that the final row crosses stays in the closing row instead of opening a lap nothing
+/// would follow. Every real closing row is a partial lap with real statistics (`isFullLap` false,
+/// `avgCadence`/`avgPace`/`duration`/`step` filled), never an empty one.
 pub fn laps_of(points: &[RowPoint], steps: &[Window], flag_millis: i64) -> Vec<AnalysisLap> {
     if points.is_empty() {
         return Vec::new();
@@ -72,7 +74,7 @@ pub fn laps_of(points: &[RowPoint], steps: &[Window], flag_millis: i64) -> Vec<A
             }
         }
         previous_altitude = point.altitude_meters;
-        if point.total_dis - lap_start_dis >= LAP_METERS {
+        if point.total_dis - lap_start_dis >= LAP_METERS && index + 1 < points.len() {
             laps.push(lap(
                 laps.len() as i64 + 1,
                 lap_index,
@@ -96,12 +98,11 @@ pub fn laps_of(points: &[RowPoint], steps: &[Window], flag_millis: i64) -> Vec<A
 
     let last_point = &points[points.len() - 1];
     let remaining = last_point.total_dis - lap_start_dis;
-    let full = remaining >= LAP_METERS;
     laps.push(lap(
         laps.len() as i64 + 1,
         lap_index,
-        full,
-        if full { LAP_METERS } else { remaining },
+        false,
+        remaining,
         last_point.total_time - lap_start_sec,
         last_point.total_time,
         cumulative_steps[cumulative_steps.len() - 1] - lap_start_step,
@@ -210,31 +211,36 @@ mod tests {
 
     #[test]
     fn full_lap_uses_minutes_and_centimetres_per_step() {
-        // 1 km in 300 s with 500 steps: avgPace = 300/60 = 5 min/km, avgStride = 100000/500 = 200 cm.
         let points = vec![
             point(0, 0, 0, 0.0, 10.0),
             point(1, 60_000, 60, 400.0, 10.0),
             point(2, 120_000, 120, 800.0, 10.0),
             point(3, 180_000, 180, 1100.0, 10.0),
+            point(4, 240_000, 240, 1450.0, 10.0),
         ];
-        let steps = windows(50, 18);
+        let steps = windows(50, 24);
         let laps = laps_of(&points, &steps, 7);
-        assert_eq!(laps.len(), 2);
-        assert!(laps[0].is_full_lap);
-        assert_eq!(laps[0].distance, 1000.0);
-        assert_eq!(laps[0].duration, 180);
-        assert_eq!(laps[0].avg_pace, 3.0);
-        assert_eq!(laps[0].avg_stride, 100_000.0 / 900.0);
-        assert_eq!(laps[0].step, 900);
-        assert_eq!(laps[0].avg_cadence, 300.0);
-        assert_eq!(laps[0].lap_index, 1);
-        assert_eq!(laps[0].id, 1);
-        assert!(!laps[1].is_full_lap);
-        assert_eq!(laps[1].distance, 100.0);
-        assert_eq!(laps[1].cumulative_duration, 180);
-        assert_eq!(laps[1].step, 0, "the closing row carries no steps of its own");
-        assert_eq!(laps[1].avg_stride, 0.0);
-        assert_eq!(laps[1].lap_index, 2);
+        assert_eq!(laps.len(), 2, "one full lap, one closing row");
+        let full = &laps[0];
+        assert!(full.is_full_lap);
+        assert_eq!(full.distance, 1000.0);
+        assert_eq!(full.duration, 180);
+        // A full lap is 1 km, so the pace is the duration in minutes: 300 s / 60.
+        assert_eq!(full.avg_pace, 3.0);
+        assert_eq!(full.avg_stride, 100_000.0 / full.step as f64);
+        assert_eq!(full.avg_cadence, full.step as f64 * 60.0 / 180.0);
+        assert_eq!(full.lap_index, 1);
+        assert_eq!(full.id, 1);
+        // The closing row owns the last point, so it carries real statistics, not zeros.
+        let closing = &laps[1];
+        assert!(!closing.is_full_lap);
+        assert_eq!(closing.distance, 450.0);
+        assert_eq!(closing.duration, 60);
+        assert_eq!(closing.cumulative_duration, 240);
+        assert!(closing.step > 0, "the closing row owns the steps of the last stretch");
+        assert_eq!(closing.avg_pace, 60.0 * 1000.0 / (450.0 * 60.0));
+        assert_eq!(closing.avg_stride, 450.0 * 100.0 / closing.step as f64);
+        assert_eq!(closing.lap_index, 2);
     }
 
     #[test]
@@ -255,17 +261,24 @@ mod tests {
     }
 
     #[test]
-    fn a_run_that_ends_on_the_kilometre_still_writes_a_zero_lap() {
+    fn a_run_that_ends_on_the_kilometre_writes_a_full_length_closing_lap() {
+        // The kilometre crossing lands on the last row, so no full lap is opened: the closing row
+        // carries the whole kilometre. The device records' closing rows are never all zeros.
         let points = vec![
             point(0, 0, 0, 0.0, 10.0),
-            point(1, 60_000, 60, 1000.0, 10.0),
+            point(1, 60_000, 60, 500.0, 10.0),
+            point(2, 120_000, 120, 1000.0, 10.0),
         ];
-        let laps = laps_of(&points, &windows(0, 0), 7);
-        assert_eq!(laps.len(), 2);
-        assert_eq!(laps[1].distance, 0.0);
-        assert_eq!(laps[1].duration, 0);
-        assert_eq!(laps[1].step, 0);
-        assert!(!laps[1].is_full_lap);
+        let steps = windows(12, 18);
+        let laps = laps_of(&points, &steps, 7);
+        assert_eq!(laps.len(), 1);
+        let lap = &laps[0];
+        assert!(!lap.is_full_lap);
+        assert_eq!(lap.distance, 1000.0);
+        assert_eq!(lap.duration, 120);
+        assert!(lap.step > 0);
+        assert_eq!(lap.avg_pace, 120.0 * 1000.0 / (1000.0 * 60.0));
+        assert_eq!(lap.avg_cadence, lap.step as f64 * 60.0 / 120.0);
     }
 
     #[test]
@@ -275,11 +288,12 @@ mod tests {
             point(1, 60_000, 60, 400.0, 12.5),
             point(2, 120_000, 120, 800.0, 11.0),
             point(3, 180_000, 180, 1100.0, 13.0),
+            point(4, 240_000, 240, 1450.0, 14.0),
         ];
         let laps = laps_of(&points, &windows(0, 0), 7);
         assert_eq!(laps[0].elevation_gain, 4.5);
         assert_eq!(laps[0].end_alt_abs, 13.0);
         assert_eq!(laps[0].end_alt_rel, 3.0, "relative to the first point of the run");
-        assert_eq!(laps[1].elevation_gain, 0.0);
+        assert_eq!(laps[1].elevation_gain, 1.0);
     }
 }

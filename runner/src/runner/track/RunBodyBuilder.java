@@ -56,8 +56,11 @@ public final class RunBodyBuilder {
     private static final int SPORT_TYPE_SCORED = 1;
     private static final String OBJECT_PREFIX = "run_data";
 
-    /** Metres per step at jogging pace; the step sensor is not available to the runner. */
-    private static final double STRIDE_METERS = 0.70;
+    /**
+     * 跑步时的每步距离，米。真机 `stepsNum` 是 0..33、均值 20.1，对应约 1.15 m 的步长
+     * （6168 m / 2609 s = 2.36 m/s，117 步/分）。0.70 是走路步长，写出来的步频会到 170 以上。
+     */
+    private static final double STRIDE_METERS = 1.15;
 
     /**
      * Cadence wobbles from window to window the way stride length does. The pedometer cannot be
@@ -65,24 +68,16 @@ public final class RunBodyBuilder {
      * independent of the window's distance stops the step series from being a copy of the pace
      * series; a real runner's cadence does not track pace one for one over ten seconds.
      */
-    private static final double STRIDE_WOBBLE = 0.04;
+    private static final double STRIDE_WOBBLE = 0.08;
 
-    /**
-     * `StepsPerTenSec` 的无样本哨兵：官方构造器的初值（`OooOOO.java:169-172`），每个窗口写完
-     * 一行后复位成这三个值。窗口内一步也没走时发出去的就是它们。
-     */
-    static final float NO_SAMPLE_MAX_DIFF = 0.0f;
-    static final float NO_SAMPLE_MIN_DIFF = 1000.0f;
-    static final float NO_SAMPLE_AVG_DIFF = 0.0f;
+    /** 真机 616 个窗口的 `stepsNum` 上限是 33（10 秒 33 步 ≈ 200 步/分）。 */
+    static final int MAX_WINDOW_STEPS = 33;
 
-    /**
-     * 相邻两步间隔相对均值的抖动幅度（±）。步频传感器在这里读不到，步数是由距离除步长推的，
-     * 间隔样本只能由步数反推；抖动的用途是让 max/min/avg 三值不是一个常数。
-     */
-    private static final double INTERVAL_JITTER = 0.08;
-
-    /** 一个采样窗口的长度，毫秒（`oo00oO/OooOO0O.java:228-272` 每 10 个跑步秒一行）。 */
-    private static final double TEN_SECOND_MILLIS = 10_000.0;
+    /** 走/停段：连续三个窗口 4..8 步，按约 1.1% 的窗口概率抽，落在真机 3% 的不合格段比例上。 */
+    private static final int SLOW_STRETCH_WINDOWS = 3;
+    private static final double SLOW_STRETCH_CHANCE = 0.011;
+    private static final int SLOW_WINDOW_STEPS_MIN = 4;
+    private static final int SLOW_WINDOW_STEPS_MAX = 8;
 
     private static final ZoneId BEIJING = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter GAIN_TIME =
@@ -374,14 +369,6 @@ public final class RunBodyBuilder {
         }
         int last = samples.size() - 1;
 
-        // `MyLocation.stepDistance`: the official accumulator `Oooo` (`OooOOO0.java:565-604`) takes
-        // `d3 = d - sideAccum - pending` and adds the absolute value only when that remainder is
-        // negative, so a forward hop leaves it alone. `sideAccum` and `pending` are fed by the 1 s
-        // step tick, which the runner has no sensor for, so every hop on a generated track is
-        // forward and this accumulator stays 0.0. It is its own total: `totalDis` rounded is a
-        // different number with a different meaning.
-        double stepDistance = 0.0;
-
         for (int index = 0; index <= last; index++) {
             TrackSample sample = samples.get(index);
             TrackSample previous = index == 0 ? null : samples.get(index - 1);
@@ -400,7 +387,7 @@ public final class RunBodyBuilder {
             row.put("avgSpeed", index == 0 ? 0.0 : dexRound2(rowAvgSpeedMetersPerSecond(segmentPace)));
             row.put("bdA", point.altitude);
             row.put("bdD", previous == null ? 0.0f : (float) GeoPoint.bearingDegrees(previous.point, sample.point));
-            row.put("bdG", BDG_UNKNOWN);
+            row.put("bdG", sample.gpsStatus);
             // `bdS` is AMap's `getSpeed()`, the GNSS Doppler speed in m/s. A generated track has no
             // receiver output, so the row carries chord over elapsed time instead: same quantity,
             // derived rather than measured, which is as close as a fabricated track can get.
@@ -411,14 +398,15 @@ public final class RunBodyBuilder {
             row.put("count", sample.satellites);
             row.put("dtr", 0.0);
             row.put("flag", flagOf(plan));
-            row.put("gLat", sample.point.latitude);
-            row.put("gLng", sample.point.longitude);
+            row.put("gLat", storedCoordinate(sample.point.latitude, sample.locationType));
+            row.put("gLng", storedCoordinate(sample.point.longitude, sample.locationType));
             row.put("gainTime", GAIN_TIME.format(Instant.ofEpochMilli(sample.timestampMillis)));
             row.put("id", index + 1);
             row.put("lat", -1.0);
             row.put("lng", -1.0);
-            // 1 = `AMapLocation` GPS fix, the only location type a scored run accepts.
-            row.put("locType", 1);
+            // 1 = `AMapLocation` GPS fix, 4/5 = the network fallbacks the samples carry on
+            // `type = -1` rows. Per fix, from the generator.
+            row.put("locType", sample.locationType);
             row.put("locationId", "");
             row.put("queueNum", point.queueNum);
             // `MyLocation.radius` is a `Float` in the client, so this must be written as a float:
@@ -428,14 +416,14 @@ public final class RunBodyBuilder {
                     ? RADIUS_UNKNOWN
                     : (float) sample.accuracyMeters);
             row.put("speed", index == 0 ? 0.0 : dexRound2(segmentPace));
-            // Screen state, not pause state: 1 = screen on, which is what the official app writes
-            // for a run it never saw the screen go dark during.
-            row.put("state", 1);
-            stepDistance = stepDistanceAfter(stepDistance, hop);
-            row.put("stepDistance", stepDistance);
+            // Screen state, not pause state: 1 = screen on, 2 = screen off, 3 = unlocked. The
+            // official belts are monotone 1→2→3 within one run, so the value comes per fix.
+            row.put("state", sample.rowState);
+            // Constant 0.0: all 1241 rows of the three device records carry it.
+            row.put("stepDistance", 0.0);
             row.put("totalDis", point.totalDis);
             row.put("totalTime", point.totalTime);
-            row.put("type", index == 0 ? 5 : index == last ? 6 : 0);
+            row.put("type", index == 0 ? 5 : index == last ? 6 : sample.rowType);
             row.put("validDis", point.totalDis);
             row.put("validTime", point.totalTime);
             rows.add(row);
@@ -444,13 +432,14 @@ public final class RunBodyBuilder {
     }
 
     /**
-     * One step of the official `stepDistance` accumulator (`OooOOO0.java:570-604`): the hop's
-     * remainder past the distance the total already took, added only when it is negative. The
-     * pedometer side accumulator and the pending compensation are zero on the runner (both are fed
-     * by the 1 s step tick), so the remainder is the hop itself.
+     * `gLat`/`gLng` 的存储形态：GPS 定点原样存 double，非 GPS 补点（`locType` 4/5）舍到 6 位小数。
+     * 真机记录里那些行的坐标是 `22.48265` 这种 6 位小数值，GPS 行是全精度。
      */
-    private static double stepDistanceAfter(double stepDistance, double hop) {
-        return hop < 0.0 ? stepDistance - hop : stepDistance;
+    private static double storedCoordinate(double value, int locType) {
+        if (locType == TrackGenerator.LOCATION_TYPE_GPS) {
+            return value;
+        }
+        return Math.round(value * 1e6) / 1e6;
     }
 
     // ---- analysis segments --------------------------------------------------
@@ -705,7 +694,8 @@ public final class RunBodyBuilder {
                 }
             }
             previousAltitude = point.altitude;
-            if (point.totalDis - lapStartDis >= LAP_METERS) {
+            // 末点不在这里开满圈：满圈判定跳过最后一行，最后一行永远归收尾圈。
+            if (point.totalDis - lapStartDis >= LAP_METERS && i + 1 < points.size()) {
                 rows.add(lapRow(plan, rows.size() + 1, lapIndex, true, LAP_METERS,
                         point.totalTime - lapStartSec, point.totalTime,
                         cumulativeSteps[i] - lapStartStep, point, lapAscent, startAltitude));
@@ -718,9 +708,10 @@ public final class RunBodyBuilder {
         }
 
         RowPoint lastPoint = points.get(points.size() - 1);
+        // 收尾只写一行，且**永远是残圈**（`isFullLap = false`）：真机记录的最后一行都带完整统计
+        // （1348067741 是 168.5 m / 172 s / 355 步 / 配速 17.01），哪怕剩余正好 1000 m。
         double remaining = lastPoint.totalDis - lapStartDis;
-        boolean full = remaining >= LAP_METERS;
-        rows.add(lapRow(plan, rows.size() + 1, lapIndex, full, full ? LAP_METERS : remaining,
+        rows.add(lapRow(plan, rows.size() + 1, lapIndex, false, remaining,
                 lastPoint.totalTime - lapStartSec, lastPoint.totalTime,
                 cumulativeSteps[points.size() - 1] - lapStartStep, lastPoint, lapAscent, startAltitude));
         return rows;
@@ -850,16 +841,30 @@ public final class RunBodyBuilder {
             return windows;
         }
         int windows10s = (int) (plan.durationSeconds / 10);
+        int slowWindows = 0;
         for (int i = 0; i < windows10s; i++) {
             long from = plan.samples.get(0).timestampMillis + i * 10_000L;
             long to = from + 10_000L;
             double distance = distanceBetween(plan.samples, from, to);
             TenSecond window = new TenSecond();
             window.distance = distance;
-            window.stepsNum = (int) Math.round(distance / strideMeters(plan.startMillis, i));
+            window.stepsNum = Math.min(MAX_WINDOW_STEPS,
+                    (int) Math.round(distance / strideMeters(plan.startMillis, i)));
+            // 走/停的一段：真机 198 个 30 秒段里有 6 段低于步频下限（`state` 带 131072、段内
+            // `speed_json` 行 `state` 为 2）。抽连续三个窗口压到 4..8 步，段平均就落到下限下面；
+            // 距离列不动，步数在这里本来就是独立的一列（步频器数与 GPS 距离只是近似对应）。
+            if (slowWindows == 0 && slowRoll(plan.startMillis, i) < SLOW_STRETCH_CHANCE) {
+                slowWindows = SLOW_STRETCH_WINDOWS;
+            }
+            if (slowWindows > 0) {
+                slowWindows--;
+                window.stepsNum = SLOW_WINDOW_STEPS_MIN
+                        + (int) (slowRoll(plan.startMillis, i + 7) * (SLOW_WINDOW_STEPS_MAX
+                                - SLOW_WINDOW_STEPS_MIN + 1));
+            }
             window.beginTime = from;
             window.endTime = to;
-            window.id = i;
+            window.id = i + 1;
             windows.add(window);
         }
         return windows;
@@ -869,111 +874,16 @@ public final class RunBodyBuilder {
      * Stride length for one ten-second window, uniform within ±`STRIDE_WOBBLE` of the nominal and
      * deterministic in the run's start time and the window index.
      */
+    /** 每一步的确定性抽样，用来在窗口序列上抽走/停段，不引入 `Random` 的状态。 */
+    static double slowRoll(long startMillis, int window) {
+        long h = startMillis * 0xD6E8FEB86659FD93L + (long) window * 0x94D049BB133111EBL;
+        return unitInterval(h);
+    }
+
     static double strideMeters(long startMillis, int window) {
         long h = startMillis * 0x9E3779B97F4A7C15L + (long) window * 0xBF58476D1CE4E5B9L;
         double unit = unitInterval(h);
         return STRIDE_METERS * (1.0 + STRIDE_WOBBLE * (unit * 2 - 1));
-    }
-
-    /**
-     * 一个窗口内相邻两步的毫秒间隔统计，对应 `StepsPerTenSec.maxDiff/minDiff/avgDiff`。
-     *
-     * <p>官方在 `OooOOO.OooooO0(float f)`（`OooOOO.java:688-700`）里每检测到一步调用一次，
-     * {@code f} 是这一步与前一步的间隔：{@code max = max(f, max)}；{@code f > 0.01} 时
-     * {@code min = min(f, min)}、{@code sum += f}、{@code count++}、{@code avg = sum / count}。
-     * 初值 {@code 0 / 1000 / 0}。这里的 {@code f} 由窗口步数反推：{@code n} 步的均间隔是
-     * {@code 10000/n} 毫秒，逐步 ±{@link #INTERVAL_JITTER} 抖动。
-     *
-     * <p>抖动源是客户端的 {@code kotlin.random.Random(seed)}（`StepIntervalDiffs.kt`），也就是
-     * `XorWowRandom`，种子 {@code flagMillis xor (rowIndex * 0x2545F4914F6CDD1D)}。逐位移植，因为
-     * 同一个种子的 {@code nextDouble()} 在两个语言里必须给出同一个数，否则两条链的
-     * `maxDiff/minDiff/avgDiff` 对不上。{@code stepsNum == 0} 时返回哨兵，与官方「这个窗口里
-     * 没有样本」同形。
-     */
-    static StepDiffs stepDiffs(long flagMillis, int rowIndex, int stepsNum) {
-        if (stepsNum <= 0) {
-            return new StepDiffs(NO_SAMPLE_MAX_DIFF, NO_SAMPLE_MIN_DIFF, NO_SAMPLE_AVG_DIFF);
-        }
-        double mean = TEN_SECOND_MILLIS / stepsNum;
-        XorWow random = new XorWow(stepSeed(flagMillis, rowIndex));
-        double max = 0.0;
-        double min = NO_SAMPLE_MIN_DIFF;
-        double sum = 0.0;
-        int count = 0;
-        for (int step = 0; step < stepsNum; step++) {
-            double f = mean * (1.0 + INTERVAL_JITTER * (random.nextDouble() * 2 - 1));
-            max = Math.max(max, f);
-            if (f > 0.01) {
-                min = Math.min(min, f);
-                sum += f;
-                count++;
-            }
-        }
-        return new StepDiffs((float) max, (float) min, (float) (sum / count));
-    }
-
-    /** `StepIntervalDiffs.seed(flagMillis, rowIndex)`：每行自己的种子，与窗口序号无关。 */
-    static long stepSeed(long flagMillis, int rowIndex) {
-        return flagMillis ^ (rowIndex * 0x2545F4914F6CDD1DL);
-    }
-
-    /**
-     * `kotlin.random.Random` 的生成器：XorWow，64 位种子拆成两个 int，先空转 64 轮，
-     * `nextDouble` 由 26 + 27 个高位拼出，再乘 2^-53。
-     */
-    static final class XorWow {
-        private int x;
-        private int y;
-        private int z;
-        private int w;
-        private int v;
-        private int addend;
-
-        XorWow(long seed) {
-            this.x = (int) seed;
-            this.y = (int) (seed >>> 32);
-            this.z = 0;
-            this.w = 0;
-            this.v = ~this.x;
-            this.addend = (this.x << 10) ^ (this.y >>> 4);
-            for (int round = 0; round < 64; round++) {
-                nextInt();
-            }
-        }
-
-        int nextInt() {
-            int t = x ^ (x >>> 2);
-            x = y;
-            y = z;
-            z = w;
-            w = v;
-            v = v ^ (v << 4) ^ (t ^ (t << 1));
-            addend += 362437;
-            return v + addend;
-        }
-
-        int nextBits(int bits) {
-            return nextInt() >>> (32 - bits);
-        }
-
-        double nextDouble() {
-            long high = ((long) nextBits(26)) << 27;
-            long low = nextBits(27);
-            return (high + low) * 0x1.0p-53;
-        }
-    }
-
-    /** `maxDiff / minDiff / avgDiff` 三值，包成一组是因为它们总是一起写进同一行。 */
-    static final class StepDiffs {
-        final float maxDiff;
-        final float minDiff;
-        final float avgDiff;
-
-        StepDiffs(float maxDiff, float minDiff, float avgDiff) {
-            this.maxDiff = maxDiff;
-            this.minDiff = minDiff;
-            this.avgDiff = avgDiff;
-        }
     }
 
     /** SplitMix64 的输出映射到 [0, 1)。同一个哈希也用在 {@link #strideMeters} 上。 */
@@ -1024,22 +934,28 @@ public final class RunBodyBuilder {
         return container.toJSONString();
     }
 
+    /** 6 位小数：真机 `fivePointJson` 的坐标形态（`22.48265`）。 */
+    private static double round6(double value) {
+        return Math.round(value * 1e6) / 1e6;
+    }
+
     private String fivePointsJson(Plan plan) {
         // `joinToString(", ")` in the client: the separator is a comma *and* a space, and
         // `isPass` is the boolean itself (`isFixed` is written as 1/0).
         List<String> points = new ArrayList<>();
         for (FivePoint point : plan.fivePoints) {
             GeoPoint bd09 = GeoPoint.gcj02ToBd09(point.gcj02);
+            // 键序是**字典序**（真机 `fivePointJson` 行从 `flag` 起头），四个坐标舍到 6 位小数。
             JSONObject obj = new JSONObject(true);
+            obj.put("flag", flagOf(plan));
+            obj.put("glat", round6(point.gcj02.latitude));
+            obj.put("glon", round6(point.gcj02.longitude));
             obj.put("id", point.id);
-            obj.put("lat", bd09.latitude);
-            obj.put("lon", bd09.longitude);
-            obj.put("glat", point.gcj02.latitude);
-            obj.put("glon", point.gcj02.longitude);
-            obj.put("pointName", point.name);
             obj.put("isFixed", point.fixed ? 1 : 0);
             obj.put("isPass", point.passed);
-            obj.put("flag", flagOf(plan));
+            obj.put("lat", round6(bd09.latitude));
+            obj.put("lon", round6(bd09.longitude));
+            obj.put("pointName", point.name);
             obj.put("position", point.position);
             obj.put("state", 0);
             points.add(obj.toJSONString());
@@ -1206,14 +1122,15 @@ public final class RunBodyBuilder {
         JSONArray rows = new JSONArray();
         for (int index = 0; index < windows.size(); index++) {
             TenSecond window = windows.get(index);
+            // 键序是字典序（真机 `speed_json` 行从 `beginTime` 起头）；行号从 1 起连续。
             JSONObject row = new JSONObject(true);
-            row.put("distance", window.distance);
             row.put("beginTime", window.beginTime);
+            row.put("distance", window.distance);
             row.put("endTime", window.endTime);
             row.put("flag", flagOf(plan));
-            row.put("state", states.get(index));
+            row.put("id", window.id > 0 ? window.id : index + 1);
             row.put("queueNum", queueNumAt(points, window.endTime, plan.timeIntervalSeconds));
-            row.put("id", window.id);
+            row.put("state", states.get(index));
             rows.add(row);
         }
         return rows;
@@ -1225,24 +1142,30 @@ public final class RunBodyBuilder {
      * 刷成 0（那个入参的查询只带 `flag`，没有 state 条件）。所以合格与否**不写在这一列**，
      * `totalSteps` 也因此包含全部步骤行（`BaseDueRunPImpl.java:1228-1236`）。
      */
+    /** 真机 `step_freq_json` 三值列的常量：616 行逐行都是 `0 / 0 / 1000`。 */
+    static final float STEP_DIFF_AVG = 0f;
+    static final float STEP_DIFF_MAX = 0f;
+    static final float STEP_DIFF_MIN = 1000f;
+
     JSONArray stepsPerTenSec(Plan plan) {
         List<RowPoint> points = rowPoints(plan);
         JSONArray rows = new JSONArray();
         List<TenSecond> windows = windowsOf(plan);
         for (int index = 0; index < windows.size(); index++) {
             TenSecond window = windows.get(index);
+            // 键序是字典序（真机 `step_freq_json` 行从 `avgDiff` 起头）；三值列是常量
+            // `0 / 0 / 1000`（真机 616 行逐行如此），行号从 1 起连续。
             JSONObject row = new JSONObject(true);
-            row.put("stepsNum", window.stepsNum);
+            row.put("avgDiff", STEP_DIFF_AVG);
             row.put("beginTime", window.beginTime);
             row.put("endTime", window.endTime);
             row.put("flag", flagOf(plan));
-            StepDiffs diffs = stepDiffs(flagOf(plan), index, window.stepsNum);
-            row.put("maxDiff", diffs.maxDiff);
-            row.put("minDiff", diffs.minDiff);
-            row.put("avgDiff", diffs.avgDiff);
-            row.put("state", 0);
+            row.put("id", window.id > 0 ? window.id : index + 1);
+            row.put("maxDiff", STEP_DIFF_MAX);
+            row.put("minDiff", STEP_DIFF_MIN);
             row.put("queueNum", queueNumAt(points, window.endTime, plan.timeIntervalSeconds));
-            row.put("id", window.id);
+            row.put("state", 0);
+            row.put("stepsNum", window.stepsNum);
             rows.add(row);
         }
         return rows;
@@ -1251,25 +1174,31 @@ public final class RunBodyBuilder {
     // ---- OBS envelope --------------------------------------------------------
 
     /** The 11-key JSON the `PUT` body carries; every value is gzip+Base64 of its plaintext. */
+    /** `rrid` 列的明文：服务端尚未回填记录号时是单个字符 `0`（真机三条样本一致）。 */
+    static final String RRID_UNSET = "0";
+
     String envelope(Plan plan, String rrid, String locJson, String fixedPointJson, SegmentTable table) {
         List<JSONObject> segments = table.rows;
         List<JSONObject> laps = lapRows(plan);
         JSONObject envelope = new JSONObject(true);
-        envelope.put("rrid", gzipBase64(rrid));
+        // 顶层键序照真机记录：`uid, run_data, step_freq_json, speed_json, runFaceCheck, laps_json,
+        // uuid, rrid, segment_json, fixed_point_json`。客户端没填的列**直接缺键**，不写空串：
+        // 三条真机记录分别是 11 / 10 / 9 个键，缺的就是没有内容的列（`extension_json` 我们从不填）。
         envelope.put("uid", gzipBase64(Integer.toString(plan.uid)));
-        envelope.put("uuid", gzipBase64(plan.uuid));
         envelope.put("run_data", gzipBase64(locJson));
         envelope.put("step_freq_json", gzipBase64(stepsPerTenSec(plan).toJSONString()));
         envelope.put("speed_json", gzipBase64(speedPerTenSec(plan, table.tenSecondStates).toJSONString()));
-        // The serialised empty list is the string `""` here by the official writer's own contract:
-        // `CreditRunPIml.java:201-205` only leaves the field empty when it could not read the table.
-        envelope.put("segment_json", gzipBase64(segments.isEmpty() ? "" : arrayOf(segments).toJSONString()));
-        envelope.put("fixed_point_json", gzipBase64(fixedPointJson));
         envelope.put("runFaceCheck", gzipBase64(""));
-        envelope.put("extension_json", gzipBase64(""));
-        // An empty lap table serialises to `[]` (the length gate only swallows null and ""), and a
-        // real run always writes at least its closing row, so this only fires on an empty track.
-        envelope.put("laps_json", gzipBase64(laps.isEmpty() ? "[]" : arrayOf(laps).toJSONString()));
+        if (!laps.isEmpty()) {
+            envelope.put("laps_json", gzipBase64(arrayOf(laps).toJSONString()));
+        }
+        envelope.put("uuid", gzipBase64(plan.uuid));
+        // `rrid` 这一列的明文是一个字符 `0`：真机三条样本都是这样，服务端还没回填记录号。
+        envelope.put("rrid", gzipBase64(RRID_UNSET));
+        // `segment_json` 总是有：真机三条记录都带这个键，空表时官方写空字符串，不是缺键。
+        envelope.put("segment_json",
+                gzipBase64(segments.isEmpty() ? "" : arrayOf(segments).toJSONString()));
+        envelope.put("fixed_point_json", gzipBase64(fixedPointJson));
         return envelope.toJSONString();
     }
 

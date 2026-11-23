@@ -252,6 +252,8 @@ impl Run {
             satellites: 14,
             row_type: 0,
             starts_new_segment: false,
+            loc_type: crate::report::LOCATION_TYPE_GPS,
+            row_state: 1,
         }
     }
 

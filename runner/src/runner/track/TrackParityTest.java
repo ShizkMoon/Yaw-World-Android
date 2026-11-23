@@ -124,8 +124,9 @@ public final class TrackParityTest {
         List<RunBodyBuilder.FivePoint> points = new ArrayList<>();
         List<GeoPoint> checkpoints = checkpoints();
         for (int i = 0; i < checkpoints.size(); i++) {
+            // 打卡点 id 从 1 起（真机是 1-5 / 11-15 / 41-45：服务端给的连号，从不为 0）。
             points.add(new RunBodyBuilder.FivePoint(
-                    i, "打卡点" + (i + 1), checkpoints.get(i), true, true, i));
+                    i + 1, "打卡点" + (i + 1), checkpoints.get(i), true, true, i));
         }
         plan.fivePoints = points;
         return plan;
@@ -154,19 +155,23 @@ public final class TrackParityTest {
             if (sample.locationType != TrackGenerator.LOCATION_TYPE_GPS) {
                 notGps++;
             }
-            if (sample.satellites < 9 || sample.satellites > 17) {
+            // 真机 `count` 是 6..71（中位 48），网络补点行是 0。
+            if (sample.satellites < 0 || sample.satellites > 71) {
                 satellitesOut++;
             }
+            // 真机 `radius`：GPS 行 3.79 或 3.8..10.2，网络补点行 30.0。
             if (!Double.isFinite(sample.accuracyMeters)
-                    || sample.accuracyMeters < 4.0 || sample.accuracyMeters > 18.0) {
+                    || sample.accuracyMeters < 3.79 || sample.accuracyMeters > 30.0) {
                 accuracyOut++;
             }
             accuracies.add(sample.accuracyMeters);
         }
         check("fence: every fix inside the ring", outside == 0, outside + " outside");
-        check("locType: every fix is a GPS fix", notGps == 0, notGps + " non-GPS");
-        check("count: satellites in 9..17", satellitesOut == 0, satellitesOut + " out of range");
-        check("radius: accuracy in 4..18 m and finite", accuracyOut == 0, accuracyOut + " out of range");
+        check("locType: the network fallbacks are a small minority",
+                notGps > 0 && notGps * 20 < samples.size(), notGps + " non-GPS of " + samples.size());
+        check("count: satellites in 0..71", satellitesOut == 0, satellitesOut + " out of range");
+        check("radius: accuracy in 3.79..30 m and finite", accuracyOut == 0,
+                accuracyOut + " out of range");
         check("radius: jitters between fixes", accuracies.size() > 5,
                 accuracies.size() + " distinct accuracies");
 
@@ -187,7 +192,28 @@ public final class TrackParityTest {
                 sameFix++;
             }
         }
-        check("track: no adjacent fix is a repeat", sameFix == 0, sameFix + " repeated");
+        int networkFixes = 0;
+        for (TrackSample sample : samples) {
+            if (sample.locationType != TrackGenerator.LOCATION_TYPE_GPS) {
+                networkFixes++;
+            }
+        }
+        // 网络补点行按官方形态把坐标钉在上一个点上，所以「相邻两点完全重合」只允许出现在它们身上；
+        // 两个 GPS 定点之间必须真的移动了。
+        int gpsRepeat = 0;
+        for (int i = 1; i < samples.size(); i++) {
+            TrackSample previous = samples.get(i - 1);
+            if (samples.get(i).locationType != TrackGenerator.LOCATION_TYPE_GPS
+                    || previous.locationType != TrackGenerator.LOCATION_TYPE_GPS) {
+                continue;
+            }
+            if (samples.get(i).sameFix(previous)) {
+                gpsRepeat++;
+            }
+        }
+        check("track: two GPS fixes never coincide, the network rows fill the gap",
+                gpsRepeat == 0 && networkFixes > 0,
+                gpsRepeat + " coincident GPS pairs, " + networkFixes + " network fixes");
 
         double path = TrackSample.pathLength(samples);
         // The signed distance is what the body posts; the sample polyline is a hair shorter because
@@ -201,7 +227,10 @@ public final class TrackParityTest {
     static void rows() {
         JSONArray rows = report(track()).rows;
         int lowest = Integer.MAX_VALUE;
+        int lowestAccepted = Integer.MAX_VALUE;
         int rejected = 0;
+        int rejectedNotNetwork = 0;
+        int minusOneRows = 0;
         int notGps = 0;
         int repeated = 0;
         Set<Double> radii = new HashSet<>();
@@ -222,23 +251,36 @@ public final class TrackParityTest {
             boolean same = false;
             if (i > 0) {
                 JSONObject previous = rows.getJSONObject(i - 1);
-                same = row.getDoubleValue("gLat") == previous.getDoubleValue("gLat")
-                        && row.getDoubleValue("gLng") == previous.getDoubleValue("gLng");
+                // 差 0.05 m 以内算「钉在上一个点上」：网络行存 6 位小数，GPS 行存全精度，
+                // 官方那些行也是这个形态，精确相等反而不会成立。
+                same = Math.abs(row.getDoubleValue("gLat") - previous.getDoubleValue("gLat")) < 5e-7
+                        && Math.abs(row.getDoubleValue("gLng") - previous.getDoubleValue("gLng")) < 5e-7;
             }
             if (same) {
                 repeated++;
             }
-            if (!PointFilter.accepts(
+            // 真机记录里有约 1% 的行会被官方收点判定拒掉：那些是网络补点行（`locType` 4/5、
+            // `count = 0`、`radius = 30.0`、`bdG = -1`、坐标钉在上一个点上），其余行必须全部通过。
+            boolean accept = PointFilter.accepts(
                     row.getIntValue("bdG"),
                     row.getDoubleValue("bdS"),
                     row.getIntValue("count"),
                     row.getDoubleValue("radius"),
                     row.getIntValue("locType"),
-                    same)) {
+                    same);
+            if (accept) {
+                lowestAccepted = Math.min(lowestAccepted, score);
+            } else {
                 rejected++;
+                if (row.getIntValue("locType") == TrackGenerator.LOCATION_TYPE_GPS) {
+                    rejectedNotNetwork++;
+                }
                 if (firstRejected.isEmpty()) {
                     firstRejected = "row " + i + " score " + score + " " + row;
                 }
+            }
+            if (row.getIntValue("bdG") == TrackSample.GPS_ACCURACY_UNKNOWN) {
+                minusOneRows++;
             }
             if (!PointFilter.isGpsLocation(row.getIntValue("locType"))) {
                 notGps++;
@@ -259,21 +301,29 @@ public final class TrackParityTest {
                 stepDistanceCloned++;
             }
         }
-        check("rows: every row accepted by the official filter", rejected == 0,
-                firstRejected + (rejected == 0 ? "" : " rejected=" + rejected));
-        check("rows: lowest score clears the threshold", lowest >= LOWEST_ACCEPTED_SCORE,
-                "lowest " + lowest + " of 100");
-        check("rows: locType is 1 on every row", notGps == 0, notGps + " non-GPS rows");
-        check("rows: no row repeats the previous coordinates", repeated == 0, repeated + " repeats");
+        check("rows: only network fallback rows are rejected",
+                rejectedNotNetwork == 0 && rejected > 0 && rejected * 20 < rows.size(),
+                rejected + " rejected, " + rejectedNotNetwork + " of them GPS "
+                        + (firstRejected.isEmpty() ? "" : "; " + firstRejected));
+        check("rows: the accepted rows clear the threshold", lowestAccepted >= LOWEST_ACCEPTED_SCORE,
+                "lowest accepted " + lowestAccepted + " of 100");
+        check("rows: locType 4/5 only on the rejected rows", notGps == rejected,
+                notGps + " non-GPS rows, " + rejected + " rejected");
+        // 网络行把坐标钉在上一个点上（差只差在 6 位小数舍入上），所以「与上一行相距 < 0.05 m」
+        // 的行数必须正好是它们。
+        check("rows: only the network rows sit on the previous fix", repeated == rejected,
+                repeated + " near-repeats, " + rejected + " rejected");
         check("rows: radius jitters", radii.size() > 5, radii.size() + " distinct radii");
         check("rows: bdS jitters", speeds.size() > 10, speeds.size() + " distinct bdS values");
         check("rows: count jitters", satelliteCounts.size() > 3,
                 satelliteCounts.size() + " distinct satellite counts");
-        // `bdG` is the GNSS signal grade, which Android has no API for; the client writes -1 on
-        // every row it builds, so a recorded packet can only carry -1.
-        check("rows: bdG is the client's -1 on every row",
-                gpsStatuses.size() == 1 && gpsStatuses.contains(RunBodyBuilder.BDG_UNKNOWN),
-                "bdG values " + gpsStatuses);
+        // `bdG` 跟着定位源走：GPS 定点是 `1`（真机 1231/1241 行），网络补点行是 `-1`（那 10 行）。
+        check("rows: bdG is 1 on GPS rows and -1 on the network rows",
+                gpsStatuses.size() == 2
+                        && gpsStatuses.contains(TrackGenerator.GPS_ACCURACY_GOOD)
+                        && gpsStatuses.contains(TrackSample.GPS_ACCURACY_UNKNOWN)
+                        && minusOneRows == rejected,
+                "bdG values " + gpsStatuses + ", " + minusOneRows + " × -1");
         check("rows: stepDistance is the official accumulator, not totalDis",
                 stepDistanceMoved == 0 && stepDistanceCloned == 0,
                 stepDistanceMoved + " moved, " + stepDistanceCloned + " equal to totalDis");
@@ -306,8 +356,21 @@ public final class TrackParityTest {
         check("signFields: unauthorized is 0",
                 "0".equals(report.signFields.getString("unauthorized")),
                 "unauthorized " + report.signFields.getString("unauthorized"));
-        check("envelope: 11 keys", JSON.parseObject(report.envelopeJson).size() == 11,
+        // 真机三条记录的顶层键数：11 / 10 / 9。本链路从不填 `extension_json`，一圈都没有时
+        // `laps_json` 也缺，所以完整的一次跑步是 10 个键。
+        check("envelope: 10 keys", JSON.parseObject(report.envelopeJson).size() == 10,
                 "keys " + JSON.parseObject(report.envelopeJson).size());
+        // 打卡点 id 连号且从 1 起（真机 1-5 / 11-15 / 41-45），`position` 是列表下标。
+        JSONArray five = JSON.parseArray(JSON.parseObject(
+                gunzip(JSON.parseObject(report.envelopeJson).getString("fixed_point_json")))
+                .getString("fivePointJson"));
+        boolean numberedFromOne = true;
+        for (int i = 0; i < five.size(); i++) {
+            JSONObject point = five.getJSONObject(i);
+            numberedFromOne &= point.getIntValue("id") == i + 1 && point.getIntValue("position") == i;
+        }
+        check("fixed_point_json: the checkpoints are numbered from 1", numberedFromOne,
+                "ids " + five.toJSONString().substring(0, Math.min(80, five.toJSONString().length())));
     }
 
     /** The two series the official client never leaves empty on a finished run. */
@@ -351,7 +414,9 @@ public final class TrackParityTest {
                 badStride++;
             }
         }
-        check("laps_json: two full laps for 2 km", fullLaps == 2, fullLaps + " full laps");
+        // 2 km 只开出一圈满圈：第二个整公里落在末行上，归收尾圈（真机收尾行带完整统计）。
+        check("laps_json: one full lap and a closing lap for 2 km", fullLaps == 1,
+                fullLaps + " full laps");
         check("laps_json: the closing row is a residual lap",
                 !laps.getJSONObject(laps.size() - 1).getBooleanValue("isFullLap"),
                 "last isFullLap " + laps.getJSONObject(laps.size() - 1).getBooleanValue("isFullLap"));
@@ -409,10 +474,15 @@ public final class TrackParityTest {
                 gunzip(JSON.parseObject(report.envelopeJson).getString("segment_json")));
         int flagged = 0;
         int countWouldFlag = 0;
+        int badCadenceBit = 0;
         for (int i = 0; i < segments.size(); i++) {
             JSONObject segment = segments.getJSONObject(i);
-            if ((segment.getIntValue("state") & 131072) != 0) {
+            boolean cadenceBit = (segment.getIntValue("state") & 131072) != 0;
+            if (cadenceBit) {
                 flagged++;
+                if (!(segment.getIntValue("avgStep") < plan.stepBottom)) {
+                    badCadenceBit++;
+                }
             }
             // A 30 s segment holds `avgStep * 30 / 60` steps, i.e. half the cadence.
             long rawSteps = (long) segment.getIntValue("avgStep") * plan.timeIntervalSeconds / 60L;
@@ -420,9 +490,12 @@ public final class TrackParityTest {
                 countWouldFlag++;
             }
         }
-        check("segment_json: cadence bit uses steps/min, not the step count",
-                flagged == 0 && countWouldFlag > 0,
-                flagged + " rows flagged, " + countWouldFlag + " rows whose count is below the floor");
+        // 真机记录的 `segment_json.state` 里确实有 131072 的段（3%），所以这里不再要求「一个都没有」：
+        // 要求的是每一位都对得上——置了位的段必须真的低于步频下限，且至少存在这种段。
+        check("segment_json: the cadence bit matches the cadence floor",
+                badCadenceBit == 0 && flagged > 0,
+                flagged + " rows flagged, " + badCadenceBit + " inconsistent, "
+                        + countWouldFlag + " rows under the floor by step count");
     }
 
     /**
@@ -593,10 +666,8 @@ public final class TrackParityTest {
     }
 
     /**
-     * `step_freq_json` 的 `maxDiff / minDiff / avgDiff`：官方 `OooOOO.OooooO0(float)`
-     * （`OooOOO.java:688-700`）的逐步间隔统计。窗口步数在 runner 里由距离/步长推出（步频传感器
-     * 读不到），所以间隔样本只能由步数反推：均间隔 = 10000/n 毫秒，逐样本 ±8% 抖动，三值再按
-     * 官方的 max/min/sum÷count 累计（min 初值 1000，avg 只算 f > 0.01 的样本）。
+     * `step_freq_json` 的三值列：官方三条真机记录的 616 行**逐行都是 `0 / 0 / 1000`**，与窗口步数
+     * 无关（含 `stepsNum = 0` 的空窗）。旧实现由步数反推逐步间隔统计，真机数据否掉了那条路。
      */
     static void stepDiffs() {
         RunBodyBuilder.Plan plan = plan(track());
@@ -604,65 +675,32 @@ public final class TrackParityTest {
         RunBodyBuilder.Report report = builder.build(plan, plan.uuid);
         JSONArray rows = JSON.parseArray(gunzip(
                 JSON.parseObject(report.envelopeJson).getString("step_freq_json")));
-
-        int emptyWindows = 0;
-        int unordered = 0;
-        int outOfBand = 0;
-        Set<Float> avgs = new HashSet<>();
-        String worst = "";
+        int offConstant = 0;
         for (int i = 0; i < rows.size(); i++) {
             JSONObject row = rows.getJSONObject(i);
-            int steps = row.getIntValue("stepsNum");
-            float max = row.getFloatValue("maxDiff");
-            float min = row.getFloatValue("minDiff");
-            float avg = row.getFloatValue("avgDiff");
-            if (steps == 0) {
-                if (max == 0.0f && min == 1000.0f && avg == 0.0f) {
-                    emptyWindows++;
-                } else {
-                    outOfBand++;
-                    worst = "empty window wrote " + max + "/" + min + "/" + avg;
-                }
-                continue;
-            }
-            avgs.add(avg);
-            double mean = 10_000.0 / steps;
-            // 单步窗口的 min 停在初值 1000 是官方的字面行为（min = Math.min(f, 1000)），
-            // 多步窗口才保证 min <= avg <= max。
-            if (steps > 1 && !(min <= avg && avg <= max)) {
-                unordered++;
-            }
-            if (!(max <= mean * (1.0 + 0.08) + 1e-3)
-                    || !(min >= mean * (1.0 - 0.08) - 1e-3 || min == 1000.0f)
-                    || !(avg >= mean * (1.0 - 0.08) - 1e-3 && avg <= mean * (1.0 + 0.08) + 1e-3)) {
-                outOfBand++;
-                worst = "steps=" + steps + " mean=" + mean + " got " + max + "/" + min + "/" + avg;
+            if (row.getFloatValue("maxDiff") != 0f
+                    || row.getFloatValue("minDiff") != 1000f
+                    || row.getFloatValue("avgDiff") != 0f) {
+                offConstant++;
             }
         }
-        check("step_freq: every window carries the three interval stats",
-                !rows.isEmpty() && outOfBand == 0 && unordered == 0,
-                rows.size() + " windows, " + outOfBand + " out of band, " + unordered
-                        + " unordered, " + emptyWindows + " empty" + (worst.isEmpty() ? "" : "; " + worst));
-        check("step_freq: avgDiff follows the window's step count",
-                avgs.size() > 5, avgs.size() + " distinct avgDiff values");
-
-        // 无样本窗口的哨兵：官方构造器的初值，一步也没走的窗口就发这三个数。
-        RunBodyBuilder.StepDiffs none = RunBodyBuilder.stepDiffs(START_MILLIS, 0, 0);
-        check("step_freq: a window without steps writes 0 / 1000 / 0",
-                none.maxDiff == 0.0f && none.minDiff == 1000.0f && none.avgDiff == 0.0f,
-                none.maxDiff + "/" + none.minDiff + "/" + none.avgDiff);
-        // 同一个（起跑时刻, 窗口号, 步数）必须给出同一组值，重启重算不变。
-        RunBodyBuilder.StepDiffs again = RunBodyBuilder.stepDiffs(START_MILLIS, 0, 47);
-        RunBodyBuilder.StepDiffs first = RunBodyBuilder.stepDiffs(START_MILLIS, 0, 47);
-        check("step_freq: the draw is deterministic in (start, window, steps)",
-                first.maxDiff == again.maxDiff && first.minDiff == again.minDiff
-                        && first.avgDiff == again.avgDiff,
-                first.maxDiff + "/" + first.minDiff + "/" + first.avgDiff);
-        check("step_freq: a faster cadence gives a shorter interval",
-                RunBodyBuilder.stepDiffs(START_MILLIS, 0, 50).avgDiff
-                        < RunBodyBuilder.stepDiffs(START_MILLIS, 0, 25).avgDiff,
-                "50 steps " + RunBodyBuilder.stepDiffs(START_MILLIS, 0, 50).avgDiff
-                        + " ms, 25 steps " + RunBodyBuilder.stepDiffs(START_MILLIS, 0, 25).avgDiff + " ms");
+        check("step_freq: every row carries 0 / 0 / 1000",
+                !rows.isEmpty() && offConstant == 0,
+                rows.size() + " rows, " + offConstant + " off-constant");
+        JSONObject first = rows.getJSONObject(0);
+        JSONObject last = rows.getJSONObject(rows.size() - 1);
+        // 键序只能在**原始文本**上看：fastjson 解析回来的是 HashMap，插入序已经丢了。
+        String raw = gunzip(JSON.parseObject(report.envelopeJson).getString("step_freq_json"));
+        int avgDiff = raw.indexOf("\"avgDiff\"");
+        int beginTime = raw.indexOf("\"beginTime\"");
+        int idAt = raw.indexOf("\"id\"");
+        int stepsNumAt = raw.indexOf("\"stepsNum\"");
+        check("step_freq: keys are in dictionary order",
+                avgDiff >= 0 && avgDiff < beginTime && beginTime < idAt && idAt < stepsNumAt,
+                raw.substring(0, Math.min(80, raw.length())));
+        check("step_freq: ids run 1..n without a gap",
+                first.getIntValue("id") == 1 && last.getIntValue("id") == rows.size(),
+                first.getIntValue("id") + ".." + last.getIntValue("id"));
     }
 
     /**
@@ -704,22 +742,21 @@ public final class TrackParityTest {
     }
 
     /**
-     * `address`：官方是高德逆地理回掉的 `province + city + district`（`map/gaode/OooO.java:19-29`），
-     * 失败写空串。两个来源的响应解析在这里用固定报文验证；无 key 的真实网络请求不在自检里跑
-     * （离线也要能过），但两个解析器都不抛异常这一点必须验到；配了 `AMAP_WEB_KEY` 的机器上额外
-     * 跑一次真实请求，把 key 有效、网络可达这两件事也从自检里罚住。
+     * `address`：官方 `save/record` 的 45 键包里这一列存的是**市**（真机记录里是「中山市」），不是
+     * 省市区三段拼接。两个来源的响应解析在这里用固定报文验证；无 key 的真实网络请求不在自检里跑
+     * （离线也要能过），但两个解析器都不抛异常这一点必须验到。
      */
     static void address() {
         JSONObject amap = JSON.parseObject("{\"status\":\"1\",\"regeocode\":{\"addressComponent\":"
                 + "{\"province\":\"广东省\",\"city\":\"深圳市\",\"district\":\"南山区\"}}}");
-        check("address: 高德省份三段直接拼接",
-                ReverseGeocoder.addressFromAmap(amap).equals("广东省深圳市南山区"),
+        check("address: 高德取市一段",
+                ReverseGeocoder.addressFromAmap(amap).equals("深圳市"),
                 ReverseGeocoder.addressFromAmap(amap));
-        // 直辖市两个字段同值，官方也是原样拼接，不去重。
+        // 高德的直辖市把名字放在 province、city 留空，那时退 province。
         JSONObject municipality = JSON.parseObject("{\"status\":\"1\",\"regeocode\":{\"addressComponent\":"
-                + "{\"province\":\"北京市\",\"city\":\"北京市\",\"district\":\"海淀区\"}}}");
-        check("address: 高德直辖市字段按官方原样拼接",
-                ReverseGeocoder.addressFromAmap(municipality).equals("北京市北京市海淀区"),
+                + "{\"province\":\"北京市\",\"city\":\"\",\"district\":\"海淀区\"}}}");
+        check("address: 高德直辖市 city 空时取 province",
+                ReverseGeocoder.addressFromAmap(municipality).equals("北京市"),
                 ReverseGeocoder.addressFromAmap(municipality));
         check("address: 高德失败（status != 1）写空串",
                 ReverseGeocoder.addressFromAmap(JSON.parseObject(
@@ -730,18 +767,18 @@ public final class TrackParityTest {
 
         JSONObject nominatim = JSON.parseObject("{\"address\":{\"state\":\"广东省\",\"city\":\"深圳市\","
                 + "\"county\":\"南山区\",\"country\":\"中国\"}}");
-        check("address: Nominatim state/city/county 拼成省市区",
-                ReverseGeocoder.addressFromNominatim(nominatim).equals("广东省深圳市南山区"),
+        check("address: Nominatim 取 city 一段",
+                ReverseGeocoder.addressFromNominatim(nominatim).equals("深圳市"),
                 ReverseGeocoder.addressFromNominatim(nominatim));
         JSONObject nominatimMunicipality = JSON.parseObject("{\"address\":{\"state\":\"北京市\","
                 + "\"city\":\"北京市\",\"district\":\"海淀区\"}}");
-        check("address: Nominatim 相邻重复段只保留一段",
-                ReverseGeocoder.addressFromNominatim(nominatimMunicipality).equals("北京市海淀区"),
+        check("address: Nominatim 直辖市取 city",
+                ReverseGeocoder.addressFromNominatim(nominatimMunicipality).equals("北京市"),
                 ReverseGeocoder.addressFromNominatim(nominatimMunicipality));
-        check("address: Nominatim 缺 city 时县当市、镇当区",
+        check("address: Nominatim 缺 city 时县当市",
                 ReverseGeocoder.addressFromNominatim(JSON.parseObject("{\"address\":{\"state\":\"广东省\","
                         + "\"county\":\"英德市\",\"town\":\"浛洸镇\"}}"))
-                        .equals("广东省英德市浛洸镇"),
+                        .equals("英德市"),
                 ReverseGeocoder.addressFromNominatim(JSON.parseObject("{\"address\":{\"state\":\"广东省\","
                         + "\"county\":\"英德市\",\"town\":\"浛洸镇\"}}")));
         check("address: Nominatim 缺字段/缺响应时退 display_name 或空串",
@@ -958,6 +995,10 @@ public final class TrackParityTest {
         List<TrackSample> samples = new ArrayList<>();
         for (int index = 0; index < array.size(); index++) {
             JSONObject row = array.getJSONObject(index);
+            // `bdG` 跟定位源走（与 core 的 `gps_status()` 同一条映射）：GPS 定点 1，非 GPS -1。
+            int locType = row.containsKey("locType")
+                    ? row.getIntValue("locType")
+                    : TrackGenerator.LOCATION_TYPE_GPS;
             samples.add(new TrackSample(
                     row.getLongValue("timestampMillis"),
                     new GeoPoint(row.getDoubleValue("lat"), row.getDoubleValue("lng"),
@@ -965,8 +1006,12 @@ public final class TrackParityTest {
                     row.getDoubleValue("accuracyMeters"),
                     row.getIntValue("satellites"),
                     row.getDoubleValue("altitudeMeters"),
-                    RunBodyBuilder.BDG_UNKNOWN,
-                    1));
+                    locType == TrackGenerator.LOCATION_TYPE_GPS
+                            ? TrackGenerator.GPS_ACCURACY_GOOD
+                            : TrackSample.GPS_ACCURACY_UNKNOWN,
+                    locType,
+                    row.containsKey("rowState") ? row.getIntValue("rowState") : 1,
+                    row.containsKey("rowType") ? row.getIntValue("rowType") : 0));
         }
         return samples;
     }
@@ -979,8 +1024,8 @@ public final class TrackParityTest {
             window.distance = row.getDoubleValue("distance");
             window.stepsNum = row.getIntValue("stepsNum");
             window.beginTime = row.getLongValue("beginTime");
-            window.endTime = row.getLongValue("endTime");
-            window.id = index;
+                window.endTime = row.getLongValue("endTime");
+            window.id = index + 1;
             windows.add(window);
         }
         return windows;

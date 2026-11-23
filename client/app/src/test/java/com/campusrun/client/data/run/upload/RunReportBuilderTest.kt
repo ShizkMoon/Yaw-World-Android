@@ -122,13 +122,15 @@ class RunReportBuilderTest {
     // ---- envelope ---------------------------------------------------------
 
     @Test
-    fun envelopeCarriesTheElevenKeysInTheBuildersOrder() {
+    fun envelopeCarriesTheDeviceKeysInTheDeviceOrder() {
         val envelope = RunReportBuilder.buildEnvelope(input(), rrid = "0")
 
+        // 真机三条记录分别是 11 / 10 / 9 个键：`extension_json` 从不填，没有圈的记录连
+        // `laps_json` 都没有。这里是有圈的一次跑步，正好 10 个键。
         assertEquals(
             listOf(
-                "rrid", "uid", "uuid", "run_data", "step_freq_json", "speed_json",
-                "segment_json", "fixed_point_json", "runFaceCheck", "extension_json", "laps_json",
+                "uid", "run_data", "step_freq_json", "speed_json", "runFaceCheck",
+                "laps_json", "uuid", "rrid", "segment_json", "fixed_point_json",
             ),
             JsonParser.parseString(envelope).asJsonObject.keySet().toList(),
         )
@@ -158,14 +160,18 @@ class RunReportBuilderTest {
         // `""` 只可能出现在没有 GPS 行的记录上。键名与顺序 = `LapsBean` 的 14 个字段。
         val laps = JsonParser.parseString(envelope.plain("laps_json")).asJsonArray
         assertTrue("有轨就有圈，至少一行", laps.size() >= 1)
+        assertEquals("2 km 只有一圈满圈，第二个整公里归收尾圈", 2, laps.size())
         // 收尾只写**一行**（`OooOo0()`）：这场最后一个点已经越过两公里，剩下 4 168 m ��写成一条
         // 满圈（`distance` 1000、`isFullLap` true），零头随这一行丢掉，不再补残圈。
-        assertEquals(3, laps.size())
-        for (index in 0 until laps.size()) {
+        for (index in 0 until laps.size() - 1) {
             val lap = laps.get(index).asJsonObject
             assertTrue("圈 $index 是满圈", lap.get("isFullLap").asBoolean)
             assertEquals(1_000.0, lap.get("distance").asDouble, 0.0)
         }
+        // 收尾行永远是残圈，带真实统计（真机 1348067741：168.5 m / 172 s / 355 步 / 配速 17.01）。
+        val closing = laps.get(laps.size() - 1).asJsonObject
+        assertTrue("收尾圈不是满圈", !closing.get("isFullLap").asBoolean)
+        assertTrue("收尾圈有真距离", closing.get("distance").asDouble > 0.0)
         assertEquals(
             listOf(
                 "avgCadence", "avgPace", "avgStride", "cumulativeDuration", "distance", "duration",
@@ -176,7 +182,8 @@ class RunReportBuilderTest {
         )
         // No photos and no face check → the helper returns "" for both.
         assertEquals("", envelope.plain("runFaceCheck"))
-        assertEquals("", envelope.plain("extension_json"))
+        // `extension_json` 客户端从不填，所以整个键不出现（真机 10 / 9 键那两条就没有它）。
+        assertTrue("extension_json 不应出现", !envelope.has("extension_json"))
         // 分段同理：一段一行，来源是 run_data 的 `queueNum` 分组，与 10 秒行有没有落盘无关。
         val segments = JsonParser.parseString(envelope.plain("segment_json")).asJsonArray
         assertEquals(1, segments.size())
@@ -218,9 +225,10 @@ class RunReportBuilderTest {
         val steps = JsonParser.parseString(stepsJson).asJsonArray
         assertEquals(stepRows.size, steps.size())
         assertEquals(
+            // 字典序：真机 `step_freq_json` 的行从 `avgDiff` 起头。
             listOf(
-                "stepsNum", "beginTime", "endTime", "flag",
-                "maxDiff", "minDiff", "avgDiff", "state", "queueNum", "id",
+                "avgDiff", "beginTime", "endTime", "flag", "id",
+                "maxDiff", "minDiff", "queueNum", "state", "stepsNum",
             ),
             steps.get(0).asJsonObject.keySet().toList(),
         )
@@ -229,15 +237,22 @@ class RunReportBuilderTest {
         val speeds = JsonParser.parseString(speedsJson).asJsonArray
         assertEquals(speedRows.size, speeds.size())
         assertEquals(
-            listOf("distance", "beginTime", "endTime", "flag", "state", "queueNum", "id"),
+            listOf("beginTime", "distance", "endTime", "flag", "id", "queueNum", "state"),
             speeds.get(0).asJsonObject.keySet().toList(),
         )
 
         // 解码回来必须与原列表一一相等，包括 maxDiff/minDiff/avgDiff 这些默认值。
         val stepType = object : TypeToken<List<StepsPerTenSec>>() {}.type
         val speedType = object : TypeToken<List<SpeedPerTenSec>>() {}.type
-        assertEquals(stepRows, Gson().fromJson<List<StepsPerTenSec>>(stepsJson, stepType))
-        assertEquals(speedRows, Gson().fromJson<List<SpeedPerTenSec>>(speedsJson, speedType))
+        // 行号由信封补成 1..n（真机记录的行号从 1 起连续），其余字段原样。
+        assertEquals(
+            stepRows.mapIndexed { index, row -> row.copy(id = index + 1) },
+            Gson().fromJson<List<StepsPerTenSec>>(stepsJson, stepType),
+        )
+        assertEquals(
+            speedRows.mapIndexed { index, row -> row.copy(id = index + 1) },
+            Gson().fromJson<List<SpeedPerTenSec>>(speedsJson, speedType),
+        )
     }
 
     /** 不足 10 秒的跑步没有行，官方同样发空数组——不是「没实现」。 */
@@ -328,7 +343,7 @@ class RunReportBuilderTest {
         val five = JsonParser.parseString(point.get("fivePointJson").asString).asJsonArray
         assertEquals(1, five.size())
         assertEquals(
-            listOf("id", "lat", "lon", "glat", "glon", "pointName", "isFixed", "isPass", "flag", "position", "state"),
+            listOf("flag", "glat", "glon", "id", "isFixed", "isPass", "lat", "lon", "pointName", "position", "state"),
             five.get(0).asJsonObject.keySet().toList(),
         )
     }
@@ -1735,12 +1750,12 @@ class RunReportBuilderTest {
     }
 
     /**
-     * `bdG` 是 `AMapLocation.getGpsAccuracyStatus()`，本平台没有等价物，只能如实写未知常量
-     * `-1`（`GPS_ACCURACY_UNKNOWN`）。它**不是**由精度派生的：同一行 `radius` 变化时 `bdG` 不变，
-     * 且永远不出现旧实现的猜值 1/2。
+     * `bdG` 跟定位源走：GPS 定点写 `GPS_ACCURACY_GOOD`（1，真机 1231/1241 行），网络补点行写
+     * `-1`（那 10 行）。它**不是**由精度派生的：同一行 `radius` 变化时 `bdG` 不变，也不出现
+     * 旧实现那些 0/2 的猜值。
      */
     @Test
-    fun bdGIsTheUnknownConstantAndNeverDerivedFromAccuracy() {
+    fun bdGIsTheGpsGradeAndNeverDerivedFromAccuracy() {
         val rows = JsonParser.parseString(
             RunReportBuilder.build(
                 input(
@@ -1754,7 +1769,8 @@ class RunReportBuilderTest {
             ).locJson,
         ).asJsonObject.get("allLocJson").asString.let { JsonParser.parseString(it).asJsonArray }
 
-        assertEquals(listOf(-1, -1, -1), rows.map { it.asJsonObject.get("bdG").asInt })
+        // GPS 定点写 `GPS_ACCURACY_GOOD`（1）：真机 1241 行里 1231 行是它，只有网络补点行是 -1。
+        assertEquals(listOf(1, 1, 1), rows.map { it.asJsonObject.get("bdG").asInt })
     }
 
     /**

@@ -110,8 +110,9 @@ class RunUploadRepositoryTest {
         assertTrue(result is UploadResult.Uploaded)
         // The object is bucketed by the run's start hour, not by the upload time.
         assertEquals("run_data/${runHour()}/$UUID.json", gateway.objectKey)
-        // The PUT body is the envelope: 11 keys, every value base64.
-        assertEquals(11, JsonParser.parseString(gateway.putBody).asJsonObject.size())
+        // The PUT body is the envelope: 10 keys (真机 11/10/9，差的只是没内容的列；这条没有
+        // `extension_json` 但有圈），every value base64.
+        assertEquals(10, JsonParser.parseString(gateway.putBody).asJsonObject.size())
         // The saved body carries the signatures it was hashed from.
         val body = JsonParser.parseString(gateway.saveBody).asJsonObject
         assertEquals(1, body.get("sportType").asInt)

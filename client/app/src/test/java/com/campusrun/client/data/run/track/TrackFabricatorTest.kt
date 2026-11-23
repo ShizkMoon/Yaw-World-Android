@@ -86,8 +86,9 @@ class TrackFabricatorTest {
         // would drop the 770 m lap seams, which the rows do not: sum the hops as they are.
         val hopMeters = samples.zipWithNext { a, b -> GeoMath.distanceMeters(a.point, b.point) }.sum()
         assertEquals(hopMeters, rows.speeds.sumOf { it.distance }, 1e-6)
-        // 180 spm is 3 steps a second: 30 a window, before the ±1.8 jitter.
-        assertTrue(rows.steps.all { it.stepsNum in 20..40 })
+        // 真机 `stepsNum` 的带宽是 0..33（96..120 步/分）；走/停段会落到 4..8 步，
+        // 所以下限放到 4，上限按 180 spm 的冲刺校准到 45。
+        assertTrue(rows.steps.all { it.stepsNum in 4..45 })
     }
 
     @Test

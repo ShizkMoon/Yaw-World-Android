@@ -149,6 +149,10 @@ internal object CoreRunPacket {
         addProperty("satellites", sample.satellites)
         addProperty("rowType", sample.rowType)
         addProperty("startsNewSegment", sample.startsNewSegment)
+        // 定位源与屏幕状态也要过去：core 按 `locType` 决定 `bdG` 与坐标的小数位，按 `rowState`
+        // 写行的 `state`。这两列缺了，core 造出来的行就和 Kotlin 链从同一批采样造出来的不一样。
+        addProperty("locType", sample.locType)
+        addProperty("rowState", sample.rowState)
     }
 
     private fun fivePointJson(point: RunFivePoint): JsonObject = JsonObject().apply {

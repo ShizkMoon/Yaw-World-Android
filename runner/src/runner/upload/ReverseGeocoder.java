@@ -39,18 +39,10 @@ public final class ReverseGeocoder {
     public static final String AMAP_REVERSE_URL = "https://restapi.amap.com/v3/geocode/regeo";
     public static final String NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse";
 
-    /**
-     * Nominatim 的层级键表，从大到小：前三段非空且相邻不同者就是「省市区」。
-     * 与 client 侧 {@code AddressText.NOMINATIM_HIERARCHY} 同序，两边拼出的字符串必须一致。
-     */
-    private static final String[] NOMINATIM_HIERARCHY = {
-        "state", "province", "region",
+    /** Nominatim 里「市」这一层的键，按常见度排列；与 client 侧同序，两边结果必须一致。 */
+    private static final String[] NOMINATIM_CITY_KEYS = {
         "city", "municipality", "county", "town", "village",
-        "district", "city_district", "suburb", "quarter", "neighbourhood",
     };
-
-    /** 官方只拼三段 {@code province + city + district}，这里取同样多的层。 */
-    private static final int MAX_SEGMENTS = 3;
 
     /** 单次请求的墙钟上限；两个来源加起来不超过 5 秒。 */
     public static final long DEFAULT_TIMEOUT_MILLIS = 4_000L;
@@ -106,11 +98,14 @@ public final class ReverseGeocoder {
     }
 
     /**
-     * 高德 {@code regeocode} 响应 → {@code province + city + district}。
+     * 高德 {@code regeocode} 响应 → **市**，一段。
+     *
+     * <p>真机记录里 {@code address} 存的是「中山市」，只有一个市名：省 + 市 + 区拼起来与服务端
+     * 存的形态不符。所以只取 {@code city}；高德的直辖市把名字放在 {@code province} 里、
+     * {@code city} 留空，那时退 {@code province}。
      *
      * <p>{@code status != "1"} 或 {@code regeocode} 缺失即视为失败（与官方 {@code errorCode != 0}
-     * 同义）。三个字段可能缺某一个，缺的不占位；但直辖市两个字段同值的情况**不**去重，官方也是
-     * 原样拼接（会得到「北京市北京市海淀区」）。
+     * 同义）。
      */
     public static String addressFromAmap(JSONObject root) {
         if (root == null || !"1".equals(root.getString("status"))) {
@@ -124,18 +119,17 @@ public final class ReverseGeocoder {
         if (component == null) {
             return "";
         }
-        return text(component, "province") + text(component, "city") + text(component, "district");
+        String city = text(component, "city");
+        return city.isEmpty() ? text(component, "province") : city;
     }
 
     /**
-     * Nominatim {@code reverse} 响应 → {@code 省+市+区}。
+     * Nominatim {@code reverse} 响应 → **市**，一段。
      *
-     * <p>Nominatim 的 {@code address} 是一张按层级命名的键表，同一层级在不同地方用不同的键
-     * （市可能是 {@code city} 也可能是 {@code municipality}，县是 {@code county}，镇是
-     * {@code town}，街道是 {@code suburb}）。所以不能「省键一组、市键一组、区键一组」各取一个：
-     * {@code county} 会既当市又当区，缺 {@code city} 的县会拼成「省镇县」。这里按行政层级从大到小走
-     * {@link #NOMINATIM_HIERARCHY}，最多取三段，相邻同值只留一段（那是数据源把同一个地名放了两次，
-     * 与高德的两字段拼接不是一回事）。三段都空时用 {@code display_name} 的第一段，再不行就空串。
+     * <p>Nominatim 的 {@code address} 是按层级命名的键表，同一层级在不同地方用不同的键（市可能是
+     * {@code city} 也可能是 {@code municipality}，县是 {@code county}，镇是 {@code town}）。
+     * 按常见度取第一个非空的市级键；都没有时用 {@code display_name} 的第一段，再不行就空串。
+     * 返回形态与 {@link #addressFromAmap} 一致。
      */
     public static String addressFromNominatim(JSONObject root) {
         if (root == null) {
@@ -145,23 +139,11 @@ public final class ReverseGeocoder {
         if (address == null) {
             return "";
         }
-        StringBuilder joined = new StringBuilder();
-        String previous = "";
-        int segments = 0;
-        for (String key : NOMINATIM_HIERARCHY) {
-            if (segments == MAX_SEGMENTS) {
-                break;
-            }
+        for (String key : NOMINATIM_CITY_KEYS) {
             String value = text(address, key);
-            if (value.isEmpty() || value.equals(previous)) {
-                continue;
+            if (!value.isEmpty()) {
+                return value;
             }
-            joined.append(value);
-            previous = value;
-            segments++;
-        }
-        if (joined.length() > 0) {
-            return joined.toString();
         }
         String display = root.getString("display_name");
         if (display == null || display.isEmpty()) {

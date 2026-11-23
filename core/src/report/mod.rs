@@ -2,14 +2,15 @@
 //! this core produce byte-identical bytes.
 //!
 //! Reference implementation: `client/app/src/main/java/com/campusrun/client/data/run/upload/`
-//! (`RunReportBuilder.kt`, `RunUploadSigner.kt`, `StepDistance.kt`) and `.../run/track/`
-//! (`RowSeries.kt`, `AnalysisSegment.kt`, `AnalysisLap.kt`, `TenSecondRow.kt`,
-//! `StepIntervalDiffs.kt`). Every device- or server-supplied value is an input here; nothing is
-//! hardcoded except the official constants.
+//! (`RunReportBuilder.kt`, `RunUploadSigner.kt`) and `.../run/track/`
+//! (`RowSeries.kt`, `AnalysisSegment.kt`, `AnalysisLap.kt`, `TenSecondRow.kt`). The former
+//! `StepDistance.kt` / `StepIntervalDiffs.kt` were deleted from the client — their behavior now
+//! lives here (`rows.rs`, `series.rs`). Every device- or server-supplied value is an input here;
+//! nothing is hardcoded except the official constants.
 //!
 //! Layout mirrors the client files:
 //! - [`json`] — ordered writer plus `Double.toString`/`Float.toString` compatible formatting;
-//! - [`rows`] — `run_data` rows, `RowPoint`, `SegmentClock`, the step-distance accumulator;
+//! - [`rows`] — `run_data` rows, `RowPoint`, `SegmentClock`;
 //! - [`series`] — `queueNumAt`, the 10-second series and its `XorWow` jitter;
 //! - [`segments`] — the analysis table, its state bits and `useMobilityTools`;
 //! - [`laps`] — the lap table;
@@ -35,16 +36,21 @@ pub use packet::{
 };
 pub use rows::{rows_of, GeoPoint, ReportSample, RowPoint, SegmentClock};
 pub use segments::{segments_of, status_of, use_mobility_tools_of, AnalysisSegment, SegmentSettlement};
-pub use series::{queue_num_at, ten_second_rows_of, StepDiffs, TenSecondRows, Window};
+pub use series::{
+    queue_num_at, ten_second_rows_of, TenSecondRows, Window, STEP_DIFF_AVG, STEP_DIFF_MAX,
+    STEP_DIFF_MIN,
+};
 
 /// The official `UploadFormatEntity.errorCode` for a run that has not been checked yet.
 pub const ERROR_CODE_UNCHECKED: i32 = -999;
 /// `AMapLocation`'s "no GPS quality reported" value; the client has no equivalent API.
 pub const BDG_UNKNOWN: i32 = -1;
+/// `AMapLocation.getGpsAccuracyStatus()`: 1 = GPS_ACCURACY_GOOD.
+pub const GPS_ACCURACY_GOOD: i32 = 1;
+/// `AMapLocation.getLocationType()`: 1 = a fix the GPS produced.
+pub const LOCATION_TYPE_GPS: i32 = 1;
 /// `AMapLocation`'s "no horizontal accuracy" sentinel.
 pub const RADIUS_UNKNOWN: f32 = -1.0;
-/// `SpeedPerTenSec.state`: a segment has not settled this row yet.
-pub const TEN_SECOND_STATE_PENDING: i32 = 1;
 /// `SpeedPerTenSec.state`: the settling segment was unqualified.
 pub const TEN_SECOND_STATE_REJECTED: i32 = 2;
 pub const COORD_TYPE_GCJ: &str = "gcj02";
@@ -231,6 +237,9 @@ pub fn build_report(input: &ReportInput, rrid: &str, salt5: &str) -> Report {
     let steps_json = ten_second.steps_json();
     let speeds_json = ten_second.speeds_json();
     let laps_json = array_of(&laps.iter().map(AnalysisLap::to_json).collect::<Vec<JObj>>());
+    // 信封里没有跑满一圈的记录整个 `laps_json` 键都不出现（真机 1312394412 的 9 键形态），
+    // 而 `report.laps_json` 仍是空表 `[]`：那个字段是表本身，不是信封列。
+    let envelope_laps = if laps.is_empty() { "" } else { laps_json.as_str() };
     let envelope_json = envelope_of(
         input,
         rrid,
@@ -239,7 +248,7 @@ pub fn build_report(input: &ReportInput, rrid: &str, salt5: &str) -> Report {
         &steps_json,
         &speeds_json,
         &segments_json,
-        &laps_json,
+        envelope_laps,
     );
 
     let distance_meters = input.distance_meters as i32;
@@ -576,6 +585,69 @@ mod tests {
         assert!(report.body_json.starts_with("{\"address\":\"广东省深圳市南山区\","));
     }
 
+    /// 信封里某一列的明文：值本身是 gzip+Base64，测试要把 `rrid` 这一类读回来才能断言。
+    fn envelope_column(envelope: &str, key: &str) -> String {
+        use base64::Engine as _;
+        use std::io::Read as _;
+        let needle = format!("\"{}\":\"", key);
+        let start = envelope.find(&needle).unwrap_or_else(|| panic!("missing {key}")) + needle.len();
+        let end = envelope[start..].find('"').expect("closing quote") + start;
+        // `=` 被 JObj 的转义写成 `\u003d`，读回来要先还原成 Base64 字符。
+        let raw = envelope[start..end].replace(r"\u003d", "=");
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(raw.as_bytes())
+            .expect("base64");
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(&bytes[..])
+            .read_to_string(&mut text)
+            .expect("gzip");
+        text
+    }
+
+    #[test]
+    fn the_envelope_follows_the_device_key_order_and_drops_empty_columns() {
+        // 真机三条记录的顶层键序（11 / 10 / 9 键，差的只是没内容的列）。
+        let input = minimal_input();
+        let report = build_report(&input, "rrid-1", "salt");
+        let envelope = &report.envelope_json;
+        let keys = [
+            "uid",
+            "run_data",
+            "step_freq_json",
+            "speed_json",
+            "runFaceCheck",
+            "uuid",
+            "rrid",
+            "fixed_point_json",
+        ];
+        let mut previous = 0;
+        for key in keys {
+            let at = envelope
+                .find(&format!("\"{}\":", key))
+                .unwrap_or_else(|| panic!("missing key {key}"));
+            assert!(at >= previous, "key {key} is out of the device order");
+            previous = at;
+        }
+        assert!(!envelope.contains("laps_json"), "an empty lap table leaves the key out");
+        assert!(
+            envelope.contains("segment_json"),
+            "segment_json is always present, empty string when the table is empty"
+        );
+        assert!(
+            !envelope.contains("extension_json"),
+            "the client never fills extension_json"
+        );
+    }
+
+    #[test]
+    fn the_envelope_writes_the_literal_zero_as_the_rrid_plaintext() {
+        let input = minimal_input();
+        let report = build_report(&input, "rrid-1", "salt");
+        assert_eq!(envelope_column(&report.envelope_json, "rrid"), "0");
+        assert_eq!(envelope_column(&report.envelope_json, "uuid"), input.uuid);
+        assert_eq!(envelope_column(&report.envelope_json, "runFaceCheck"), "");
+    }
+
     #[test]
     fn use_mobility_tools_counts_two_of_four_versus_four_of_four() {
         let mut input = minimal_input();
@@ -621,6 +693,8 @@ pub mod test_support {
                     satellites: 12,
                     row_type: TYPE_VALID,
                     starts_new_segment: false,
+                    loc_type: LOCATION_TYPE_GPS,
+                    row_state: 1,
                 }
             })
             .collect()
@@ -647,6 +721,8 @@ pub mod test_support {
                     satellites: 12,
                     row_type: TYPE_VALID,
                     starts_new_segment: false,
+                    loc_type: LOCATION_TYPE_GPS,
+                    row_state: 1,
                 });
             }
         }

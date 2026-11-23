@@ -43,59 +43,40 @@ object AddressText {
         latitude > 1.0 && longitude > 1.0 && !latitude.isNaN() && !longitude.isNaN()
 
     /**
-     * 高德 `regeocode` 响应 → `province + city + district`。
+     * 高德 `regeocode` 响应 → **市**，一段。
      *
-     * `status != "1"` 或 `regeocode` 缺失即失败（与官方 `errorCode != 0` 同义）。三个字段缺哪个就
-     * 少拼哪个，但直辖市两个字段同值**不**去重，官方也是原样拼接（会得到「北京市北京市海淀区」）。
+     * 真机记录里 `address` 存的是「中山市」，只有一个市名：省 + 市 + 区三段拼起来与服务端存的
+     * 形态不符（DIFF 报告第 13 条）。所以只取 `city`；高德的直辖市把名字放在 `province` 里、
+     * `city` 留空，那时退 `province`。
+     *
+     * `status != "1"` 或 `regeocode` 缺失即失败（与官方 `errorCode != 0` 同义）。
      */
     fun fromAmap(root: JsonObject?): String {
         if (root == null || root.string("status") != "1") return ""
         val component = root.obj("regeocode")?.obj("addressComponent") ?: return ""
-        return component.string("province") +
-            component.string("city") +
-            component.string("district")
+        val city = component.string("city")
+        return if (city.isNotEmpty()) city else component.string("province")
     }
 
     /**
-     * OpenStreetMap Nominatim `reverse` 响应 → `省+市+区`。
+     * OpenStreetMap Nominatim `reverse` 响应 → **市**，一段。
      *
-     * Nominatim 的 `address` 是一张按层级命名的键表，同一层级在不同地方用不同的键（市可能是
-     * `city` 也可能是 `municipality`，县是 `county`，镇是 `town`，街道是 `suburb`）。所以不能
-     * 「省键一组、市键一组、区键一组」各取一个：`county` 会既当市又当区，缺 `city` 的县就会拼成
-     * 「省镇县」。这里按行政层级从大到小走一张有序键表，最多取三段，相邻同值只留一段——那是数据源
-     * 把同一个地名放了两次，与高德两个字段的拼接不是一回事。三段都空时退 `display_name` 的第一段，
-     * 再不行就空串。
+     * Nominatim 的 `address` 是按层级命名的键表，同一层级在不同地方用不同的键（市可能是 `city`
+     * 也可能是 `municipality`，县是 `county`，镇是 `town`）。按常见度取第一个非空的市级键；
+     * 都没有时退 `display_name` 的第一段，再不行就空串。返回形态与 [fromAmap] 一致。
      */
     fun fromNominatim(root: JsonObject?): String {
         val address = root?.obj("address") ?: return ""
-        val text = StringBuilder()
-        var previous = ""
-        var segments = 0
-        for (key in NOMINATIM_HIERARCHY) {
-            if (segments == MAX_SEGMENTS) break
+        for (key in NOMINATIM_CITY_KEYS) {
             val value = address.string(key)
-            if (value.isEmpty() || value == previous) continue
-            text.append(value)
-            previous = value
-            segments++
+            if (value.isNotEmpty()) return value
         }
-        if (text.isNotEmpty()) return text.toString()
         return root.string("display_name").substringBefore(',').trim()
     }
 
-    /**
-     * 从大到小的层级键表：省 → 市 → 县/镇 → 区/街道。前三个非空且相邻不同者就是「省市区」。
-     */
-    private val NOMINATIM_HIERARCHY = listOf(
-        "state", "province", "region",
-        "city", "municipality", "county", "town", "village",
-        "district", "city_district", "suburb", "quarter", "neighbourhood",
-    )
-
-    /** 官方只拼三段 `province + city + district`，这里取同样多的层。 */
-    private const val MAX_SEGMENTS = 3
+    /** Nominatim 里「市」这一层的键，按常见度排列。 */
+    private val NOMINATIM_CITY_KEYS = listOf("city", "municipality", "county", "town", "village")
 }
-
 /** `JsonObject` 的取字符串：缺键、`null`、非字符串都当空串，不抛。 */
 private fun JsonObject.string(key: String): String {
     val value = get(key) ?: return ""

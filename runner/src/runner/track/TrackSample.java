@@ -20,6 +20,21 @@ public final class TrackSample {
     public final double altitudeMeters;
     public final int gpsStatus;
     public final int locationType;
+    /** Screen-state code the row carries: 1 = screen on, 2 = screen off, 3 = unlocked. */
+    public final int rowState;
+    /** Row type: 0 accepted, -1 rejected network fallback, 2 the sparse type the samples carry. */
+    public final int rowType;
+
+    /** `bdG` on a row the receiver did not place: `GPS_ACCURACY_UNKNOWN`. */
+    public static final int GPS_ACCURACY_UNKNOWN = -1;
+
+    /** `radius` on a network fallback row: the official rows all carry 30.0. */
+    public static final float NETWORK_RADIUS_METERS = 30.0f;
+
+    /** `type` of a rejected fix (the official `-1`). */
+    public static final int TYPE_REJECTED = -1;
+    /** `type` of the sparse interior rows (the official `2`): shape is a normal row. */
+    public static final int TYPE_TWO = 2;
 
     public TrackSample(
             long timestampMillis,
@@ -29,6 +44,20 @@ public final class TrackSample {
             double altitudeMeters,
             int gpsStatus,
             int locationType) {
+        this(timestampMillis, point, accuracyMeters, satellites, altitudeMeters, gpsStatus,
+                locationType, 1, 0);
+    }
+
+    public TrackSample(
+            long timestampMillis,
+            GeoPoint point,
+            double accuracyMeters,
+            int satellites,
+            double altitudeMeters,
+            int gpsStatus,
+            int locationType,
+            int rowState,
+            int rowType) {
         this.timestampMillis = timestampMillis;
         this.point = point;
         this.accuracyMeters = accuracyMeters;
@@ -36,6 +65,30 @@ public final class TrackSample {
         this.altitudeMeters = altitudeMeters;
         this.gpsStatus = gpsStatus;
         this.locationType = locationType;
+        this.rowState = rowState;
+        this.rowType = rowType;
+    }
+
+    /** Same fix, different screen-state code. */
+    public TrackSample withRowState(int state) {
+        return new TrackSample(timestampMillis, point, accuracyMeters, satellites, altitudeMeters,
+                gpsStatus, locationType, state, rowType);
+    }
+
+    /** Same fix, different row type. */
+    public TrackSample withRowType(int type) {
+        return new TrackSample(timestampMillis, point, accuracyMeters, satellites, altitudeMeters,
+                gpsStatus, locationType, rowState, type);
+    }
+
+    /**
+     * The row the official recorder writes when the GNSS fix was rejected and the stored fix is the
+     * network one: coordinates pinned on the last accepted fix, `count = 0`, `radius = 30.0`,
+     * `bdG = -1`, `locType` 4 or 5, speed zero and `type = -1`.
+     */
+    public TrackSample asNetworkFix(GeoPoint anchored, int reason) {
+        return new TrackSample(timestampMillis, anchored, NETWORK_RADIUS_METERS, 0,
+                altitudeMeters, GPS_ACCURACY_UNKNOWN, reason, rowState, TYPE_REJECTED);
     }
 
     /** Cumulative distance from the first sample, for the generator's own bookkeeping. */

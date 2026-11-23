@@ -362,6 +362,16 @@ public final class GenRunCommand {
         return geocoder.resolve(start.latitude, start.longitude);
     }
 
+    /**
+     * `flag` 列的取值：官方是 `SportRecord.timestamp`。真机三条记录都比 `startTime` 早 3273 /
+     * 3295 / 3664 ms（均值 −3411），所以取 start − 3450 加 ±300 ms 的确定性抖动（同一份计划重跑
+     * 得到同一个值）。
+     */
+    static long flagStamp(long startMillis) {
+        long jitter = Math.floorMod((startMillis / 1000L) * 2_654_435_761L, 601L) - 300L;
+        return startMillis - 3450L + jitter;
+    }
+
     private RunBodyBuilder.Plan plan(
             JSONObject state,
             List<TrackSample> samples,
@@ -373,6 +383,7 @@ public final class GenRunCommand {
         plan.uid = session.uid;
         plan.unid = session.unid;
         plan.startMillis = window.startMillis;
+        plan.flagMillis = flagStamp(window.startMillis);
         plan.stopMillis = window.stopMillis;
         plan.address = address;
         plan.geeToken = geeToken;
@@ -457,8 +468,9 @@ public final class GenRunCommand {
             JSONObject model = models.getJSONObject(i);
             double glat = model.containsKey("glat") ? model.getDoubleValue("glat") : model.getDoubleValue("lat");
             double glon = model.containsKey("glon") ? model.getDoubleValue("glon") : model.getDoubleValue("lon");
+            // 点号从 1 起：真机样本是 1-5 / 11-15 / 41-45，从不为 0。
             out.add(new RunBodyBuilder.FivePoint(
-                    i,
+                    i + 1,
                     model.getString("pointName") == null ? "打卡点" : model.getString("pointName"),
                     new GeoPoint(glat, glon, GeoPoint.Datum.GCJ02),
                     model.getIntValue("isFixed") == 1,

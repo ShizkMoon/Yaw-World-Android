@@ -86,6 +86,16 @@ data class TrackSample(
      * - `9` 需要官方「是否拉活」的标志，我们没有对应概念，恢复一律记 `8`。
      */
     val rowType: Int = 0,
+    /**
+     * 上传行 `MyLocation.locType`，即官方 `AMapLocation.getLocationType()`：1 = GPS，4 = 网络
+     * 定位，5 = 离线缓存。官方三条真机记录里 99.19% 的行是 1，4/5 只出现在被拒的补点行上。
+     */
+    val locType: Int = 1,
+    /**
+     * 上传行 `MyLocation.state`，即**屏幕状态码**：1 = 亮屏，2 = 息屏，3 = 解锁
+     * （`plugin/OooO0O0.java` 的广播接收）。官方一次跑步里单调 1→2→3，从不回退。
+     */
+    val rowState: Int = 1,
 ) {
     init {
         require(point.system == CoordinateSystem.GCJ02) { "track samples must be GCJ-02" }
@@ -99,6 +109,8 @@ data class TrackSample(
         const val TYPE_REJECTED = -1
 
         /** 起跑行，`RunStartViewModel.java:236` 写入。 */
+        /** 真机里 1.05% 的行是这个值：形态与被接收的行一致，语义未定（照样本掺入）。 */
+        const val TYPE_TWO = 2
         const val TYPE_START = 5
 
         /** 收尾行，对最后一个有效点的覆盖（`BaseRunPImpl.updateLastValidPoint`）。 */
