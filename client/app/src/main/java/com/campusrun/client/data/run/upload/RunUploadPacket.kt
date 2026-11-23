@@ -176,7 +176,7 @@ object RunUploadPacket {
     /**
      * Everything `RunReportBuilder.build` needs, read back out of the stored run.
      *
-     * [weightKg] / [male] arrive from `api/v70390/user/info`. They are not part of the stored
+     * [weightKg] / [male] arrive from `api/v70400/user/info`. They are not part of the stored
      * snapshot on purpose: they are profile facts, not rule facts, and the official client also
      * reads them at packet-build time. When the read failed the dex's fallback applies (67 kg for
      * `sex == 1`, 54 kg otherwise), which is what the original would have signed too.

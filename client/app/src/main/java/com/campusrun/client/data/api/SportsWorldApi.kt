@@ -1,156 +1,100 @@
 package com.campusrun.client.data.api
 
-import okhttp3.RequestBody
-import okhttp3.ResponseBody
-import retrofit2.Response
-import retrofit2.http.GET
-import retrofit2.http.Body
-import retrofit2.http.Header
-import retrofit2.http.POST
-import retrofit2.http.Path
-import retrofit2.http.Query
-
 /**
- * Retrofit contracts for endpoints verified in the business dex.
+ * The gateway calls this app makes, one method per row of `core/src/api/endpoints.rs`.
  *
- * Responses are kept as raw ResponseBody so the app can distinguish plain JSON from an encrypted
- * payload instead of letting Gson turn an encryption wrapper into a misleading empty object.
+ * A method name is the row name and nothing else: method, path, query, headers and both
+ * envelopes live in core, so there is no annotation here to drift from it. `body` is the JSON the
+ * caller built, or "" for a call with no body; a value inside the path or query is a parameter,
+ * not a template.
+ *
+ * Implemented by [CoreGateway] over `campusrun_core`.
  */
 interface SportsWorldApi {
-    @POST(ConfirmedEndpoints.CHECK_GEE_USE)
-    suspend fun checkGeeUse(
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    suspend fun checkGeeUse(body: String): ApiReply
 
-    @POST(ConfirmedEndpoints.GEE_VALIDATE)
-    suspend fun geeValidate(
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    /**
+     * Password login: core builds `{loginType, device_model, os_version, uuid}`, the `Basic`
+     * header and both envelopes, sends it, and returns the session the answer describes.
+     */
+    suspend fun login(account: String, password: String, loginType: Int, uuid: String): LoginReply
 
-    @POST(ConfirmedEndpoints.LOGIN)
-    suspend fun login(
-        @Header("Authorization") authorization: String,
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    suspend fun geeValidate(body: String): ApiReply
 
     /**
      * Ends the server-side session. The account is single-device: until the server is told, the
      * next device to sign in is refused with error=10121 until the session expires.
      */
-    @POST(ConfirmedEndpoints.LOGOUT)
-    suspend fun logout(
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    suspend fun logout(body: String): ApiReply
 
-    @GET(ConfirmedEndpoints.USER_HOME_PAGE)
-    suspend fun homePageBaseUserInfo(
-        @Query("uid") uid: String,
-    ): Response<ResponseBody>
+    suspend fun homePageBaseUserInfo(uid: String): ApiReply
 
     /** Full `UserInfo`. No parameters; the server resolves the student from the token. */
-    @GET(ConfirmedEndpoints.USER_INFO)
-    suspend fun userInfo(): Response<ResponseBody>
+    suspend fun userInfo(): ApiReply
 
-    @GET(ConfirmedEndpoints.STUDENT_CLASS)
-    suspend fun studentClass(): Response<ResponseBody>
+    suspend fun studentClass(): ApiReply
 
-    @POST(ConfirmedEndpoints.CANCEL_STUDENT_CLASS)
-    suspend fun cancelStudentClass(): Response<ResponseBody>
+    suspend fun chooseStudentClass(body: String): ApiReply
 
-    @POST(ConfirmedEndpoints.CHOOSE_STUDENT_CLASS)
-    suspend fun chooseStudentClass(
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    suspend fun cancelStudentClass(body: String): ApiReply
 
-    @POST(ConfirmedEndpoints.RUN_HISTORY)
-    suspend fun runHistory(
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    suspend fun runHistory(body: String): ApiReply
 
-    @POST(ConfirmedEndpoints.RUN_RECORD)
-    suspend fun runRecord(
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    suspend fun runRecord(body: String): ApiReply
 
-    @POST(ConfirmedEndpoints.SAVE_RUN_RECORD)
-    suspend fun saveRunRecord(
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    suspend fun saveRunRecord(body: String): ApiReply
 
     /** `GET api/v61101/campus/zonelist?unid=` — the school's campus zones (`MyCampusBean`). */
-    @GET(ConfirmedEndpoints.CAMPUS_ZONE_LIST)
-    suspend fun campusZoneList(
-        @Query("unid") unid: String,
-    ): Response<ResponseBody>
+    suspend fun campusZoneList(unid: String): ApiReply
 
     /**
      * Dead on the live server (404, docs/27). Kept for contract parity only: no production
      * repository calls it any more, because it used to be answered with bundled fake points.
      */
-    @POST(ConfirmedEndpoints.DESTINATION_RUN_POINTS)
-    suspend fun destinationRunPoints(
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    suspend fun destinationRunPoints(body: String): ApiReply
 
     /**
      * Run-mode policy. Body `{runMode, ruleUpdateTime, geoFenceUpdateTime, selectUnid,
      * operateType}`; `runMode=1` is the scored campus run (docs/27 §1.2).
      */
-    @POST(ConfirmedEndpoints.RUN_MODE_POLICY)
-    suspend fun runModePolicy(
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    suspend fun runModePolicy(body: String): ApiReply
 
     /** Random/sequential checkpoint points; `distance` is `runRuleModel.minDistance` (metres). */
-    @POST(ConfirmedEndpoints.RUN_DISTANCE_POINTS_SUFFIX + "{distance}")
-    suspend fun runDistancePoints(
-        @Path("distance") distance: Int,
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    suspend fun runDistancePoints(distance: Int, body: String): ApiReply
 
     /** Run-area geofences. Body `{"geoFenceUpdateTime":0}`; 0 asks for the full set. */
-    @POST(ConfirmedEndpoints.RUN_GEO_FENCE)
-    suspend fun runGeoFences(
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    suspend fun runGeoFences(body: String): ApiReply
 
     /** Semester mileage and run count. Body `{"sid":<current semester>}`; `sid:0` returns zeros. */
-    @POST(ConfirmedEndpoints.SEMESTER_RUN_SUMMARY)
-    suspend fun semesterRunSummary(
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    suspend fun semesterRunSummary(body: String): ApiReply
 
     /** Semester list + goal (`SemesterInfoModelV2`). Second-choice `sid` source only. */
-    @POST(ConfirmedEndpoints.SEMESTER_INFO)
-    suspend fun semesterInfo(
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    suspend fun semesterInfo(body: String): ApiReply
 
     /** Home page aggregate. Body must be `{}`. Primary `sid` + goal source (`HomePageInfo`). */
-    @POST(ConfirmedEndpoints.HOME_PAGE)
-    suspend fun homePage(
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    suspend fun homePage(body: String): ApiReply
 
-    @POST(ConfirmedEndpoints.OBS_TEMPORARY_URL)
-    suspend fun obsTemporaryUrl(
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    suspend fun obsTemporaryUrl(body: String): ApiReply
 
     /**
-     * `GET api/v3/getserver/gmttime` → `BasicBean<Long>`. No body and no query: the server's UTC
-     * milliseconds, used only to refuse an upload from a device whose clock is wrong.
+     * `data` is the server's UTC milliseconds, used only to refuse an upload from a device whose
+     * clock is wrong.
      */
-    @GET(ConfirmedEndpoints.GMT_TIME)
-    suspend fun serverTime(): Response<ResponseBody>
+    suspend fun serverTime(): ApiReply
 
     /**
-     * `POST api/runnings/upload/originalSign` with `{uuid, originalSign}`. Sent once after
-     * `save/record` answers exactly `验证签名失败`; the payload is the superscript the record was
-     * signed with (`RunUploadSigner.signature`), not the unsalted `originalSign` field.
+     * `{uuid, originalSign}`. Sent once after `save/record` answers exactly `验证签名失败`; the
+     * payload is the superscript the record was signed with (`RunUploadSigner.signature`), not the
+     * unsalted `originalSign` field.
      */
-    @POST(ConfirmedEndpoints.UPLOAD_ORIGINAL_SIGN)
-    suspend fun uploadOriginalSign(
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
+    suspend fun uploadOriginalSign(body: String): ApiReply
+
+    /**
+     * The presigned OBS PUT that carries the record body. Not a row: the URL carries its own
+     * signature, so the request must not follow a redirect, and neither side has an envelope.
+     */
+    suspend fun obsPut(url: String, headers: Map<String, String>, body: String): ObsReply
+
+    /** `md5((origin + path).replace("https","http") + salt5)`, the points body's `sign` field. */
+    suspend fun pathSign(path: String): String
 }

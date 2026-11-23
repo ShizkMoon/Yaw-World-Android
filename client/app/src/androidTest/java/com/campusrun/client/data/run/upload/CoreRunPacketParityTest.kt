@@ -1,7 +1,9 @@
 package com.campusrun.client.data.run.upload
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.campusrun.client.data.api.NativeCore
 import com.campusrun.client.data.location.CoordinateSystem
+import com.campusrun.client.data.location.GeoMath
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.run.track.SpeedPerTenSec
 import com.campusrun.client.data.run.track.StepsPerTenSec
@@ -168,6 +170,49 @@ class CoreRunPacketParityTest {
             speedStandard = 1,
             speedTop = 3.0,
             stepTop = 60,
+        )
+    }
+
+    /**
+     * 三角函数的位级对齐（docs/28 §8 第 6 条）：设备上的 ART 与 core 的 `.so` 必须对同一对坐标给出
+     * 同一个 f64。两边的 haversine 公式一样，但 `Math.cos`/`cos` 来自不同 libm：ART 是 bionic，
+     * core 链接的是同一个 bionic，桌面 JVM 则是 HotSpot 的实现。所以这条只在设备上有意义，
+     * 也正是它要钉的东西（JVM 单测里 `System.loadLibrary` 必然失败，比不了）。
+     *
+     * 判据是「相等」，不是某个字面 bits：JVM 侧 oracle（`core/src/report/rows.rs` 的
+     * `haversine_matches_the_java_oracle_bit_for_bit`，`0x402a8710916b1b9f`）测的是桌面 JVM，
+     * 与 ART 相差 2 ULP；跨平台的绝对值由那条测试和语料钉，设备上钉的是「core 与 ART 不打架」。
+     *
+     * 实测（AVD x86_64 API 36，2026-11-23）：两边同为 `0x402a8710916b1ba1`（13.26379827911825 m）。
+     * aarch64 待真机：arm64 的 bionic `cos` 与 x86_64 的可以不同，而 core 与 ART 在真机上仍是同一个
+     * libm，理论上仍相等，但没跑过就不算数。
+     */
+    @Test
+    fun artTrigAndCoreAgreeOnThePinnedHaversineBits() {
+        val from = GeoPoint(22.474531663857494, 113.41360107257938, CoordinateSystem.GCJ02)
+        val to = GeoPoint(22.474604142169984, 113.41370359905383, CoordinateSystem.GCJ02)
+
+        val javaMeters = GeoMath.distanceMeters(from, to)
+        val javaBits = String.format("0x%016x", java.lang.Double.doubleToRawLongBits(javaMeters))
+        val answer = JsonParser.parseString(
+            NativeCore.haversineBits(
+                """{"from":[${from.latitude},${from.longitude}],""" +
+                    """"to":[${to.latitude},${to.longitude}]}""",
+            ),
+        ).asJsonObject
+        val coreBits = answer.get("bits").asString
+
+        assertEquals(
+            "ART ($javaBits) and core ($coreBits) disagree on the pinned pair; " +
+                "the same samples would count different totalDis metres",
+            javaBits,
+            coreBits,
+        )
+        assertEquals(
+            "metres",
+            javaMeters,
+            answer.get("meters").asDouble,
+            0.0,
         )
     }
 

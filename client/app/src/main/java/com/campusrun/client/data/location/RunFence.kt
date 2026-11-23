@@ -7,8 +7,6 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * One polygon from `POST api/v1/getGeoFenceForRun`: `{id, name, points[{lon, lat, glon, glat,
@@ -69,9 +67,7 @@ class RemoteRunFenceRepository(
     private val api: SportsWorldApi,
 ) : RunFenceRepository {
     override suspend fun load(): Result<RunFenceSet> = try {
-        val body = JsonObject().apply { addProperty("geoFenceUpdateTime", 0L) }
-            .toString()
-            .toRequestBody(JSON_MEDIA_TYPE)
+        val body = JsonObject().apply { addProperty("geoFenceUpdateTime", 0L) }.toString()
         val envelope = ApiEnvelopes.read(api.runGeoFences(body))
         val data = envelope.data
         ?: throw ApiException(envelope.message?.takeIf(String::isNotBlank) ?: "围栏接口返回为空")
@@ -80,10 +76,6 @@ class RemoteRunFenceRepository(
         throw cancelled
     } catch (error: Exception) {
         Result.failure(error)
-    }
-
-    private companion object {
-        val JSON_MEDIA_TYPE = "application/json;charset=utf-8".toMediaType()
     }
 }
 

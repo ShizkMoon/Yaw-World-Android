@@ -3,14 +3,11 @@ package com.campusrun.client.data.run.upload
 import com.campusrun.client.data.api.ApiEnvelope
 import com.campusrun.client.data.api.ApiEnvelopes
 import com.campusrun.client.data.api.ApiException
-import com.campusrun.client.data.api.ConfirmedEndpoints
+import com.campusrun.client.data.api.ApiReply
 import com.campusrun.client.data.api.SportsWorldApi
-import com.campusrun.client.data.api.WireLogInterceptor
+import com.campusrun.client.data.api.WireLog
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.ResponseBody.Companion.toResponseBody
 
 /**
  * [RunUploadGateway] over the real gateway, in the same four calls the dex makes
@@ -41,7 +38,7 @@ class HttpRunUploadGateway(
             addProperty("contentType", ObsUpload.CONTENT_TYPE)
         }.toString()
         val envelope = try {
-            ApiEnvelopes.read(api.obsTemporaryUrl(body.json()))
+            ApiEnvelopes.read(api.obsTemporaryUrl(body))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: ApiException) {
@@ -71,7 +68,7 @@ class HttpRunUploadGateway(
         body: String,
         onOutcome: ((ObsUpload.Outcome) -> Unit)?,
     ): Boolean {
-        val outcome = ObsUpload.put(ticket, body, onOutcome)
+        val outcome = ObsUpload.put(api, ticket, body, onOutcome)
         if (!outcome.isSuccess) {
             UploadTrace.record(
                 UploadTrace.STEP_PUT,
@@ -85,18 +82,14 @@ class HttpRunUploadGateway(
     }
 
     override suspend fun saveRecord(bodyJson: String): SaveResult {
-        val response = try {
-            api.saveRunRecord(bodyJson.json())
+        val reply = try {
+            api.saveRunRecord(bodyJson)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             return SaveResult.Failed(parseFailureReason(raw = null, fallback = error.message))
         }
-        // Read the body once, before `classifySave`: the envelope's own error number is the only
-        // handle a support call has on "上传结果解析失败". A Retrofit `Response` hands the same
-        // body over to whoever reads it first, so this copy is also what `outcome` parses.
-        val raw = runCatching { response.body()?.string() }.getOrNull()
-        return classifySave(raw, response.code())
+        return classifySave(reply)
     }
 
     override suspend fun submitOriginalSign(uuid: String, originalSign: String): Boolean {
@@ -105,7 +98,7 @@ class HttpRunUploadGateway(
             addProperty("originalSign", originalSign)
         }.toString()
         return try {
-            ApiEnvelopes.outcome(api.uploadOriginalSign(body.json())) is ApiEnvelopes.Outcome.Accepted
+            ApiEnvelopes.outcome(api.uploadOriginalSign(body)) is ApiEnvelopes.Outcome.Accepted
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -113,8 +106,8 @@ class HttpRunUploadGateway(
         }
     }
 
-    private fun classifySave(raw: String?, httpCode: Int): SaveResult =
-        when (val outcome = ApiEnvelopes.outcome(rebuilt(raw, httpCode))) {
+    private fun classifySave(reply: ApiReply): SaveResult =
+        when (val outcome = ApiEnvelopes.outcome(reply)) {
         is ApiEnvelopes.Outcome.Accepted -> SaveResult.Accepted
         is ApiEnvelopes.Outcome.Refused -> when {
             outcome.code == DUPLICATE_CODE -> SaveResult.AlreadyRecorded
@@ -122,33 +115,21 @@ class HttpRunUploadGateway(
             else -> SaveResult.Refused(outcome.code, outcome.message)
         }
         is ApiEnvelopes.Outcome.Failed -> SaveResult.Failed(
-            parseFailureReason(raw = raw, fallback = outcome.message),
+            // The body is still in hand: its own error number is the only handle a support call
+            // has on "上传结果解析失败".
+            parseFailureReason(raw = reply.body.ifBlank { null }, fallback = outcome.message),
         )
-    }
-
-    /**
-     * The signature is `Response<ResponseBody>` either way; rebuilding one from the copy keeps the
-     * real HTTP status (so `outcome` still raises its `HTTP 502: …` failure) while the body is the
-     * one already read.
-     */
-    private fun rebuilt(raw: String?, httpCode: Int): retrofit2.Response<okhttp3.ResponseBody> {
-        val body = raw.orEmpty().toResponseBody(JSON_MEDIA_TYPE)
-        return if (httpCode in 200..299) {
-            retrofit2.Response.success(body)
-        } else {
-            retrofit2.Response.error(httpCode, body)
-        }
     }
 
     /**
      * `上传结果解析失败（error=10004）` when the body carried an error number, `（HTTP 502: …）` when
      * the call itself failed, and the plain label when the body was not an envelope at all.
      *
-     * The `error=` form is read from the body the same way [WireLogInterceptor.envelopeSummary]
+     * The `error=` form is read from the body the same way [WireLog.envelopeSummary]
      * reads it, so a parse failure and the diagnostics log agree on what the server said.
      */
     fun parseFailureReason(raw: String?, fallback: String?): String {
-        val envelope = raw?.let { WireLogInterceptor.envelopeSummary(it) }.orEmpty()
+        val envelope = raw?.let { WireLog.envelopeSummary(it) }.orEmpty()
         val error = ENVELOPE_ERROR.find(envelope)?.groupValues?.get(1)
         if (error != null) return "$PARSE_FAILURE（error=$error）"
         // Not an envelope at all: the call failed, and its own sentence ("timeout", "HTTP 502: …")
@@ -205,8 +186,3 @@ class HttpRunUploadGateway(
                 ?.let { primitive -> runCatching { primitive.asLong }.getOrNull() }
     }
 }
-
-/** The gateway decodes bodies itself, so every POST here hands over pre-serialised JSON. */
-private val JSON_MEDIA_TYPE = "application/json;charset=utf-8".toMediaType()
-
-private fun String.json() = toRequestBody(JSON_MEDIA_TYPE)

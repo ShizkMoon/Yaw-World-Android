@@ -1,19 +1,16 @@
 package com.campusrun.client.data.run.upload
 
+import com.campusrun.client.data.api.ApiReply
+import com.campusrun.client.data.api.FakeGateway
 import com.campusrun.client.data.api.SportsWorldApi
-import com.campusrun.client.data.teacher.FakeSportsWorldApi
+import com.campusrun.client.data.api.replyOf
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.test.runTest
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody
-import okhttp3.ResponseBody
-import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import retrofit2.Response
 
 /**
  * The gateway's only judgements: what `save/record`'s answer means, and how `data` of the two
@@ -105,35 +102,23 @@ class HttpRunUploadGatewayTest {
         private val save: String = "{}",
         private val saveStatus: Int = 200,
         private val resign: String = "{}",
-    ) : SportsWorldApi by FakeSportsWorldApi() {
+    ) : FakeGateway() {
         var lastObsBody: String = ""
         var lastResignBody: String = ""
 
-        override suspend fun serverTime(): Response<ResponseBody> =
-            if (timeStatus == 200) Response.success(time.toResponseBody(JSON_TYPE))
-            else Response.error(timeStatus, time.toResponseBody("text/plain".toMediaType()))
+        override suspend fun serverTime(): ApiReply = replyOf(time, status = timeStatus)
 
-        override suspend fun obsTemporaryUrl(body: RequestBody): Response<ResponseBody> {
-            lastObsBody = body.utf8()
-            return Response.success(ticket.toResponseBody(JSON_TYPE))
+        override suspend fun obsTemporaryUrl(body: String): ApiReply {
+            lastObsBody = body
+            return replyOf(ticket)
         }
 
-        override suspend fun saveRunRecord(body: RequestBody): Response<ResponseBody> =
-            if (saveStatus == 200) Response.success(save.toResponseBody(JSON_TYPE))
-            else Response.error(saveStatus, save.toResponseBody("text/plain".toMediaType()))
+        override suspend fun saveRunRecord(body: String): ApiReply = replyOf(save, status = saveStatus)
 
-        override suspend fun uploadOriginalSign(body: RequestBody): Response<ResponseBody> {
-            lastResignBody = body.utf8()
-            return Response.success(resign.toResponseBody(JSON_TYPE))
+        override suspend fun uploadOriginalSign(body: String): ApiReply {
+            lastResignBody = body
+            return replyOf(resign)
         }
     }
 }
 
-/** Reads a Retrofit request body without consuming it for the assertions. */
-private val JSON_TYPE = "application/json;charset=utf-8".toMediaType()
-
-private fun RequestBody.utf8(): String = runCatching {
-    val buffer = okio.Buffer()
-    writeTo(buffer)
-    buffer.readUtf8()
-}.getOrDefault("")

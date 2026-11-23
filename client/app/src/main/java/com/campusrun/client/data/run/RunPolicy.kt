@@ -8,8 +8,6 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * How the run tracks its checkpoints, as decided by the server (`RandomConfigBean.policy`).
@@ -170,9 +168,9 @@ class RemoteRunPolicyRepository(
             addProperty("geoFenceUpdateTime", 0L)
             addProperty("selectUnid", selectUnid)
             addProperty("operateType", OPERATE_TYPE_CONFIG)
-        }.toString().toRequestBody(JSON_MEDIA_TYPE)
-        val response = api.runModePolicy(body)
-        val envelope = ApiEnvelopes.read(response)
+        }.toString()
+        val reply = api.runModePolicy(body)
+        val envelope = ApiEnvelopes.read(reply)
         val data = envelope.data
             ?: throw ApiException(
                 envelope.message?.takeIf(String::isNotBlank) ?: "跑法配置返回为空",
@@ -191,7 +189,6 @@ class RemoteRunPolicyRepository(
         /** `operateType=0` reads the configuration. */
         const val OPERATE_TYPE_CONFIG = 0
 
-        val JSON_MEDIA_TYPE = "application/json;charset=utf-8".toMediaType()
     }
 }
 

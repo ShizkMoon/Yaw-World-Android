@@ -14,12 +14,7 @@ import java.util.UUID
  * stays stable per install. It is not the same value the official app would send, so the
  * server can still tell the two clients apart if it chooses to.
  */
-interface DeviceProfile {
-    val deviceName: String
-    val osVersion: String
-}
-
-class DeviceIdentity(context: Context) : DeviceProfile {
+class DeviceIdentity(context: Context) {
     private val prefs = context.getSharedPreferences("device_identity", Context.MODE_PRIVATE)
 
     val deviceId: String = prefs.getString(KEY_DEVICE_ID, null) ?: run {
@@ -29,12 +24,12 @@ class DeviceIdentity(context: Context) : DeviceProfile {
     }
 
     /** o00oO0o.OooOOO0(): "MODEL" when it already starts with the manufacturer, else "M MODEL". */
-    override val deviceName: String = run {
+    val deviceName: String = run {
         val manufacturer = Build.MANUFACTURER.orEmpty()
         val model = Build.MODEL.orEmpty()
         if (model.startsWith(manufacturer)) model.trim() else "$manufacturer $model".trim()
     }.ifBlank { "Android" }
-    override val osVersion: String = Build.VERSION.RELEASE.orEmpty()
+    val osVersion: String = Build.VERSION.RELEASE.orEmpty()
     val appVersion: String = ORIGINAL_APP_VERSION
 
     /** Fields the official header block carries; the gateway treats them as required. */

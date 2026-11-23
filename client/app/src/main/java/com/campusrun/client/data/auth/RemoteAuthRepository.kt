@@ -4,7 +4,6 @@ import com.campusrun.client.data.api.ApiEnvelopes
 import com.campusrun.client.data.api.ApiException
 import com.campusrun.client.data.api.ErrorMessages
 import com.campusrun.client.data.api.DebugOverrides
-import com.campusrun.client.data.api.DeviceProfile
 import com.campusrun.client.data.api.SportsWorldApi
 import com.campusrun.client.data.api.string
 import com.campusrun.client.data.diagnostics.DiagnosticsLog
@@ -15,16 +14,12 @@ import com.campusrun.client.data.session.SessionRepository
 import com.campusrun.client.data.session.UserSession
 import com.google.gson.JsonPrimitive
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import java.io.IOException
-import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Real login flow verified in LoginViewModel.requestGt4() and CommonApiManager$getLogin$1:
@@ -34,7 +29,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class RemoteAuthRepository(
     private val api: SportsWorldApi,
     private val sessionStore: SessionRepository,
-    private val deviceIdentity: DeviceProfile,
     private val server: String,
     private val overrides: DebugOverrides? = null,
 ) : AuthRepository {
@@ -58,17 +52,15 @@ class RemoteAuthRepository(
         }
         _state.value = AuthState.SigningIn
         return try {
-            val over = overrides?.current().orEmpty()
-            val loginType = over["loginType"]?.toIntOrNull() ?: 1
+            val loginType = overrides?.loginType() ?: 1
             val uuid = UUID.randomUUID().toString()
-            val mediaType = "application/json;charset=utf-8".toMediaType()
             val checkBody = JsonObject().apply {
                 addProperty("username", credentials.account)
                 addProperty("uuid", uuid)
                 addProperty("unid", "")
                 addProperty("type", 2)
-            }.toString().toRequestBody(mediaType)
-            val checkEnvelope = ApiEnvelopes.read(api.checkGeeUse(body = checkBody))
+            }.toString()
+            val checkEnvelope = ApiEnvelopes.read(api.checkGeeUse(checkBody))
             val geeUse = (checkEnvelope.data as? JsonPrimitive)
                 ?.takeIf { it.isBoolean }
                 ?.asBoolean
@@ -105,10 +97,10 @@ class RemoteAuthRepository(
                             addProperty("businessType", 0)
                             addProperty("uuid", uuid)
                             addProperty("username", credentials.account)
-                        }.toString().toRequestBody(mediaType)
+                        }.toString()
 
                         val validateEnvelope = try {
-                            ApiEnvelopes.read(api.geeValidate(body = geeBody))
+                            ApiEnvelopes.read(api.geeValidate(geeBody))
                         } catch (error: ApiException) {
                             throw ApiException(
                                 message = "验证失败：${error.message ?: "geevalidate 未通过"}",
@@ -123,27 +115,25 @@ class RemoteAuthRepository(
                 }
             }
 
-            val payload = if (over["bodyJson"] != null) {
-                JsonParser.parseString(over.getValue("bodyJson")).asJsonObject
-            } else {
-                JsonObject().apply {
-                    addProperty("loginType", loginType)
-                    addProperty("device_model", over["deviceName"] ?: deviceIdentity.deviceName)
-                    addProperty("os_version", over["osVersion"] ?: deviceIdentity.osVersion)
-                }
-            }
-            payload.addProperty("uuid", uuid)
-            val body = payload.toString().toRequestBody(mediaType)
-            val basic = "Basic " + Base64.getEncoder().encodeToString(
-                "${credentials.account}:${credentials.password}".toByteArray(Charsets.UTF_8),
+            // The body (`{loginType, device_model, os_version, uuid}`), the `Basic` header and
+            // both envelopes are core's; the device fields come from the same session document
+            // every other call signs with.
+            val answer = api.login(
+                account = credentials.account,
+                password = credentials.password,
+                loginType = loginType,
+                uuid = uuid,
             )
-
-            val envelope = ApiEnvelopes.read(api.login(authorization = basic, body = body))
+            val envelope = ApiEnvelopes.read(answer.reply)
             val data = envelope.data as? JsonObject
                 ?: return fail("登录响应缺少 data 对象，接口契约未确认")
-            val token = data.string("token", "accessToken", "access_token")
-            val uid = data.string("uid", "userId", "user_id", "id")?.toIntOrNull()
-            if (token.isNullOrBlank() || uid == null) {
+            val wire = answer.session ?: run {
+                DiagnosticsLog.w(TAG, "login answer carries no session: ${answer.sessionError}")
+                return fail("登录响应缺少 token/uid，无法建立会话")
+            }
+            val token = wire.token
+            val uid = wire.uid
+            if (token.isBlank() || uid < 0) {
                 return fail("登录响应缺少 token/uid，无法建立会话")
             }
 
@@ -168,8 +158,11 @@ class RemoteAuthRepository(
                     studentNo = user.studentNo.takeIf(String::isNotBlank),
                     server = server,
                     // The login response is not guaranteed to carry the school id; empty is fine,
-                    // the zone list then simply answers with no zones.
-                    unid = data.string("unid", "schoolId", "schoolUnid", "campusId") ?: "",
+                    // the zone list then simply answers with no zones. Core keeps `unid` for the
+                    // same reason, and it is the fallback when the envelope beat it to 0.
+                    unid = data.string("unid", "schoolId", "schoolUnid", "campusId")
+                        ?: wire.unid.takeIf { it != 0 }?.toString()
+                        ?: "",
                 ),
             )
             _state.value = AuthState.SignedIn(user)
@@ -206,9 +199,8 @@ class RemoteAuthRepository(
      */
     private suspend fun releaseServerSession() {
         if (sessionStore.session.value == null) return
-        val body = "{}".toRequestBody("application/json;charset=utf-8".toMediaType())
         val attempt = withTimeoutOrNull(LOGOUT_TIMEOUT_MILLIS) {
-            runCatching { ApiEnvelopes.read(api.logout(body)) }
+            runCatching { ApiEnvelopes.read(api.logout("{}")) }
         }
         when {
             attempt == null ->

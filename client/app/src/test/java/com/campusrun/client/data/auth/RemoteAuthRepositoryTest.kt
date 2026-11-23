@@ -1,7 +1,10 @@
 package com.campusrun.client.data.auth
 
-import com.campusrun.client.data.api.DeviceProfile
-import com.campusrun.client.data.api.SportsWorldApi
+import com.campusrun.client.data.api.ApiReply
+import com.campusrun.client.data.api.FakeGateway
+import com.campusrun.client.data.api.LoginReply
+import com.campusrun.client.data.api.LoginSession
+import com.campusrun.client.data.api.replyOf
 import com.campusrun.client.data.model.AuthCredentials
 import com.campusrun.client.data.session.SessionRepository
 import com.campusrun.client.data.session.UserSession
@@ -11,30 +14,31 @@ import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.ResponseBody
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import retrofit2.Response
 
+/**
+ * The login chain: checkGeeUse, geevalidate, login.
+ *
+ * The bodies are still built here (they carry the challenge fields, which core does not know), so
+ * their member order is asserted as before. The device block that the server binds the token to is
+ * core's: `campus_login` builds it from the session document, so this test asserts the values the
+ * repository hands over and leaves the block itself to the core tests.
+ */
 class RemoteAuthRepositoryTest {
     @Test
     fun checkGeeUseRunsBeforeLoginWithOfficialBody() = runTest {
-        val api = FakeSportsWorldApi()
+        val api = api()
         val repository = repository(api)
 
         assertTrue(repository.signIn(credentials(), solver()).isSuccess)
-        assertEquals(listOf("checkGeeUse", "login"), api.calls.map { it.endpoint })
+        assertEquals(listOf("checkGeeUse", "login"), api.calls.map { it.method })
 
-        val payload = api.calls.first().body
+        val payload = api.calls.first().body.asJson()
         assertEquals("student-01", payload["username"].asString)
         assertEquals(2, payload["type"].asInt)
         assertEquals("", payload["unid"].asString)
@@ -42,23 +46,23 @@ class RemoteAuthRepositoryTest {
     }
 
     @Test
-    fun loginBodyReusesUuidAndKeepsDeviceFields() = runTest {
-        val api = FakeSportsWorldApi()
+    fun theLoginCallReusesTheUuidAndHandsTheCredentialsToCore() = runTest {
+        val api = api()
         val repository = repository(api)
 
         assertTrue(repository.signIn(credentials(), solver()).isSuccess)
 
-        val check = api.calls[0].body
-        val login = api.calls[1].body
-        assertEquals(check["uuid"].asString, login["uuid"].asString)
-        assertEquals(1, login["loginType"].asInt)
-        assertEquals("Test Maker Test Phone", login["device_model"].asString)
-        assertEquals("17", login["os_version"].asString)
+        val check = api.calls[0].body.asJson()
+        val login = api.loginCalls.single()
+        assertEquals(check["uuid"].asString, login.uuid)
+        assertEquals("student-01", login.account)
+        assertEquals("secret", login.password)
+        assertEquals(1, login.loginType)
     }
 
     @Test
     fun falseCheckRunsGeeValidateWithOfficialFieldsThenLogin() = runTest {
-        val api = FakeSportsWorldApi(checkResponse = envelope(data = "false"))
+        val api = api(check = replyOf(envelope(data = "false")))
         val sessions = FakeSessionRepository()
         val repository = repository(api, sessions)
 
@@ -67,10 +71,10 @@ class RemoteAuthRepositoryTest {
         assertTrue(result.isSuccess)
         assertEquals(
             listOf("checkGeeUse", "geeValidate", "login"),
-            api.calls.map { it.endpoint },
+            api.calls.map { it.method },
         )
 
-        val validate = api.calls[1].body
+        val validate = api.calls[1].body.asJson()
         assertEquals(
             listOf(
                 "lotNumber",
@@ -93,14 +97,14 @@ class RemoteAuthRepositoryTest {
         assertEquals(0, validate["osType"].asInt)
         assertEquals(0, validate["businessType"].asInt)
         assertEquals("student-01", validate["username"].asString)
-        assertEquals(api.calls[0].body["uuid"].asString, validate["uuid"].asString)
-        assertEquals(validate["uuid"].asString, api.calls[2].body["uuid"].asString)
+        assertEquals(api.calls[0].body.asJson()["uuid"].asString, validate["uuid"].asString)
+        assertEquals(validate["uuid"].asString, api.loginCalls.single().uuid)
         assertNotNull(sessions.saved)
     }
 
     @Test
     fun successfulLoginPersistsTokenAndUid() = runTest {
-        val api = FakeSportsWorldApi()
+        val api = api()
         val sessions = FakeSessionRepository()
         val repository = repository(api, sessions)
 
@@ -118,10 +122,8 @@ class RemoteAuthRepositoryTest {
      */
     @Test
     fun loginWithoutAStudentNumberLeavesItEmptyInsteadOfTheAccount() = runTest {
-        val api = FakeSportsWorldApi(
-            loginResponse = envelope(
-                data = """{"token":"test-token","uid":7,"nickname":"Tester","schoolName":"Test University"}""",
-            ),
+        val api = api(
+            data = """{"token":"test-token","uid":7,"nickname":"Tester","schoolName":"Test University"}""",
         )
         val sessions = FakeSessionRepository()
         val repository = repository(api, sessions)
@@ -135,7 +137,9 @@ class RemoteAuthRepositoryTest {
 
     @Test
     fun aStudentNumberInTheLoginResponseIsStillKept() = runTest {
-        val api = FakeSportsWorldApi()
+        val api = api(
+            data = """{"token":"test-token","uid":7,"studentNo":"S01"}""",
+        )
         val sessions = FakeSessionRepository()
 
         repository(api, sessions).signIn(credentials(), solver())
@@ -145,9 +149,9 @@ class RemoteAuthRepositoryTest {
 
     @Test
     fun geeValidateFailureStopsLoginAndDoesNotSaveSession() = runTest {
-        val api = FakeSportsWorldApi(
-            checkResponse = envelope(data = "false"),
-            validateResponse = """{"error":10003,"message":"验证失败","data":null}""".toResponse(),
+        val api = api(
+            check = replyOf(envelope(data = "false")),
+            validate = replyOf("""{"error":10003,"message":"验证失败","data":null}"""),
         )
         val sessions = FakeSessionRepository()
         val repository = repository(api, sessions)
@@ -156,13 +160,13 @@ class RemoteAuthRepositoryTest {
 
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull()?.message.orEmpty().startsWith("验证失败"))
-        assertEquals(listOf("checkGeeUse", "geeValidate"), api.calls.map { it.endpoint })
+        assertEquals(listOf("checkGeeUse", "geeValidate"), api.calls.map { it.method })
         assertNull(sessions.saved)
     }
 
     @Test
     fun cancelledCaptchaStopsBeforeValidationAndDoesNotSaveSession() = runTest {
-        val api = FakeSportsWorldApi(checkResponse = envelope(data = "false"))
+        val api = api(check = replyOf(envelope(data = "false")))
         val sessions = FakeSessionRepository()
         val repository = repository(api, sessions)
 
@@ -173,13 +177,13 @@ class RemoteAuthRepositoryTest {
 
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull()?.message.orEmpty().startsWith("验证失败"))
-        assertEquals(listOf("checkGeeUse"), api.calls.map { it.endpoint })
+        assertEquals(listOf("checkGeeUse"), api.calls.map { it.method })
         assertNull(sessions.saved)
     }
 
     @Test
     fun missingCaptchaFieldsStopBeforeValidation() = runTest {
-        val api = FakeSportsWorldApi(checkResponse = envelope(data = "false"))
+        val api = api(check = replyOf(envelope(data = "false")))
         val sessions = FakeSessionRepository()
         val repository = repository(api, sessions)
 
@@ -191,29 +195,26 @@ class RemoteAuthRepositoryTest {
         )
 
         assertTrue(result.isFailure)
-        assertEquals(listOf("checkGeeUse"), api.calls.map { it.endpoint })
+        assertEquals(listOf("checkGeeUse"), api.calls.map { it.method })
         assertNull(sessions.saved)
     }
 
     @Test
     fun checkGeeUseServerMessageIsPreserved() = runTest {
-        val api = FakeSportsWorldApi(
-            checkResponse = """{"error":10504,"message":"设备验证已过期","data":null}"""
-                .toResponse(),
+        val api = api(
+            check = replyOf("""{"error":10504,"message":"设备验证已过期","data":null}"""),
         )
         val repository = repository(api)
 
         val result = repository.signIn(credentials(), solver())
 
         assertEquals("设备验证已过期", result.exceptionOrNull()?.message)
-        assertEquals(listOf("checkGeeUse"), api.calls.map { it.endpoint })
+        assertEquals(listOf("checkGeeUse"), api.calls.map { it.method })
     }
 
     @Test
     fun loginResponseMissingTokenDoesNotSaveSession() = runTest {
-        val api = FakeSportsWorldApi(
-            loginResponse = envelope(data = """{"uid":7}"""),
-        )
+        val api = api(loginSession = null)
         val sessions = FakeSessionRepository()
         val repository = repository(api, sessions)
 
@@ -225,21 +226,21 @@ class RemoteAuthRepositoryTest {
 
     @Test
     fun signOutTellsTheServerBeforeDroppingTheToken() = runTest {
-        val api = FakeSportsWorldApi()
+        val api = api(logout = replyOf(envelope(data = "\"ok\"")))
         val sessions = FakeSessionRepository()
         val repository = repository(api, sessions)
         assertTrue(repository.signIn(credentials(), solver()).isSuccess)
 
         repository.signOut()
 
-        assertEquals(listOf("checkGeeUse", "login", "logout"), api.calls.map { it.endpoint })
+        assertEquals(listOf("checkGeeUse", "login", "logout"), api.calls.map { it.method })
         assertNull("the local session is gone either way", sessions.saved)
     }
 
     @Test
     fun aRefusedLogoutStillClearsTheLocalSession() = runTest {
-        val api = FakeSportsWorldApi(
-            logoutResponse = """{"error":10101,"message":"未登录"}""".toResponse(),
+        val api = api(
+            logout = replyOf("""{"error":10101,"message":"未登录"}"""),
         )
         val sessions = FakeSessionRepository()
         val repository = repository(api, sessions)
@@ -247,17 +248,16 @@ class RemoteAuthRepositoryTest {
 
         repository.signOut()
 
-        assertEquals("logout", api.calls.last().endpoint)
+        assertEquals("logout", api.calls.last().method)
         assertNull(sessions.saved)
     }
 
     private fun repository(
-        api: SportsWorldApi,
+        api: FakeGateway,
         sessions: FakeSessionRepository = FakeSessionRepository(),
     ) = RemoteAuthRepository(
         api = api,
         sessionStore = sessions,
-        deviceIdentity = FakeDeviceProfile,
         server = "https://run.example.test",
     )
 
@@ -269,71 +269,64 @@ class RemoteAuthRepositoryTest {
 
     private fun credentials() = AuthCredentials(account = "student-01", password = "secret")
 
-    private fun envelope(data: String) = """{"error":10000,"message":"成功","data":$data}""".toResponse()
+    private fun envelope(data: String) = """{"error":10000,"message":"成功","data":$data}"""
 
-    private fun String.toResponse(): Response<ResponseBody> = Response.success(
-        toResponseBody("application/json".toMediaType()),
-    )
+    private fun String.asJson(): JsonObject = JsonParser.parseString(this).asJsonObject
 
-    private data class RecordedCall(val endpoint: String, val body: JsonObject)
+    /** A gateway that answers the login chain and records what the repository asked for. */
+    private class LoginGateway(
+        private val check: ApiReply,
+        private val validate: ApiReply,
+        private val session: LoginSession?,
+        private val logout: ApiReply,
+        private val data: String,
+    ) : FakeGateway() {
+        data class LoginCall(
+            val account: String,
+            val password: String,
+            val loginType: Int,
+            val uuid: String,
+        )
 
-    private class FakeSportsWorldApi(
-        private val checkResponse: Response<ResponseBody> = envelopeResponse("true"),
-        private val validateResponse: Response<ResponseBody> = envelopeResponse("\"ok\""),
-        private val loginResponse: Response<ResponseBody> = envelopeResponse(
-            """{"token":"test-token","uid":7,"nickname":"Tester","schoolName":"Test University","studentNo":"S01"}""",
-        ),
-        private val logoutResponse: Response<ResponseBody> = envelopeResponse("\"ok\""),
-    ) : SportsWorldApi {
-        val calls = mutableListOf<RecordedCall>()
+        val loginCalls = mutableListOf<LoginCall>()
 
-        override suspend fun checkGeeUse(body: RequestBody): Response<ResponseBody> {
-            calls += RecordedCall("checkGeeUse", body.asJson())
-            return checkResponse
+        override suspend fun checkGeeUse(body: String): ApiReply {
+            record("checkGeeUse", body)
+            return check
         }
 
-        override suspend fun geeValidate(body: RequestBody): Response<ResponseBody> {
-            calls += RecordedCall("geeValidate", body.asJson())
-            return validateResponse
+        override suspend fun geeValidate(body: String): ApiReply {
+            record("geeValidate", body)
+            return validate
         }
 
         override suspend fun login(
-            authorization: String,
-            body: RequestBody,
-        ): Response<ResponseBody> {
-            calls += RecordedCall("login", body.asJson())
-            return loginResponse
+            account: String,
+            password: String,
+            loginType: Int,
+            uuid: String,
+        ): LoginReply {
+            loginCalls += LoginCall(account, password, loginType, uuid)
+            record("login")
+            return LoginReply(replyOf(envelope(data)), session, if (session == null) "no token" else "")
         }
 
-        override suspend fun homePageBaseUserInfo(uid: String): Response<ResponseBody> = unsupported()
-        override suspend fun logout(body: RequestBody): Response<ResponseBody> {
-            calls += RecordedCall("logout", body.asJson())
-            return logoutResponse
+        override suspend fun logout(body: String): ApiReply {
+            record("logout", body)
+            return logout
         }
-        override suspend fun userInfo(): Response<ResponseBody> = unsupported()
-        override suspend fun studentClass(): Response<ResponseBody> = unsupported()
-        override suspend fun cancelStudentClass(): Response<ResponseBody> = unsupported()
-        override suspend fun chooseStudentClass(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun runHistory(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun runRecord(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun saveRunRecord(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun campusZoneList(unid: String): Response<ResponseBody> = unsupported()
-        override suspend fun destinationRunPoints(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun runModePolicy(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun runDistancePoints(
-            distance: Int,
-            body: RequestBody,
-        ): Response<ResponseBody> = unsupported()
-        override suspend fun runGeoFences(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun semesterRunSummary(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun semesterInfo(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun homePage(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun obsTemporaryUrl(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun serverTime(): Response<ResponseBody> = unsupported()
-        override suspend fun uploadOriginalSign(body: RequestBody): Response<ResponseBody> = unsupported()
 
-        private fun unsupported(): Nothing = error("not used by auth tests")
+        private fun envelope(data: String) = """{"error":10000,"message":"成功","data":$data}"""
     }
+
+    private fun api(
+        check: ApiReply = replyOf(envelope(data = "true")),
+        validate: ApiReply = replyOf(envelope(data = "\"ok\"")),
+        data: String =
+            """{"token":"test-token","uid":7,"nickname":"Tester","schoolName":"Test University","studentNo":"S01"}""",
+        loginSession: LoginSession? = LoginSession(uid = 7, token = "test-token", unid = 0),
+        logout: ApiReply = replyOf(envelope(data = "\"ok\"")),
+    ): LoginGateway = LoginGateway(check, validate, loginSession, logout, data)
 
     private class FakeSessionRepository : SessionRepository {
         private val state = MutableStateFlow<UserSession?>(null)
@@ -351,22 +344,4 @@ class RemoteAuthRepositoryTest {
             state.value = null
         }
     }
-
-    private object FakeDeviceProfile : DeviceProfile {
-        override val deviceName = "Test Maker Test Phone"
-        override val osVersion = "17"
-    }
-
-    private companion object {
-        fun envelopeResponse(data: String) =
-            """{"error":10000,"message":"成功","data":$data}"""
-                .toResponseBody("application/json".toMediaType())
-                .let { Response.success(it) }
-    }
-}
-
-private fun RequestBody.asJson(): JsonObject {
-    val buffer = Buffer()
-    writeTo(buffer)
-    return JsonParser.parseString(buffer.readUtf8()).asJsonObject
 }

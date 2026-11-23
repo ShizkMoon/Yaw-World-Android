@@ -1,6 +1,5 @@
 package com.campusrun.client.data
 
-import com.campusrun.client.data.diagnostics.DiagnosticsLog
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -15,13 +14,10 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.campusrun.client.BuildConfig
-import com.campusrun.client.data.api.ApiClientFactory
-import com.campusrun.client.data.api.DeviceIdentity
+import com.campusrun.client.data.api.CoreGateway
 import com.campusrun.client.data.api.DebugOverrides
-import com.campusrun.client.data.api.EndpointProbe
-import com.campusrun.client.data.api.CampusCipher
-import com.campusrun.client.data.api.NeteaseCipher
-import com.campusrun.client.data.api.RustCipher
+import com.campusrun.client.data.api.DeviceIdentity
+import com.campusrun.client.data.api.NativeCore
 import com.campusrun.client.data.api.SportsWorldApi
 import com.campusrun.client.data.auth.AuthRepository
 import com.campusrun.client.data.auth.DemoAuthRepository
@@ -84,37 +80,24 @@ class AppContainer(context: Context) {
     val sessionStore = SessionStore(appContext)
     val deviceIdentity = DeviceIdentity(appContext)
 
-    /**
-     * Encryption provider. Prefer the official netseckit .so (byte-identical
-     * output); fall back to the Rust core when the .so is unavailable
-     * (x86_64 emulator ships no netseckit build).
-     */
-    private val campusCipher: CampusCipher =
-        NeteaseCipher.get(appContext) ?: RustCipher.get()
-
-    /** Debug builds can swap header/body values through overrides.json without a rebuild. */
+    /** Debug builds can try another `loginType` through overrides.json without a rebuild. */
     private val overrides: DebugOverrides? =
         if (BuildConfig.DEBUG) DebugOverrides(appContext) else null
 
+    /**
+     * The whole network layer. Every call goes to `NativeCore.apiCall` with a row name; the app
+     * holds no HTTP client, no header block and no cipher of its own.
+     */
     private val api: SportsWorldApi? = if (isLive) {
-        DiagnosticsLog.i(
-            "AppContainer",
-            "headerSign enabled (" + (if (campusCipher is NeteaseCipher) "netseckit" else "Rust core") + ")",
-        )
-        runCatching {
-            EndpointProbe.maybeLaunch(appContext, sessionStore, deviceIdentity, campusCipher as? NeteaseCipher)
-        }.onFailure { DiagnosticsLog.w("AppContainer", "endpoint probe failed", it) }
         DiagnosticsStore.append(
             DiagnosticsStore.LEVEL_INFO,
             "Launch",
-            "Live 渠道装配完成 · headerSign=" + (if (campusCipher is NeteaseCipher) "netseckit" else "Rust core"),
+            "Live 渠道装配完成 · 网络层=core（" + NativeCore.version() + "）",
         )
-        ApiClientFactory.create(
-            baseUrl = BuildConfig.SPORTS_WORLD_API_BASE_URL,
-            sessionStore = sessionStore,
-            deviceIdentity = deviceIdentity,
-            cipher = campusCipher,
-            overrides = overrides,
+        CoreGateway(
+            sessions = sessionStore,
+            device = deviceIdentity,
+            server = BuildConfig.SPORTS_WORLD_API_BASE_URL,
         )
     } else {
         null
@@ -124,7 +107,6 @@ class AppContainer(context: Context) {
         RemoteAuthRepository(
             api = it,
             sessionStore = sessionStore,
-            deviceIdentity = deviceIdentity,
             server = BuildConfig.SPORTS_WORLD_API_BASE_URL,
             overrides = overrides,
         )

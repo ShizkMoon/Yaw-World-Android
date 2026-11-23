@@ -1,21 +1,18 @@
 package com.campusrun.client.data.profile
 
+import com.campusrun.client.data.api.ApiReply
+import com.campusrun.client.data.api.FakeGateway
 import com.campusrun.client.data.api.SportsWorldApi
+import com.campusrun.client.data.api.replyOf
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.test.runTest
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody
-import okhttp3.ResponseBody
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import retrofit2.Response
 
 /**
  * The 我的 tab's semester card, end to end against a scripted wire.
@@ -146,7 +143,7 @@ class ProfileSemesterRepositoryTest {
     @Test
     fun noUsableSemesterSkipsTheSummaryCallAndSaysSo() = runTest {
         val api = ScriptedApi(
-            homePage = Response.error(404, "".toResponseBody("application/json".toMediaType())),
+            homePage = replyOf("", status = 404),
             personal = envelope("""{"sid":0,"sname":""}"""),
         )
         val result = repository(api).load()
@@ -161,7 +158,7 @@ class ProfileSemesterRepositoryTest {
     @Test
     fun homePageFailureDoesNotTakeDownTheUserCard() = runTest {
         val api = ScriptedApi(
-            homePage = Response.error(500, "".toResponseBody("application/json".toMediaType())),
+            homePage = replyOf("", status = 500),
         )
         val snapshot = repository(api).load().getOrThrow()
 
@@ -172,62 +169,34 @@ class ProfileSemesterRepositoryTest {
 
     /** The wire, scripted with live-shaped bodies (2026-10-30 probe outputs, identities masked). */
     private class ScriptedApi(
-        private val homePage: Response<ResponseBody> = envelope(HOME_PAGE_BODY),
-        private val personal: Response<ResponseBody> = envelope("""{"sid":9617,"sname":"2026-2027-1"}"""),
-        private val summary: Response<ResponseBody> = envelope(SUMMARY_BODY),
-    ) : SportsWorldApi {
+        private val homePage: ApiReply = envelope(HOME_PAGE_BODY),
+        private val personal: ApiReply = envelope("""{"sid":9617,"sname":"2026-2027-1"}"""),
+        private val summary: ApiReply = envelope(SUMMARY_BODY),
+    ) : FakeGateway() {
         val summaryBodies = mutableListOf<JsonObject>()
         var homePageCalls = 0
             private set
         var personalCalls = 0
             private set
 
-        override suspend fun homePage(body: RequestBody): Response<ResponseBody> {
+        override suspend fun homePage(body: String): ApiReply {
             homePageCalls++
             return homePage
         }
 
-        override suspend fun semesterInfo(body: RequestBody): Response<ResponseBody> {
+        override suspend fun semesterInfo(body: String): ApiReply {
             personalCalls++
             return personal
         }
 
-        override suspend fun semesterRunSummary(body: RequestBody): Response<ResponseBody> {
+        override suspend fun semesterRunSummary(body: String): ApiReply {
             summaryBodies += body.asJson()
             return summary
         }
 
-        override suspend fun userInfo(): Response<ResponseBody> =
+        override suspend fun userInfo(): ApiReply =
             envelope("""{"uid":"14865409","nickname":"阿七","username":"20231234","campusName":"东湖校区"}""")
-
-        override suspend fun checkGeeUse(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun geeValidate(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun login(authorization: String, body: RequestBody): Response<ResponseBody> =
-            unsupported()
-
-        override suspend fun homePageBaseUserInfo(uid: String): Response<ResponseBody> = unsupported()
-        override suspend fun logout(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun studentClass(): Response<ResponseBody> = unsupported()
-        override suspend fun cancelStudentClass(): Response<ResponseBody> = unsupported()
-        override suspend fun chooseStudentClass(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun runHistory(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun runRecord(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun saveRunRecord(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun campusZoneList(unid: String): Response<ResponseBody> = unsupported()
-        override suspend fun destinationRunPoints(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun runModePolicy(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun runDistancePoints(
-            distance: Int,
-            body: RequestBody,
-        ): Response<ResponseBody> = unsupported()
-        override suspend fun runGeoFences(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun obsTemporaryUrl(body: RequestBody): Response<ResponseBody> = unsupported()
-        override suspend fun serverTime(): Response<ResponseBody> = unsupported()
-        override suspend fun uploadOriginalSign(body: RequestBody): Response<ResponseBody> = unsupported()
-
-        private fun unsupported(): Nothing = error("not used by the profile tests")
     }
-
 }
 
 /** `POST api/v77/home/page {}` as captured on 2026-10-30 (names masked). */
@@ -242,13 +211,7 @@ private const val SUMMARY_BODY = """
      "semesterValidDis":6168,"sname":"2026-2027-1"}
 """
 
-private fun envelope(data: String): Response<ResponseBody> = Response.success(
-    """{"error":10000,"message":"成功","data":$data}"""
-        .toResponseBody("application/json".toMediaType()),
-)
+private fun envelope(data: String): ApiReply =
+    replyOf("""{"error":10000,"message":"成功","data":$data}""")
 
-private fun RequestBody.asJson(): JsonObject {
-    val buffer = Buffer()
-    writeTo(buffer)
-    return JsonParser.parseString(buffer.readUtf8()).asJsonObject
-}
+private fun String.asJson(): JsonObject = JsonParser.parseString(this).asJsonObject
