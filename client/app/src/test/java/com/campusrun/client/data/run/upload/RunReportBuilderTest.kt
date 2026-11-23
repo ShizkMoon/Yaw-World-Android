@@ -1750,27 +1750,35 @@ class RunReportBuilderTest {
     }
 
     /**
-     * `bdG` 跟定位源走：GPS 定点写 `GPS_ACCURACY_GOOD`（1，真机 1231/1241 行），网络补点行写
-     * `-1`（那 10 行）。它**不是**由精度派生的：同一行 `radius` 变化时 `bdG` 不变，也不出现
-     * 旧实现那些 0/2 的猜值。
+     * `bdG` 是接收机给的档位，三档都由真机统计定住：GPS 定点且有 4 颗以上卫星写
+     * `GPS_ACCURACY_GOOD`（1，12401 行），卫星只有 2、3 颗的 GPS 定点接收机给不出档位，写 `0`
+     * （24 条共 8 行，同一版本 7 行），非 GPS 定点写 `-1`（70 行）。它**不是**由精度派生的：
+     * 同一行 `radius` 变化时 `bdG` 不变，也不出现旧实现那些按精度猜的 0/2 值。
      */
     @Test
-    fun bdGIsTheGpsGradeAndNeverDerivedFromAccuracy() {
+    fun bdGIsTheFixesGradeAndNeverDerivedFromAccuracy() {
         val rows = JsonParser.parseString(
             RunReportBuilder.build(
                 input(
                     samples = listOf(
-                        TrackSample(GeoPoint(30.5, 114.4, CoordinateSystem.GCJ02), 1_761_792_000_000L, 2f),
-                        TrackSample(GeoPoint(30.5009, 114.4, CoordinateSystem.GCJ02), 1_761_792_060_000L, 45f),
-                        TrackSample(GeoPoint(30.5018, 114.4, CoordinateSystem.GCJ02), 1_761_792_120_000L, Float.NaN),
+                        TrackSample(GeoPoint(30.5, 114.4, CoordinateSystem.GCJ02), 1_761_792_000_000L, 2f, satellites = 12),
+                        TrackSample(GeoPoint(30.5009, 114.4, CoordinateSystem.GCJ02), 1_761_792_060_000L, 45f, satellites = 30),
+                        TrackSample(GeoPoint(30.5018, 114.4, CoordinateSystem.GCJ02), 1_761_792_120_000L, Float.NaN, satellites = 3),
+                        TrackSample(
+                            GeoPoint(30.5027, 114.4, CoordinateSystem.GCJ02),
+                            1_761_792_180_000L,
+                            30f,
+                            satellites = 0,
+                            // `AMapLocation.getLocationType()`：4 = 网络定位，没有精度档位。
+                            locType = 4,
+                        ),
                     ),
                 ),
                 rrid = "0",
             ).locJson,
         ).asJsonObject.get("allLocJson").asString.let { JsonParser.parseString(it).asJsonArray }
 
-        // GPS 定点写 `GPS_ACCURACY_GOOD`（1）：真机 1241 行里 1231 行是它，只有网络补点行是 -1。
-        assertEquals(listOf(1, 1, 1), rows.map { it.asJsonObject.get("bdG").asInt })
+        assertEquals(listOf(1, 1, 0, -1), rows.map { it.asJsonObject.get("bdG").asInt })
     }
 
     /**

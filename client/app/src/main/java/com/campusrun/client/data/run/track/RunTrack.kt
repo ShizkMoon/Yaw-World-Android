@@ -64,7 +64,7 @@ data class TrackSample(
      * | --- | --- |
      * | `0` | 正常有效点 |
      * | `-1` | `SportJniUtils.isValidPoint` 判否，但官方**照样落库、照样上传** |
-     * | `3` | 出了围栏（`changeInArea(false)`） |
+     * | `3` | 出了围栏（`changeInArea(false)`）：同一版本的 230 行、4.7% |
      * | `5` | 起跑行（我们由 `RunReportBuilder` 对首个有效行覆盖） |
      * | `6` | 收尾行（对最后一个有效行覆盖；官方 `updateLastValidPoint` 也是改最后一条有效行） |
      * | `7` | 本跳配速 `< 2.0 min/km`（快于 30 km/h）⇒ 视为跳变，**不计入里程** |
@@ -73,7 +73,7 @@ data class TrackSample(
      *
      * 官方查轨迹是 `where flag = timestamp and count != -999 orderBy id`，**不按 type 过滤**
      * （`SportRecord.java:154-156`），所以被拒的点必须留在行里，否则包体比官方少一大截、
-     * 被服务端反查轨迹时对不上。本客户端产生的只有 `0 / -1 / 7 / 8 / 5 / 6`。
+     * 被服务端反查轨迹时对不上。本客户端产生的只有 `0 / -1 / 2 / 3 / 5 / 6 / 7 / 8`。
      *
      * 「收不收这个点」与「算不算这段距离」是两件事：前者由 `isValidPoint` 决定（行 `-1`），
      * 后者是 `Oooo00O` 的另一套配速分支（行 `7`）。后者仍是一行有效点：它推进「上一个有效点」
@@ -82,7 +82,9 @@ data class TrackSample(
      *
      * 已知未实现（都写在这里，避免以后误以为漏了）：
      *
-     * - `3` 需要围栏进出判定（`changeInArea(false)`），本机没有逐点围栏状态；
+     * - `3` 只是**标记**：生成器没有逐点围栏状态，`TrackFabricator` 把一段场内定的行标成 3
+     *   （真机那些行的坐标确实在场外，我们的轨迹恒在场内——这是已知的形态差），所以这一行
+     *   不会改变几何，只改变列值；
      * - `9` 需要官方「是否拉活」的标志，我们没有对应概念，恢复一律记 `8`。
      */
     val rowType: Int = 0,
@@ -96,6 +98,16 @@ data class TrackSample(
      * （`plugin/OooO0O0.java` 的广播接收）。官方一次跑步里单调 1→2→3，从不回退。
      */
     val rowState: Int = 1,
+    /**
+     * 上传行 `MyLocation.stepDistance`：接收机在这一点上报的步距。
+     *
+     * 真机 24 条里 22 条整场是 `0.0`（被拒行、恢复行也一样）；**另有两条不是**：1311029149 从第
+     * 440 行起 71 行都是 `99.94087409973136`，1232250725 从第 18 行起 705 行都是
+     * `8.97610263824463`。两条都是「从某一行起锁成一个值，一直到收尾」，值本身与里程、步数、
+     * 配速都不相关（8.98 与 99.94 相差一个量级，都不是真正的步长）。所以这一列照样本写，
+     * 缺省 `0.0`。
+     */
+    val stepDistanceMeters: Double = 0.0,
 ) {
     init {
         require(point.system == CoordinateSystem.GCJ02) { "track samples must be GCJ-02" }
@@ -108,9 +120,17 @@ data class TrackSample(
         /** `isValidPoint` 判否：官方仍落库、仍上传，只是不计入有效距离。 */
         const val TYPE_REJECTED = -1
 
-        /** 起跑行，`RunStartViewModel.java:236` 写入。 */
         /** 真机里 1.05% 的行是这个值：形态与被接收的行一致，语义未定（照样本掺入）。 */
         const val TYPE_TWO = 2
+
+        /**
+         * 出了围栏（`changeInArea(false)`）：同一版本里 230/4877 = 4.7% 的行是这个值，每条记录
+         * 1..96 行连成一段，`locType` 全是 1、**里程照算**。生成器只标列值不动几何（见
+         * [TrackSample.rowType] 的说明）。
+         */
+        const val TYPE_OUT_OF_FENCE = 3
+
+        /** 起跑行，`RunStartViewModel.java:236` 写入。 */
         const val TYPE_START = 5
 
         /** 收尾行，对最后一个有效点的覆盖（`BaseRunPImpl.updateLastValidPoint`）。 */

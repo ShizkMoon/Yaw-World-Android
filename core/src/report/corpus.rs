@@ -21,6 +21,10 @@
 //!   0 even though four pace rows carry state 2).
 //! - `unqualified_segment_status1` — every segment faster than `speedTop`, i.e. 100 %, which
 //!   clears `unqualifiedRate` and flips `status` to 1.
+//! - `same_version_anomalies` — every shape the 2026-05-onward recordings carry and the first
+//!   three samples did not: a `type = 3` stretch, a `bdG = 0` weak fix, `count` 78, `radius`
+//!   260.45193, a latched `stepDistance`, a 36-step window, a 5-decimal checkpoint and a `flag`
+//!   a little under three seconds before `startTime`.
 //!
 //! Every case is a clean track (no rejected fixes, no resumed segments) because the runner's
 //! builder has no `derivedRowTypes` / step-distance branches: it replays a generated track, which
@@ -33,7 +37,7 @@ use super::series::Window;
 use super::{build_report, status_of, FivePoint, Report, ReportInput};
 
 /// Bumped whenever the fixture format changes; the three readers refuse an unknown version.
-pub const CORPUS_VERSION: i64 = 1;
+pub const CORPUS_VERSION: i64 = 2;
 /// `RequestSigner.NATIVE_SALT` from the client, the salt every real upload signs with.
 pub const SALT5: &str = "2slhe02lsfiwowlcixisla_sls-_slaor";
 /// A fixed 2024-11-08 00:00:00 +08:00 stamp, so the object key and every `gainTime` are stable.
@@ -70,6 +74,7 @@ pub fn cases() -> Vec<Case> {
         queue_num_switches(),
         mixed_unqualified_segments(),
         unqualified_segment_status1(),
+        same_version_anomalies(),
     ]
 }
 
@@ -254,6 +259,7 @@ impl Run {
             starts_new_segment: false,
             loc_type: crate::report::LOCATION_TYPE_GPS,
             row_state: 1,
+            step_distance: 0.0,
         }
     }
 
@@ -414,6 +420,60 @@ fn unqualified_segment_status1() -> Case {
     }
 }
 
+fn same_version_anomalies() -> Case {
+    let mut run = Run::new(START_MILLIS + 4_000_000);
+    run.leg(360, 3.0, 132, false);
+    // Cadence 132 spm is 22 steps a window; twenty of them are pulled to 20 and one is the sprint
+    // window at 36, which puts the lap average at ~129 spm. That is inside the real 76..131.48 band
+    // with the sprint window, and the 36 is the real in-cohort `stepsNum` ceiling.
+    for index in 0..run.windows.len() {
+        run.windows[index].steps_num = match index % 33 {
+            // The closing partial lap is 25 s long, so the same 22 steps a window would put it
+            // over 150 spm: the tail windows carry 18.
+            _ if index >= 33 => 18,
+            7 => 36,
+            2 | 5 | 8 | 11 | 14 | 17 | 20 | 23 | 26 | 29 | 31 | 32 => 20,
+            _ => 22,
+        };
+    }
+
+    // A 19-row `type = 3` stretch (the fence-state rows the 2026-05 cohort carries: 11..96 rows per
+    // recording, 4.7 % of its rows), a weak GPS fix the receiver rejected, two 78-satellite rows
+    // and one 260.45193 m radius.
+    for index in 45..=63 {
+        run.samples[index].row_type = 3;
+    }
+    run.samples[21].row_type = -1;
+    run.samples[21].satellites = 2;
+    for index in 10..=11 {
+        run.samples[index].satellites = 78;
+    }
+    run.samples[30].accuracy_meters = Some(260.45193);
+    // The latched `stepDistance`: one value repeated to the end of the run, which is what both real
+    // recordings that carry it do.
+    for index in 40..run.samples.len() {
+        run.samples[index].step_distance = 99.940_874_099_731_36;
+    }
+
+    let mut input = run.input("55555555-5555-4555-8555-555555555555");
+    // `flag` sits 3 175 ms under `startTime`, the middle of the real −3 664..−2 686 ms band.
+    input.flag_millis = Some(run.start_millis - 3_175);
+    input.five_points = vec![FivePoint {
+        id: 1,
+        name: "起点".to_string(),
+        // Five decimals: 23 of the 24 real recordings carry 5 and 6 in the same checkpoint list.
+        gcj02_lat: 30.542_01,
+        gcj02_lng: 114.361_5,
+        is_fixed: true,
+        passed: true,
+        position: 1,
+    }];
+    Case {
+        name: "same_version_anomalies",
+        rrid: "corpus-same-version-0006",
+        input,
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -471,6 +531,38 @@ mod tests {
             .iter()
             .any(|(key, value)| key == "status" && value == "1"));
 
+        // 同一版本真机才有、而前三个样本没有的那些形态，一个用例全钉住。
+        let anomalies = by_name("same_version_anomalies");
+        assert_eq!(anomalies.run_data_json.matches("\"type\":3").count(), 19);
+        assert!(anomalies.run_data_json.contains("\"bdG\":0"), "the weak fix carries no grade");
+        assert!(anomalies.run_data_json.contains("\"count\":78"));
+        assert!(anomalies.run_data_json.contains("\"radius\":260.4519"));
+        assert!(anomalies.run_data_json.contains("\"stepDistance\":99.94087409973136"));
+        assert!(anomalies.steps_json.contains("\"stepsNum\":36"));
+        assert!(anomalies.laps_json.contains("\"avgCadence\":12"), "a lap cadence over 128");
+        assert!(anomalies.five_point_json.contains("30.54201"));
+        let flag = START_MILLIS + 4_000_000 - 3_175;
+        assert!(
+            anomalies.run_data_json.contains(&format!("\"flag\":{flag}")),
+            "every row carries the stamp 3 175 ms under the start"
+        );
+    }
+
+    /// The raised bounds are the ones the 2026-05 cohort shows: a lap cadence above the old 128.2
+    /// ceiling, a window at the 36-step maximum, and a satellite count past 71.
+    #[test]
+    fn the_sixth_case_lands_inside_the_observed_bands() {
+        let report = same_version_anomalies().report();
+        let cadence_max = report
+            .laps_json
+            .split("\"avgCadence\":")
+            .skip(1)
+            .filter_map(|tail| tail.split([',', '}']).next())
+            .filter_map(|value| value.parse::<f64>().ok())
+            .fold(f64::MIN, f64::max);
+        assert!(cadence_max > 128.0 && cadence_max <= 131.48, "{cadence_max}");
+        assert!(report.steps_json.contains("\"stepsNum\":36"));
+        assert!(report.run_data_json.contains("\"count\":78"));
     }
 
     #[test]
@@ -589,7 +681,7 @@ right: {}",
     #[test]
     fn the_document_starts_with_the_version_and_lists_every_case() {
         let text = corpus_json();
-        assert!(text.starts_with("{\n  \"version\": 1,\n  \"salt5\": "));
+        assert!(text.starts_with("{\n  \"version\": 2,\n  \"salt5\": "));
         for case in cases() {
             assert!(text.contains(&format!("\"name\": \"{}\"", case.name)));
         }

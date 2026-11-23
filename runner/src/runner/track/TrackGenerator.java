@@ -45,6 +45,9 @@ public final class TrackGenerator {
     /** `AMapLocation.getGpsAccuracyStatus()`: 1 = GPS_ACCURACY_GOOD, the 30-point tier. */
     public static final int GPS_ACCURACY_GOOD = 1;
 
+    /** Below this satellite count a GPS fix carries no accuracy grade (row `bdG = 0`). */
+    public static final int WEAK_FIX_SATELLITES = 4;
+
     /** Horizontal accuracy of a moving fix, metres. The official gate rejects fixes worse than 50 m. */
     /** 真机 `radius` 的分布：中位数与最小值都是 3.79，其余落在 3.8..10.2。 */
     private static final double GPS_RADIUS_FLOOR_METERS = 3.79;
@@ -62,9 +65,46 @@ public final class TrackGenerator {
     private static final int START_SATELLITES = 48;
 
     /** Satellites used in the fix; a clear-sky campus fix sits above the 8- and 15-satellite steps. */
-    /** 真机 `count`：6..71、中位 48（1241 行）。 */
+    /**
+     * 真机 `count`：24 条整场 0..82、中位 48（12480 行）；同一版本里 1307621556 是 8..82、
+     * 1302342824 是 11..81。旧上界 71 只到最初三条样本的最大值。
+     */
     private static final int SATELLITES_MIN = 6;
-    private static final int SATELLITES_MAX = 71;
+    private static final int SATELLITES_MAX = 82;
+
+    /**
+     * 长尾 `radius`：24 条里 13 行超过 100 m，最大 260.45193。13/12480 不到 0.2%，抽到才写。
+     */
+    private static final double RADIUS_LONG_TAIL_CHANCE = 0.002;
+    private static final double RADIUS_LONG_TAIL_MIN_METERS = 100.0;
+    private static final double RADIUS_LONG_TAIL_MAX_METERS = 260.45;
+
+    /**
+     * 被拒行里的 GPS 定点：真机 115 个被拒行里 45 行 `locType = 1`（网络补点 70 行），其中 `count`
+     * 只有 2、3 个的那部分接收机给不出精度档，行 `bdG = 0`（24 条共 8 行，同一版本 7 行）。
+     */
+    private static final double REJECTED_GPS_SHARE = 0.4;
+    private static final double REJECTED_GPS_WEAK_SHARE = 0.2;
+    /** 被拒 GPS 定点的 `count`：弱定点 2..3 颗（`bdG = 0`），其余 4..12 颗（`bdG = 1`）。 */
+    public static final int REJECTED_GPS_SATELLITES_MIN = 2;
+    public static final int REJECTED_GPS_SATELLITES_MAX = 12;
+    private static final double REJECTED_GPS_RADIUS_MIN_METERS = 18.0;
+    private static final double REJECTED_GPS_RADIUS_MAX_METERS = 36.0;
+
+    /**
+     * `type = 3` 行（`changeInArea(false)`，出了围栏）：同一版本 230/4877 = 4.7%，每条记录
+     * 1..96 行连成一段。生成器没有逐点围栏状态，所以把一段场内定的行标成 3，几何不动。
+     */
+    private static final double TYPE_OUT_OF_FENCE_SHARE = 0.047;
+    private static final double TYPE_OUT_OF_FENCE_CHANCE = 0.6;
+
+    /**
+     * 锁死的步距：24 条里两条整场锁成一个值（8.97610263824463 / 99.94087409973136），另 22 条全是
+     * 0.0。这两个值跟里程、步数都不成比例（不是真步长），所以照观测幅度抽，不按步长算。
+     */
+    private static final double STEP_DISTANCE_CHANCE = 0.08;
+    private static final double STEP_DISTANCE_MIN_METERS = 8.0;
+    private static final double STEP_DISTANCE_MAX_METERS = 100.0;
 
     /**
      * 补点段的行数区间与总占比：真机是 1..6 行的整段，占 14/1241 = 1.13%。
@@ -236,6 +276,11 @@ public final class TrackGenerator {
      * 网络补点行的 30.0 由 {@link #blendRowShape} 写。
      */
     private static double radiusMeters(Random random) {
+        if (random.nextDouble() < RADIUS_LONG_TAIL_CHANCE) {
+            double tail = RADIUS_LONG_TAIL_MIN_METERS
+                    + random.nextDouble() * (RADIUS_LONG_TAIL_MAX_METERS - RADIUS_LONG_TAIL_MIN_METERS);
+            return Math.round(tail * 100.0) / 100.0;
+        }
         if (random.nextDouble() < RADIUS_FLOOR_SHARE) {
             return GPS_RADIUS_FLOOR_METERS;
         }
@@ -285,8 +330,10 @@ public final class TrackGenerator {
             }
             TrackSample pinned = out.get(cursor - 1);
             for (int i = cursor; i < end; i++) {
-                int reason = random.nextInt(4) == 0 ? LOCATION_TYPE_OFFLINE : LOCATION_TYPE_NETWORK;
-                out.set(i, out.get(i).asNetworkFix(pinned.point, reason));
+                out.set(i, random.nextDouble() < REJECTED_GPS_SHARE
+                        ? rejectedGpsFix(out.get(i), random)
+                        : out.get(i).asNetworkFix(pinned.point,
+                                random.nextInt(4) == 0 ? LOCATION_TYPE_OFFLINE : LOCATION_TYPE_NETWORK));
                 pinned = out.get(i);
                 covered++;
             }
@@ -303,7 +350,58 @@ public final class TrackGenerator {
                 i += 6 + random.nextInt(20);
             }
         }
+
+        // `type = 3`：真机那些行确实在围栏外，生成的轨迹恒在场内（内缩是硬约束），所以这里只标
+        // 列值不动几何。只标还没被别的规则占用的行。
+        if (size >= 40 && random.nextDouble() < TYPE_OUT_OF_FENCE_CHANCE) {
+            int span = Math.max(1, Math.round((float) (size * TYPE_OUT_OF_FENCE_SHARE)));
+            int from = 1 + random.nextInt(Math.max(1, size - span - 2));
+            int last = Math.min(from + span, size - 1);
+            for (int i = from; i < last; i++) {
+                if (out.get(i).rowType == 0) {
+                    out.set(i, out.get(i).withRowType(TrackSample.TYPE_OUT_OF_FENCE));
+                }
+            }
+        }
+
+        // 锁死的步距：真机两条从某一行起整段锁成一个值，另 22 条整场 0.0。
+        if (random.nextDouble() < STEP_DISTANCE_CHANCE) {
+            double value = Math.round((STEP_DISTANCE_MIN_METERS
+                    + random.nextDouble() * (STEP_DISTANCE_MAX_METERS - STEP_DISTANCE_MIN_METERS))
+                    * 100.0) / 100.0;
+            int from = 2 + random.nextInt(size / 8 + 1);
+            for (int i = from; i < size; i++) {
+                out.set(i, out.get(i).withStepDistance(value));
+            }
+        }
         return out;
+    }
+
+    /**
+     * A rejected GPS fix: the coordinates are the fix's own (not pinned to the previous one),
+     * `radius` 18..36 m, speed zero. Two or three satellites and the receiver cannot grade the fix,
+     * so the row carries `bdG = 0` instead of `GPS_ACCURACY_GOOD`.
+     */
+    private static TrackSample rejectedGpsFix(TrackSample fix, Random random) {
+        boolean weak = random.nextDouble() < REJECTED_GPS_WEAK_SHARE;
+        int satellites = weak
+                ? REJECTED_GPS_SATELLITES_MIN
+                        + random.nextInt(WEAK_FIX_SATELLITES - REJECTED_GPS_SATELLITES_MIN)
+                : WEAK_FIX_SATELLITES
+                        + random.nextInt(REJECTED_GPS_SATELLITES_MAX - WEAK_FIX_SATELLITES + 1);
+        double accuracy = REJECTED_GPS_RADIUS_MIN_METERS
+                + random.nextDouble() * (REJECTED_GPS_RADIUS_MAX_METERS - REJECTED_GPS_RADIUS_MIN_METERS);
+        return new TrackSample(
+                fix.timestampMillis,
+                fix.point,
+                accuracy,
+                satellites,
+                fix.altitudeMeters,
+                satellites < WEAK_FIX_SATELLITES ? TrackSample.GPS_ACCURACY_WEAK : GPS_ACCURACY_GOOD,
+                LOCATION_TYPE_GPS,
+                fix.rowState,
+                TrackSample.TYPE_REJECTED,
+                fix.stepDistance);
     }
 
     /**

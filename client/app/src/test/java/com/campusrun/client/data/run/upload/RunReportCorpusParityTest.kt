@@ -34,10 +34,10 @@ class RunReportCorpusParityTest {
     @Test
     fun everyCorpusCaseMatchesTheClientByteForByte() {
         val document = fixture()
-        assertEquals("corpus version", 1, document["version"].asInt)
+        assertEquals("corpus version", 2, document["version"].asInt)
         assertEquals("the constant both sides sign with", NATIVE_SALT, document["salt5"].asString)
         val cases = document["cases"].asJsonArray
-        assertEquals("case count", 5, cases.size())
+        assertEquals("case count", 6, cases.size())
 
         for (element in cases) {
             val case = element.asJsonObject
@@ -165,6 +165,11 @@ class RunReportCorpusParityTest {
                     rowType = sample["rowType"].asInt,
                     locType = if (sample.has("locType")) sample["locType"].asInt else 1,
                     rowState = if (sample.has("rowState")) sample["rowState"].asInt else 1,
+                    stepDistanceMeters = if (sample.has("stepDistance")) {
+                        sample["stepDistance"].asDouble
+                    } else {
+                        0.0
+                    },
                 )
             },
             distanceMeters = json["distanceMeters"].asDouble,

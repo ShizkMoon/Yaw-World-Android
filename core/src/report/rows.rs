@@ -6,18 +6,18 @@
 //! `.../track/RowSeries.kt` (`SegmentClock`, `RowPoint`, `pointsOf`).
 //!
 //! Row shape follows the official recordings: keys in dictionary order, `id` counted from 1,
-//! `stepDistance` always `0.0`, `bdG` `1` on a GPS fix and `-1` on a network fallback, `locType`
-//! `1` for GPS and `4`/`5` for a fallback fix the gate rejected, and `state` a phase counter that
-//! only ever steps 1 → 2 → 3.
+//! `stepDistance` `0.0` on almost every row, `bdG` `1` on a graded GPS fix, `0` on a GPS fix too weak
+//! to grade and `-1` on a network fallback, `locType` `1` for GPS and `4`/`5` for a fallback fix the
+//! gate rejected, and `state` a phase counter that only ever steps 1 → 2 → 3.
 
 use serde::Deserialize;
 
 use super::json::{JObj, JVal};
 use super::{
     bd_a_of, dex_round2, format_gain_time, row_avg_speed_meters_per_second, row_pace_minutes_per_km,
-    ReportInput, BDG_UNKNOWN, COORD_TYPE_GCJ, GPS_ACCURACY_GOOD, LOCATION_TYPE_GPS,
+    ReportInput, BDG_NO_GRADE, BDG_UNKNOWN, COORD_TYPE_GCJ, GPS_ACCURACY_GOOD, LOCATION_TYPE_GPS,
     MAX_HOP_METERS, MIN_ANALYSIS_SEGMENT_SECONDS, MIN_HOP_PACE_MINUTES_PER_KM, RADIUS_UNKNOWN,
-    TYPE_FINISH, TYPE_REJECTED, TYPE_START, TYPE_TOO_FAST, TYPE_VALID,
+    TYPE_FINISH, TYPE_REJECTED, TYPE_START, TYPE_TOO_FAST, TYPE_VALID, WEAK_FIX_SATELLITES,
 };
 
 fn location_type_gps() -> i32 {
@@ -99,6 +99,12 @@ pub struct ReportSample {
     /// step `1` → `2` → `3` and never back, so this is a phase counter, not a per-fix verdict.
     #[serde(default = "one")]
     pub row_state: i32,
+    /// `MyLocation.stepDistance`: the receiver's step distance at this fix. `0.0` on 22 of the 24
+    /// real recordings; on two of them it latched to one value for the rest of the run
+    /// (`99.94087409973136` on 71 rows, `8.97610263824463` on 705 rows), so the row repeats
+    /// whatever the sample carries instead of writing a constant.
+    #[serde(default)]
+    pub step_distance: f64,
 }
 
 impl ReportSample {
@@ -120,11 +126,16 @@ impl ReportSample {
 
     /// `AMapLocation.getGpsAccuracyStatus()`: a GPS fix reports a grade, a network fallback does
     /// not and stores `-1`.
+    ///
+    /// A GPS fix too weak to grade (fewer than four satellites) stores `0` instead: the real 0 rows
+    /// are all rejected fixes with two or three satellites, and every GPS row above that carries 1.
     fn gps_status(&self) -> i32 {
-        if self.loc_type == LOCATION_TYPE_GPS {
-            GPS_ACCURACY_GOOD
-        } else {
+        if self.loc_type != LOCATION_TYPE_GPS {
             BDG_UNKNOWN
+        } else if self.satellites < WEAK_FIX_SATELLITES {
+            BDG_NO_GRADE
+        } else {
+            GPS_ACCURACY_GOOD
         }
     }
 
@@ -311,7 +322,7 @@ pub fn rows_of(input: &ReportInput, duration: i64) -> Rows {
             .put("radius", JVal::F32(radius))
             .put("speed", JVal::F64(segment_speed))
             .put("state", JVal::Int(sample.row_state as i64))
-            .put("stepDistance", JVal::F64(0.0))
+            .put("stepDistance", JVal::F64(sample.step_distance))
             .put("totalDis", JVal::F64(total_dis))
             .put("totalTime", JVal::Int(total_time))
             .put("type", JVal::Int(row_type as i64))
@@ -437,6 +448,7 @@ mod tests {
             starts_new_segment: false,
             loc_type: LOCATION_TYPE_GPS,
             row_state: 1,
+            step_distance: 0.0,
         }
     }
 

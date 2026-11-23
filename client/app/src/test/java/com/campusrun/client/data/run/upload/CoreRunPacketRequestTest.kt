@@ -46,12 +46,24 @@ class CoreRunPacketRequestTest {
         for (element in cases) {
             val case = element.asJsonObject
             val name = case["name"].asString
-            val expected = case.getAsJsonObject("input")
-            val text = CoreRunPacket.requestJson(inputOf(expected), case["rrid"].asString)
+            val expected = case.getAsJsonObject("input").deepCopy()
+            // `flagMillis` 是 client 必写、语料可缺的第三个键：缺了就是 `startMillis`，所以先把它
+            // 归一成同一个数再比其余部分。
+            val expectedFlag = if (expected.has("flagMillis")) {
+                expected.remove("flagMillis").asLong
+            } else {
+                expected["startMillis"].asLong
+            }
+            val text = CoreRunPacket.requestJson(inputOf(case.getAsJsonObject("input")), case["rrid"].asString)
             assertNotNull("$name: the corpus windows must be expressible as core windows", text)
             val request = JsonParser.parseString(text).asJsonObject
             assertEquals("$name: rrid", case["rrid"].asString, request["rrid"].asString)
             assertEquals("$name: salt5", salt5, request["salt5"].asString)
+            assertEquals(
+                "$name: flagMillis",
+                expectedFlag,
+                request.getAsJsonObject("input")["flagMillis"].asLong,
+            )
             assertEquals("$name: input", expected, corpusShapeOf(request.getAsJsonObject("input")))
         }
     }
@@ -178,6 +190,11 @@ class CoreRunPacketRequestTest {
                     rowType = sample["rowType"].asInt,
                     locType = if (sample.has("locType")) sample["locType"].asInt else 1,
                     rowState = if (sample.has("rowState")) sample["rowState"].asInt else 1,
+                    stepDistanceMeters = if (sample.has("stepDistance")) {
+                        sample["stepDistance"].asDouble
+                    } else {
+                        0.0
+                    },
                 )
             },
             distanceMeters = json["distanceMeters"].asDouble,

@@ -427,6 +427,11 @@ internal object TrackCodec {
          * ——与「平台没报卫星数」同形，不会让旧记录解析失败。
          */
         val sat: Int? = null,
+        /**
+         * 上传行 `stepDistance`（[TrackSample.stepDistanceMeters]）。非 0 才落盘：旧 blob 没有
+         * 这个键，读回 `0.0`——正是它们实际带的值。
+         */
+        val sd: Double? = null,
     )
 
     private data class StoredHeartSample(val t: Long, val bpm: Int)
@@ -549,6 +554,7 @@ internal object TrackCodec {
                         // 缺键 = 0（升级前的行）：与「平台没报卫星数」同形，不报错。
                         satellites = point.sat ?: 0,
                         rowType = point.rt ?: 0,
+                        stepDistanceMeters = point.sd ?: 0.0,
                     )
                 },
                 stepsPerTenSec = stepsPerTenSec.orEmpty().map { row ->
@@ -635,6 +641,7 @@ internal object TrackCodec {
                         seg = if (sample.startsNewSegment) true else null,
                         rt = if (sample.rowType != 0) sample.rowType else null,
                         sat = if (sample.satellites != 0) sample.satellites else null,
+                        sd = if (sample.stepDistanceMeters != 0.0) sample.stepDistanceMeters else null,
                     )
                 },
                 stepsPerTenSec = run.stepsPerTenSec.map { row ->

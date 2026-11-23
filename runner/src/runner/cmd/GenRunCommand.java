@@ -363,13 +363,16 @@ public final class GenRunCommand {
     }
 
     /**
-     * `flag` 列的取值：官方是 `SportRecord.timestamp`。真机三条记录都比 `startTime` 早 3273 /
-     * 3295 / 3664 ms（均值 −3411），所以取 start − 3450 加 ±300 ms 的确定性抖动（同一份计划重跑
-     * 得到同一个值）。
+     * `flag` 列的取值：官方是 `SportRecord.timestamp`，与 `startTime` 是两个字段。
+     *
+     * 24 条真机记录全部比 `startTime` 早 2686..3664 ms（均值 −3180）；只看同一版本那 10 条是
+     * 2859..3664。旧窗口是 start − 3450 ± 300，上沿只到 −3150，同一版本里 3 条（−3054、−2894、
+     * −2859）和旧 14 条里一大半都落在外面。这里取 start − 3175 加 ±490 ms 的确定性抖动，覆盖
+     * −3664..−2686（同一份计划重跑得到同一个值）。
      */
-    static long flagStamp(long startMillis) {
-        long jitter = Math.floorMod((startMillis / 1000L) * 2_654_435_761L, 601L) - 300L;
-        return startMillis - 3450L + jitter;
+    public static long flagStamp(long startMillis) {
+        long jitter = Math.floorMod((startMillis / 1000L) * 2_654_435_761L, 979L) - 489L;
+        return startMillis - 3175L + jitter;
     }
 
     private RunBodyBuilder.Plan plan(

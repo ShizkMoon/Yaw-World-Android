@@ -70,8 +70,11 @@ public final class RunBodyBuilder {
      */
     private static final double STRIDE_WOBBLE = 0.08;
 
-    /** 真机 616 个窗口的 `stepsNum` 上限是 33（10 秒 33 步 ≈ 200 步/分）。 */
-    static final int MAX_WINDOW_STEPS = 33;
+    /**
+     * 真机 616 个窗口的 `stepsNum` 上限本来是 33，24 条全量统计把它推到 36（10 秒 36 步 = 216
+     * 步/分），同一版本里 1307621556 与 1366964083 都有这样的冲刺窗口。
+     */
+    static final int MAX_WINDOW_STEPS = 36;
 
     /** 走/停段：连续三个窗口 4..8 步，按约 1.1% 的窗口概率抽，落在真机 3% 的不合格段比例上。 */
     private static final int SLOW_STRETCH_WINDOWS = 3;
@@ -320,7 +323,11 @@ public final class RunBodyBuilder {
         if (samples.isEmpty()) {
             return points;
         }
-        double pathLength = TrackSample.pathLength(samples);
+        double[] steps = countedSteps(samples);
+        double pathLength = 0;
+        for (double step : steps) {
+            pathLength += step;
+        }
         long firstTs = samples.get(0).timestampMillis;
         long tsSpan = Math.max(0, samples.get(samples.size() - 1).timestampMillis - firstTs);
         int last = samples.size() - 1;
@@ -329,9 +336,7 @@ public final class RunBodyBuilder {
         double distanceSoFar = 0;
         for (int index = 0; index <= last; index++) {
             TrackSample sample = samples.get(index);
-            if (index > 0) {
-                distanceSoFar += GeoPoint.distanceMeters(samples.get(index - 1).point, sample.point);
-            }
+            distanceSoFar += steps[index];
             long elapsed = Math.max(0, sample.timestampMillis - firstTs);
             double distanceShare = index == last ? 1.0
                     : pathLength > 0 ? Math.min(1.0, Math.max(0.0, distanceSoFar / pathLength))
@@ -354,6 +359,46 @@ public final class RunBodyBuilder {
     }
 
     /**
+     * `TrackMath.countsTowardDistance` per row, the way `measured_hops` in `core/src/report/rows.rs`
+     * does it: the metres the hop from the last **accepted** row contributes to `totalDis`. Zero on
+     * a rejected row (it contributes nothing and never becomes the baseline), and zero on a hop that
+     * is too long or too fast to be a run.
+     *
+     * The runner's generator has no resume rows, so the official resume branch (a `2` in
+     * `startsNewSegment`) has nothing to key on here; core writes `starts_new_segment: false` on the
+     * same tracks.
+     */
+    static double[] countedSteps(List<TrackSample> samples) {
+        double[] steps = new double[samples.size()];
+        int lastAccepted = -1;
+        for (int index = 0; index < samples.size(); index++) {
+            TrackSample sample = samples.get(index);
+            if (sample.rowType == TrackSample.TYPE_REJECTED) {
+                continue;
+            }
+            if (lastAccepted >= 0) {
+                TrackSample from = samples.get(lastAccepted);
+                long elapsed = Math.max(0, sample.timestampMillis - from.timestampMillis);
+                steps[index] = countedHop(from.point, sample.point, elapsed);
+            }
+            lastAccepted = index;
+        }
+        return steps;
+    }
+
+    /** One hop under the official gate: over {@link #MAX_HOP_METERS} or faster than the pace floor. */
+    private static double countedHop(GeoPoint from, GeoPoint to, long elapsedMillis) {
+        if (elapsedMillis <= 0) {
+            return 0;
+        }
+        double hop = GeoPoint.distanceMeters(from, to);
+        if (hop > MAX_HOP_METERS) {
+            return 0;
+        }
+        return rowPaceMinutesPerKm(hop, elapsedMillis) >= MIN_HOP_PACE_MINUTES_PER_KM ? hop : 0;
+    }
+
+    /**
      * `List<MyLocation>` in the entity's field-declaration order. The server has only ever seen
      * that order, and `allLocJson` is the text of exactly this array.
      *
@@ -368,32 +413,41 @@ public final class RunBodyBuilder {
             return rows;
         }
         int last = samples.size() - 1;
+        // `speed` / `avgSpeed` / `bdS` measure from the last **accepted** row, not from the row
+        // before: a rejected row adds no distance, and the next accepted row carries the whole
+        // stretch at once. `bdD` still reads the immediately previous row, because the bearing is a
+        // property of the geometry and the official row builder computes it before the pace branch.
+        int lastAccepted = 0;
 
         for (int index = 0; index <= last; index++) {
             TrackSample sample = samples.get(index);
             TrackSample previous = index == 0 ? null : samples.get(index - 1);
             RowPoint point = points.get(index);
+            boolean rejected = sample.rowType == TrackSample.TYPE_REJECTED;
             double hop = previous == null ? 0 : GeoPoint.distanceMeters(previous.point, sample.point);
+            double paceHop = index == 0 || rejected
+                    ? 0
+                    : GeoPoint.distanceMeters(samples.get(lastAccepted).point, sample.point);
 
             long segmentMillis = previous == null
                     ? 0
                     : Math.max(0, sample.timestampMillis - previous.timestampMillis);
-            double segmentPace = index == 0 ? 0 : rowPaceMinutesPerKm(hop, segmentMillis);
+            double segmentPace = paceHop <= 0 ? 0 : rowPaceMinutesPerKm(paceHop, segmentMillis);
 
             JSONObject row = new JSONObject(true);
             // `bdG`, `count`, `locType` and `radius` are scored by the official `isValidPoint`
             // (`PointFilter`), so they come from the fix the generator produced rather than from a
             // constant: a row the official filter would reject is a row no real recording carries.
-            row.put("avgSpeed", index == 0 ? 0.0 : dexRound2(rowAvgSpeedMetersPerSecond(segmentPace)));
+            row.put("avgSpeed", paceHop <= 0 ? 0.0 : dexRound2(rowAvgSpeedMetersPerSecond(segmentPace)));
             row.put("bdA", point.altitude);
             row.put("bdD", previous == null ? 0.0f : (float) GeoPoint.bearingDegrees(previous.point, sample.point));
             row.put("bdG", sample.gpsStatus);
             // `bdS` is AMap's `getSpeed()`, the GNSS Doppler speed in m/s. A generated track has no
             // receiver output, so the row carries chord over elapsed time instead: same quantity,
             // derived rather than measured, which is as close as a fabricated track can get.
-            row.put("bdS", previous == null || segmentMillis <= 0
+            row.put("bdS", paceHop <= 0 || segmentMillis <= 0
                     ? 0.0f
-                    : (float) (hop * 1000.0 / segmentMillis));
+                    : (float) (paceHop * 1000.0 / segmentMillis));
             row.put("coorType", COORD_TYPE_GCJ);
             row.put("count", sample.satellites);
             row.put("dtr", 0.0);
@@ -415,18 +469,22 @@ public final class RunBodyBuilder {
             row.put("radius", Double.isNaN(sample.accuracyMeters)
                     ? RADIUS_UNKNOWN
                     : (float) sample.accuracyMeters);
-            row.put("speed", index == 0 ? 0.0 : dexRound2(segmentPace));
+            row.put("speed", paceHop <= 0 ? 0.0 : dexRound2(segmentPace));
             // Screen state, not pause state: 1 = screen on, 2 = screen off, 3 = unlocked. The
             // official belts are monotone 1→2→3 within one run, so the value comes per fix.
             row.put("state", sample.rowState);
-            // Constant 0.0: all 1241 rows of the three device records carry it.
-            row.put("stepDistance", 0.0);
+            // The receiver's step distance: 0.0 on every row of 22 of the 24 device records, a
+            // latched value on the other two (99.94087409973136 / 8.97610263824463).
+            row.put("stepDistance", sample.stepDistance);
             row.put("totalDis", point.totalDis);
             row.put("totalTime", point.totalTime);
             row.put("type", index == 0 ? 5 : index == last ? 6 : sample.rowType);
             row.put("validDis", point.totalDis);
             row.put("validTime", point.totalTime);
             rows.add(row);
+            if (!rejected) {
+                lastAccepted = index;
+            }
         }
         return rows;
     }
@@ -1248,6 +1306,12 @@ public final class RunBodyBuilder {
     }
 
     /** Per-row pace: the segment's own distance over its own wall-clock gap. */
+    /** `MAX_HOP_METERS`: a hop longer than this counts nothing toward `totalDis`. */
+    private static final double MAX_HOP_METERS = 150.0;
+
+    /** `MIN_HOP_PACE_MINUTES_PER_KM`: a hop faster than this is not a run and counts nothing. */
+    private static final double MIN_HOP_PACE_MINUTES_PER_KM = 2.0;
+
     static double rowPaceMinutesPerKm(double distanceMeters, long durationMillis) {
         if (distanceMeters <= 0 || durationMillis <= 0) {
             return 0;

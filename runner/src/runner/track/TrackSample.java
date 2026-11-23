@@ -11,6 +11,10 @@ import java.util.List;
  * `gpsStatus` is `AMapLocation.getGpsAccuracyStatus()` (`bdG` in the row), and `locationType` is
  * `AMapLocation.getLocationType()` (`locType` in the row, 1 = GPS). Both are per-fix values on the
  * real device, so they live on the fix rather than being constants in the row writer.
+ *
+ * `stepDistance` is `MyLocation.stepDistance`: the receiver's step distance at that fix. Twenty-two
+ * of the twenty-four device records carry `0.0` on every row, the other two latch one value for the
+ * rest of the run, so it is a per-fix field and not a row-writer constant.
  */
 public final class TrackSample {
     public final long timestampMillis;
@@ -22,11 +26,16 @@ public final class TrackSample {
     public final int locationType;
     /** Screen-state code the row carries: 1 = screen on, 2 = screen off, 3 = unlocked. */
     public final int rowState;
-    /** Row type: 0 accepted, -1 rejected network fallback, 2 the sparse type the samples carry. */
+    /** Row type: 0 accepted, -1 rejected fix, 2 the sparse type, 3 out of the fence. */
     public final int rowType;
+    /** `MyLocation.stepDistance`; `0.0` on every row of 22 of the 24 device records. */
+    public final double stepDistance;
 
     /** `bdG` on a row the receiver did not place: `GPS_ACCURACY_UNKNOWN`. */
     public static final int GPS_ACCURACY_UNKNOWN = -1;
+
+    /** `bdG` on a GPS fix too weak to grade: the AMap `GPS_ACCURACY_UNKNOWN` value of 0. */
+    public static final int GPS_ACCURACY_WEAK = 0;
 
     /** `radius` on a network fallback row: the official rows all carry 30.0. */
     public static final float NETWORK_RADIUS_METERS = 30.0f;
@@ -35,6 +44,8 @@ public final class TrackSample {
     public static final int TYPE_REJECTED = -1;
     /** `type` of the sparse interior rows (the official `2`): shape is a normal row. */
     public static final int TYPE_TWO = 2;
+    /** `type` of a fix outside the run area (`changeInArea(false)`): 4.7 % of the 2026-05 rows. */
+    public static final int TYPE_OUT_OF_FENCE = 3;
 
     public TrackSample(
             long timestampMillis,
@@ -58,6 +69,21 @@ public final class TrackSample {
             int locationType,
             int rowState,
             int rowType) {
+        this(timestampMillis, point, accuracyMeters, satellites, altitudeMeters, gpsStatus,
+                locationType, rowState, rowType, 0.0);
+    }
+
+    public TrackSample(
+            long timestampMillis,
+            GeoPoint point,
+            double accuracyMeters,
+            int satellites,
+            double altitudeMeters,
+            int gpsStatus,
+            int locationType,
+            int rowState,
+            int rowType,
+            double stepDistance) {
         this.timestampMillis = timestampMillis;
         this.point = point;
         this.accuracyMeters = accuracyMeters;
@@ -67,19 +93,27 @@ public final class TrackSample {
         this.locationType = locationType;
         this.rowState = rowState;
         this.rowType = rowType;
+        this.stepDistance = stepDistance;
     }
 
     /** Same fix, different screen-state code. */
     public TrackSample withRowState(int state) {
         return new TrackSample(timestampMillis, point, accuracyMeters, satellites, altitudeMeters,
-                gpsStatus, locationType, state, rowType);
+                gpsStatus, locationType, state, rowType, stepDistance);
     }
 
     /** Same fix, different row type. */
     public TrackSample withRowType(int type) {
         return new TrackSample(timestampMillis, point, accuracyMeters, satellites, altitudeMeters,
-                gpsStatus, locationType, rowState, type);
+                gpsStatus, locationType, rowState, type, stepDistance);
     }
+
+    /** Same fix, different step distance. */
+    public TrackSample withStepDistance(double metres) {
+        return new TrackSample(timestampMillis, point, accuracyMeters, satellites, altitudeMeters,
+                gpsStatus, locationType, rowState, rowType, metres);
+    }
+
 
     /**
      * The row the official recorder writes when the GNSS fix was rejected and the stored fix is the
@@ -88,7 +122,8 @@ public final class TrackSample {
      */
     public TrackSample asNetworkFix(GeoPoint anchored, int reason) {
         return new TrackSample(timestampMillis, anchored, NETWORK_RADIUS_METERS, 0,
-                altitudeMeters, GPS_ACCURACY_UNKNOWN, reason, rowState, TYPE_REJECTED);
+                altitudeMeters, GPS_ACCURACY_UNKNOWN, reason, rowState, TYPE_REJECTED,
+                stepDistance);
     }
 
     /** Cumulative distance from the first sample, for the generator's own bookkeeping. */
@@ -119,6 +154,7 @@ public final class TrackSample {
                 && satellites == other.satellites
                 && altitudeMeters == other.altitudeMeters
                 && gpsStatus == other.gpsStatus
-                && locationType == other.locationType;
+                && locationType == other.locationType
+                && stepDistance == other.stepDistance;
     }
 }
