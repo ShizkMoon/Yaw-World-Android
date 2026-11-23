@@ -29,6 +29,15 @@ public final class Endpoints {
     public static final String GMT_TIME = "api/v3/getserver/gmttime";
     public static final String OBS_TEMPORARY_URL = "api/obs/temporary/url";
     public static final String SAVE_RUN_RECORD = "api/v70260/runnings/save/record";
+
+    /** `POST api/v70230/runnings/records` — the record list, `{pageNum,pageSize,sid,type}`. */
+    public static final String RUN_RECORDS = "api/v70230/runnings/records";
+
+    /** `POST api/v70320/runnings/get_one_record` — the record page's detail call. */
+    public static final String RUN_RECORD_DETAIL = "api/v70320/runnings/get_one_record";
+
+    /** The Dart-era detail path; same answer shape, used as the fallback probe. */
+    public static final String RUN_RECORD_DETAIL_LEGACY = "api/v70260/runnings/get_one_record";
     public static final String UPLOAD_ORIGINAL_SIGN = "api/runnings/upload/originalSign";
 
     private Endpoints() {
