@@ -123,12 +123,7 @@ object OfflineMapStyle {
             .takeIf { it.size >= 3 }
             ?.let(CampusRoads.Frame::of)
         if (frame == null) return roads
-        if (roads.belongsTo(frame)) return roads
-        // The closed fence ring repeats its first vertex and `Frame.of` is a box, so a fence that
-        // jitters across a degree boundary can still miss. Fall back to the frame the build was
-        // made for: same file, same campus, one degree of rounding apart.
-        val built = roads.frame ?: return null
-        return if (CampusRoads.sameCampus(built, frame)) roads else null
+        return if (roads.belongsTo(frame)) roads else null
     }
 
     /**

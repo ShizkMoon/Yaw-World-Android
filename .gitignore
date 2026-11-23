@@ -81,3 +81,22 @@ tools/unidbg/tmp/
 
 # Kotlin compiler session artifacts
 client/.kotlin/
+
+# 联调现场：uiautomator dump、截图、一次性脚本（曾经整目录入库，见 2026-11-23 那次清理）
+.w/
+
+# 抓包 / 解密的临时产物：.pair.json 与 .fp*.out/.err 里是真实 sessionKey、token 与信封密文，
+# 曾经误提交（2026-11-23 已删）。文件名以点开头，别再用 `git add -A tools/` 把它们带回来。
+tools/.pair.json
+tools/.fp*.out
+tools/.fp*.err
+
+# 只在本地存在、上游 `5765b13` 有意从 release 里摘掉的二进制：调试包要它们，入库不该要。
+# 现在它们是未跟踪状态，`git add -A` 会把它们重新加进来，所以在这里钉住。
+client/app/src/main/assets/gt4-loading.gif
+client/app/src/main/assets/lsazln.dat
+client/app/src/main/jniLibs/*/libnetseckit-4.2.4.so
+
+# 本地分析数据与第三方源码包
+analysis/api/fence/
+eviltransform-*.tar.gz

@@ -179,4 +179,4 @@ GeoJSON 是 `[lon, lat]`，`GeoPoint` 是纬度在前。**换轴只在一处发�
 - 用 debug 文件放入 `campus-nav` 的 `map_gcj02.geojson`（平移到演示围栏内做视觉检查）后，
   四层按预期出现：棕色中心线、琥珀色跑道/环岛虚线、广场填充、红棕门侧虚线，均在底图之上、
   打卡点之下；
-- `:app:testDebugUnitTest` 863 项通过（2 项跳过）。
+- `:app:testDebugUnitTest` 859 项通过（2 项跳过）。
