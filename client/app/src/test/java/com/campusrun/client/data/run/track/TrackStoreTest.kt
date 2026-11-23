@@ -187,6 +187,58 @@ class TrackStoreTest {
         assertEquals(TrackSample.TYPE_REJECTED, restored.samples.single().rowType)
     }
 
+    /**
+     * 行字段 `locType` / `state` 也必须随轨迹落盘：网络补点行是 4/5，屏幕状态是 1→2→3，上传端
+     * 按这两列决定 `bdG` 和那一行的含义。进程重启后拍平成 1/1，同一场跑步重发的包体就和第一次
+     * 不一样了。
+     */
+    @Test
+    fun theLocationTypeAndScreenStateSurviveTheRoundTrip() {
+        val original = run("row-columns").copy(
+            samples = listOf(
+                TrackSample(GeoPoint(30.0, 120.0, CoordinateSystem.GCJ02), 1_000, 8f),
+                TrackSample(
+                    GeoPoint(30.0, 120.0, CoordinateSystem.GCJ02),
+                    2_000,
+                    30f,
+                    rowType = TrackSample.TYPE_REJECTED,
+                    locType = 4,
+                    rowState = 2,
+                ),
+                TrackSample(
+                    GeoPoint(30.001, 120.0, CoordinateSystem.GCJ02),
+                    3_000,
+                    8f,
+                    rowState = 3,
+                ),
+            ),
+        )
+
+        val restored = TrackCodec.decode(TrackCodec.encode(listOf(original))).single()
+
+        assertEquals(original, restored)
+        assertEquals(listOf(1, 4, 1), restored.samples.map { it.locType })
+        assertEquals(listOf(1, 2, 3), restored.samples.map { it.rowState })
+    }
+
+    /**
+     * 升级前的点 JSON 没有 `lt` / `rs` 键：必须读成 1 / 1（那时每一行都是 GPS 定位、亮屏），
+     * 不能报错、不能把整条记录当成损坏。
+     */
+    @Test
+    fun aLegacyPointWithoutTheLocationColumnsDecodesAsGpsOnScreen() {
+        val legacy = """[{"id":"local-old","startedAt":"2026-10-29T07:30:00","endedAt":"2026-10-29T07:45:30",
+            "durationMillis":930000,"distanceMeters":1500,"checkpointsPassed":2,"checkpointsTotal":4,
+            "coachName":"林知夏","zoneName":"江城大学 · 东湖校区",
+            "points":[{"lat":30.0,"lng":120.0,"t":1000,"acc":8.0,"alt":5.0,"rt":-1}]}]""".trimIndent()
+
+        val restored = TrackCodec.decode(legacy).single()
+
+        assertEquals(1, restored.samples.single().locType)
+        assertEquals(1, restored.samples.single().rowState)
+        assertEquals(TrackSample.TYPE_REJECTED, restored.samples.single().rowType)
+    }
+
     @Test
     fun paceIsDerivedFromDistanceAndDuration() {
         // 930 s for 1.5 km → 620 s/km.

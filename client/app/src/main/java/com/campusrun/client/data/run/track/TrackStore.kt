@@ -423,6 +423,17 @@ internal object TrackCodec {
          */
         val rt: Int? = null,
         /**
+         * 上传行 `locType`（[TrackSample.locType]）。1 是缺省，所以只有非 GPS 行才落盘；旧 blob
+         * 没有这个键，读回 `1`——正是它们实际带的值。不存这一列的话，进程重启后网络补点行会从
+         * 4/5 变回 1，`bdG` 跟着从 -1 变 1，同一场跑步重发的包体就和第一次不一样。
+         */
+        val lt: Int? = null,
+        /**
+         * 上传行 `state`（[TrackSample.rowState]）：屏幕状态 1/2/3。1 是缺省，所以只有息屏后的
+         * 行才落盘；旧 blob 没有这个键，读回 `1`。
+         */
+        val rs: Int? = null,
+        /**
          * 上传行 `count` 用的卫星数（[TrackSample.satellites]）。旧 blob 没有这个键，读回 `0`
          * ——与「平台没报卫星数」同形，不会让旧记录解析失败。
          */
@@ -551,9 +562,12 @@ internal object TrackCodec {
                         altitudeMeters = point.alt ?: Double.NaN,
                         startsNewSegment = point.seg ?: false,
                         // 缺键 = 0（升级前的行），不能读成 -1：-1 在线上是「被拒点」语义。
+                        rowType = point.rt ?: 0,
+                        // 缺键 = 1（升级前的行）：那时每一行都是 GPS 定位、亮屏。
+                        locType = point.lt ?: 1,
+                        rowState = point.rs ?: 1,
                         // 缺键 = 0（升级前的行）：与「平台没报卫星数」同形，不报错。
                         satellites = point.sat ?: 0,
-                        rowType = point.rt ?: 0,
                         stepDistanceMeters = point.sd ?: 0.0,
                     )
                 },
@@ -640,6 +654,9 @@ internal object TrackCodec {
                         alt = if (sample.altitudeMeters.isNaN()) null else sample.altitudeMeters,
                         seg = if (sample.startsNewSegment) true else null,
                         rt = if (sample.rowType != 0) sample.rowType else null,
+                        // 缺省值（locType 1、state 1）写 null：旧版本读回就是这两个值。
+                        lt = if (sample.locType != 1) sample.locType else null,
+                        rs = if (sample.rowState != 1) sample.rowState else null,
                         sat = if (sample.satellites != 0) sample.satellites else null,
                         sd = if (sample.stepDistanceMeters != 0.0) sample.stepDistanceMeters else null,
                     )

@@ -154,6 +154,26 @@ object RunUploadPacket {
     private const val MIN_TIME_INTERVAL_SECONDS = 10
 
     /**
+     * `flag` 列的取值：官方是 `SportRecord.timestamp`（建记录那一刻落库），与 `startTime`（被
+     * `gmttime` 校准过的 `createTime`）是两个字段，官方包体里从不相等。
+     *
+     * 24 条真机记录全部比 `startTime` 早 2686..3664 ms（均值 −3180），同一版本那 10 条是
+     * 2859..3664。客户端与 runner 用同一式：`start − 3175 + ±490 ms` 的确定性抖动（同一份计划
+     * 重算得到同一个值），落点 −3664..−2686。之前这里直接取 `startedAtEpochMillis`，生成的记录
+     * 两个字段相等、偏移为 0，是首页 RECORD 每一条上传都带的指纹。
+     */
+    internal fun flagStamp(startMillis: Long): Long {
+        val jitter = Math.floorMod((startMillis / 1000L) * 2_654_435_761L, 979L) - 489L
+        return startMillis - FLAG_OFFSET_MILLIS + jitter
+    }
+
+    /**
+     * `flag` 相对 `startTime` 的中心偏移，ms。24 条真机记录的均值是 −3180；3175 让抖动区间
+     * ±490 正好盖住观测到的 −3664..−2686。
+     */
+    private const val FLAG_OFFSET_MILLIS = 3_175L
+
+    /**
      * Everything `RunReportBuilder.build` needs, read back out of the stored run.
      *
      * [weightKg] / [male] arrive from `api/v70390/user/info`. They are not part of the stored
@@ -185,10 +205,13 @@ object RunUploadPacket {
             uid = uid,
             unid = run.unid,
             startMillis = snapshot.startedAtEpochMillis,
-            // `flag` 是开跑时落库的 `SportRecord.timestamp`，不是被 `gmttime` 校准过的 `createTime`：
-            // 快照的 `startedAtEpochMillis` 可能已是校准值，而 `SavedRun.startedAtEpochMillis`
-            // 仍是原始手机钟。旧行没有这个字段（0），退回快照值——那时两者本来就相等。
-            flagMillis = run.startedAtEpochMillis.takeIf { it > 0 } ?: snapshot.startedAtEpochMillis,
+            // `flag` 是开跑时落库的 `SportRecord.timestamp`，不是被 `gmttime` 校准过的
+            // `createTime`：官方两个字段差 2.7..3.7 s，从相等（差 0）。快照的
+            // `startedAtEpochMillis` 可能已是校准值，而 `SavedRun.startedAtEpochMillis` 仍是原始
+            // 手机钟；旧行没有这个字段（0），退回快照值，再按同一式落到观测区间。
+            flagMillis = flagStamp(
+                run.startedAtEpochMillis.takeIf { it > 0 } ?: snapshot.startedAtEpochMillis,
+            ),
             stopMillis = snapshot.stoppedAtEpochMillis,
             // 跑步计时（暂停已扣除）。重试时 `snapshotOf` 原样返回已落盘的快照，而这里读的是
             // `run.durationMillis` —— 它由 `TrackStore` 持久化、任何一次 `apply` 都不会改写它，

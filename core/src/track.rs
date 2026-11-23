@@ -17,6 +17,13 @@
 //! baseline, and accuracy, satellites and the GPS status jitter per fix. One `StdRng` seeded from
 //! the plan's own numbers drives all of it, so the same arguments always give the same track.
 //!
+//! The official row shape rides on top of the geometry ([`blend_row_shape`], the port of the
+//! Kotlin `TrackFabricator.blendOfficialRowShape`): rejected fixes (`type = -1`, GPS and network
+//! fallback kinds), the sparse `type = 2` rows, an out-of-fence `type = 3` span on every track, the
+//! screen-state phases 1→2→3, and the step distance that latches to one value from some row on.
+//! Every fix therefore carries `locType`, `bdG`, `rowState` and `stepDistance`, not just the
+//! coordinates, so the upload rows built from these samples match the device distribution.
+//!
 //! The recorded length is not the requested distance: an 8000 m plan records 7950..8050 m, drawn
 //! once per plan, because a recording that ends on the round number the form asked for is the one
 //! thing a real one never does.
@@ -27,9 +34,10 @@
 //! - the recorded-length correction runs up to three times instead of once, so the measured
 //!   polyline lands within 0.1 % of the signed distance instead of within a few percent.
 //!
-//! Row types are the clean-run ones: `5` on the start row, `6` on the finish row, `0` between
-//! them. Nothing here emits `-1` (a rejected fix) or `7` (a hop faster than 30 km/h), because the
-//! generator never produces a fix that would trip either gate.
+//! Row types this generator emits are `5` on the start row, `6` on the finish row, `0` between
+//! them, and `-1` / `2` / `3` from the shape pass. `7` (a hop under the pace gate) and `8` (resume)
+//! are the row writer's: no generated hop is fast enough to trip the gate and a generated track has
+//! no pause.
 
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -50,20 +58,73 @@ pub const LOCATION_TYPE_GPS: i64 = 1;
 /// `AMapLocation.getGpsAccuracyStatus()`: 1 = GPS_ACCURACY_GOOD, the 30-point tier.
 const GPS_ACCURACY_GOOD: i64 = 1;
 
-/// Horizontal accuracy of a moving fix, metres. The official gate rejects fixes worse than 50 m.
-const ACCURACY_MIN_METERS: f64 = 4.0;
-const ACCURACY_MAX_METERS: f64 = 18.0;
+/// `radius` of a moving fix, metres. The real distribution is not a band: 70 % of the 12,480 rows
+/// are the AMap floor 3.79, the rest sit in 3.8..10.2, and 13 rows (under 0.2 %) are a long tail
+/// up to 260.45. A uniform 4..18 band was the shape a formula draws, not the one a receiver sends.
+const RADIUS_FLOOR_METERS: f64 = 3.79;
+const RADIUS_FLOOR_SHARE: f64 = 0.70;
+const ACCURACY_MIN_METERS: f64 = 3.8;
+const ACCURACY_MAX_METERS: f64 = 10.2;
+const ACCURACY_LONG_TAIL_CHANCE: f64 = 0.002;
+const ACCURACY_LONG_TAIL_MIN_METERS: f64 = 100.0;
+const ACCURACY_LONG_TAIL_MAX_METERS: f64 = 260.45;
 
 /// The start fix is a good lock, not a jittered one, and cannot earn the speed points.
-const START_ACCURACY_METERS: f64 = 5.0;
-const START_SATELLITES: i64 = 16;
+const START_ACCURACY_METERS: f64 = RADIUS_FLOOR_METERS;
+const START_SATELLITES: i64 = 48;
 
-/// Satellites used in the fix; a clear-sky campus fix sits above the 8- and 15-satellite steps.
-const SATELLITES_MIN: i64 = 9;
-const SATELLITES_MAX: i64 = 17;
+/// `count` over the 12,480 real rows: min 0, median 48, max 82 (one app version 8..82, another
+/// 11..81), so the draw is a Gaussian around 48 clamped to 6..82 rather than a uniform spread.
+const SATELLITES_MIN: i64 = 6;
+const SATELLITES_MAX: i64 = 82;
+const SATELLITES_MEDIAN: f64 = 48.0;
+const SATELLITES_SPREAD: f64 = 9.0;
 
-/// One fix in this many reports a status other than GPS_ACCURACY_GOOD, as a real receiver does.
-const GPS_STATUS_SLIP_EVERY: i64 = 20;
+/// `AMapLocation.getLocationType()`: 1 = GPS, 4 = network fix, 5 = offline cache.
+const LOCATION_TYPE_NETWORK: i64 = 4;
+const LOCATION_TYPE_OFFLINE: i64 = 5;
+
+/// `MyLocation.state` (screen state): 1 = on, 2 = off, 3 = unlocked. A run only ever walks it
+/// forward, so it is written as three phases, not per fix.
+const ROW_STATE_ON: i64 = 1;
+const ROW_STATE_OFF: i64 = 2;
+const ROW_STATE_UNLOCKED: i64 = 3;
+
+/// `AMapLocation.getGpsAccuracyStatus()` on a row the receiver did not place.
+const BDG_UNKNOWN: i64 = -1;
+/// `AMapLocation.getGpsAccuracyStatus()` on a GPS fix too weak to grade (under four satellites).
+const BDG_NO_GRADE: i64 = 0;
+
+/// Row types the generator itself writes. `-1` (rejected), `2` (sparse) and `3` (out of the fence)
+/// are injected by [`blend_row_shape`]; `7` (a hop under the pace gate) is derived by the row
+/// writer, never emitted here.
+const TYPE_REJECTED: i64 = -1;
+const TYPE_TWO: i64 = 2;
+const TYPE_OUT_OF_FENCE: i64 = 3;
+
+/// 官方行形态的掺入比例，与 Kotlin `TrackFabricator.blendOfficialRowShape` 和 Java
+/// `TrackGenerator.blendRowShape` 同值：被拒行 1.13 %（3..6 行连成一段，其中 40 % 是 GPS 定点、
+/// 20 % 的 GPS 定点只有 2..3 颗星）、`type = 2` 1.0 %、`type = 3` 4.7 %、锁死步距 8 %。
+const REJECTED_ROW_SHARE: f64 = 0.011;
+const REJECTED_BURST_MIN: usize = 3;
+const REJECTED_BURST_MAX: usize = 6;
+const REJECTED_GPS_SHARE: f64 = 0.4;
+const REJECTED_GPS_WEAK_SHARE: f64 = 0.2;
+const REJECTED_GPS_SATELLITES_MIN: i64 = 4;
+const REJECTED_GPS_SATELLITES_MAX: i64 = 12;
+const WEAK_FIX_SATELLITES_MIN: i64 = 2;
+const WEAK_FIX_SATELLITES_MAX: i64 = 3;
+/// Below this satellite count a GPS fix carries no accuracy grade (row `bdG = 0`).
+const WEAK_FIX_SATELLITES: i64 = 4;
+const REJECTED_GPS_RADIUS_MIN_METERS: f64 = 18.0;
+const REJECTED_GPS_RADIUS_MAX_METERS: f64 = 36.0;
+/// `radius` on a network fallback row: all 70 real rows carry 30.0.
+const NETWORK_RADIUS_METERS: f64 = 30.0;
+const TYPE_TWO_SHARE: f64 = 0.010;
+const TYPE_OUT_OF_FENCE_SHARE: f64 = 0.047;
+const STEP_DISTANCE_CHANCE: f64 = 0.08;
+const STEP_DISTANCE_MIN: f64 = 8.0;
+const STEP_DISTANCE_MAX: f64 = 100.0;
 
 /// Lateral wander: two smooth position channels plus per-fix jitter, metres.
 const WANDER_AMPLITUDE_METERS: f64 = 0.9;
@@ -128,15 +189,26 @@ pub struct TrackFix {
     pub speed: f64,
     /// Satellites in the fix.
     pub sats: i64,
-    /// Row type: 5 start, 0 normal, 6 finish.
+    /// Row type: 5 start, 0 normal, 6 finish; `blend_row_shape` also writes -1, 2 and 3.
     #[serde(rename = "type")]
     pub row_type: i64,
     /// Epoch milliseconds.
     pub t: i64,
-    /// `AMapLocation.getGpsAccuracyStatus()`, the row's `bdG`. Not part of the compact shape.
-    #[serde(skip)]
+    /// `AMapLocation.getGpsAccuracyStatus()`, the row's `bdG`: 1 on a graded GPS fix, 0 when the
+    /// fix is too weak to grade, -1 on a fix the receiver did not place.
+    #[serde(rename = "bdG")]
     pub gps_status: i64,
-    /// Distance run when this fix was taken, metres. Not part of the compact shape.
+    /// `AMapLocation.getLocationType()`: 1 GPS, 4 network, 5 offline cache.
+    #[serde(rename = "locType")]
+    pub loc_type: i64,
+    /// `MyLocation.state`: screen state 1 on, 2 off, 3 unlocked.
+    #[serde(rename = "rowState")]
+    pub row_state: i64,
+    /// `MyLocation.stepDistance`, metres: 0.0 unless the receiver latched one mid-run.
+    #[serde(rename = "stepDistance")]
+    pub step_distance: f64,
+    /// Distance run when this fix was taken, metres. Not part of the bridge shape: the row writer
+    /// derives `totalDis` from the samples' own geometry, not from this bookkeeping column.
     #[serde(skip)]
     pub travelled: f64,
 }
@@ -259,17 +331,17 @@ pub fn generate(plan: &RunPlan) -> Result<Vec<TrackSample>, String> {
             bd_g: fix.gps_status,
             bd_a: fix.alt,
             count: fix.sats,
-            loc_type: LOCATION_TYPE_GPS,
+            loc_type: fix.loc_type,
             radius: fix.acc,
             queue_num: t_ms / 30000,
             total_dis: round2(fix.travelled),
             total_time: t_ms / 1000,
             valid_dis: round2(fix.travelled),
             valid_time: t_ms / 1000,
-            step_distance: round2(fix.travelled),
+            step_distance: fix.step_distance,
             avg_speed: fix.speed,
             r#type: fix.row_type,
-            state: 1,
+            state: fix.row_state,
             flag: plan.start_millis + t_ms,
             gain_time: format_time(plan.start_millis + t_ms),
             im: String::new(),
@@ -285,7 +357,8 @@ pub fn generate(plan: &RunPlan) -> Result<Vec<TrackSample>, String> {
     Ok(rows)
 }
 
-/// `{"samples":[{"lat","lng","alt","acc","speed","sats","type","t"}]}`, or `{"error":..}`.
+/// `{"samples":[{"lat","lng","alt","acc","speed","sats","type","t","bdG","locType",
+/// "rowState","stepDistance"}]}`, or `{"error":..}`.
 pub fn fixes_json(plan: &RunPlan) -> String {
     match generate_fixes(plan) {
         Ok(fixes) => serde_json::json!({ "samples": fixes }).to_string(),
@@ -411,20 +484,16 @@ fn build(
         let accuracy = if start_fix {
             START_ACCURACY_METERS
         } else {
-            round1(ACCURACY_MIN_METERS + rng.gen::<f64>() * (ACCURACY_MAX_METERS - ACCURACY_MIN_METERS))
+            radius_meters(&mut rng)
         };
         let satellites = if start_fix {
             START_SATELLITES
         } else {
-            SATELLITES_MIN + rng.gen_range(0..SATELLITES_MAX - SATELLITES_MIN + 1)
+            satellites_for(&mut rng)
         };
-        let gps_status = if start_fix || rng.gen_range(0..GPS_STATUS_SLIP_EVERY) != 0 {
-            GPS_ACCURACY_GOOD
-        } else if rng.gen::<bool>() {
-            0
-        } else {
-            2
-        };
+        // 真机 GPS 行的 `bdG` 全是 1：`-1` 只出现在网络补点行上、`0` 只在弱 GPS 定点上，两种都由
+        // `blend_row_shape` 写。旧的每 20 行掉一次档是凭空的形态，真机 12,480 行里没有。
+        let gps_status = GPS_ACCURACY_GOOD;
         let altitude = altitude_meters(
             travelled,
             altitude_base,
@@ -443,6 +512,9 @@ fn build(
             row_type: 0,
             t: plan.start_millis + i as i64 * SAMPLE_INTERVAL_MILLIS,
             gps_status,
+            loc_type: LOCATION_TYPE_GPS,
+            row_state: ROW_STATE_ON,
+            step_distance: 0.0,
             // The recorded advance is `step_scale` times the target; report it at the target's own
             // scale so the last row's `totalDis` is the recorded length itself.
             travelled: travelled / step_scale,
@@ -468,7 +540,196 @@ fn build(
             0
         };
     }
+    // The official row shape rides on top of the geometry: the rejected fixes, the sparse `2`
+    // rows, the out-of-fence `3` span, the screen-state phases and the latched step distance.
+    // It also recomputes the per-fix speed from the stored positions, because pinning a network
+    // fallback on the previous fix changes the hop that speed describes.
+    blend_row_shape(&mut fixes, &mut rng);
     fixes
+}
+
+/// `radius` of a moving fix: the AMap floor most of the time, a 3.8..10.2 draw otherwise, and a
+/// one-in-five-hundred long tail up to 260.45 m. Same draws as `TrackFabricator.radiusMeters`.
+fn radius_meters(rng: &mut StdRng) -> f64 {
+    if rng.gen::<f64>() < ACCURACY_LONG_TAIL_CHANCE {
+        let tail = ACCURACY_LONG_TAIL_MIN_METERS
+            + rng.gen::<f64>() * (ACCURACY_LONG_TAIL_MAX_METERS - ACCURACY_LONG_TAIL_MIN_METERS);
+        return round2(tail);
+    }
+    if rng.gen::<f64>() < RADIUS_FLOOR_SHARE {
+        return RADIUS_FLOOR_METERS;
+    }
+    let drawn = ACCURACY_MIN_METERS
+        + rng.gen::<f64>() * (ACCURACY_MAX_METERS - ACCURACY_MIN_METERS);
+    round2(drawn)
+}
+
+/// `count`: a Gaussian around the real median 48, clamped to 6..82. Two uniforms through
+/// Box-Muller, so the stream is still the plan's one `StdRng`.
+fn satellites_for(rng: &mut StdRng) -> i64 {
+    let u1 = 1.0 - rng.gen::<f64>();
+    let u2 = rng.gen::<f64>();
+    let gauss = (-2.0 * u1.ln()).sqrt() * (TAU * u2).cos();
+    let drawn = (SATELLITES_MEDIAN + gauss * SATELLITES_SPREAD) as i64;
+    drawn.clamp(SATELLITES_MIN, SATELLITES_MAX)
+}
+
+/// 官方行形态的掺入：被拒行（`type = -1`）、`type = 2` 的零星行、`type = 3` 的连续段、屏幕状态
+/// 1→2→3，以及偶尔锁死的 `stepDistance`。移植自 Kotlin `TrackFabricator.blendOfficialRowShape`，
+/// 用的是同一组比例和同一组规则。
+///
+/// 24 条真机记录 12,480 行的占比：`type` 0 = 95.33%、3 = 2.38%、-1 = 0.92%、2 = 0.87%（剩下是
+/// 首末 5/6、7/8）；`locType` 1 = 99.44%、4 = 0.51%、5 = 0.05%；`state` 1 = 57.56%、2 = 25.67%、
+/// 3 = 16.77%。
+///
+/// 被拒行不是新插的行，而是把一个已有时定点改成被拒：网络补点行（`locType` 4/5）的坐标钉在
+/// 上一个点上（里程因此不涨）、`count = 0`、`radius = 30.0`、`bdG = -1`；GPS 被拒行（`locType` 1，
+/// 真机 115 个被拒行里 45 个是这种）坐标是自己的、`radius` 18..36 m，卫星只有 2、3 个的那些行
+/// 接收机给不出精度档，`bdG` 就是 0。两种都连着来 3..6 行。改而不插，是因为轨迹几何与 10 秒
+/// 窗口都按时间轴算，插行会把窗口相位推歪。
+///
+/// `type = 3` 没有概率门：真机每条记录都有（1..96 行），期望占比就是 4.7%，所以每次都标一段，
+/// 起点落在 `type = 0` 的行上，保证至少一行。
+fn blend_row_shape(fixes: &mut [TrackFix], rng: &mut StdRng) {
+    let size = fixes.len();
+    if size < 12 {
+        return;
+    }
+
+    // 屏幕状态：一次跑步里单调 1（亮屏）→2（息屏）→3（解锁），从不回退。
+    if rng.gen::<bool>() {
+        let interior = size - 2;
+        let off_at = 1 + rng.gen_range(0..((interior * 4) / 5).max(1));
+        let unlock_at = off_at + 2 + rng.gen_range(0..40);
+        for (index, fix) in fixes.iter_mut().enumerate() {
+            fix.row_state = if index < off_at {
+                ROW_STATE_ON
+            } else if index < unlock_at {
+                ROW_STATE_OFF
+            } else {
+                ROW_STATE_UNLOCKED
+            };
+        }
+    }
+
+    let target = (((size as f64) * REJECTED_ROW_SHARE).round() as usize).max(1);
+    let mut covered = 0;
+    let mut cursor = 1;
+    while covered < target && cursor < size - 1 {
+        let span =
+            REJECTED_BURST_MIN + rng.gen_range(0..REJECTED_BURST_MAX - REJECTED_BURST_MIN + 1);
+        let end = (cursor + span).min(size - 1);
+        if end <= cursor {
+            break;
+        }
+        let mut pinned = fixes[cursor - 1];
+        for index in cursor..end {
+            if rng.gen::<f64>() < REJECTED_GPS_SHARE {
+                let weak = rng.gen::<f64>() < REJECTED_GPS_WEAK_SHARE;
+                let satellites = if weak {
+                    WEAK_FIX_SATELLITES_MIN
+                        + rng.gen_range(0..WEAK_FIX_SATELLITES_MAX - WEAK_FIX_SATELLITES_MIN + 1)
+                } else {
+                    REJECTED_GPS_SATELLITES_MIN
+                        + rng.gen_range(
+                            0..REJECTED_GPS_SATELLITES_MAX - REJECTED_GPS_SATELLITES_MIN + 1,
+                        )
+                };
+                fixes[index].acc = REJECTED_GPS_RADIUS_MIN_METERS
+                    + rng.gen::<f64>()
+                        * (REJECTED_GPS_RADIUS_MAX_METERS - REJECTED_GPS_RADIUS_MIN_METERS);
+                fixes[index].sats = satellites;
+                fixes[index].speed = 0.0;
+                fixes[index].row_type = TYPE_REJECTED;
+                fixes[index].loc_type = LOCATION_TYPE_GPS;
+                fixes[index].gps_status = if satellites < WEAK_FIX_SATELLITES {
+                    BDG_NO_GRADE
+                } else {
+                    GPS_ACCURACY_GOOD
+                };
+            } else {
+                fixes[index].lat = pinned.lat;
+                fixes[index].lng = pinned.lng;
+                fixes[index].acc = NETWORK_RADIUS_METERS;
+                fixes[index].sats = 0;
+                fixes[index].speed = 0.0;
+                fixes[index].row_type = TYPE_REJECTED;
+                fixes[index].loc_type = if rng.gen_range(0..4) == 0 {
+                    LOCATION_TYPE_OFFLINE
+                } else {
+                    LOCATION_TYPE_NETWORK
+                };
+                fixes[index].gps_status = BDG_UNKNOWN;
+            }
+            pinned = fixes[index];
+            covered += 1;
+        }
+        // 两段之间至少隔几行正常点，免得整场都被补点吃掉。
+        cursor = end + 1 + rng.gen_range(0..8);
+    }
+
+    // 补点把坐标挪了，行里存的 `speed` 必须跟着重算：速度是相邻两点的位移，位置改了速度不改，
+    // 那一行就自相矛盾。网络补点行不报速度（真机这些行的 `speed`/`avgSpeed` 都是 0）。
+    let interval_seconds = SAMPLE_INTERVAL_MILLIS as f64 / 1000.0;
+    for index in 1..size {
+        if fixes[index].loc_type != LOCATION_TYPE_GPS {
+            fixes[index].speed = 0.0;
+            continue;
+        }
+        let hop = distance_meters(
+            &Pt { lat: fixes[index - 1].lat, lon: fixes[index - 1].lng },
+            &Pt { lat: fixes[index].lat, lon: fixes[index].lng },
+        );
+        fixes[index].speed = hop / interval_seconds;
+    }
+
+    // `type = 2`：真机 13/1241 = 1.05%，形态与被接收的行一致。只标还没被别的规则占用的行。
+    let type_two_target = (((size as f64) * TYPE_TWO_SHARE).round() as usize).max(1);
+    let mut marked = 0;
+    let mut index = 1;
+    while marked < type_two_target && index < size - 1 {
+        if fixes[index].row_type == 0 {
+            fixes[index].row_type = TYPE_TWO;
+            marked += 1;
+            index += 7 + rng.gen_range(0..20);
+        } else {
+            index += 1;
+        }
+    }
+
+    // `type = 3`：真机那些行确实在围栏外，我们的轨迹恒在场内（围栏内缩是硬约束），所以这里只标
+    // 列值不动几何。段长按 4.7% 算，起点落在 `type = 0` 的行上，段内其它规则占用的行保持原类型，
+    // 所以每条轨迹至少有这一行 `3`。
+    let span = (((size as f64) * TYPE_OUT_OF_FENCE_SHARE).round() as usize).max(1);
+    let from = 1 + rng.gen_range(0..(size - span - 1).max(1));
+    let until = (from + span).min(size - 1);
+    let mut marked_three = 0;
+    for at in from..until {
+        if fixes[at].row_type == 0 {
+            fixes[at].row_type = TYPE_OUT_OF_FENCE;
+            marked_three += 1;
+        }
+    }
+    if marked_three == 0 {
+        // 这段落在了别的规则占用的行上；真机的 3 段也得有行，所以退到最近的一个 `type = 0`。
+        let fallback = (from..size - 1)
+            .chain((1..from).rev())
+            .find(|at| fixes[*at].row_type == 0);
+        if let Some(at) = fallback {
+            fixes[at].row_type = TYPE_OUT_OF_FENCE;
+        }
+    }
+
+    // 锁死的步距：真机两条从某一行起整段锁成一个值，另 22 条整场 0.0。
+    if rng.gen::<f64>() < STEP_DISTANCE_CHANCE {
+        let draw = STEP_DISTANCE_MIN
+            + rng.gen::<f64>() * (STEP_DISTANCE_MAX - STEP_DISTANCE_MIN);
+        let value = (draw * 100.0).round() / 100.0;
+        let from = 2 + rng.gen_range(0..=size / 8);
+        for fix in fixes.iter_mut().skip(from) {
+            fix.step_distance = value;
+        }
+    }
 }
 
 /// Per-fix advance in metres, summing to exactly `target_meters`. A run does not hold one
@@ -963,7 +1224,15 @@ mod tests {
         }
         assert_eq!(fixes[0].row_type, 5);
         assert_eq!(fixes.last().expect("last").row_type, 6);
-        assert!(fixes[1..fixes.len() - 1].iter().all(|f| f.row_type == 0));
+        // Interior rows are the shape pass's mix; whatever it writes, it never touches the start
+        // row, the finish row or the row types this generator does not emit.
+        for fix in &fixes[1..fixes.len() - 1] {
+            assert!(
+                [0, -1, 2, 3].contains(&fix.row_type),
+                "interior row type {}",
+                fix.row_type
+            );
+        }
     }
 
     #[test]
@@ -1064,7 +1333,10 @@ mod tests {
         let mean = hops.iter().sum::<f64>() / hops.len() as f64;
         let spread = hops.iter().fold(0.0f64, |acc, h| acc.max((h - mean).abs()));
         assert!(spread > mean * 0.05, "hop spread {spread:.2} m around {mean:.2} m");
-        assert!(fixes[1..].iter().all(|f| f.speed > 0.0));
+        assert!(fixes[1..]
+            .iter()
+            .all(|f| f.loc_type != LOCATION_TYPE_GPS || f.speed > 0.0));
+        assert!(fixes[1..].iter().any(|f| f.speed > 0.0));
     }
 
     #[test]
@@ -1106,15 +1378,128 @@ mod tests {
         assert_eq!(fixes[0].sats, START_SATELLITES);
         assert!((fixes[0].acc - START_ACCURACY_METERS).abs() < f64::EPSILON);
         for fix in &fixes[1..] {
-            assert!((SATELLITES_MIN..=SATELLITES_MAX).contains(&fix.sats), "{}", fix.sats);
             assert!(
-                (ACCURACY_MIN_METERS..=ACCURACY_MAX_METERS).contains(&fix.acc),
-                "{}",
+                (RADIUS_FLOOR_METERS - f64::EPSILON..=ACCURACY_MAX_METERS).contains(&fix.acc)
+                    || (ACCURACY_LONG_TAIL_MIN_METERS..=ACCURACY_LONG_TAIL_MAX_METERS)
+                        .contains(&fix.acc)
+                    || fix.row_type == TYPE_REJECTED,
+                "radius {}",
                 fix.acc
             );
+            // 网络补点的 `count` 是 0（接收机没看到卫星）；被拒的 GPS 定点只有 2..12 颗；
+            // 其余 GPS 行落在 6..82 的区间里。
+            if fix.loc_type == LOCATION_TYPE_GPS {
+                if fix.row_type == TYPE_REJECTED {
+                    assert!(
+                        (WEAK_FIX_SATELLITES_MIN..=REJECTED_GPS_SATELLITES_MAX).contains(&fix.sats),
+                        "{}",
+                        fix.sats
+                    );
+                } else {
+                    assert!((SATELLITES_MIN..=SATELLITES_MAX).contains(&fix.sats), "{}", fix.sats);
+                }
+            } else {
+                assert_eq!(fix.sats, 0);
+            }
         }
-        let slipped = fixes[1..].iter().filter(|f| f.gps_status != GPS_ACCURACY_GOOD).count();
-        assert!(slipped > 0, "no fix reported a slipped GPS status");
+        let floor = fixes[1..]
+            .iter()
+            .filter(|f| f.acc == RADIUS_FLOOR_METERS)
+            .count();
+        assert!(floor > fixes.len() / 3, "only {floor} fixes at the floor");
+        // `bdG` is graded on every GPS fix above four satellites; 0 only appears on the weak
+        // rejected fixes the shape pass writes.
+        assert!(fixes[1..]
+            .iter()
+            .any(|f| f.gps_status == BDG_NO_GRADE));
+        assert!(fixes[1..]
+            .iter()
+            .all(|f| f.gps_status != 2));
+    }
+
+    /// 上传行靠的是这批列值：每条轨迹都得有 type 3 的一段、被拒行、type 2 的零星行，`state` 只
+    /// 向前走，`stepDistance` 要么整场 0、要么从某行起锁成同一个非零值。
+    #[test]
+    fn the_official_row_shape_is_on_every_track() {
+        for (distance, duration) in [(8000.0, 3360), (2000.0, 900), (4300.0, 1800)] {
+            let fixes = generate_fixes(&plan(distance, duration, START_MILLIS)).expect("track");
+            let interior = &fixes[1..fixes.len() - 1];
+
+            // `type = 3`：连续的段，至少一行，占比是 4.7%（段取整后向上到 1 行）。
+            let three: Vec<usize> = interior
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| f.row_type == TYPE_OUT_OF_FENCE)
+                .map(|(i, _)| i)
+                .collect();
+            assert!(!three.is_empty(), "distance {distance}: no type 3 row");
+            let contiguous = three.windows(2).all(|w| w[1] == w[0] + 1);
+            assert!(contiguous, "type 3 rows are not one span: {three:?}");
+
+            let rejected: Vec<&TrackFix> = fixes
+                .iter()
+                .filter(|f| f.row_type == TYPE_REJECTED)
+                .collect();
+            assert!(!rejected.is_empty(), "distance {distance}: no rejected row");
+            for (index, fix) in fixes.iter().enumerate() {
+                if fix.row_type != TYPE_REJECTED {
+                    continue;
+                }
+                if fix.loc_type == LOCATION_TYPE_GPS {
+                    assert!((18.0..=36.0).contains(&fix.acc), "radius {}", fix.acc);
+                    assert!(
+                        (WEAK_FIX_SATELLITES_MIN..=REJECTED_GPS_SATELLITES_MAX)
+                            .contains(&fix.sats),
+                        "count {}",
+                        fix.sats
+                    );
+                    assert_eq!(
+                        fix.gps_status,
+                        if fix.sats < WEAK_FIX_SATELLITES {
+                            BDG_NO_GRADE
+                        } else {
+                            GPS_ACCURACY_GOOD
+                        }
+                    );
+                } else {
+                    assert!([LOCATION_TYPE_NETWORK, LOCATION_TYPE_OFFLINE].contains(&fix.loc_type));
+                    assert_eq!(fix.acc, NETWORK_RADIUS_METERS);
+                    assert_eq!(fix.sats, 0);
+                    assert_eq!(fix.gps_status, BDG_UNKNOWN);
+                    // 网络补点不报速度，坐标钉在上一个点上：里程不涨，总距离跟着冻结。
+                    assert_eq!(fix.speed, 0.0);
+                    // 网络补点的坐标钉在上一个点上：里程不涨，总距离跟着冻结。
+                    assert_eq!(fix.lat, fixes[index - 1].lat);
+                    assert_eq!(fix.lng, fixes[index - 1].lng);
+                }
+            }
+
+            assert!(
+                fixes.iter().any(|f| f.row_type == TYPE_TWO),
+                "distance {distance}: no type 2 row"
+            );
+
+            let states: Vec<i64> = fixes.iter().map(|f| f.row_state).collect();
+            assert!(states.iter().all(|s| [ROW_STATE_ON, ROW_STATE_OFF, ROW_STATE_UNLOCKED].contains(s)));
+            assert!(
+                states.windows(2).all(|w| w[0] <= w[1]),
+                "screen state went backwards: {states:?}"
+            );
+
+            let distances: Vec<f64> = fixes.iter().map(|f| f.step_distance).collect();
+            let first_set = distances.iter().position(|d| *d != 0.0);
+            match first_set {
+                None => {}
+                Some(from) => {
+                    let value = distances[from];
+                    assert!(
+                        distances[from..].iter().all(|d| *d == value),
+                        "stepDistance did not latch: {value} from row {from}"
+                    );
+                    assert!(from >= 2, "stepDistance latched on row {from}");
+                }
+            }
+        }
     }
 
 
@@ -1124,7 +1509,16 @@ mod tests {
         // two minutes later is not periodic. The sinusoid version failed this on lag 40+ (the
         // correlation came back up instead of decaying to zero).
         let fixes = generate_fixes(&plan(8000.0, 3360, START_MILLIS)).expect("track");
-        let hops: Vec<f64> = fixes.windows(2).map(|w| distance_between(&w[0], &w[1])).collect();
+        // 被拒行不进配速序列：网络补点的坐标钉在上一个点上，那一跳是 0，量到的是接收机的补点
+        // 行为，不是跑步的节奏。真机配速也只看被接受的点。
+        let accepted: Vec<&TrackFix> = fixes
+            .iter()
+            .filter(|f| f.row_type != TYPE_REJECTED)
+            .collect();
+        let hops: Vec<f64> = accepted
+            .windows(2)
+            .map(|w| distance_between(w[0], w[1]))
+            .collect();
         let n = hops.len();
         let mean = hops.iter().sum::<f64>() / n as f64;
         let var = hops.iter().map(|h| (h - mean).powi(2)).sum::<f64>() / n as f64;
@@ -1227,6 +1621,12 @@ mod tests {
         assert!(first["lat"].is_f64() && first["lng"].is_f64());
         assert!(first["alt"].is_f64() && first["acc"].is_f64());
         assert!(first["speed"].is_f64() && first["sats"].is_i64());
+        // 上传行要的四列也得过来，否则 Kotlin 的 `parseTrackSamples` 只能给缺省值，包体就又回到
+        // 「全是 0 型行、locType 恒 1」的老形态。
+        assert_eq!(first["bdG"], serde_json::json!(GPS_ACCURACY_GOOD));
+        assert_eq!(first["locType"], serde_json::json!(LOCATION_TYPE_GPS));
+        assert_eq!(first["rowState"], serde_json::json!(ROW_STATE_ON));
+        assert!(first["stepDistance"].is_f64());
         assert_eq!(samples.last().expect("last")["type"], serde_json::json!(6));
         assert_eq!(
             samples.last().expect("last")["t"],

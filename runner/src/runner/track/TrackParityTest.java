@@ -156,7 +156,7 @@ public final class TrackParityTest {
             if (sample.locationType != TrackGenerator.LOCATION_TYPE_GPS) {
                 notGps++;
             }
-            // 真机 `count` 是 6..71（中位 48），网络补点行是 0。
+            // 真机 `count` 是 6..82（中位 48），网络补点行是 0。
             if (sample.satellites < 0 || sample.satellites > 82) {
                 satellitesOut++;
             }
@@ -176,6 +176,18 @@ public final class TrackParityTest {
                 accuracyOut + " out of range");
         check("radius: jitters between fixes", accuracies.size() > 5,
                 accuracies.size() + " distinct accuracies");
+
+        // 每条轨迹都得有 `type = 3` 的一段：真机 24 条记录每条都有（1..96 行，占比 4.7%），没有
+        // 概率门，所以这里必然持有一个。
+        int outOfFence = 0;
+        for (TrackSample sample : samples) {
+            if (sample.rowType == TrackSample.TYPE_OUT_OF_FENCE) {
+                outOfFence++;
+            }
+        }
+        check("type: every track carries an out-of-fence span",
+                outOfFence >= 1 && outOfFence * 10 <= samples.size(),
+                outOfFence + " type 3 of " + samples.size());
 
         for (int i = 0; i < checkpoints().size(); i++) {
             GeoPoint checkpoint = checkpoints().get(i);
@@ -234,6 +246,9 @@ public final class TrackParityTest {
         int rejectedNetwork = 0;
         int rejectedGps = 0;
         int oddRejected = 0;
+        int outOfFenceRows = 0;
+        int sparseRows = 0;
+        int tooFastRows = 0;
         int weakFixes = 0;
         int weakOnAccepted = 0;
         int minusOneRows = 0;
@@ -243,7 +258,10 @@ public final class TrackParityTest {
         Set<Double> speeds = new HashSet<>();
         Set<Integer> satelliteCounts = new HashSet<>();
         Set<Integer> gpsStatuses = new HashSet<>();
-        int stepDistanceMoved = 0;
+        int stepDistanceLatchedAt = -1;
+        double stepDistanceLatchedValue = 0.0;
+        int stepDistanceOffLatch = 0;
+        int stepDistanceUnlatched = 0;
         int stepDistanceCloned = 0;
         String firstRejected = "";
         for (int i = 0; i < rows.size(); i++) {
@@ -253,6 +271,18 @@ public final class TrackParityTest {
                     row.getDoubleValue("bdS"),
                     row.getIntValue("count"),
                     row.getDoubleValue("radius"));
+            // 行写入器把样本的 `rowType` 原样写到 `type`（除了首末行的 5/6），所以样本那边的
+            // 形态必须在这里看得见：3 存活、2 存活、7 不凭空出现。
+            int writtenType = row.getIntValue("type");
+            if (writtenType == TrackSample.TYPE_OUT_OF_FENCE) {
+                outOfFenceRows++;
+            }
+            if (writtenType == TrackSample.TYPE_TWO) {
+                sparseRows++;
+            }
+            if (writtenType == TrackSample.TYPE_TOO_FAST) {
+                tooFastRows++;
+            }
             lowest = Math.min(lowest, score);
             boolean same = false;
             if (i > 0) {
@@ -320,11 +350,20 @@ public final class TrackParityTest {
             speeds.add(row.getDoubleValue("bdS"));
             satelliteCounts.add(row.getIntValue("count"));
             gpsStatuses.add(row.getIntValue("bdG"));
-            // `MyLocation.stepDistance` is the accumulator that only takes the part of a hop the
-            // distance total rejected (`OooOOO0.java:570-604`), so a forward hop leaves it at 0.0.
-            // It is its own total, never `totalDis` rounded.
-            if (row.getDoubleValue("stepDistance") != 0.0) {
-                stepDistanceMoved++;
+            // `MyLocation.stepDistance` 在真机里只有两种形态：22 条整场 0.0，另 2 条从某一行起
+            // 整段锁成同一个非零值（8.97610263824463 / 99.94087409973136）。它从不逐跳累加，
+            // 也从不等于 `totalDis`。
+            double stepDistance = row.getDoubleValue("stepDistance");
+            if (stepDistance != 0.0) {
+                if (stepDistanceLatchedAt < 0) {
+                    stepDistanceLatchedAt = i;
+                    stepDistanceLatchedValue = stepDistance;
+                } else if (stepDistance != stepDistanceLatchedValue) {
+                    stepDistanceOffLatch++;
+                }
+            } else if (stepDistanceLatchedAt >= 0) {
+                // 锁了就不能再回到 0：真机那两条从锁上那一刻到收尾全是同一个值。
+                stepDistanceUnlatched++;
             }
             if (row.getDoubleValue("totalDis") >= 1.0
                     && row.getDoubleValue("stepDistance")
@@ -362,9 +401,22 @@ public final class TrackParityTest {
                                         || value == TrackSample.GPS_ACCURACY_UNKNOWN),
                 "bdG values " + gpsStatuses + ", " + minusOneRows + " × -1, "
                         + weakFixes + " weak GPS");
-        check("rows: stepDistance is the official accumulator, not totalDis",
-                stepDistanceMoved == 0 && stepDistanceCloned == 0,
-                stepDistanceMoved + " moved, " + stepDistanceCloned + " equal to totalDis");
+        check("rows: stepDistance is all zero or latched from one row on",
+                stepDistanceOffLatch == 0 && stepDistanceUnlatched == 0
+                        && stepDistanceCloned == 0,
+                stepDistanceLatchedAt < 0
+                        ? "all 0.0"
+                        : "latched at row " + stepDistanceLatchedAt + " to "
+                                + stepDistanceLatchedValue + ", " + stepDistanceOffLatch
+                                + " off-latch, " + stepDistanceUnlatched + " unlatched, "
+                                + stepDistanceCloned + " equal to totalDis");
+        // 形态要穿过行写入器：生成的 3 段与 2 行看得见，而 `type = 7` 是量出来的（本跳 0 米），
+        // 一条正常生成的轨迹里不该出现一行。
+        check("rows: the out-of-fence span and the sparse rows survive the row writer",
+                outOfFenceRows >= 1 && sparseRows >= 1, outOfFenceRows + " type 3, "
+                        + sparseRows + " type 2");
+        check("rows: no derived type 7 on a generated track", tooFastRows == 0,
+                tooFastRows + " type 7 rows");
 
         JSONObject last = rows.getJSONObject(rows.size() - 1);
         check("totals: totalDis is the signed distance",
