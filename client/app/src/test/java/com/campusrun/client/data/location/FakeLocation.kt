@@ -1,17 +1,4 @@
-package com.campusrun.client.ui.location
-
-import com.campusrun.client.data.location.CachedRunZone
-import com.campusrun.client.data.location.CampusZone
-import com.campusrun.client.data.location.CampusZoneRepository
-import com.campusrun.client.data.location.CoordinateSystem
-import com.campusrun.client.data.location.CampusZoneParser
-import com.campusrun.client.data.location.GeoPoint
-import com.campusrun.client.data.location.LocationFix
-import com.campusrun.client.data.location.LocationPermission
-import com.campusrun.client.data.location.LocationSource
-import com.campusrun.client.data.location.PermissionGate
-import com.campusrun.client.data.location.RunCheckpoint
-import com.campusrun.client.data.location.RunZoneCache
+package com.campusrun.client.data.location
 
 class FakeLocationSource(
     var enabled: Boolean = true,

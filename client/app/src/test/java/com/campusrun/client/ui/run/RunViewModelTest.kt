@@ -33,10 +33,6 @@ import com.campusrun.client.data.run.track.SavedRun
 import com.campusrun.client.data.run.track.TrackSample
 import com.campusrun.client.data.teacher.SelectedTeacherStore
 import com.campusrun.client.data.teacher.TeacherRepository
-import com.campusrun.client.ui.location.FakeLocationSource
-import com.campusrun.client.ui.location.FakePermissionGate
-import com.campusrun.client.ui.location.FakeRunZoneCache
-import com.campusrun.client.ui.location.TestGeo
 import com.campusrun.client.ui.run.components.StripAction
 import com.campusrun.client.ui.run.components.statusStripModel
 import java.time.LocalDateTime
@@ -57,6 +53,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import com.campusrun.client.data.location.TestGeo
+import com.campusrun.client.data.location.FakeLocationSource
+import com.campusrun.client.data.location.FakePermissionGate
+import com.campusrun.client.data.location.FakeRunZoneCache
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RunViewModelTest {

@@ -1,8 +1,5 @@
-package com.campusrun.client.ui.location
+package com.campusrun.client.data.location
 
-import com.campusrun.client.data.location.DefaultLocationProvider
-import com.campusrun.client.data.location.LocationPermission
-import com.campusrun.client.data.location.LocationState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

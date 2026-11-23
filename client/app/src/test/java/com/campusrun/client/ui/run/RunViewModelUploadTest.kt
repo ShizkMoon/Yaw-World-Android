@@ -25,9 +25,6 @@ import com.campusrun.client.data.run.upload.UploadContext
 import com.campusrun.client.data.run.upload.UploadResult
 import com.campusrun.client.data.session.UserSession
 import com.campusrun.client.data.teacher.SelectedTeacherStore
-import com.campusrun.client.ui.location.FakeLocationSource
-import com.campusrun.client.ui.location.FakePermissionGate
-import com.campusrun.client.ui.location.TestGeo
 import com.campusrun.client.ui.run.components.uploadPresentation
 import com.campusrun.client.util.UploadCopy
 import java.time.LocalDateTime
@@ -45,6 +42,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import com.campusrun.client.data.location.TestGeo
+import com.campusrun.client.data.location.FakeLocationSource
+import com.campusrun.client.data.location.FakePermissionGate
 
 /**
  * The FINISHED panel is driven by the app-scoped queue, not by a copy captured at save time.

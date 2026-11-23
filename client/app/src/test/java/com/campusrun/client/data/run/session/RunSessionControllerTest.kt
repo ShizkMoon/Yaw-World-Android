@@ -13,8 +13,6 @@ import com.campusrun.client.data.run.track.RunTrackStore
 import com.campusrun.client.data.run.track.SavedRun
 import com.campusrun.client.data.run.track.StepsPerTenSec
 import com.campusrun.client.data.run.track.TrackSample
-import com.campusrun.client.ui.location.FakeLocationSource
-import com.campusrun.client.ui.location.FakePermissionGate
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -36,6 +34,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import com.campusrun.client.data.location.FakeLocationSource
+import com.campusrun.client.data.location.FakePermissionGate
 
 /**
  * The run session outside Android: pause/continue arithmetic, the notification's finish action,

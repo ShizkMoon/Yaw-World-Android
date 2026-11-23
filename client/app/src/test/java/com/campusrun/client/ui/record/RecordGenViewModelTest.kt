@@ -23,7 +23,6 @@ import com.campusrun.client.data.run.upload.RunUploader
 import com.campusrun.client.data.run.upload.UploadResult
 import com.campusrun.client.data.session.UserSession
 import com.campusrun.client.data.teacher.SelectedTeacherStore
-import com.campusrun.client.ui.location.TestGeo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -41,6 +40,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import com.campusrun.client.data.location.TestGeo
 
 /**
  * The record page's plan → record plumbing: what it reads the run area from, what it does with the
