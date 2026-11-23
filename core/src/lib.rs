@@ -6,20 +6,20 @@
 //! upload packet. Designed for FFI — every public function is `extern "C"`
 //! with a plain data interface.
 
-mod jni;
-mod track;
+pub mod api;
+pub mod collect;
 mod crypto;
 mod envelope;
-mod geo;
-mod report;
 mod ffi;
-pub mod collect;
+mod geo;
 pub mod headers;
 pub mod http;
+mod jni;
+mod report;
 pub mod session;
-pub mod api;
+mod track;
 
-pub use track::*;
 pub use crypto::*;
 pub use envelope::*;
 pub use report::*;
+pub use track::*;

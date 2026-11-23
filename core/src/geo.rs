@@ -11,7 +11,12 @@
 ///
 /// `vertex(i)` returns the `i`-th `(lat, lon)`; an accessor instead of a slice keeps the generator's
 /// `Pt` and the collector's `[f64; 2]` on one implementation without copying a ring per call.
-pub fn point_in_ring(vertices: usize, vertex: impl Fn(usize) -> (f64, f64), lat: f64, lon: f64) -> bool {
+pub fn point_in_ring(
+    vertices: usize,
+    vertex: impl Fn(usize) -> (f64, f64),
+    lat: f64,
+    lon: f64,
+) -> bool {
     let mut inside = false;
     let mut j = vertices.wrapping_sub(1);
     for i in 0..vertices {

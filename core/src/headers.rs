@@ -407,10 +407,7 @@ mod tests {
             sid: 9617,
             account: "13800000000".to_string(),
             server: None,
-            device: DeviceProfile::reference(
-                "0123456789abcdef0123456789abcdef",
-                1_793_000_000_000,
-            ),
+            device: DeviceProfile::reference("0123456789abcdef0123456789abcdef", 1_793_000_000_000),
         }
     }
 
@@ -442,7 +439,11 @@ mod tests {
     fn path_sign_matches_java() {
         // printf from HeaderSignParity: PATH_SIGN 7d85e343c25f86411f082361e6e65830
         assert_eq!(
-            path_sign("https://run.gxapp.iydsj.com", "api/v70230/runnings/records", SALT5),
+            path_sign(
+                "https://run.gxapp.iydsj.com",
+                "api/v70230/runnings/records",
+                SALT5
+            ),
             "7d85e343c25f86411f082361e6e65830"
         );
         // Same path with a leading slash and an origin with a trailing one: the normalisation
@@ -462,9 +463,18 @@ mod tests {
     #[test]
     fn path_sign_matches_the_run_chain_vectors() {
         for (path, expected) in [
-            ("/api/v560/get/1/distance/2000", "45732c140c185c94e096316a297a6065"),
-            ("/api/v560/get/destinationRun/points", "959eb81bf04b7cf124f1a7c58ff5e7c0"),
-            ("api/v560/get/1/distance/1500", "aaea477fee58402c79f9f4d1bbcff3c5"),
+            (
+                "/api/v560/get/1/distance/2000",
+                "45732c140c185c94e096316a297a6065",
+            ),
+            (
+                "/api/v560/get/destinationRun/points",
+                "959eb81bf04b7cf124f1a7c58ff5e7c0",
+            ),
+            (
+                "api/v560/get/1/distance/1500",
+                "aaea477fee58402c79f9f4d1bbcff3c5",
+            ),
         ] {
             assert_eq!(
                 path_sign("https://run.gxapp.iydsj.com", path, SALT5),
@@ -500,7 +510,10 @@ mod tests {
         assert_eq!(headers.get("appVersion"), Some("7.3.93"));
         assert_eq!(headers.get("isRoot"), Some("0"));
         assert_eq!(headers.get("IMEI"), Some(""));
-        assert_eq!(headers.get("tokenSign"), Some("31a0b027411fc98ce6bc52316c5b4456"));
+        assert_eq!(
+            headers.get("tokenSign"),
+            Some("31a0b027411fc98ce6bc52316c5b4456")
+        );
         assert_eq!(headers.get("uid"), Some("12345"));
     }
 
@@ -665,10 +678,7 @@ mod tests {
     fn gson_escaping_covers_html_and_quotes() {
         let mut out = String::new();
         gson_escape("a\"b\\c<d>e&f=g'h", &mut out);
-        assert_eq!(
-            out,
-            "a\\\"b\\\\c\\u003cd\\u003ee\\u0026f\\u003dg\\u0027h"
-        );
+        assert_eq!(out, "a\\\"b\\\\c\\u003cd\\u003ee\\u0026f\\u003dg\\u0027h");
         let mut control = String::new();
         gson_escape("\u{0001}\u{2028}", &mut control);
         assert_eq!(control, "\\u0001\\u2028");
@@ -687,7 +697,10 @@ mod tests {
         let nonce = nonce_v4();
         assert_eq!(nonce.len(), 36);
         let parts: Vec<&str> = nonce.split('-').collect();
-        assert_eq!(parts.iter().map(|p| p.len()).collect::<Vec<_>>(), vec![8, 4, 4, 4, 12]);
+        assert_eq!(
+            parts.iter().map(|p| p.len()).collect::<Vec<_>>(),
+            vec![8, 4, 4, 4, 12]
+        );
         assert!(parts[2].starts_with('4'));
         assert!(matches!(parts[3].as_bytes()[0], b'8' | b'9' | b'a' | b'b'));
         assert_ne!(nonce, nonce_v4());

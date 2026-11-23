@@ -35,7 +35,9 @@ pub use packet::{
     weight_of, FivePoint,
 };
 pub use rows::{rows_of, GeoPoint, ReportSample, RowPoint, SegmentClock};
-pub use segments::{segments_of, status_of, use_mobility_tools_of, AnalysisSegment, SegmentSettlement};
+pub use segments::{
+    segments_of, status_of, use_mobility_tools_of, AnalysisSegment, SegmentSettlement,
+};
 pub use series::{
     queue_num_at, ten_second_rows_of, TenSecondRows, Window, STEP_DIFF_AVG, STEP_DIFF_MAX,
     STEP_DIFF_MIN,
@@ -228,8 +230,11 @@ pub fn build_report(input: &ReportInput, rrid: &str, salt5: &str) -> Report {
         input.speed_top,
         input.time_interval_seconds,
     );
-    let use_mobility_tools =
-        use_mobility_tools_of(&settlement.segments, input.unqualified_rate, input.open_time_interval);
+    let use_mobility_tools = use_mobility_tools_of(
+        &settlement.segments,
+        input.unqualified_rate,
+        input.open_time_interval,
+    );
     let ten_second = ten_second_rows_of(
         &input.windows,
         input.flag_millis(),
@@ -241,14 +246,24 @@ pub fn build_report(input: &ReportInput, rrid: &str, salt5: &str) -> Report {
     let segments_json = if settlement.segments.is_empty() {
         String::new()
     } else {
-        array_of(&settlement.segments.iter().map(AnalysisSegment::to_json).collect::<Vec<JObj>>())
+        array_of(
+            &settlement
+                .segments
+                .iter()
+                .map(AnalysisSegment::to_json)
+                .collect::<Vec<JObj>>(),
+        )
     };
     let steps_json = ten_second.steps_json();
     let speeds_json = ten_second.speeds_json();
     let laps_json = array_of(&laps.iter().map(AnalysisLap::to_json).collect::<Vec<JObj>>());
     // 信封里没有跑满一圈的记录整个 `laps_json` 键都不出现（真机 1312394412 的 9 键形态），
     // 而 `report.laps_json` 仍是空表 `[]`：那个字段是表本身，不是信封列。
-    let envelope_laps = if laps.is_empty() { "" } else { laps_json.as_str() };
+    let envelope_laps = if laps.is_empty() {
+        ""
+    } else {
+        laps_json.as_str()
+    };
     let envelope_json = envelope_of(
         input,
         rrid,
@@ -265,7 +280,12 @@ pub fn build_report(input: &ReportInput, rrid: &str, salt5: &str) -> Report {
     let avg_step_freq = avg_step_freq(steps, duration);
     let speed_stored = stored_speed(input.distance_meters, duration);
     let total_ascent = total_ascent(input);
-    let calorie = calorie_of(&ten_second.distances(), duration, input.weight_kg, input.male);
+    let calorie = calorie_of(
+        &ten_second.distances(),
+        duration,
+        input.weight_kg,
+        input.male,
+    );
     let sign_fields = sign_fields(
         input,
         distance_meters,
@@ -386,7 +406,9 @@ pub fn decimal_round_half_up(value: f64, scale: u32) -> f64 {
         return 0.0;
     }
     let shortest = format!("{:e}", value);
-    let (mantissa, exponent) = shortest.split_once('e').expect("LowerExp always has an exponent");
+    let (mantissa, exponent) = shortest
+        .split_once('e')
+        .expect("LowerExp always has an exponent");
     let negative = mantissa.starts_with('-');
     let digits: Vec<u8> = mantissa
         .bytes()
@@ -410,7 +432,11 @@ pub fn decimal_round_half_up(value: f64, scale: u32) -> f64 {
         for digit in &digits[..kept] {
             integer = integer * 10 + *digit as u128;
         }
-        let first_dropped = if integer_digits >= 0 { digits[integer_digits as usize] } else { 0 };
+        let first_dropped = if integer_digits >= 0 {
+            digits[integer_digits as usize]
+        } else {
+            0
+        };
         if first_dropped >= 5 {
             integer += 1;
         }
@@ -473,8 +499,16 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_prime = (5 * day_of_year + 2) / 153;
     let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
-    let month = if month_prime < 10 { month_prime + 3 } else { month_prime - 9 };
-    (if month <= 2 { year + 1 } else { year }, month as u32, day as u32)
+    let month = if month_prime < 10 {
+        month_prime + 3
+    } else {
+        month_prime - 9
+    };
+    (
+        if month <= 2 { year + 1 } else { year },
+        month as u32,
+        day as u32,
+    )
 }
 
 #[cfg(test)]
@@ -498,7 +532,11 @@ mod tests {
     #[test]
     fn decimal_rounding_is_half_up_on_the_java_decimal_expansion() {
         assert_eq!(decimal_round_half_up(7.049_827_704_296_862, 2), 7.05);
-        assert_eq!(decimal_round_half_up(1.005, 2), 1.01, "the decimal expansion is exactly 1.005");
+        assert_eq!(
+            decimal_round_half_up(1.005, 2),
+            1.01,
+            "the decimal expansion is exactly 1.005"
+        );
         assert_eq!(decimal_round_half_up(1.015, 2), 1.02);
         assert_eq!(decimal_round_half_up(-1.015, 2), -1.02);
         assert_eq!(decimal_round_half_up(0.0, 2), 0.0);
@@ -522,7 +560,11 @@ mod tests {
         input.run_duration_millis = Some(55_500);
         assert_eq!(duration_seconds(&input), 55);
         input.run_duration_millis = Some(0);
-        assert_eq!(duration_seconds(&input), 60, "a zero clock falls back to the span");
+        assert_eq!(
+            duration_seconds(&input),
+            60,
+            "a zero clock falls back to the span"
+        );
     }
 
     fn minimal_input() -> ReportInput {
@@ -573,7 +615,8 @@ mod tests {
         assert_eq!(report.run_data_json, "[]");
         assert_eq!(report.laps_json, "[]");
         assert_eq!(report.segments_json, "");
-        let parsed: serde_json::Value = serde_json::from_str(&report.body_json).expect("body is JSON");
+        let parsed: serde_json::Value =
+            serde_json::from_str(&report.body_json).expect("body is JSON");
         assert_eq!(parsed.as_object().expect("body is an object").len(), 45);
         assert_eq!(report.sign_fields.len(), 31);
         assert_eq!(report.duration_seconds, 600);
@@ -589,9 +632,13 @@ mod tests {
         assert!(report
             .body_json
             .contains(&format!("\"originalSign\":\"{}\"", report.original_sign)));
-        assert!(report.body_json.contains(&format!("\"signature\":\"{}\"", report.signature)));
+        assert!(report
+            .body_json
+            .contains(&format!("\"signature\":\"{}\"", report.signature)));
         assert!(report.body_json.contains("\"totalDis\":2000"));
-        assert!(report.body_json.starts_with("{\"address\":\"广东省深圳市南山区\","));
+        assert!(report
+            .body_json
+            .starts_with("{\"address\":\"广东省深圳市南山区\","));
     }
 
     /// 信封里某一列的明文：值本身是 gzip+Base64，测试要把 `rrid` 这一类读回来才能断言。
@@ -599,7 +646,10 @@ mod tests {
         use base64::Engine as _;
         use std::io::Read as _;
         let needle = format!("\"{}\":\"", key);
-        let start = envelope.find(&needle).unwrap_or_else(|| panic!("missing {key}")) + needle.len();
+        let start = envelope
+            .find(&needle)
+            .unwrap_or_else(|| panic!("missing {key}"))
+            + needle.len();
         let end = envelope[start..].find('"').expect("closing quote") + start;
         // `=` 被 JObj 的转义写成 `\u003d`，读回来要先还原成 Base64 字符。
         let raw = envelope[start..end].replace(r"\u003d", "=");
@@ -637,7 +687,10 @@ mod tests {
             assert!(at >= previous, "key {key} is out of the device order");
             previous = at;
         }
-        assert!(!envelope.contains("laps_json"), "an empty lap table leaves the key out");
+        assert!(
+            !envelope.contains("laps_json"),
+            "an empty lap table leaves the key out"
+        );
         assert!(
             envelope.contains("segment_json"),
             "segment_json is always present, empty string when the table is empty"
@@ -679,7 +732,9 @@ mod tests {
         let report = build_report(&input, "rrid", "salt");
         assert_eq!(report.use_mobility_tools, 1);
         assert!(report.body_json.contains("\"status\":1"));
-        assert!(report.sign_fields.contains(&("status".to_string(), "1".to_string())));
+        assert!(report
+            .sign_fields
+            .contains(&("status".to_string(), "1".to_string())));
     }
 }
 

@@ -41,7 +41,8 @@ mod bridge {
     ) -> jstring {
         let body_str = input_str(&mut env, &body);
         let channel_str = input_str(&mut env, &channel);
-        let (_key, wrapper, env_obj) = crate::crypto::encrypt_envelope_debug(&body_str, &channel_str);
+        let (_key, wrapper, env_obj) =
+            crate::crypto::encrypt_envelope_debug(&body_str, &channel_str);
         let json = format!(
             "{{\"wrapper\":{},\"envelope\":{}}}",
             json_member(&wrapper),
@@ -139,7 +140,10 @@ mod bridge {
         _class: JClass,
         request: JString,
     ) -> jstring {
-        let input = env.get_string(&request).map(String::from).unwrap_or_default();
+        let input = env
+            .get_string(&request)
+            .map(String::from)
+            .unwrap_or_default();
         jstr(&mut env, &crate::ffi::build_run_packet_json(&input))
     }
 

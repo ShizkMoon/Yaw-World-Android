@@ -185,7 +185,13 @@ fn lap(
 mod tests {
     use super::*;
 
-    fn point(index: usize, timestamp: i64, total_time: i64, total_dis: f64, altitude: f64) -> RowPoint {
+    fn point(
+        index: usize,
+        timestamp: i64,
+        total_time: i64,
+        total_dis: f64,
+        altitude: f64,
+    ) -> RowPoint {
         RowPoint {
             index,
             timestamp_millis: timestamp,
@@ -237,7 +243,10 @@ mod tests {
         assert_eq!(closing.distance, 450.0);
         assert_eq!(closing.duration, 60);
         assert_eq!(closing.cumulative_duration, 240);
-        assert!(closing.step > 0, "the closing row owns the steps of the last stretch");
+        assert!(
+            closing.step > 0,
+            "the closing row owns the steps of the last stretch"
+        );
         assert_eq!(closing.avg_pace, 60.0 * 1000.0 / (450.0 * 60.0));
         assert_eq!(closing.avg_stride, 450.0 * 100.0 / closing.step as f64);
         assert_eq!(closing.lap_index, 2);
@@ -246,10 +255,7 @@ mod tests {
     #[test]
     fn partial_lap_pace_uses_distance_in_its_denominator() {
         // 100 m in 40 s: 40 * 1000 / (100 * 60) = 6.6667 min/km.
-        let points = vec![
-            point(0, 0, 0, 0.0, 10.0),
-            point(1, 40_000, 40, 100.0, 10.0),
-        ];
+        let points = vec![point(0, 0, 0, 0.0, 10.0), point(1, 40_000, 40, 100.0, 10.0)];
         let laps = laps_of(&points, &windows(0, 0), 7);
         assert_eq!(laps.len(), 1);
         let lap = &laps[0];
@@ -293,7 +299,10 @@ mod tests {
         let laps = laps_of(&points, &windows(0, 0), 7);
         assert_eq!(laps[0].elevation_gain, 4.5);
         assert_eq!(laps[0].end_alt_abs, 13.0);
-        assert_eq!(laps[0].end_alt_rel, 3.0, "relative to the first point of the run");
+        assert_eq!(
+            laps[0].end_alt_rel, 3.0,
+            "relative to the first point of the run"
+        );
         assert_eq!(laps[1].elevation_gain, 1.0);
     }
 }

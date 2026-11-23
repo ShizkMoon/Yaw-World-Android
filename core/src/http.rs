@@ -213,7 +213,11 @@ impl HttpClient for UreqHttpClient {
         };
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(timeout))
-            .max_redirects(if request.follow_redirects { MAX_REDIRECTS } else { 0 })
+            .max_redirects(if request.follow_redirects {
+                MAX_REDIRECTS
+            } else {
+                0
+            })
             .http_status_as_error(false)
             .build()
             .into();

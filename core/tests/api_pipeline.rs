@@ -191,14 +191,19 @@ fn the_login_chain_builds_three_bodies_and_one_authorization_header() {
 
 #[test]
 fn a_get_row_carries_no_body_and_never_follows_a_redirect() {
-    let client = MockClient::json(vec![r#"{"error":10000,"message":"成功","data":{"uid":12345}}"#]);
+    let client = MockClient::json(vec![
+        r#"{"error":10000,"message":"成功","data":{"uid":12345}}"#,
+    ]);
     let result = api::get_user_info(&client, &session());
     assert!(result.ok());
     let request = client.request(0);
     assert_eq!(request.method.as_str(), "GET");
     assert!(request.body.is_none());
     assert!(!request.follow_redirects);
-    assert_eq!(request.url, "https://run.gxapp.iydsj.com/api/v70400/user/info");
+    assert_eq!(
+        request.url,
+        "https://run.gxapp.iydsj.com/api/v70400/user/info"
+    );
 }
 
 #[test]
@@ -276,7 +281,9 @@ fn the_home_page_sid_travels_through_the_pipeline() {
 
 #[test]
 fn the_ffi_shaped_result_carries_the_same_verdict() {
-    let client = MockClient::json(vec![r#"{"error":10121,"message":"此账号已在其他设备登录"}"#]);
+    let client = MockClient::json(vec![
+        r#"{"error":10121,"message":"此账号已在其他设备登录"}"#,
+    ]);
     let result: ApiResult = api::list_records(&client, &session(), 1, 9617, 1);
     let wire: Value = serde_json::from_str(&result.to_json()).expect("json");
     assert_eq!(wire["ok"], Value::from(false));

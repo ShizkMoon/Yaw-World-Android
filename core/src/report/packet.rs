@@ -13,7 +13,7 @@ use base64::Engine;
 use super::json::{JObj, JVal};
 use super::rows::GeoPoint;
 use super::{
-    decimal_round_half_up, format_object_hour, median3, bd_a_of, ceil2, ReportInput,
+    bd_a_of, ceil2, decimal_round_half_up, format_object_hour, median3, ReportInput,
     ERROR_CODE_UNCHECKED, OBJECT_PREFIX,
 };
 
@@ -101,7 +101,11 @@ pub fn total_ascent(input: &ReportInput) -> i32 {
     let altitudes: Vec<f64> = samples.iter().map(bd_a_of).collect();
     let envelope: Vec<f64> = (0..altitudes.len())
         .map(|index| {
-            let previous = if index == 0 { altitudes[index] } else { altitudes[index - 1] };
+            let previous = if index == 0 {
+                altitudes[index]
+            } else {
+                altitudes[index - 1]
+            };
             let next = if index + 1 == altitudes.len() {
                 altitudes[index]
             } else {
@@ -118,7 +122,12 @@ pub fn total_ascent(input: &ReportInput) -> i32 {
 /// `caloriesByTenSecondSegments`: the packet's calorie figure. It accumulates one MET value per
 /// 10-second slice of the run clock, taking the cumulative distance from the pace rows; the tail
 /// shorter than a slice is not counted (`TAIL_SEGMENT_INCLUDED = false`).
-pub fn calorie_of(distances: &[f64], duration_seconds: i64, profile_weight_kg: f64, male: bool) -> i32 {
+pub fn calorie_of(
+    distances: &[f64],
+    duration_seconds: i64,
+    profile_weight_kg: f64,
+    male: bool,
+) -> i32 {
     const SEGMENT_SECONDS: i64 = 10;
     let weight = weight_of(profile_weight_kg, male);
     let slices = duration_seconds / SEGMENT_SECONDS;
@@ -131,7 +140,12 @@ pub fn calorie_of(distances: &[f64], duration_seconds: i64, profile_weight_kg: f
         if let Some(distance) = distances.get((slice - 1) as usize) {
             cumulative_dis += distance;
         }
-        total_kcal += kilocalories_for_segment(slice * SEGMENT_SECONDS, cumulative_dis, SEGMENT_SECONDS, weight);
+        total_kcal += kilocalories_for_segment(
+            slice * SEGMENT_SECONDS,
+            cumulative_dis,
+            SEGMENT_SECONDS,
+            weight,
+        );
     }
     total_kcal as i32
 }
@@ -198,7 +212,10 @@ pub fn sign_fields(
     push("speed", speed_stored.to_string());
     push("sportType", input.sport_type.to_string());
     push("startTime", input.start_millis.to_string());
-    push("status", super::segments::status_of(use_mobility_tools).to_string());
+    push(
+        "status",
+        super::segments::status_of(use_mobility_tools).to_string(),
+    );
     push("stopTime", input.stop_millis.to_string());
     push("themeId", input.theme_id.to_string());
     push("totalAscent", ascent.to_string());
@@ -280,7 +297,10 @@ pub fn five_point_container(input: &ReportInput) -> String {
     let mut container = JObj::new();
     container
         .put("fivePointJson", JVal::Str(five_points_json(input)))
-        .put("freedomShowFence", JVal::Bool(input.freedom_electronic_fence))
+        .put(
+            "freedomShowFence",
+            JVal::Bool(input.freedom_electronic_fence),
+        )
         .put("geoFencesJson", JVal::Str(input.geo_fences_json.clone()))
         .put("runAreaId", JVal::Int(input.run_area_id))
         .put("useZip", JVal::Bool(false));
@@ -364,7 +384,10 @@ pub fn body_of(
         .put("speedPerTenSec", JVal::Raw("[]".to_string()))
         .put("sportType", JVal::Int(input.sport_type as i64))
         .put("startTime", JVal::Int(input.start_millis))
-        .put("status", JVal::Int(super::segments::status_of(use_mobility_tools) as i64))
+        .put(
+            "status",
+            JVal::Int(super::segments::status_of(use_mobility_tools) as i64),
+        )
         .put("stepsPerTenSec", JVal::Raw("[]".to_string()))
         .put("stopTime", JVal::Int(input.stop_millis))
         .put("themeId", JVal::Int(input.theme_id))
@@ -373,7 +396,10 @@ pub fn body_of(
         .put("totalSteps", JVal::Int(steps_num as i64))
         .put("totalTime", JVal::Int(duration))
         .put("uid", JVal::Int(input.uid as i64))
-        .put("unCompleteReason", JVal::Int(input.un_complete_reason as i64))
+        .put(
+            "unCompleteReason",
+            JVal::Int(input.un_complete_reason as i64),
+        )
         .put("unauthorized", JVal::Int(input.unauthorized as i64))
         .put("useMobilityTools", JVal::Int(use_mobility_tools as i64))
         .put("uuid", JVal::Str(input.uuid.clone()))
@@ -442,7 +468,9 @@ fn round6(value: f64) -> f64 {
 /// `gzipBase64`: gzip the UTF-8 bytes, then Base64 with padding and no line breaks.
 fn gzip_base64(text: &str) -> String {
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    encoder.write_all(text.as_bytes()).expect("Vec write does not fail");
+    encoder
+        .write_all(text.as_bytes())
+        .expect("Vec write does not fail");
     let bytes = encoder.finish().expect("Vec write does not fail");
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
@@ -493,7 +521,10 @@ mod tests {
         let mut with_signature = fields();
         with_signature.push(("signature".to_string(), "deadbeef".to_string()));
         with_signature.push(("Signature".to_string(), "deadbeef".to_string()));
-        assert_eq!(join_fields(&with_signature, false), join_fields(&fields(), false));
+        assert_eq!(
+            join_fields(&with_signature, false),
+            join_fields(&fields(), false)
+        );
     }
 
     #[test]
@@ -519,7 +550,11 @@ mod tests {
         assert_eq!(calorie_of(&distances, 35, 0.0, true), 5);
         assert_eq!(calorie_of(&[], 25, 0.0, true), 0);
         assert_eq!(calorie_of(&distances, 5, 0.0, true), 0);
-        assert_eq!(calorie_of(&distances, 25, 70.0, true), 3, "a 70 kg runner burns 4.3 % more");
+        assert_eq!(
+            calorie_of(&distances, 25, 70.0, true),
+            3,
+            "a 70 kg runner burns 4.3 % more"
+        );
     }
 
     #[test]
@@ -538,7 +573,10 @@ mod tests {
 
     #[test]
     fn pace_ceils_metres_to_the_centimetre() {
-        assert_eq!(pace_minutes_per_km(6168.0, 2609), (2609.0 / 6168.0) * 50.0 / 3.0);
+        assert_eq!(
+            pace_minutes_per_km(6168.0, 2609),
+            (2609.0 / 6168.0) * 50.0 / 3.0
+        );
         assert!(pace_minutes_per_km(6168.004, 600) < pace_minutes_per_km(6168.0, 600));
     }
 

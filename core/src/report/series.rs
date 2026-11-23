@@ -50,7 +50,10 @@ impl TenSecondRows {
 
     /// Distances of the pace rows in order, which is what the calorie accumulator sums.
     pub fn distances(&self) -> Vec<f64> {
-        self.speeds.iter().map(|row| row.float("distance")).collect()
+        self.speeds
+            .iter()
+            .map(|row| row.float("distance"))
+            .collect()
     }
 }
 
@@ -60,7 +63,10 @@ pub fn queue_num_at(points: &[RowPoint], wall_millis: i64, time_interval_seconds
     if time_interval_seconds < MIN_ANALYSIS_SEGMENT_SECONDS || points.is_empty() {
         return 0;
     }
-    if let Some(next) = points.iter().find(|point| point.timestamp_millis > wall_millis) {
+    if let Some(next) = points
+        .iter()
+        .find(|point| point.timestamp_millis > wall_millis)
+    {
         return next.queue_num;
     }
     let mut anchor = 0;
@@ -137,7 +143,14 @@ mod tests {
     use super::*;
 
     fn window(distance: f64, steps_num: i32, begin: i64, end: i64) -> Window {
-        Window { distance, steps_num, begin_time: begin, end_time: end, id: None, flag: None }
+        Window {
+            distance,
+            steps_num,
+            begin_time: begin,
+            end_time: end,
+            id: None,
+            flag: None,
+        }
     }
 
     fn point(timestamp_millis: i64, total_time: i64, total_dis: f64) -> RowPoint {
@@ -158,7 +171,14 @@ mod tests {
         let windows: Vec<Window> = [0, 1, 17, 33]
             .iter()
             .enumerate()
-            .map(|(index, steps)| window(28.0, *steps, index as i64 * 10_000, index as i64 * 10_000 + 10_000))
+            .map(|(index, steps)| {
+                window(
+                    28.0,
+                    *steps,
+                    index as i64 * 10_000,
+                    index as i64 * 10_000 + 10_000,
+                )
+            })
             .collect();
         let points = vec![point(0, 0, 0.0)];
         let rows = ten_second_rows_of(&windows, 1_730_999_000_000, 30, &points, &[0, 0, 0, 0]);
@@ -174,11 +194,29 @@ mod tests {
         let points = vec![
             point(1_000, 0, 0.0),
             point(11_000, 10, 30.0),
-            RowPoint { index: 2, timestamp_millis: 31_000, total_time: 30, total_dis: 90.0, queue_num: 1, altitude_meters: 0.0 },
-            RowPoint { index: 3, timestamp_millis: 41_000, total_time: 40, total_dis: 120.0, queue_num: 1, altitude_meters: 0.0 },
+            RowPoint {
+                index: 2,
+                timestamp_millis: 31_000,
+                total_time: 30,
+                total_dis: 90.0,
+                queue_num: 1,
+                altitude_meters: 0.0,
+            },
+            RowPoint {
+                index: 3,
+                timestamp_millis: 41_000,
+                total_time: 40,
+                total_dis: 120.0,
+                queue_num: 1,
+                altitude_meters: 0.0,
+            },
         ];
         assert_eq!(queue_num_at(&points, 1_000, 30), 0);
-        assert_eq!(queue_num_at(&points, 20_000, 30), 1, "the row after the switch already carries 1");
+        assert_eq!(
+            queue_num_at(&points, 20_000, 30),
+            1,
+            "the row after the switch already carries 1"
+        );
         // Past the last point: the anchor is the row before the last switch (total_time 10), and
         // 40 - 10 >= 30, so the counter has moved on by one.
         assert_eq!(queue_num_at(&points, 90_000, 30), 2);
@@ -187,7 +225,10 @@ mod tests {
 
     #[test]
     fn rows_carry_the_state_the_settlement_assigned() {
-        let windows = vec![window(30.0, 18, 0, 10_000), window(31.0, 19, 10_000, 20_000)];
+        let windows = vec![
+            window(30.0, 18, 0, 10_000),
+            window(31.0, 19, 10_000, 20_000),
+        ];
         let points = vec![point(0, 0, 0.0)];
         let rows = ten_second_rows_of(&windows, 1_730_999_000_000, 30, &points, &[0, 2]);
         assert_eq!(rows.speeds[0].int("state"), 0);
@@ -210,19 +251,38 @@ mod tests {
     /// Row keys are dictionary-ordered, keyed from 1, and both series agree on `id` and `flag`.
     #[test]
     fn rows_are_sorted_by_key_and_counted_from_one() {
-        let windows = vec![window(30.0, 18, 0, 10_000), window(31.0, 19, 10_000, 20_000)];
+        let windows = vec![
+            window(30.0, 18, 0, 10_000),
+            window(31.0, 19, 10_000, 20_000),
+        ];
         let points = vec![point(0, 0, 0.0)];
         let rows = ten_second_rows_of(&windows, 1_730_999_000_000, 30, &points, &[0, 0]);
         assert_eq!(
             rows.steps[0].keys(),
             vec![
-                "avgDiff", "beginTime", "endTime", "flag", "id", "maxDiff", "minDiff",
-                "queueNum", "state", "stepsNum"
+                "avgDiff",
+                "beginTime",
+                "endTime",
+                "flag",
+                "id",
+                "maxDiff",
+                "minDiff",
+                "queueNum",
+                "state",
+                "stepsNum"
             ]
         );
         assert_eq!(
             rows.speeds[1].keys(),
-            vec!["beginTime", "distance", "endTime", "flag", "id", "queueNum", "state"]
+            vec![
+                "beginTime",
+                "distance",
+                "endTime",
+                "flag",
+                "id",
+                "queueNum",
+                "state"
+            ]
         );
         assert_eq!(rows.steps[0].int("id"), 1);
         assert_eq!(rows.speeds[1].int("id"), 2);
@@ -236,8 +296,22 @@ mod tests {
     #[test]
     fn a_window_carrying_its_own_id_and_flag_keeps_them() {
         let windows = vec![
-            Window { distance: 30.0, steps_num: 18, begin_time: 0, end_time: 10_000, id: Some(1575), flag: Some(7) },
-            Window { distance: 31.0, steps_num: 19, begin_time: 10_000, end_time: 20_000, id: Some(1576), flag: Some(7) },
+            Window {
+                distance: 30.0,
+                steps_num: 18,
+                begin_time: 0,
+                end_time: 10_000,
+                id: Some(1575),
+                flag: Some(7),
+            },
+            Window {
+                distance: 31.0,
+                steps_num: 19,
+                begin_time: 10_000,
+                end_time: 20_000,
+                id: Some(1576),
+                flag: Some(7),
+            },
         ];
         let points = vec![point(0, 0, 0.0)];
         let rows = ten_second_rows_of(&windows, 1_730_999_000_000, 30, &points, &[0, 0]);

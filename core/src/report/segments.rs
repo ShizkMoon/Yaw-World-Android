@@ -37,7 +37,10 @@ impl AnalysisSegment {
             .put("endTime", JVal::Int(self.end_time))
             .put("flag", JVal::Int(self.flag))
             .put("id", JVal::Int(self.id as i64))
-            .put("intervalStepModel", JVal::Int(self.interval_step_model as i64))
+            .put(
+                "intervalStepModel",
+                JVal::Int(self.interval_step_model as i64),
+            )
             .put("originAvgStep", JVal::Int(self.origin_avg_step as i64))
             .put("speedStandard", JVal::Int(self.speed_standard as i64))
             .put("startTime", JVal::Int(self.start_time))
@@ -97,7 +100,11 @@ pub fn segments_of(
         }
         let first_row = &points[first];
         let last_row = &points[end];
-        let baseline = if first == 0 { first_row } else { &points[first - 1] };
+        let baseline = if first == 0 {
+            first_row
+        } else {
+            &points[first - 1]
+        };
         first = end + 1;
 
         let total_time = last_row.total_time - baseline.total_time;
@@ -109,7 +116,9 @@ pub fn segments_of(
         let total_dis = last_row.total_dis - baseline.total_dis;
         let windows_from = window_cursor;
         let mut steps_num = 0;
-        while window_cursor < steps.len() && steps[window_cursor].end_time <= last_row.timestamp_millis {
+        while window_cursor < steps.len()
+            && steps[window_cursor].end_time <= last_row.timestamp_millis
+        {
             steps_num += steps[window_cursor].steps_num;
             window_cursor += 1;
         }
@@ -119,9 +128,21 @@ pub fn segments_of(
         } else {
             0.0
         };
-        let state = state_of(total_time, avg_speed, avg_step, step_top, speed_top, step_bottom, time_interval_seconds);
+        let state = state_of(
+            total_time,
+            avg_speed,
+            avg_step,
+            step_top,
+            speed_top,
+            step_bottom,
+            time_interval_seconds,
+        );
         for index in windows_from..window_cursor {
-            speed_row_states[index] = if state == 0 { 0 } else { TEN_SECOND_STATE_REJECTED };
+            speed_row_states[index] = if state == 0 {
+                0
+            } else {
+                TEN_SECOND_STATE_REJECTED
+            };
         }
         rows.push(AnalysisSegment {
             avg_speed,
@@ -252,7 +273,13 @@ pub fn status_of(use_mobility_tools: i32) -> i32 {
 mod tests {
     use super::*;
 
-    fn point(index: usize, timestamp: i64, total_time: i64, total_dis: f64, queue_num: i32) -> RowPoint {
+    fn point(
+        index: usize,
+        timestamp: i64,
+        total_time: i64,
+        total_dis: f64,
+        queue_num: i32,
+    ) -> RowPoint {
         RowPoint {
             index,
             timestamp_millis: timestamp,
@@ -280,13 +307,21 @@ mod tests {
         for index in 1..=36 {
             let total_time = index as i64 * 10;
             let total_dis = 1000.0 * total_time as f64 / 360.0;
-            points.push(point(index as usize, 1_000 + total_time * 1000, total_time, total_dis, 0));
+            points.push(point(
+                index as usize,
+                1_000 + total_time * 1000,
+                total_time,
+                total_dis,
+                0,
+            ));
         }
         points
     }
 
     fn qualified_steps(count: usize) -> Vec<Window> {
-        (0..count).map(|index| window(28, 11_000 + index as i64 * 10_000)).collect()
+        (0..count)
+            .map(|index| window(28, 11_000 + index as i64 * 10_000))
+            .collect()
     }
 
     #[test]
@@ -312,9 +347,17 @@ mod tests {
         for index in 1..=12 {
             let total_time = index as i64 * 10;
             let total_dis = 250.0 * total_time as f64 / 120.0;
-            points.push(point(index as usize, 1_000 + total_time * 1000, total_time, total_dis, 0));
+            points.push(point(
+                index as usize,
+                1_000 + total_time * 1000,
+                total_time,
+                total_dis,
+                0,
+            ));
         }
-        let steps: Vec<Window> = (0..12).map(|index| window(28, 11_000 + index as i64 * 10_000)).collect();
+        let steps: Vec<Window> = (0..12)
+            .map(|index| window(28, 11_000 + index as i64 * 10_000))
+            .collect();
         let settlement = segments_of(&points, &steps, 1_000, 0, 240, 120.0, 180, 9.0, 30);
         let segment = &settlement.segments[0];
         assert_eq!(segment.avg_speed, 8.0);
@@ -328,7 +371,10 @@ mod tests {
         // 10 s segments (<= 30/2) use 0.7 of each gate; 30 s segments use the full gate.
         // 7.0 min/km sits between 0.7 * 9 and 9; 102 steps/min sits between 0.7 * 120 and 120.
         assert_eq!(state_of(10, 7.0, 102, 180, 9.0, 120.0, 30), 0);
-        assert_eq!(state_of(30, 7.0, 130, 180, 9.0, 120.0, 30), STATE_SPEED_FAST);
+        assert_eq!(
+            state_of(30, 7.0, 130, 180, 9.0, 120.0, 30),
+            STATE_SPEED_FAST
+        );
         assert_eq!(state_of(10, 9.5, 80, 180, 9.0, 120.0, 30), STATE_STEP_SLOW);
         assert_eq!(state_of(10, 9.5, 102, 180, 9.0, 120.0, 30), 0);
         // Five seconds or less is always clean, whatever the pace.
@@ -344,7 +390,11 @@ mod tests {
         let steps = qualified_steps(2);
         let settlement = segments_of(&points, &steps, 1_000, 0, 240, 120.0, 180, 4.0, 30);
         assert!(settlement.segments.is_empty());
-        assert_eq!(settlement.speed_row_states, vec![0, 0], "nothing settled, rows carry 0");
+        assert_eq!(
+            settlement.speed_row_states,
+            vec![0, 0],
+            "nothing settled, rows carry 0"
+        );
     }
 
     #[test]
@@ -363,13 +413,22 @@ mod tests {
             state: STATE_STEP_SLOW,
         };
         // speedStandard 240 per hour is 4 m/s; 2.0 is below it, so the row is unqualified.
-        assert_eq!(use_mobility_tools_of(std::slice::from_ref(&segment), 100, true), 1);
+        assert_eq!(
+            use_mobility_tools_of(std::slice::from_ref(&segment), 100, true),
+            1
+        );
         let fast = AnalysisSegment {
             avg_speed: 4.5,
             ..segment
         };
-        assert_eq!(use_mobility_tools_of(std::slice::from_ref(&fast), 1, true), 0);
-        assert_eq!(use_mobility_tools_of(std::slice::from_ref(&fast), 0, false), 0);
+        assert_eq!(
+            use_mobility_tools_of(std::slice::from_ref(&fast), 1, true),
+            0
+        );
+        assert_eq!(
+            use_mobility_tools_of(std::slice::from_ref(&fast), 0, false),
+            0
+        );
     }
 
     #[test]
@@ -387,11 +446,29 @@ mod tests {
             start_time: 0,
             state,
         };
-        assert_eq!(use_mobility_tools_of(&[build(STATE_SPEED_FAST)], 100, true), 1);
-        assert_eq!(use_mobility_tools_of(&[build(STATE_STEP_SLOW)], 100, true), 1);
-        assert_eq!(use_mobility_tools_of(&[build(STATE_OTHER_512)], 100, true), 0, "512 is exempt");
-        assert_eq!(use_mobility_tools_of(&[build(STATE_OTHER_65536)], 100, true), 0, "65536 is exempt");
-        assert_eq!(use_mobility_tools_of(&[build(0)], 0, true), 1, "a rate of 0 always trips");
+        assert_eq!(
+            use_mobility_tools_of(&[build(STATE_SPEED_FAST)], 100, true),
+            1
+        );
+        assert_eq!(
+            use_mobility_tools_of(&[build(STATE_STEP_SLOW)], 100, true),
+            1
+        );
+        assert_eq!(
+            use_mobility_tools_of(&[build(STATE_OTHER_512)], 100, true),
+            0,
+            "512 is exempt"
+        );
+        assert_eq!(
+            use_mobility_tools_of(&[build(STATE_OTHER_65536)], 100, true),
+            0,
+            "65536 is exempt"
+        );
+        assert_eq!(
+            use_mobility_tools_of(&[build(0)], 0, true),
+            1,
+            "a rate of 0 always trips"
+        );
     }
 
     #[test]
@@ -431,7 +508,10 @@ mod tests {
         let points = qualified_points();
         let settlement = segments_of(&points, &[], 1_000, 0, 240, 120.0, 180, 4.0, 30);
         let segment = &settlement.segments[0];
-        assert_eq!(segment.avg_step, 0, "no row has a cadence, so the rewrite does not fire");
+        assert_eq!(
+            segment.avg_step, 0,
+            "no row has a cadence, so the rewrite does not fire"
+        );
         assert_eq!(segment.origin_avg_step, 0);
         assert_eq!(segment.state, STATE_STEP_SLOW, "the pre-rewrite state");
     }
@@ -451,23 +531,42 @@ mod tests {
             start_time: 0,
             state,
         };
-        let rewritten = apply_step_bottom_rewrite(vec![build(168, 0), build(0, STATE_STEP_SLOW)], 120.0, 30);
+        let rewritten =
+            apply_step_bottom_rewrite(vec![build(168, 0), build(0, STATE_STEP_SLOW)], 120.0, 30);
         assert_eq!(rewritten[0].avg_step, 168);
         assert_eq!(rewritten[0].origin_avg_step, 168);
         assert_eq!(rewritten[1].avg_step, 120);
         assert_eq!(rewritten[1].origin_avg_step, 0);
         assert_eq!(rewritten[1].state, 0);
 
-        let untouched = apply_step_bottom_rewrite(vec![build(168, 0), build(0, STATE_STEP_SLOW)], 0.0, 30);
-        assert_eq!(untouched[1].avg_step, 0, "stepBottom 0 disables the rewrite");
-        let untouched = apply_step_bottom_rewrite(vec![build(168, 0), build(0, STATE_STEP_SLOW)], 120.0, 5);
-        assert_eq!(untouched[1].avg_step, 0, "an interval below 10 s disables the rewrite");
+        let untouched =
+            apply_step_bottom_rewrite(vec![build(168, 0), build(0, STATE_STEP_SLOW)], 0.0, 30);
+        assert_eq!(
+            untouched[1].avg_step, 0,
+            "stepBottom 0 disables the rewrite"
+        );
+        let untouched =
+            apply_step_bottom_rewrite(vec![build(168, 0), build(0, STATE_STEP_SLOW)], 120.0, 5);
+        assert_eq!(
+            untouched[1].avg_step, 0,
+            "an interval below 10 s disables the rewrite"
+        );
     }
 
     #[test]
     fn a_short_interval_leaves_the_pace_rows_unsettled() {
         let points = qualified_points();
-        let settlement = segments_of(&points, &qualified_steps(36), 1_000, 0, 240, 120.0, 180, 4.0, 5);
+        let settlement = segments_of(
+            &points,
+            &qualified_steps(36),
+            1_000,
+            0,
+            240,
+            120.0,
+            180,
+            4.0,
+            5,
+        );
         assert!(settlement.speed_row_states.iter().all(|state| *state == 0));
     }
 

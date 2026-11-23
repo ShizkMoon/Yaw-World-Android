@@ -413,7 +413,11 @@ impl Collector {
             status: request.status,
             started_at_epoch_millis: request.started_at_epoch_millis,
             accumulated_millis: accumulated,
-            running_since_millis: if running { request.now_elapsed_millis } else { 0 },
+            running_since_millis: if running {
+                request.now_elapsed_millis
+            } else {
+                0
+            },
             elapsed_millis: accumulated,
             distance_meters: request.distance_meters,
             accepted: request
@@ -607,7 +611,9 @@ impl Collector {
     fn outside_fence(&self, row: &ReportSample) -> bool {
         match &self.fence {
             None => false,
-            Some(ring) => !point_in_ring(ring.len(), |i| (ring[i][0], ring[i][1]), row.lat, row.lng),
+            Some(ring) => {
+                !point_in_ring(ring.len(), |i| (ring[i][0], ring[i][1]), row.lat, row.lng)
+            }
         }
     }
 
@@ -847,7 +853,11 @@ mod tests {
         fix(&mut collector, 0, BASE_LAT, BASE_LNG);
         let answer = fix(&mut collector, 1, BASE_LAT + STEP, BASE_LNG);
         assert!(answer.appended);
-        assert!((answer.added_meters - 11.1).abs() < 0.2, "{}", answer.added_meters);
+        assert!(
+            (answer.added_meters - 11.1).abs() < 0.2,
+            "{}",
+            answer.added_meters
+        );
         assert!((collector.distance_meters() - answer.added_meters).abs() < 1e-9);
     }
 
@@ -886,12 +896,19 @@ mod tests {
         });
         assert_eq!(weak.row_type, TYPE_REJECTED);
         assert_eq!(weak.rejection, REJECTION_SIGNAL);
-        assert_eq!(weak.row.expect("rejected rows are archived").row_type, TYPE_REJECTED);
+        assert_eq!(
+            weak.row.expect("rejected rows are archived").row_type,
+            TYPE_REJECTED
+        );
         assert_eq!(collector.distance_meters(), 0.0);
         // The next accepted point is measured from the last accepted one, so its hop covers both
         // steps worth of ground rather than half of it.
         let next = fix(&mut collector, 2, BASE_LAT + 2.0 * STEP, BASE_LNG);
-        assert!((next.added_meters - 22.2).abs() < 0.4, "{}", next.added_meters);
+        assert!(
+            (next.added_meters - 22.2).abs() < 0.4,
+            "{}",
+            next.added_meters
+        );
     }
 
     #[test]
@@ -910,7 +927,10 @@ mod tests {
             is_mock: false,
         });
         assert_eq!(answer.row_type, TYPE_REJECTED);
-        assert_eq!(answer.row.expect("archived").loc_type, LOCATION_TYPE_NETWORK);
+        assert_eq!(
+            answer.row.expect("archived").loc_type,
+            LOCATION_TYPE_NETWORK
+        );
     }
 
     #[test]
@@ -985,7 +1005,12 @@ mod tests {
         let mut outside = None;
         // 11 m per 5 s hop: fast enough to be a row 0, slow enough not to trip the pace gate.
         for index in 1..10 {
-            let answer = fix(&mut collector, index, BASE_LAT + index as f64 * STEP, BASE_LNG);
+            let answer = fix(
+                &mut collector,
+                index,
+                BASE_LAT + index as f64 * STEP,
+                BASE_LNG,
+            );
             if answer.row_type == TYPE_OUT_OF_FENCE {
                 outside = Some(answer);
                 break;
@@ -994,14 +1019,22 @@ mod tests {
         let outside = outside.expect("a row outside the fence");
         assert_eq!(outside.rejection, REJECTION_NONE);
         assert!(outside.appended, "a row 3 joined the track");
-        assert!(outside.added_meters > 0.0, "row 3 is a label, not a distance gate");
+        assert!(
+            outside.added_meters > 0.0,
+            "row 3 is a label, not a distance gate"
+        );
     }
 
     #[test]
     fn a_run_without_a_fence_never_labels_a_row_three() {
         let mut collector = begin(0, None);
         for index in 0..8 {
-            let answer = fix(&mut collector, index, BASE_LAT + index as f64 * 0.002, BASE_LNG);
+            let answer = fix(
+                &mut collector,
+                index,
+                BASE_LAT + index as f64 * 0.002,
+                BASE_LNG,
+            );
             assert_ne!(answer.row_type, TYPE_OUT_OF_FENCE);
         }
     }
@@ -1072,7 +1105,10 @@ mod tests {
             time_interval_seconds: None,
         });
         let long_off = fix(&mut collector, 3, BASE_LAT + 3.0 * STEP, BASE_LNG);
-        assert_eq!(long_off.row.expect("row").row_state, ROW_STATE_SCREEN_OFF_LONG);
+        assert_eq!(
+            long_off.row.expect("row").row_state,
+            ROW_STATE_SCREEN_OFF_LONG
+        );
     }
 
     #[test]
@@ -1106,10 +1142,17 @@ mod tests {
         // 20 s of run time, not the 279 s the app was closed.
         assert_eq!(restored.snapshot().elapsed_millis, 20_000);
         assert_eq!(restored.snapshot().sample_count, 4);
-        assert_eq!(restored.snapshot().distance_meters, persisted.distance_meters);
+        assert_eq!(
+            restored.snapshot().distance_meters,
+            persisted.distance_meters
+        );
         // The baseline came back, so the next hop is measured from the last stored row.
         let next = fix(&mut restored, 5, BASE_LAT + 5.0 * STEP, BASE_LNG);
-        assert!(next.added_meters > 0.0 && next.added_meters < 30.0, "{}", next.added_meters);
+        assert!(
+            next.added_meters > 0.0 && next.added_meters < 30.0,
+            "{}",
+            next.added_meters
+        );
         assert_eq!(next.row_type, TYPE_VALID);
     }
 
