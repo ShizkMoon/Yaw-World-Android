@@ -114,6 +114,7 @@ public final class RunnerMain {
     private int login(String[] args, HttpDump dump) {
         Path sessionFile = sessionFile();
         ApiClient api = new ApiClient(dump, signer, Endpoints.BASE_URL, defaultDevice, "");
+        dump.note("api-backend", "api=" + api.backend().label() + "\n");
         boolean encryptBodies = !hasFlag(args, "--plain-body");
         boolean sendHeaderSign = !hasFlag(args, "--no-header-sign");
         boolean skipGeeCheck = hasFlag(args, "--skip-geecheck");
@@ -196,6 +197,7 @@ public final class RunnerMain {
 
     private int upload(String[] args, HttpDump dump) throws InterruptedException {
         ApiClient api = authenticatedClient(dump);
+        dump.note("api-backend", "api=" + api.backend().label() + "\n");
         Path input = Path.of(option(args, "--input") == null
                 ? runnerRoot.resolve("state").resolve("run.json").toString()
                 : option(args, "--input"));

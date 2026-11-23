@@ -51,6 +51,10 @@ public final class ApiParityTest {
     private static final String LOGIN_BODY = "{\"loginType\":1,"
             + "\"device_model\":\"Xiaomi M2012K11AC\",\"os_version\":\"14\","
             + "\"uuid\":\"" + UUID + "\"}";
+    /** A save/record body trimmed to one row per column; the live body is 5.7 KB. */
+    private static final String SAVE_BODY = "{\"rrid\":0,\"completed\":true,"
+            + "\"objectKey\":\"run_data/2026060718/16be2063-999a-4a1f-b2df-91383aa66a87.json\","
+            + "\"runData\":\"[]\"}";
     private static final String ACCOUNT = "13900000000";
     private static final String PASSWORD = "parity-secret";
 
@@ -77,6 +81,7 @@ public final class ApiParityTest {
             parity(core, java, signer, Endpoints.RUN_RECORD_DETAIL, DETAIL_BODY);
             parity(core, java, signer, Endpoints.RUN_RECORD_DETAIL_LEGACY, DETAIL_BODY);
             parity(core, java, signer, Endpoints.OBS_TEMPORARY_URL, TICKET_BODY);
+            parity(core, java, signer, Endpoints.SAVE_RUN_RECORD, SAVE_BODY);
             parity(core, java, signer, Endpoints.LOGOUT, "{}");
             parity(core, java, signer, Endpoints.HOME_PAGE, "{}");
 
@@ -116,11 +121,12 @@ public final class ApiParityTest {
                 && core.serves(Endpoints.GEE_VALIDATE)
                 && core.serves(Endpoints.LOGIN)
                 && core.serves(Endpoints.LOGOUT)
-                && core.serves(Endpoints.HOME_PAGE);
-        check("routing: the read side, the ticket and the login chain are served by the core",
-                served, "");
-        check("routing: save/record stays on the java path",
-                !core.serves(Endpoints.SAVE_RUN_RECORD), "");
+                && core.serves(Endpoints.HOME_PAGE)
+                && core.serves(Endpoints.SAVE_RUN_RECORD);
+        check("routing: the read side, the ticket, save/record and the login chain are served"
+                + " by the core", served, "");
+        check("routing: the point endpoints stay on the java path",
+                !core.serves(Endpoints.RUN_GEO_FENCE), "");
     }
 
     private static void parity(
