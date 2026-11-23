@@ -40,7 +40,7 @@
 | --- | --- | --- |
 | 机器可读清单 | 89 条端点，按服务端证据轴分级：10 confirmed / 72 static / 3 routed / 0 unconfirmed / 2 absent / 2 business-error（数自 catalog，日期 2026-10-30） | `analysis/api/endpoint-catalog.json` |
 | 实现者手册 | 去重后 114 条路径，10 条 confirmed 带真实响应与单位修正 | `docs/24`、`analysis/findings/2026-10-30-live-probe.md` |
-| 探针 | `EndpointProbe` 内置在 debug 客户端，走生产拦截器栈（易盾 `headerSign` + `CryptoBody` 白盒加解密） | `docs/16` §1.6、`analysis/api/probe-out/` |
+| 探针 | `EndpointProbe` 已随阶段 3 的客户端薄壳化删除（它自带一份与 core 分叉的拦截器栈）；重采改走 core 的行加 runner 的 dump | `docs/16` §1.6、`analysis/api/probe-out/` |
 
 ### 客户端
 
@@ -71,7 +71,7 @@
 | 2 | ~~定点跑取点的正确路由~~ **已定论：线上没有这条路由** | 客户端 `type=3` → `destinationRun/points` 带鉴权仍 404；定点跑在本服务端做不了。`{roomId}/get/five/points` 是另一回事（房间赛，App 内死代码） | 无（等外部） |
 | 3 | `choose/class` body 字段名 | 用 Frida hook `CommonEncryptionInterceptor` 的「加密前 body」日志或 `CommonApiManager` 入参，拿到明文 JSON | 真机 + 用户自己点一次选课 |
 | 4 | ~~写操作的实际回执~~ **已完成（2026-11-18）** | `save/record` 在 runner 上跑通：`error=10000`、`rrid=1368712352`（`docs/30`）；`choose/class`、`cancel/class` 仍只有静态契约，见第 3 条 | 无（`choose/class` 仍等真机那次点击） |
-| 5 | `message/allUnreadNum` 跨域 | 给 `EndpointProbe` 加 host 覆盖后测一次 discovery 域 | 客户端改动 |
+| 5 | `message/allUnreadNum` 跨域 | 得先有个带 host 覆盖的探针：`EndpointProbe` 已删，现在要给 core 的端点表加一行再跑 `campus_api_call`，`session.server` 指到 discovery 域（`core/src/session.rs:111` 的 `base_url` 就认这个字段） | 客户端改动 |
 | 6 | 客户端跑步功能接真实接口 | 定点跑全链路在真机上跑通，且不伪造轨迹、不代跑 | 1、2 |
 | 7 | 端点 catalog 的 `static` 72 条收敛 | 按优先级逐条路由探测，把能验的降级/升级 | 会话窗口 |
 | 8 | 会话恢复流程固化 | 一份 runbook：怎么在不撞设备保护的前提下恢复登录 | 已散落在 findings，待成文 |

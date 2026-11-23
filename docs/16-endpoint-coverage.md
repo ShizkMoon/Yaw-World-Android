@@ -249,7 +249,7 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 
 ### 1.6 怎么重新采真实数据
 
-探针已内置在 debug 客户端：`client/app/src/main/java/com/campusrun/client/data/api/EndpointProbe.kt`。
+探针（`EndpointProbe.kt`）随阶段 3 的客户端薄壳化删除：它自己重建了一套拦截器栈，与本仓 core 已经分叉。现在的重采法是 core 的行加 runner 的 dump（`docs/30`），或直接调 `campus_api_call` 并看 `.http.txt` 的 `-- note --` 段。下面这段 adb 流程只在旧版 debug 包上成立，留作历史。
 
 ```bash
 adb push probe.json /sdcard/Android/data/com.campusrun.client.debug/files/probe.json
