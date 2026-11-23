@@ -44,9 +44,9 @@ impl GeoPoint {
         let lat2 = other.latitude.to_radians();
         let d_lat = lat2 - lat1;
         let d_lng = (other.longitude - self.longitude).to_radians();
-        let h = libm::sin(d_lat / 2.0) * libm::sin(d_lat / 2.0)
-            + libm::cos(lat1) * libm::cos(lat2) * libm::sin(d_lng / 2.0) * libm::sin(d_lng / 2.0);
-        2.0 * EARTH_RADIUS_METERS * libm::asin(h.clamp(0.0, 1.0).sqrt())
+        let h = (d_lat / 2.0).sin() * (d_lat / 2.0).sin()
+            + lat1.cos() * lat2.cos() * (d_lng / 2.0).sin() * (d_lng / 2.0).sin();
+        2.0 * EARTH_RADIUS_METERS * h.clamp(0.0, 1.0).sqrt().asin()
     }
 
     /// `GeoMath.bearingDegrees`: clockwise from north in `[0, 360)`.
@@ -54,21 +54,21 @@ impl GeoPoint {
         let lat1 = self.latitude.to_radians();
         let lat2 = other.latitude.to_radians();
         let d_lng = (other.longitude - self.longitude).to_radians();
-        let y = libm::sin(d_lng) * libm::cos(lat2);
-        let x = libm::cos(lat1) * libm::sin(lat2) - libm::sin(lat1) * libm::cos(lat2) * libm::cos(d_lng);
-        ((libm::atan2(y, x).to_degrees() % 360.0) + 360.0) % 360.0
+        let y = d_lng.sin() * lat2.cos();
+        let x = lat1.cos() * lat2.sin() - lat1.sin() * lat2.cos() * d_lng.cos();
+        ((y.atan2(x).to_degrees() % 360.0) + 360.0) % 360.0
     }
 
     /// `CoordinateTransforms.gcj02ToBd09`.
     pub fn to_bd09(self) -> GeoPoint {
         let x_pi = std::f64::consts::PI * 3000.0 / 180.0;
         let z = (self.longitude * self.longitude + self.latitude * self.latitude).sqrt()
-            + 0.00002 * libm::sin(self.latitude * x_pi);
-        let theta = libm::atan2(self.latitude, self.longitude)
-            + 0.000003 * libm::cos(self.longitude * x_pi);
+            + 0.00002 * (self.latitude * x_pi).sin();
+        let theta = self.latitude.atan2(self.longitude)
+            + 0.000003 * (self.longitude * x_pi).cos();
         GeoPoint {
-            latitude: z * libm::sin(theta) + 0.006,
-            longitude: z * libm::cos(theta) + 0.0065,
+            latitude: z * theta.sin() + 0.006,
+            longitude: z * theta.cos() + 0.0065,
         }
     }
 }
@@ -465,6 +465,27 @@ mod tests {
         };
         let metres = from.distance_meters(to);
         assert!((metres - 100.0).abs() < 0.5, "{metres}");
+    }
+
+    /// Two campus samples where a 1-ULP difference in `cos` shows up as a different haversine.
+    ///
+    /// `runner.track.GeoPoint.distanceMeters` is the oracle: this hop is `0x402a8710916b1b9f` in
+    /// Java, and the fdlibm port (`libm::cos`) answered `0x402a8710916b1b9e` on this pair. The
+    /// generator's rows are scaled onto the signed distance through the sum of these hops, so a
+    /// ULP here surfaced as `totalDis` `78.31285764684193` against the runner's `…96` on
+    /// `gen-run --start 1733000000000`. Anything that changes the trig behind this test moves the
+    /// rows away from the Java oracle again.
+    #[test]
+    fn haversine_matches_the_java_oracle_bit_for_bit() {
+        let from = GeoPoint {
+            latitude: 22.474531663857494,
+            longitude: 113.41360107257938,
+        };
+        let to = GeoPoint {
+            latitude: 22.474604142169984,
+            longitude: 113.41370359905383,
+        };
+        assert_eq!(from.distance_meters(to).to_bits(), 0x402a8710916b1b9f);
     }
 
     #[test]

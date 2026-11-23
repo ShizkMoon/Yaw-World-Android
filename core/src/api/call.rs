@@ -306,43 +306,59 @@ pub fn api_call_prepared(client: &dyn HttpClient, prepared: &PreparedCall) -> Ap
 pub fn interpret_prepared(prepared: &PreparedCall, response: &HttpResponse) -> ApiResult {
     let raw = response.text_lossy();
     if let Some(sealed) = envelope::parse_response(raw.trim()) {
-        let wrappers = [Some(&prepared.envelopes.header), prepared.envelopes.body.as_ref()];
-        for wrapper in wrappers.into_iter().flatten() {
-            if let Some(plain) = open_with_wrapper(&sealed, wrapper) {
-                let mut result = result_head(prepared.endpoint, response, &raw);
-                result.decrypted = Some(plain.clone());
-                return finish(result, &plain);
+        // Outer loop: the 24 candidate orders of a wrapper's `keyData`; inner loop: the wrappers
+        // the request sent, the header one first. Nesting it this way means no candidate of one
+        // wrapper is exhausted before the other wrapper has had the same order tried, so neither
+        // wrapper can be starved by the other's order count.
+        let wrappers: Vec<[String; 4]> = [Some(&prepared.envelopes.header), prepared.envelopes.body.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter_map(|wrapper| wrapper_key_data(wrapper))
+            .collect();
+        for order in key_orders() {
+            for fields in &wrappers {
+                if let Some(plain) = open_with_fields(&sealed, fields, order) {
+                    let mut result = result_head(prepared.endpoint, response, &raw);
+                    result.decrypted = Some(plain.clone());
+                    return finish(result, &plain);
+                }
             }
         }
     }
     interpret(prepared.endpoint, response)
 }
 
-/// Try every field order of one wrapper's `keyData` against the answer. The declared order is
-/// the first candidate; the other 23 follow because which wrapper member maps onto which
-/// derivation argument is not documented (`HybridSigner.java:76-118` searches the same space).
-fn open_with_wrapper(sealed: &envelope::ResponseEnvelope, wrapper: &str) -> Option<String> {
+/// The four `keyData` members of one wrapper, in declared order. `None` when the wrapper is not
+/// the JSON object it has to be, which is a request this process built and so a bug, not an
+/// answer to guess at: the other wrapper still gets its turn.
+fn wrapper_key_data(wrapper: &str) -> Option<[String; 4]> {
     let parsed: Value = serde_json::from_str(wrapper).ok()?;
-    let mut fields = [""; 4];
+    let mut fields = [String::new(), String::new(), String::new(), String::new()];
     for (slot, name) in fields
         .iter_mut()
         .zip(["keyDataOne", "keyDataTwo", "keyDataThree", "keyDataFour"])
     {
-        *slot = parsed.get(name)?.as_str()?;
+        *slot = parsed.get(name)?.as_str()?.to_string();
     }
-    for order in key_orders() {
-        let key = crate::crypto::derive_response_key(
-            fields[order[0]],
-            fields[order[1]],
-            fields[order[2]],
-            fields[order[3]],
-        );
-        let hex = crate::crypto::hex_encode(&key);
-        if let Some(plain) = crate::crypto::decrypt_response_with_key(&sealed.r, &hex) {
-            return Some(plain);
-        }
-    }
-    None
+    Some(fields)
+}
+
+/// Try one declared field order of one wrapper against the answer. The declared order is the
+/// first candidate; the other 23 follow because which wrapper member maps onto which derivation
+/// argument is not documented (`HybridSigner.java:76-118` searches the same space).
+fn open_with_fields(
+    sealed: &envelope::ResponseEnvelope,
+    fields: &[String; 4],
+    order: [usize; 4],
+) -> Option<String> {
+    let key = crate::crypto::derive_response_key(
+        &fields[order[0]],
+        &fields[order[1]],
+        &fields[order[2]],
+        &fields[order[3]],
+    );
+    let hex = crate::crypto::hex_encode(&key);
+    crate::crypto::decrypt_response_with_key(&sealed.r, &hex)
 }
 
 /// The 24 orderings of four indices, the wrapper's declared order first.
@@ -1152,6 +1168,19 @@ mod tests {
             interpret_prepared(&prepared, &response).decrypted.as_deref(),
             Some(body)
         );
+    }
+
+    #[test]
+    fn a_response_keyed_off_the_body_wrapper_opens() {
+        let prepared = prepared(&endpoints::RECORDS, &records_body(1, 9617, 1));
+        let body_wrapper = prepared.envelopes.body.as_deref().expect("a body wrapper");
+        let body = r#"{"error":10000,"message":"ok","data":[1]}"#;
+        // Sealed off the body wrapper only: the header wrapper derives a different key, so this
+        // test fails if the header wrapper's 24 misses end the search before the body's turn.
+        let response = wrapped_answer(body_wrapper, body, [0, 1, 2, 3]);
+        let result = interpret_prepared(&prepared, &response);
+        assert_eq!(result.decrypted.as_deref(), Some(body));
+        assert!(result.ok());
     }
 
     #[test]

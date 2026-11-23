@@ -203,3 +203,18 @@ sequenceDiagram
 3. `runner` 的 classpath 用分号分隔（Windows JVM），换成冒号会找不到类。
 4. `save/record` 的 body 必须是 `gen-run` 写下的那一份字节。两个签名覆盖字段值，重建即破签。
 5. 客户端 release 包不带官方 `.so`，`NeteaseCipher` 只在带 SDK 的 debug 包上生效，别拿 release 包的现象去判断白盒 SDK 的行为。
+6. 行距与方位角一律用 `std` 的三角函数，不引 `libm` crate。JVM 的 `Math.sin/cos/asin/atan2` 与 `std` 在这批坐标上逐位相同，与 fdlibm 端口（`libm` 0.2）在个别输入上差 1 ULP，一个 ULP 就够改掉 `totalDis` 的末位：`gen-run --offline --start 1733000000000 --uuid 11111111-1111-1111-1111-111111111111 --core` 曾经 Java 78.31285764684196、core 78.31285764684193。钉死这条的是 `core/src/report/rows.rs` 的 `haversine_matches_the_java_oracle_bit_for_bit`（22.474531663857494,113.41360107257938 → 22.474604142169984,113.41370359905383 必须是 `0x402a8710916b1b9f`）。别照“对齐取整次序”去改 `to_radians` 的写法：这个 JDK 的 `Math.toRadians(x)` 就是 `x * (PI/180.0)`，改成 `x/180.0*PI` 会把语料顶翻。
+
+## 9. 已知不变量：core 与 Java 只在这些前置条件下等价
+
+下面几处两侧写法不同，值之所以一样，靠的是生成器造的正文形态。改形态层（补点、拒点、分段、续跑）之前先看这一节，否则 `gen-run --core` 的双路比对会翻在末行或分段边界上。这些差异只记录，不修：修哪一侧都会让另一侧的输出对不上官方的既有字节。
+
+- 末行 `type`：core 给“最后一个被接受行”写 6（`last_accepted_index`，`core/src/report/rows.rs:295-301`），Java 给“最后一个样本行”写 6（`index == last`，`runner/src/runner/track/RunBodyBuilder.java:505`）。等价条件：最后一个样本就是最后一个被接受的样本，形态层不在末行追加被拒行。失效：末行 `rowType == -1` 时 Java 仍写 6，core 写该行自己的派生类型。
+- `type = 7`（`TYPE_TOO_FAST`）：core 的谓词多一条 `!starts_new_segment()`（`core/src/report/rows.rs:370`），Java 的没有（`RunBodyBuilder.java:496-504`）。这条差异能对冲，是因为 core 的 `measured_hops` 把段起点那一跳的 `countedSteps` 定成 0（`core/src/report/rows.rs:398-402`），Java 的 `countedSteps` 照常算（`RunBodyBuilder.java:371-387`）：同一行 core 是 `steps == 0` 但被排除，Java 是 `steps != 0` 直接不进谓词，两边都保留原类型。等价条件：正文里没有段起点。失效：出现分段时两侧的 `pathLength`、`stepsPerTenSec` 先分叉（core 少算边界那一跳），`type` 反而一致。
+- 续跑行（`type = 8`）：core 的续跑分支早于配速门，所以续跑行即使这一跳计 0 也保持 8（`core/src/report/rows.rs:354-357`）；runner 生成器不造续跑行（`RunBodyBuilder.java:368` 注释写了同一件事），所以这条差异在 runner 的语料上看不出来。失效：把带未完成段的记录喂给 `campus_gen_track`，或让 `gen-run` 支持接着上一段跑。
+
+## 10. 路由与自检
+
+`-Drunner.api` 只有两个取值，`core`（默认）与 `java`；其它值（包括 `selftest`）会在这里被拒绝：`runner.api must be core or java, not "…"`（`runner/src/runner/api/ApiBackend.java:15-23`）。自检不是这个属性的取值，而是 `run.sh` 的子命令 `./runner/run.sh selftest`：它先 `build`，再跑 `runner.track.TrackParityTest`（Java 行写入器 vs `core/fixtures/run_report_corpus.json` 的逐字节）与 `runner.api.ApiParityTest`（两侧各自构造客户端、钉住 nonce 与时钟逐字段比对），全程不看 `-Drunner.api`，所以 selftest 通过只说明两边能互相对上，不说明命令行走的是哪条路。
+
+`-Drunner.api=core` 的实际覆盖范围写在 `CoreApiClient.servesPath`（`runner/src/runner/api/CoreApiClient.java:73-75`）的那张表里：表里有的 path 走 core，没有的仍走 `ApiClient` 自己的实现。路由判定发生在 `ApiClient.core(path)`（`runner/src/runner/api/ApiClient.java:213-221`），用静态表先判再构造客户端，所以没编 `.so` 的机器上跑一条 Java 路的命令不会因为 `Native.load` 先炸。`-Drunner.api=java` 是 core 的 oracle；表里没有的行在 `core` 模式下也回落到 `ApiClient`，所以“路由到 core”永远是按 path 逐条成立，不是整个进程一个开关。
