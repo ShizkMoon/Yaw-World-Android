@@ -226,6 +226,7 @@ public final class RunnerMain {
      */
     private int listRecords(String[] args, HttpDump dump) {
         ApiClient api = authenticatedClient(dump);
+        dump.note("api-backend", "api=" + api.backend().label() + "\n");
         int sid = optionInt(args, "--sid", 0);
         int type = optionInt(args, "--type", 1);
         int pageSize = optionInt(args, "--page-size", 20);
@@ -240,6 +241,7 @@ public final class RunnerMain {
     /** Reads original packets back: detail call, presigned `GET`, one verbatim file per column. */
     private int fetchBody(String[] args, HttpDump dump) {
         ApiClient api = authenticatedClient(dump);
+        dump.note("api-backend", "api=" + api.backend().label() + "\n");
         String rrids = option(args, "--rrid");
         if (rrids == null) {
             System.out.println("usage: runner fetch-body --rrid <id[,id...]> [--out <dir>]");
@@ -371,6 +373,10 @@ public final class RunnerMain {
                 "  --keep-going       record a refused call and continue to the next one",
                 "",
                 "environment:",
+                "  -Drunner.api=core|java   pipeline for the read side (default core);",
+                "                           java keeps the runner's own ApiClient and is the oracle",
+                "  -Drunner.api.minIntervalMs=<n>  pause between two core calls (default 0)",
+                "  -Drunner.signer=hybrid|rust|unidbg  signer of the java path (default hybrid)",
                 "  AMAP_WEB_KEY   AMap Web service key for the reverse geocode (`address`);",
                 "                 unset -> Nominatim only, and \"\" when that fails too");
     }

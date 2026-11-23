@@ -384,6 +384,38 @@ pub fn api_call_json(input: &str) -> String {
     crate::api::api_call_prepared(&client, &prepared).to_json()
 }
 
+/// Same as [`campus_api_call`], and also hands back the request that went out.
+///
+/// A caller that has to dump an exchange cannot use [`campus_build_api_request`] for that: each
+/// assembly seals fresh envelopes and picks a fresh nonce, so the dump would show a request the
+/// server never saw. Output JSON: `{"request":<the build document>,"result":<the ApiResult
+/// document>}`, or `{"error":..}` when the input does not name a callable request.
+#[no_mangle]
+pub extern "C" fn campus_api_call_traced(input: *const c_char) -> *mut c_char {
+    match str_of(input) {
+        Some(s) => cstr(&api_call_traced_json(s)),
+        None => cstr(&err("invalid input")),
+    }
+}
+
+/// Body of `campus_api_call_traced`.
+pub fn api_call_traced_json(input: &str) -> String {
+    api_call_traced_with(&crate::http::UreqHttpClient::new(), input)
+}
+
+fn api_call_traced_with(client: &dyn crate::http::HttpClient, input: &str) -> String {
+    let prepared = match api_prepared(input) {
+        Ok(prepared) => prepared,
+        Err(error) => return err(&error),
+    };
+    let result = crate::api::api_call_prepared(client, &prepared);
+    json!({
+        "request": api_request_value(&prepared),
+        "result": result.to_value(),
+    })
+    .to_string()
+}
+
 /// The shared reader of both API exports: endpoint name, body, session, and the optional pins.
 fn api_prepared(input: &str) -> Result<crate::api::PreparedCall, String> {
     let request: serde_json::Value = match serde_json::from_str(input) {
@@ -429,6 +461,10 @@ fn api_prepared(input: &str) -> Result<crate::api::PreparedCall, String> {
     let time_stamp_ms = request
         .get("timeStamp")
         .and_then(serde_json::Value::as_u64);
+    let debug = request
+        .get("debug")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
 
     let mut call = crate::api::CallRequest::new(endpoint, &params);
     call.vars = vars
@@ -438,17 +474,22 @@ fn api_prepared(input: &str) -> Result<crate::api::PreparedCall, String> {
     call.authorization = authorization.as_deref();
     call.nonce = nonce.as_deref();
     call.time_stamp_ms = time_stamp_ms;
+    call.debug = debug;
     crate::api::prepare(&session, &call)
 }
 
 fn api_request_json(prepared: &crate::api::PreparedCall) -> String {
+    api_request_value(prepared).to_string()
+}
+
+fn api_request_value(prepared: &crate::api::PreparedCall) -> serde_json::Value {
     let headers: Vec<serde_json::Value> = prepared
         .headers
         .pairs()
         .iter()
         .map(|(name, value)| json!({ "name": name, "value": value }))
         .collect();
-    json!({
+    let mut out = json!({
         "endpoint": prepared.endpoint.name,
         "method": prepared.endpoint.method.as_str(),
         "url": prepared.url,
@@ -457,8 +498,16 @@ fn api_request_json(prepared: &crate::api::PreparedCall) -> String {
         "body": prepared.wire_body,
         "plaintextBody": prepared.plaintext_body,
         "encrypted": prepared.encrypted,
-    })
-    .to_string()
+    });
+    if let Some(debug) = &prepared.debug {
+        out["debug"] = json!({
+            "bodyWrapper": prepared.envelopes.body.as_deref().unwrap_or(""),
+            "bodyOpens": debug.body,
+            "headerWrapper": prepared.envelopes.header.as_str(),
+            "headerOpens": debug.header,
+        });
+    }
+    out
 }
 
 #[cfg(test)]
@@ -549,6 +598,81 @@ mod api_ffi_tests {
                 .unwrap_or_else(|_| json!({ "error": "not json" }));
             assert!(out["error"].is_string(), "{input}");
         }
+    }
+
+    /// A client that answers with a fixed body instead of a socket.
+    struct FixedClient(String);
+
+    impl crate::http::HttpClient for FixedClient {
+        fn execute(
+            &self,
+            _request: &crate::http::HttpRequest,
+        ) -> Result<crate::http::HttpResponse, crate::http::HttpError> {
+            Ok(crate::http::HttpResponse {
+                status: 200,
+                headers: Vec::new(),
+                body: self.0.clone().into_bytes(),
+            })
+        }
+    }
+
+    #[test]
+    fn the_traced_call_echoes_the_request_it_sent() {
+        let input = serde_json::json!({
+            "endpoint": "records",
+            "params": "{\"pageNum\":1,\"pageSize\":20,\"sid\":9617,\"type\":1}",
+            "session": session_value(),
+        })
+        .to_string();
+        let client = FixedClient(r#"{"error":10000,"message":"成功","data":[]}"#.to_string());
+        let out: serde_json::Value =
+            serde_json::from_str(&api_call_traced_with(&client, &input)).expect("json");
+
+        assert_eq!(out["request"]["endpoint"], json!("records"));
+        assert_eq!(out["request"]["method"], json!("POST"));
+        assert_eq!(
+            out["request"]["headers"]
+                .as_array()
+                .expect("headers")
+                .len(),
+            24
+        );
+        assert_eq!(
+            out["request"]["plaintextBody"],
+            json!("{\"pageNum\":1,\"pageSize\":20,\"sid\":9617,\"type\":1}")
+        );
+        let wire: serde_json::Value =
+            serde_json::from_str(out["request"]["body"].as_str().expect("body"))
+                .expect("envelope");
+        assert_eq!(wire["p"], json!("101"));
+        assert_eq!(out["result"]["ok"], json!(true));
+        assert_eq!(out["result"]["dataJson"], json!("[]"));
+    }
+
+    #[test]
+    fn the_traced_call_refuses_an_unknown_endpoint_before_it_sends() {
+        let out: serde_json::Value = serde_json::from_str(&api_call_traced_json(
+            r#"{"endpoint":"nope","session":{}}"#,
+        ))
+        .expect("json");
+        assert_eq!(out["error"], json!("unknown endpoint nope"));
+    }
+
+    #[test]
+    fn a_debug_build_hands_back_both_wrappers() {
+        let out = build(serde_json::json!({
+            "endpoint": "records",
+            "params": "{\"pageNum\":1,\"pageSize\":20,\"sid\":9617,\"type\":1}",
+            "session": session_value(),
+            "debug": true,
+        }));
+        assert_eq!(out["debug"]["bodyOpens"], json!(true));
+        assert_eq!(out["debug"]["headerOpens"], json!(true));
+        let wrapper: serde_json::Value =
+            serde_json::from_str(out["debug"]["bodyWrapper"].as_str().expect("wrapper"))
+                .expect("wrapper json");
+        let four = wrapper["keyDataFour"].as_str().expect("keyDataFour");
+        assert!((8..=12).contains(&four.chars().count()), "{four}");
     }
 
     /// The C ABI itself: a `char*` that `campus_free` can release, and an error object rather

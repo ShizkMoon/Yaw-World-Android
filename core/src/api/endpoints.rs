@@ -143,6 +143,12 @@ pub const RECORDS: Endpoint = post("records", "api/v70230/runnings/records");
 /// `POST api/v70320/runnings/get_one_record` — `{uuid,rrid,calculateBadge}`.
 pub const RECORD_DETAIL: Endpoint = post("recordDetail", "api/v70320/runnings/get_one_record");
 
+/// `POST api/v70260/runnings/get_one_record` — the previous generation of [`RECORD_DETAIL`],
+/// still asked for by `runner get-record` and `fetch-body --legacy-detail`. Same policy flags;
+/// only the version segment differs, so it is a row of its own rather than a path parameter.
+pub const RECORD_DETAIL_LEGACY: Endpoint =
+    post("recordDetailLegacy", "api/v70260/runnings/get_one_record");
+
 pub const OBS_TICKET: Endpoint = post("obsTicket", "api/obs/temporary/url");
 
 /// `GET api/v3/getserver/gmttime` — the server clock, read before an upload.
@@ -191,6 +197,7 @@ pub const ALL: &[&Endpoint] = &[
     &PERSONAL_SEMESTER_INFO,
     &RECORDS,
     &RECORD_DETAIL,
+    &RECORD_DETAIL_LEGACY,
     &OBS_TICKET,
     &GMT_TIME,
     &SAVE_RECORD,
@@ -286,6 +293,7 @@ mod tests {
                 "personalSemesterInfo POST api/v41/running/getPersonalSemesterInfo",
                 "records POST api/v70230/runnings/records",
                 "recordDetail POST api/v70320/runnings/get_one_record",
+                "recordDetailLegacy POST api/v70260/runnings/get_one_record",
                 "obsTicket POST api/obs/temporary/url",
                 "gmttime GET api/v3/getserver/gmttime",
                 "saveRecord POST api/v70260/runnings/save/record",

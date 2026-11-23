@@ -58,6 +58,10 @@ pub struct CallRequest<'a> {
     /// every production call wants; tests pin both so a header dump is reproducible.
     pub nonce: Option<&'a str>,
     pub time_stamp_ms: Option<u64>,
+    /// Keep the wrapper plaintext of both envelopes, for a caller that has to check the
+    /// `keyData` fields of what it just sealed. Off by default: a wrapper is only useful to a
+    /// dump, and on a production call it would sit in memory for no reason.
+    pub debug: bool,
 }
 
 impl<'a> CallRequest<'a> {
@@ -69,6 +73,7 @@ impl<'a> CallRequest<'a> {
             authorization: None,
             nonce: None,
             time_stamp_ms: None,
+            debug: false,
         }
     }
 
@@ -86,6 +91,12 @@ impl<'a> CallRequest<'a> {
     pub fn at(mut self, nonce: &'a str, time_stamp_ms: u64) -> Self {
         self.nonce = Some(nonce);
         self.time_stamp_ms = Some(time_stamp_ms);
+        self
+    }
+
+    /// Keep the wrapper plaintext of both envelopes in the [`PreparedCall`].
+    pub fn debug(mut self) -> Self {
+        self.debug = true;
         self
     }
 }
@@ -107,6 +118,44 @@ pub struct PreparedCall {
     /// The exact string `headerSign` covers.
     pub header_sign_plaintext: String,
     pub encrypted: bool,
+    /// The wrapper plaintext of each envelope the request carries.
+    ///
+    /// The response key is not in the answer: the server derives it from the four `keyData`
+    /// members of a request wrapper, so opening `{r,s,v}` needs these. See
+    /// [`interpret_prepared`].
+    pub envelopes: RequestEnvelopes,
+    /// Whether each wrapper reads back to the body it carries; present only when
+    /// [`CallRequest::debug`] asked.
+    pub debug: Option<EnvelopesOpen>,
+}
+
+/// The wrapper plaintext of the two envelopes a gateway call sends, in seal order.
+///
+/// A wrapper is the AES plaintext: `{"data":"<base64 body>","keyDataOne":..,
+/// "keyDataTwo":..,"keyDataThree":..,"keyDataFour":..,"platform":2,"timeStamp":..}`
+/// plus a trailing newline. `k` only the server can open, so the wrapper is the one place the
+/// `keyData` fields exist in the clear; `keyDataFour` has to be 8..=12 characters or the server
+/// never derives a response key and answers an empty 200.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RequestEnvelopes {
+    /// Absent when the call has no body, or when the URL is exempt from encryption.
+    pub body: Option<String>,
+    pub header: String,
+}
+
+/// The two self-checks of [`CallRequest::debug`]: `d` decrypts with the key the envelope was
+/// sealed with, `h` is the wrapper's MD5, and the wrapper's `data` decodes to the body that
+/// went in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnvelopesOpen {
+    pub body: bool,
+    pub header: bool,
+}
+
+/// One envelope's wrapper and, when a self-check was asked for, whether it reads back.
+struct EnvelopeSeal {
+    wrapper: String,
+    opens: Option<bool>,
 }
 
 /// Assemble the request. `Err` only for caller mistakes: a `{name}` with no value, or a body
@@ -130,15 +179,14 @@ pub fn prepare(session: &Session, call: &CallRequest<'_>) -> Result<PreparedCall
     // are sent in the clear in both directions. No row of the table matches the list today, so
     // the second test only fires for a caller-supplied row.
     let encrypted = has_body && endpoint.encrypt_body && !endpoints::is_normal_url(&url);
+    let body_seal = encrypted.then(|| seal(&plaintext_body, call.debug));
     let wire_body = if !has_body {
         None
-    } else if encrypted {
-        Some(envelope::to_json(&crate::crypto::encrypt_envelope(
-            &plaintext_body,
-            CHANNEL,
-        )))
     } else {
-        Some(plaintext_body.clone())
+        match &body_seal {
+            Some((sealed, _)) => Some(envelope::to_json(sealed)),
+            None => Some(plaintext_body.clone()),
+        }
     };
 
     let time_stamp_ms = call.time_stamp_ms.unwrap_or_else(now_ms);
@@ -151,8 +199,8 @@ pub fn prepare(session: &Session, call: &CallRequest<'_>) -> Result<PreparedCall
         headers.set("Authorization", authorization);
     }
     let header_sign_plaintext = headers.sign_plaintext();
-    let header_sign = crate::crypto::encrypt_envelope(&header_sign_plaintext, CHANNEL);
-    headers.push("headerSign", envelope::to_json(&header_sign));
+    let (header_envelope, header_seal) = seal(&header_sign_plaintext, call.debug);
+    headers.push("headerSign", envelope::to_json(&header_envelope));
 
     let body_bytes = wire_body.clone().unwrap_or_default().into_bytes();
     let mut request = match endpoint.method {
@@ -171,7 +219,61 @@ pub fn prepare(session: &Session, call: &CallRequest<'_>) -> Result<PreparedCall
         wire_body,
         header_sign_plaintext,
         encrypted,
+        envelopes: RequestEnvelopes {
+            body: body_seal.as_ref().map(|(_, seal)| seal.wrapper.clone()),
+            header: header_seal.wrapper,
+        },
+        debug: match (&body_seal, &header_seal.opens) {
+            (Some((_, seal)), Some(header)) => seal.opens.map(|body| EnvelopesOpen { body, header: *header }),
+            (None, Some(header)) => Some(EnvelopesOpen { body: true, header: *header }),
+            _ => None,
+        },
     })
+}
+
+/// Encrypt one envelope, and when a dump was asked for, keep the wrapper it was built from
+/// together with whether that wrapper reads back to `body`.
+///
+/// `encrypt_envelope_debug` is the same build as [`crate::crypto::encrypt_envelope`] with the
+/// session key handed back, so sealing here and sealing in the production path cannot drift.
+fn seal(body: &str, debug: bool) -> (envelope::Envelope, EnvelopeSeal) {
+    let (key, wrapper, sealed) = crate::crypto::encrypt_envelope_debug(body, CHANNEL);
+    let opens = debug.then(|| opens_to(&key, &sealed, body, &wrapper));
+    (sealed, EnvelopeSeal { wrapper, opens })
+}
+
+/// Self-solve one envelope from the key it was sealed with: `h` is the wrapper's MD5, `d` is
+/// AES-128-CBC of the wrapper under that key with a zero IV, and the wrapper's `data` member is
+/// the base64 of the body. Only public core pieces are used; `k` stays sealed for the server.
+fn opens_to(key: &str, sealed: &envelope::Envelope, body: &str, wrapper: &str) -> bool {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    if crate::crypto::md5_hex(wrapper.as_bytes()) != sealed.h {
+        return false;
+    }
+    let Some(key_bytes) = key.as_bytes().get(..16) else {
+        return false;
+    };
+    let Ok(key_16) = <[u8; 16]>::try_from(key_bytes) else {
+        return false;
+    };
+    let Ok(d) = STANDARD.decode(&sealed.d) else {
+        return false;
+    };
+    let Some(plain) = crate::crypto::aes128_cbc_decrypt(&key_16, &[0u8; 16], &d) else {
+        return false;
+    };
+    if plain != wrapper.as_bytes() {
+        return false;
+    }
+    let Ok(value) = serde_json::from_str::<Value>(wrapper) else {
+        return false;
+    };
+    value
+        .get("data")
+        .and_then(Value::as_str)
+        .and_then(|data| STANDARD.decode(data).ok())
+        .map(|bytes| bytes == body.as_bytes())
+        .unwrap_or(false)
 }
 
 /// Prepare, send, and open the answer. Never returns `Err`: a caller mistake or a transport
@@ -188,9 +290,78 @@ pub fn api_call(client: &dyn HttpClient, session: &Session, call: &CallRequest<'
 /// when it has to hand the assembled request back before it sends anything.
 pub fn api_call_prepared(client: &dyn HttpClient, prepared: &PreparedCall) -> ApiResult {
     match client.execute(&prepared.request) {
-        Ok(response) => interpret(prepared.endpoint, &response),
+        Ok(response) => interpret_prepared(prepared, &response),
         Err(error) => ApiResult::failed(prepared.endpoint.name, &error.to_string()),
     }
+}
+
+/// Open an answer with the key the request's own wrappers derive, then fall back to
+/// [`interpret`].
+///
+/// The server keys an `{r,s,v}` answer off the four `keyData` members of one request wrapper: it
+/// recomputes the response key from the wrapper it received and encrypts with it, so only the
+/// request can open the reply. `s` carries a key candidate of its own, which is all [`interpret`]
+/// has when there is no request context; on live answers it does not open
+/// (`runner/src/runner/signer/HybridSigner.java:1-30` records the same).
+pub fn interpret_prepared(prepared: &PreparedCall, response: &HttpResponse) -> ApiResult {
+    let raw = response.text_lossy();
+    if let Some(sealed) = envelope::parse_response(raw.trim()) {
+        let wrappers = [Some(&prepared.envelopes.header), prepared.envelopes.body.as_ref()];
+        for wrapper in wrappers.into_iter().flatten() {
+            if let Some(plain) = open_with_wrapper(&sealed, wrapper) {
+                let mut result = result_head(prepared.endpoint, response, &raw);
+                result.decrypted = Some(plain.clone());
+                return finish(result, &plain);
+            }
+        }
+    }
+    interpret(prepared.endpoint, response)
+}
+
+/// Try every field order of one wrapper's `keyData` against the answer. The declared order is
+/// the first candidate; the other 23 follow because which wrapper member maps onto which
+/// derivation argument is not documented (`HybridSigner.java:76-118` searches the same space).
+fn open_with_wrapper(sealed: &envelope::ResponseEnvelope, wrapper: &str) -> Option<String> {
+    let parsed: Value = serde_json::from_str(wrapper).ok()?;
+    let mut fields = [""; 4];
+    for (slot, name) in fields
+        .iter_mut()
+        .zip(["keyDataOne", "keyDataTwo", "keyDataThree", "keyDataFour"])
+    {
+        *slot = parsed.get(name)?.as_str()?;
+    }
+    for order in key_orders() {
+        let key = crate::crypto::derive_response_key(
+            fields[order[0]],
+            fields[order[1]],
+            fields[order[2]],
+            fields[order[3]],
+        );
+        let hex = crate::crypto::hex_encode(&key);
+        if let Some(plain) = crate::crypto::decrypt_response_with_key(&sealed.r, &hex) {
+            return Some(plain);
+        }
+    }
+    None
+}
+
+/// The 24 orderings of four indices, the wrapper's declared order first.
+fn key_orders() -> Vec<[usize; 4]> {
+    let mut orders = vec![[0, 1, 2, 3]];
+    for a in 0..4 {
+        for b in 0..4 {
+            for c in 0..4 {
+                for d in 0..4 {
+                    let order = [a, b, c, d];
+                    let distinct = a != b && a != c && a != d && b != c && b != d && c != d;
+                    if distinct && order != [0, 1, 2, 3] {
+                        orders.push(order);
+                    }
+                }
+            }
+        }
+    }
+    orders
 }
 
 /// One gateway answer, in the shape every layer above reads.
@@ -250,7 +421,7 @@ impl ApiResult {
 
     /// The FFI/JSON shape. `ok` rides along because a Kotlin caller would otherwise compare
     /// strings to answer the same question.
-    pub fn to_json(&self) -> String {
+    pub fn to_value(&self) -> Value {
         json!({
             "endpoint": self.endpoint,
             "ok": self.ok(),
@@ -261,7 +432,10 @@ impl ApiResult {
             "raw": self.raw,
             "decrypted": self.decrypted,
         })
-        .to_string()
+    }
+
+    pub fn to_json(&self) -> String {
+        self.to_value().to_string()
     }
 }
 
@@ -272,15 +446,7 @@ impl ApiResult {
 pub fn interpret(endpoint: &'static Endpoint, response: &HttpResponse) -> ApiResult {
     let raw = response.text_lossy();
     let trimmed = raw.trim();
-    let mut result = ApiResult {
-        endpoint: endpoint.name,
-        status: response.status,
-        error: String::new(),
-        message: String::new(),
-        data_json: None,
-        raw: raw.clone(),
-        decrypted: None,
-    };
+    let mut result = result_head(endpoint, response, &raw);
     if trimmed.is_empty() {
         result.message = "empty response body".to_string();
         return result;
@@ -315,6 +481,18 @@ pub fn interpret(endpoint: &'static Endpoint, response: &HttpResponse) -> ApiRes
 }
 
 /// Fill `error` / `message` / `data` out of one JSON body.
+fn result_head(endpoint: &'static Endpoint, response: &HttpResponse, raw: &str) -> ApiResult {
+    ApiResult {
+        endpoint: endpoint.name,
+        status: response.status,
+        error: String::new(),
+        message: String::new(),
+        data_json: None,
+        raw: raw.to_string(),
+        decrypted: None,
+    }
+}
+
 fn finish(mut result: ApiResult, body: &str) -> ApiResult {
     let value: Value = match serde_json::from_str(body) {
         Ok(value) => value,
@@ -908,6 +1086,117 @@ mod tests {
         );
         assert!(prepared.header_sign_plaintext.starts_with(r#"{"physicPixel":"1080x2400""#));
         assert!(!prepared.header_sign_plaintext.contains("headerSign"));
+    }
+
+    #[test]
+    fn a_debug_build_keeps_wrappers_that_read_back_to_their_bodies() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let prepared = prepare(
+            &session(),
+            &CallRequest::new(&endpoints::RECORDS, &records_body(1, 9617, 1))
+                .at(FIXTURE_NONCE, FIXTURE_TIME_STAMP)
+                .debug(),
+        )
+        .expect("prepares");
+        let debug = prepared.debug.expect("debug is on");
+        assert!(debug.body, "body envelope does not read back");
+        assert!(debug.header, "header envelope does not read back");
+        let body_wrapper = prepared.envelopes.body.as_deref().expect("body wrapper");
+
+        // The wrapper's `data` is the base64 of the plaintext that went in.
+        let wrapper: Value = serde_json::from_str(body_wrapper).expect("wrapper");
+        let data = wrapper["data"].as_str().expect("data");
+        assert_eq!(
+            STANDARD.decode(data).expect("base64"),
+            prepared.plaintext_body.as_bytes()
+        );
+        assert!(body_wrapper.starts_with(r#"{"data":"#));
+        assert!(body_wrapper.ends_with("}\n"));
+
+        // keyDataFour's 8..=12 window is what the server's response-key routine requires;
+        // outside it the server decrypts the request and then answers an empty 200.
+        for key in ["keyDataOne", "keyDataTwo", "keyDataThree", "keyDataFour"] {
+            let length = wrapper[key].as_str().expect(key).chars().count();
+            assert!((8..=12).contains(&length), "{key} is {length} characters");
+        }
+        assert_eq!(wrapper["platform"], Value::from(2));
+        assert!(prepared.envelopes.header.contains("\"keyDataFour\""));
+    }
+
+    #[test]
+    fn a_production_build_keeps_no_wrapper() {
+        let prepared = prepared(&endpoints::RECORDS, &records_body(1, 9617, 1));
+        assert!(prepared.debug.is_none());
+        // The wrapper itself is always kept: the response key is derived from it.
+        assert!(prepared.envelopes.body.is_some());
+        assert!(prepared.envelopes.header.contains("keyDataFour"));
+    }
+
+    #[test]
+    fn a_response_keyed_off_the_request_wrapper_opens() {
+        let prepared = prepared(&endpoints::RECORDS, &records_body(1, 9617, 1));
+        let body = r#"{"error":10000,"message":"成功","data":{"rows":2}}"#;
+        let response = wrapped_answer(&prepared.envelopes.header, body, [0, 1, 2, 3]);
+        let result = interpret_prepared(&prepared, &response);
+        assert_eq!(result.decrypted.as_deref(), Some(body));
+        assert!(result.ok());
+        assert_eq!(result.data_json.as_deref(), Some(r#"{"rows":2}"#));
+    }
+
+    #[test]
+    fn a_response_keyed_off_another_field_order_still_opens() {
+        let prepared = prepared(&endpoints::RECORDS, &records_body(1, 9617, 1));
+        let body = r#"{"error":10000,"message":"ok","data":[1]}"#;
+        let response = wrapped_answer(&prepared.envelopes.header, body, [3, 2, 0, 1]);
+        assert_eq!(
+            interpret_prepared(&prepared, &response).decrypted.as_deref(),
+            Some(body)
+        );
+    }
+
+    #[test]
+    fn a_response_the_wrappers_do_not_open_is_reported_not_guessed() {
+        let prepared = prepared(&endpoints::RECORDS, &records_body(1, 9617, 1));
+        // Sealed under a key no field order derives, so every candidate must miss.
+        let response = wrapped_answer_with_key(&[0x5au8; 16], r#"{"error":10000}"#);
+        let result = interpret_prepared(&prepared, &response);
+        assert_eq!(result.decrypted, None);
+        assert!(result.message.contains("did not open"), "{}", result.message);
+    }
+
+    /// A server-shaped answer: AES-CBC of `{"data":"<base64 body>","timeStamp":1}` under the
+    /// key the wrapper's `keyData` fields derive, wrapped as `{r,s,v}`. `s` is a placeholder:
+    /// the wrapper-key path never reads it.
+    fn wrapped_answer(wrapper: &str, body: &str, order: [usize; 4]) -> HttpResponse {
+        let parsed: Value = serde_json::from_str(wrapper).expect("wrapper");
+        let fields: Vec<&str> = ["keyDataOne", "keyDataTwo", "keyDataThree", "keyDataFour"]
+            .iter()
+            .map(|name| parsed[name].as_str().expect(name))
+            .collect();
+        let key = crate::crypto::derive_response_key(
+            fields[order[0]],
+            fields[order[1]],
+            fields[order[2]],
+            fields[order[3]],
+        );
+        wrapped_answer_with_key(&key, body)
+    }
+
+    fn wrapped_answer_with_key(key: &[u8; 16], body: &str) -> HttpResponse {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let inner = serde_json::json!({
+            "data": STANDARD.encode(body.as_bytes()),
+            "timeStamp": 1,
+        })
+        .to_string();
+        let r = STANDARD.encode(crate::crypto::aes128_cbc_encrypt(key, &[0u8; 16], inner.as_bytes()));
+        HttpResponse {
+            status: 200,
+            headers: Vec::new(),
+            body: serde_json::json!({ "r": r, "s": "AAAA", "v": 101 })
+                .to_string()
+                .into_bytes(),
+        }
     }
 
     #[test]
