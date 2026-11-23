@@ -283,11 +283,32 @@ fun RunMapView(
 
     // Basemap changes rarely (asset / Overpass cache / fence moved), so it is pushed separately
     // from the runner's 5 s GPS updates (official `setInterval(5000L)`).
-    LaunchedEffect(style, state.roads, state.fences) {
+    //
+    // `schoolRoads` is a key, not just data: the style drops the basemap's own `highway=*` lines
+    // when the school network is present, so arriving at or losing the network changes what this
+    // push must contain.
+    LaunchedEffect(style, state.roads, state.fences, state.schoolRoads) {
         val loaded = style ?: return@LaunchedEffect
         val basemap = OfflineMapStyle.basemapFor(state.roads, state.fences)
-        val features = OfflineMapStyle.sourceFeatures(basemap, OfflineMapStyle.RunLayers())
+        val features = OfflineMapStyle.sourceFeatures(
+            basemap,
+            OfflineMapStyle.RunLayers(schoolRoads = state.schoolRoads),
+        )
         OfflineMapStyle.BASEMAP_SOURCE_IDS.forEach { id ->
+            loaded.sourceOrNull(id)?.setGeoJson(features.getValue(id))
+        }
+    }
+
+    // The school network is independent of the basemap (its own geometry, its own source group),
+    // so it is pushed on its own key. A school with no published network leaves the four layers
+    // empty and the map exactly as it was.
+    LaunchedEffect(style, state.schoolRoads) {
+        val loaded = style ?: return@LaunchedEffect
+        val features = OfflineMapStyle.sourceFeatures(
+            null,
+            OfflineMapStyle.RunLayers(schoolRoads = state.schoolRoads),
+        )
+        OfflineMapStyle.SCHOOL_SOURCE_IDS.forEach { id ->
             loaded.sourceOrNull(id)?.setGeoJson(features.getValue(id))
         }
     }
@@ -325,6 +346,7 @@ fun RunMapView(
         state.checkpoints.size,
         state.track.size,
         state.roads,
+        state.schoolRoads,
         state.runner,
     ) {
         val mapLibre = map ?: return@LaunchedEffect
@@ -579,7 +601,7 @@ private fun cameraBounds(state: RunMapState): LatLngBounds? {
     val frame = if (fence.isNotEmpty()) {
         CampusRoads.Frame.of(fence)
     } else {
-        state.roads?.frame
+        state.roads?.frame ?: state.schoolRoads?.frame
     } ?: return null
     return LatLngBounds.from(frame.north, frame.east, frame.south, frame.west)
 }
@@ -592,9 +614,10 @@ private fun fitPoints(state: RunMapState): List<GeoPoint> = buildList {
         state.checkpoints.forEach { add(it.point) }
         addAll(state.track)
         state.runner?.takeIf { followsCamera(it, state.fences) }?.let(::add)
-        state.roads?.frame?.let { frame ->
-            add(GeoPoint(frame.south, frame.west))
-            add(GeoPoint(frame.north, frame.east))
+        val frame = state.roads?.frame ?: state.schoolRoads?.frame
+        frame?.let {
+            add(GeoPoint(it.south, it.west))
+            add(GeoPoint(it.north, it.east))
         }
     }
 }
