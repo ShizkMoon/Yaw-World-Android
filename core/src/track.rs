@@ -1134,23 +1134,11 @@ fn offset_meters(from: &Pt, north: f64, east: f64) -> Pt {
     }
 }
 
-/// Ray casting on the lat/lon plane over a closed ring whose first vertex is not repeated.
+/// Ray casting on the lat/lon plane over a closed ring whose first vertex is not repeated. The
+/// implementation is shared with the run collector (`geo::point_in_ring`), so a fence the generator
+/// treats as inside is inside for a recorded fix as well.
 fn ring_contains(ring: &[Pt], point: &Pt) -> bool {
-    let mut inside = false;
-    let mut j = ring.len().wrapping_sub(1);
-    for i in 0..ring.len() {
-        let a = ring[i];
-        let b = ring[j];
-        let straddles = (a.lat > point.lat) != (b.lat > point.lat);
-        if straddles {
-            let x = (b.lon - a.lon) * (point.lat - a.lat) / (b.lat - a.lat) + a.lon;
-            if point.lon < x {
-                inside = !inside;
-            }
-        }
-        j = i;
-    }
-    inside
+    crate::geo::point_in_ring(ring.len(), |i| (ring[i].lat, ring[i].lon), point.lat, point.lon)
 }
 
 fn lerp(from: &Pt, to: &Pt, t: f64) -> Pt {

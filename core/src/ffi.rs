@@ -1109,6 +1109,101 @@ mod api_ffi_tests {
     }
 }
 
+/// Start a run in the collector engine.
+/// Input JSON: {"nowElapsedMillis":..,"nowWallMillis":..,"timeIntervalSeconds"?,"fence"?}.
+/// Output JSON: the run snapshot, or {"error":..}. Same implementation as the JNI collectorBegin.
+#[no_mangle]
+pub extern "C" fn campus_collector_begin(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&crate::collect::begin_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Rebuild the live run after a process death from the persisted session.
+/// Output JSON: the restored snapshot, or {"error":..}.
+#[no_mangle]
+pub extern "C" fn campus_collector_restore(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&crate::collect::restore_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Judge one fix and return the row it produced.
+/// Input JSON: {"nowElapsedMillis","lat","lng","timestampMillis","accuracyMeters"?,
+/// "altitudeMeters"?,"satellites","provider","speedMetersPerSecond","isMock"} (GCJ-02).
+/// Output JSON: the run snapshot plus appended/rejection/rowType/addedMeters/row.
+#[no_mangle]
+pub extern "C" fn campus_collector_fix(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&crate::collect::fix_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// One tick of the run clock; closes a 10-second window when one is due.
+/// Input JSON: {"nowElapsedMillis","nowWallMillis","stepsSoFar","timeIntervalSeconds"?}.
+#[no_mangle]
+pub extern "C" fn campus_collector_tick(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&crate::collect::tick_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// A screen on/off broadcast: {"screenOff":bool,"nowWallMillis":..}.
+#[no_mangle]
+pub extern "C" fn campus_collector_screen_state(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&crate::collect::screen_state_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Freeze the run clock: {"nowElapsedMillis":..}.
+#[no_mangle]
+pub extern "C" fn campus_collector_pause(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&crate::collect::pause_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Continue a paused run: {"nowElapsedMillis":..}.
+#[no_mangle]
+pub extern "C" fn campus_collector_resume(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&crate::collect::resume_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// End the run: {"nowElapsedMillis":..}. Outputs the final snapshot.
+#[no_mangle]
+pub extern "C" fn campus_collector_finish(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&crate::collect::finish_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
 fn parse(p: *const c_char) -> Option<serde_json::Value> {
     let s = str_of(p)?;
     serde_json::from_str(s).ok()

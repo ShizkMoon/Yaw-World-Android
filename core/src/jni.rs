@@ -218,6 +218,114 @@ mod bridge {
         jstr(&mut env, &crate::ffi::path_sign_json(&input))
     }
 
+    /// Start a run in the collector engine.
+    /// `requestJson` is `{"nowElapsedMillis","nowWallMillis","timeIntervalSeconds"?,"fence"?}`,
+    /// where `fence` is the run area ring in GCJ-02 (`[[lat,lng],...]`, first vertex not repeated).
+    /// Returns the run snapshot, or `{"error":..}` when the document does not parse.
+    /// Java signature: String collectorBegin(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_collectorBegin(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::collect::begin_json(&input))
+    }
+
+    /// Rebuild the live run from a persisted session (process death). Same document as the stored
+    /// `RunSessionState` plus `samples`, `stepRows`, `speedRows` and `nowElapsedMillis` /
+    /// `nowWallMillis`; returns the restored snapshot.
+    /// Java signature: String collectorRestore(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_collectorRestore(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::collect::restore_json(&input))
+    }
+
+    /// Judge one fix. The document is `{"nowElapsedMillis","lat","lng","timestampMillis",
+    /// "accuracyMeters"?,"altitudeMeters"?,"satellites","provider","speedMetersPerSecond",
+    /// "isMock"}` with the coordinates already in GCJ-02; the answer carries the row this fix
+    /// produced (`row`, absent for a mock fix) and whether the hop counted.
+    /// Java signature: String collectorFix(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_collectorFix(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::collect::fix_json(&input))
+    }
+
+    /// One tick of the run clock: `{"nowElapsedMillis","nowWallMillis","stepsSoFar",
+    /// "timeIntervalSeconds"?}`. The answer says whether a 10-second window closed and, if it did,
+    /// the two rows that share it.
+    /// Java signature: String collectorTick(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_collectorTick(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::collect::tick_json(&input))
+    }
+
+    /// A screen on/off broadcast: `{"screenOff":bool,"nowWallMillis":..}`. The row column it
+    /// drives only ever steps forward (`1` → `2` → `3`).
+    /// Java signature: String collectorScreenState(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_collectorScreenState(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::collect::screen_state_json(&input))
+    }
+
+    /// Freeze the run clock: `{"nowElapsedMillis":..}` in, the snapshot out.
+    /// Java signature: String collectorPause(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_collectorPause(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::collect::pause_json(&input))
+    }
+
+    /// Continue a paused run; the paused span is not counted.
+    /// Java signature: String collectorResume(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_collectorResume(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::collect::resume_json(&input))
+    }
+
+    /// End the run; the answer is the final snapshot (`distanceMeters` and the run clock are what
+    /// the saved record quotes).
+    /// Java signature: String collectorFinish(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_collectorFinish(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::collect::finish_json(&input))
+    }
+
     /// Version string.
     /// Java signature: String version()
     #[no_mangle]
