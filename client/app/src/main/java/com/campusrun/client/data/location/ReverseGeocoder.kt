@@ -3,7 +3,6 @@ package com.campusrun.client.data.location
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -231,11 +230,9 @@ class ReverseGeocoder(
          * 少一次必然失败的请求。
          */
         fun create(amapKey: String, timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): ReverseGeocoder {
-            val client = OkHttpClient.Builder()
-                .connectTimeout(timeoutMillis, TimeUnit.MILLISECONDS)
-                .readTimeout(timeoutMillis, TimeUnit.MILLISECONDS)
-                .callTimeout(timeoutMillis, TimeUnit.MILLISECONDS)
-                .build()
+            // One short budget for every phase: the caller's contract is "answer inside this
+            // window or give up", because the address is optional and an upload must not wait.
+            val client = ThirdPartyHttp.geocoder(timeoutMillis)
             val trimmed = amapKey.trim()
             return ReverseGeocoder(
                 amap = if (trimmed.isEmpty()) null else AmapAddressProvider(trimmed, client),

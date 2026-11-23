@@ -7,6 +7,7 @@ import com.campusrun.client.data.run.track.SavedRun
 import com.campusrun.client.data.run.track.SpeedPerTenSec
 import com.campusrun.client.data.run.track.StepsPerTenSec
 import com.campusrun.client.data.run.track.TrackSample
+import com.campusrun.client.data.run.track.nextCheckpointOf
 
 /** Where a run session is in its lifecycle. Mirrors `RunStatus`, minus the UI concerns. */
 enum class RunSessionStatus {
@@ -98,18 +99,9 @@ data class RunSessionState(
 
     val checkpointsPassed: Int get() = checkpoints.count { it.passed }
 
-    /**
-     * Sequential: the first unpassed point (the only one that can be passed next).
-     * Random/unknown: the nearest unpassed point, which is what "下一个" means there.
-     */
+    /** The point the runner is working towards; see [nextCheckpointOf] for the two rules. */
     val nextCheckpoint: CheckpointState?
-        get() = if (sequential) {
-            checkpoints.firstOrNull { !it.passed }
-        } else {
-            checkpoints.filter { !it.passed }.minByOrNull { state ->
-                if (state.distanceMeters.isNaN()) Double.MAX_VALUE else state.distanceMeters
-            }
-        }
+        get() = nextCheckpointOf(checkpoints, sequential)
 
     companion object {
         const val SCHEMA_VERSION = 1
