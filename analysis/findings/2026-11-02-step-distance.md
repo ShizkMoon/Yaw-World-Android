@@ -11,13 +11,7 @@
 
 ## §0 结论（一句话）
 
-`stepDistance` **不是 `步数 × 步幅`**，官方也**没有任何步幅系数**（dex 里不存在 0.7 这类常量）：
-它是 `PluginableLocationManager` 里的**累计位移累加器**（单位 **米**，`double`，**不取整**），
-每来一个有效 GPS 点按 4 个互斥分支写一次（`PluginableLocationManager.java:152-211`），另有 tick 侧的
-**伪步补偿**按 `0.8 × 步数增量`（上限 `0.2 × selDistance`）往**挂账**里灌
-（`plugin/OooOOOO.java:33-72`），挂账再在「配速异常/恢复」分支并入累加器；该值原样写进每一行
-`MyLocation.stepDistance`（`PluginableLocationManager.java:529`），**不上传、不参与签名**。
-我们现在的 `stepsSoFar * 0.7`（`RunReportBuilder.kt:533,633`）与官方**完全不同源**，`0.7` 在 dex 里**未找到**。
+`stepDistance` **不是 `步数 × 步幅`**，官方也**没有任何步幅系数**（dex 里不存在 0.7 这类常量）：它是 `PluginableLocationManager` 里的**累计位移累加器**（单位 **米**，`double`，**不取整**），每来一个有效 GPS 点按 4 个互斥分支写一次（`PluginableLocationManager.java:152-211`），另有 tick 侧的**伪步补偿**按 `0.8 × 步数增量`（上限 `0.2 × selDistance`）往**挂账**里灌（`plugin/OooOOOO.java:33-72`），挂账再在「配速异常/恢复」分支并入累加器；该值原样写进每一行 `MyLocation.stepDistance`（`PluginableLocationManager.java:529`），**不上传、不参与签名**。我们现在的 `stepsSoFar * 0.7`（`RunReportBuilder.kt:533,633`）与官方**完全不同源**，`0.7` 在 dex 里**未找到**。
 
 ---
 
@@ -82,9 +76,7 @@ private final int Oooo00O(double d, double d2, SWLatLng sWLatLng) {          // 
 }
 ```
 
-> **控制流是互斥的，不是叠加的**：分支 A 直接 `return`（字节码 `313b80: goto/16 0116`），
-> 分支 B、C 各自 `return`。只有 D/E 会走到 `:209` 的 `totalDis` 累加。
-> 因此**模式位 A 只加 `stepDistance`、不加 `totalDis`**——这是两者会分叉的第一个原因。
+> **控制流是互斥的，不是叠加的**：分支 A 直接 `return`（字节码 `313b80: goto/16 0116`），分支 B、C 各自 `return`。只有 D/E 会走到 `:209` 的 `totalDis` 累加。因此**模式位 A 只加 `stepDistance`、不加 `totalDis`**——这是两者会分叉的第一个原因。
 
 变量 ↔ 状态对象字段（`core/sport/plugin/OooOOO0.java`）：
 
@@ -103,8 +95,7 @@ private final int Oooo00O(double d, double d2, SWLatLng sWLatLng) {          // 
 | 写 `Ooooo00(double)` | | `:265-267` | `OooOOOo` | 写挂账 |
 | 写 `OooooOO(double)` | | `:277-279` | `OooO0O0` | 写 totalDis |
 
-**关键结论（用字节码钉死，不靠「看起来」）**：`stepDistance` 的**全部**写入点只有 6 处，全部在
-`PluginableLocationManager` 内：
+**关键结论（用字节码钉死，不靠「看起来」）**：`stepDistance` 的**全部**写入点只有 6 处，全部在 `PluginableLocationManager` 内：
 
 ```
 $ grep -n "plugin/OooOOO0;.OoooOoo:(D)V" /tmp/business.dexdump.txt   # setter OoooOoo
@@ -127,8 +118,7 @@ MyLocation prev = OooOo.OooO().OooOO0O(-1, true);                           // :
 this.OooOO0o.Ooooo00(last.getTotalDis() - prev.getTotalDis());              // :470  挂账 ← 差值
 ```
 
-即 stepDistance **跨暂停/重启连续**（不是重新从 0 起算），并把 `last.totalDis − prev.totalDis` 记为
-挂账（下一个点若走分支 B/D，会把这笔账一次性加进 stepDistance，见 `:178`/`:193`）。
+即 stepDistance **跨暂停/重启连续**（不是重新从 0 起算），并把 `last.totalDis − prev.totalDis` 记为挂账（下一个点若走分支 B/D，会把这笔账一次性加进 stepDistance，见 `:178`/`:193`）。
 
 ### 1.4 伪步补偿（tick 侧，**在线上生效**）
 
@@ -157,18 +147,11 @@ public final void OooO0OO(long j, OooOOO0 ctx) {                            // :
 ```
 
 - 门禁 `OooO0O0(long, ctx)`：`:25-31`，要求 `ctx.OooOooo() && !ctx.OooOOOO()`（跑步中且未暂停）。
-- 触发：`PluginableLocationManager.OooOoO()`（每秒 tick）`:567-596`，在 `:575`（模式位 A/暂停/锁屏分支）
-  与 `:587`（常规分支）对**所有插件**调 `OooO0O0(tick, ctx)`。
-- 插件清单：`core/sport/plugin/OooOOO.java:19-21`，`serviceType == 7` 用
-  `[OooOo00(), OooOOOO(), OooO0OO(), OooOO0O(1800L)]`，**含 `OooOOOO`**；
-  绑定点 `core/sport/LocationManagerRegistry.java:30`。
-- 补偿用的步数来源：`core/sport/plugin/OooOo00.java:116-121`
-  `ctx.OooooOo(i + this.OooO0OO)`，`this.OooO0OO` 是 10 秒行 `StepsPerTenSec.stepsNum` 的历史合计
-  （`:100-110`），`i` 是传感器回调的增量。
+- 触发：`PluginableLocationManager.OooOoO()`（每秒 tick）`:567-596`，在 `:575`（模式位 A/暂停/锁屏分支）与 `:587`（常规分支）对**所有插件**调 `OooO0O0(tick, ctx)`。
+- 插件清单：`core/sport/plugin/OooOOO.java:19-21`，`serviceType == 7` 用 `[OooOo00(), OooOOOO(), OooO0OO(), OooOO0O(1800L)]`，**含 `OooOOOO`**；绑定点 `core/sport/LocationManagerRegistry.java:30`。
+- 补偿用的步数来源：`core/sport/plugin/OooOo00.java:116-121` `ctx.OooooOo(i + this.OooO0OO)`，`this.OooO0OO` 是 10 秒行 `StepsPerTenSec.stepsNum` 的历史合计（`:100-110`），`i` 是传感器回调的增量。
 
-> **伪步补偿的真实效果**：它把 `0.8 × Δ步数` 记进**挂账**与**totalDis**；挂账只有在分支 B（恢复）
-> 或分支 D（配速异常）才并入 `stepDistance`。所以在模式位 A 下挂账会一直挂着（并持续计入 `hop` 的减法），
-> 在模式位 A 之外则会尽快并入 stepDistance。
+> **伪步补偿的真实效果**：它把 `0.8 × Δ步数` 记进**挂账**与**totalDis**；挂账只有在分支 B（恢复）或分支 D（配速异常）才并入 `stepDistance`。所以在模式位 A 下挂账会一直挂着（并持续计入 `hop` 的减法），在模式位 A 之外则会尽快并入 stepDistance。
 
 ### 1.5 收尾行 / 汇总行怎么带这个值
 
@@ -271,12 +254,8 @@ state:  S   = stepDistance (m, double, 初值 0)
 上传侧（`mvi/sport/BaseRunPImpl.java:1404-1500`）：
 
 - 点位整表被 Gson 序列化成 `allLocJson`（`:1408,1457-1466`）→ **`stepDistance` 只在这里出现**。
-- `UploadFormatEntity` **没有** `stepDistance` 字段（`entity/UploadFormatEntity.java:51-52` 只有
-  `totalDis`/`totalSteps`）；我们的 `signFields` 也不含它（`RunReportBuilder.kt:695-732`）。
-- `AnalysisStateBean.step2Distance` 是唯一的「聚合」消费点：`core/sport/OooO00o.java:109`
-  `stepDistance = last.getStepDistance() - first.getStepDistance()`，`:124` 写进 bean；
-  但 **bean 的 getter 在 dex 里 0 引用**（`grep "AnalysisStateBean;.OooOOO:()D"` 只命中 setter 调用点
-  `3127dc`），即**只写不读**，不影响上传。
+- `UploadFormatEntity` **没有** `stepDistance` 字段（`entity/UploadFormatEntity.java:51-52` 只有 `totalDis`/`totalSteps`）；我们的 `signFields` 也不含它（`RunReportBuilder.kt:695-732`）。
+- `AnalysisStateBean.step2Distance` 是唯一的「聚合」消费点：`core/sport/OooO00o.java:109` `stepDistance = last.getStepDistance() - first.getStepDistance()`，`:124` 写进 bean；但 **bean 的 getter 在 dex 里 0 引用**（`grep "AnalysisStateBean;.OooOOO:()D"` 只命中 setter 调用点 `3127dc`），即**只写不读**，不影响上传。
 
 ---
 
@@ -300,9 +279,7 @@ state:  S   = stepDistance (m, double, 初值 0)
 | 12 | 起点行 | `0.0` | `0.0`（`index == 0` 分支，`:533`） | **一致** |
 | 13 | 上传字段 | 不进 `UploadFormatEntity`，不进签名 | 同样不进（`:695-732`） | **一致** |
 
-> 结论：**我们不是等价实现**。第 1–11 项全部不同；只有「起点行为 0」「不进签名」两条一致。
-> 但因为 `stepDistance` 不参与签名、不进 `UploadFormatEntity`，**它对上传验收的影响仅限
-> `allLocJson` 的内容**（服务端若回放点位、按 `stepDistance` 做异常检测则会被看出来）。
+> 结论：**我们不是等价实现**。第 1–11 项全部不同；只有「起点行为 0」「不进签名」两条一致。但因为 `stepDistance` 不参与签名、不进 `UploadFormatEntity`，**它对上传验收的影响仅限 `allLocJson` 的内容**（服务端若回放点位、按 `stepDistance` 做异常检测则会被看出来）。
 
 ---
 
@@ -312,8 +289,7 @@ state:  S   = stepDistance (m, double, 初值 0)
 
 ### 5.1 需要的输入
 
-现有 `RunReportInput` 已有：`samples`（含 `point`、`timestampMillis`、`rowType`、`accuracyMeters`）、
-`distanceMeters`、`selDistance`、`totalSteps`。**缺**：每行步数增量（伪步补偿用）与模式位 A / 围栏判定。
+现有 `RunReportInput` 已有：`samples`（含 `point`、`timestampMillis`、`rowType`、`accuracyMeters`）、 `distanceMeters`、`selDistance`、`totalSteps`。**缺**：每行步数增量（伪步补偿用）与模式位 A / 围栏判定。
 
 ### 5.2 数据结构（与官方状态对象一一对应）
 
@@ -374,14 +350,7 @@ private fun finish(s: StepDistanceState, p: TrackSample) {
 }
 ```
 
-> 说明 1（基线）：`:510-512` 位于 `if (zIsValidPoint)` 块内、**在 `Oooo00O` 之外**，
-> 所以无论走哪个分支都会执行；`finish(...)` 就是这三行。
->
-> 说明 2（`modeA` 从哪来）：`ctx.OooO0Oo` 的唯一写入点是
-> `PluginableLocationManager.OooOO0O(boolean z, boolean z2, long j)` 的 `:270` `OooOOOo(z)`
-> （该 setter 在 dex 里只有 1 个调用点 `313e0c`），即由**外部回调参数**驱动，不是 `Oooo00O` 自己算的。
-> 本客户端若拿不到该参数，就恒传 `false`（等价「不走分支 A」）：分支 C/E 与分支 A 的 `stepDistance`
-> 增量**都是 `absHop`**，差别只在 `totalDis` 是否累加与返回的 `type`——**不要**用比例插值代替。
+> 说明 1（基线）：`:510-512` 位于 `if (zIsValidPoint)` 块内、**在 `Oooo00O` 之外**，所以无论走哪个分支都会执行；`finish(...)` 就是这三行。  说明 2（`modeA` 从哪来）：`ctx.OooO0Oo` 的唯一写入点是 `PluginableLocationManager.OooOO0O(boolean z, boolean z2, long j)` 的 `:270` `OooOOOo(z)` （该 setter 在 dex 里只有 1 个调用点 `313e0c`），即由**外部回调参数**驱动，不是 `Oooo00O` 自己算的。本客户端若拿不到该参数，就恒传 `false`（等价「不走分支 A」）：分支 C/E 与分支 A 的 `stepDistance` 增量**都是 `absHop`**，差别只在 `totalDis` 是否累加与返回的 `type`——**不要**用比例插值代替。
 
 ### 5.4 伪步补偿（可选但建议补，官方在线上）
 
@@ -411,9 +380,7 @@ fun compensate(s: StepDistanceState, stepsNow: Int, selDistance: Int, paused: Bo
 addProperty("stepDistance", s.stepDistance)   // double 原样，不 round2
 ```
 
-**验收口径**：改完后 `RunReportBuilder` 里不应再出现 `STRIDE_METERS`；起点行 0；
-同一轨迹下 `stepDistance` 应随「倒退/配速异常」**阶梯式**增长，而不是随 `totalSteps` 线性增长；
-并且**不能**假设 `stepDistance ≤ totalDis`（分支 A 只加前者）。
+**验收口径**：改完后 `RunReportBuilder` 里不应再出现 `STRIDE_METERS`；起点行 0；同一轨迹下 `stepDistance` 应随「倒退/配速异常」**阶梯式**增长，而不是随 `totalSteps` 线性增长；并且**不能**假设 `stepDistance ≤ totalDis`（分支 A 只加前者）。
 
 ---
 

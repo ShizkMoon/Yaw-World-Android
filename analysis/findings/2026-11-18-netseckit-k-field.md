@@ -1,7 +1,6 @@
 # netseckit 4.2.4 的 `k` 字段：RSA-1024 / EME-PKCS1-v1_5 包装 16 字节会话密钥
 
-样本：`analysis/libs/lib/arm64-v8a/libnetseckit-4.2.4.so`（7.4.01）。
-结论日期：2026-11-18。
+样本：`analysis/libs/lib/arm64-v8a/libnetseckit-4.2.4.so`（7.4.01）。结论日期：2026-11-18。
 
 ## 结论
 

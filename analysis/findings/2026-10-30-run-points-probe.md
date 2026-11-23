@@ -1,11 +1,6 @@
 # 定点跑取点路由实测（2026-10-30）
 
-**一句话结论：** 无鉴权条件下已完成「路由存在性」定论 —— `POST api/v560/get/destinationRun/points`
-与一条**故意编造**的路径在**同一次运行、同一套 header** 下返回逐字段相同的 404，而所有已知存在的
-路由（含 `/api/v560/get/1/distance/2000`、`/api/v560/1/get/five/points`）同一次运行全部 401
-「头信息不全」；因此**该路由在 `run.gxapp.iydsj.com` 上不存在**（不是鉴权挡住、不是缺 sign），
-`docs/25` 说「定点跑唯一取点路由 = destinationRun/points」与线上不符。
-带真 sign 的业务层判定（10137 是否消失）**尚未取得**，本报告 §7 已把可一条命令执行的 spec 写好，等会话窗口恢复。
+**一句话结论：** 无鉴权条件下已完成「路由存在性」定论 —— `POST api/v560/get/destinationRun/points` 与一条**故意编造**的路径在**同一次运行、同一套 header** 下返回逐字段相同的 404，而所有已知存在的路由（含 `/api/v560/get/1/distance/2000`、`/api/v560/1/get/five/points`）同一次运行全部 401 「头信息不全」；因此**该路由在 `run.gxapp.iydsj.com` 上不存在**（不是鉴权挡住、不是缺 sign）， `docs/25` 说「定点跑唯一取点路由 = destinationRun/points」与线上不符。带真 sign 的业务层判定（10137 是否消失）**尚未取得**，本报告 §7 已把可一条命令执行的 spec 写好，等会话窗口恢复。
 
 ---
 
@@ -36,9 +31,7 @@
 
 ### 1.1 为什么这一轮没有会话（以及一次必须记录的流程事故）
 
-为强制「冷启动 + 重新登录」，本轮开头执行了 `pm clear com.campusrun.client.debug`。
-**这是错误的操作**：它把 `/files/autologin.json`、`/files/autologin.real.json` 一并删掉
-（App 还没重新生成），随后重登被服务端拒：
+为强制「冷启动 + 重新登录」，本轮开头执行了 `pm clear com.campusrun.client.debug`。**这是错误的操作**：它把 `/files/autologin.json`、`/files/autologin.real.json` 一并删掉（App 还没重新生成），随后重登被服务端拒：
 
 ```text
 POST /api/v70100/login
@@ -46,21 +39,17 @@ POST /api/v70100/login
   原状态未退出；请过一小时后登录或原设备退出后再登录","data":null}
 ```
 
-`autologin.real.json` 的内容已按 logcat/前序报告恢复（48 B，未入库），文件已放回；
-但**会话（session_store.xml）已丢失**，只能等单设备登录冷却窗口过去后由编排者派一次登录。
+`autologin.real.json` 的内容已按 logcat/前序报告恢复（48 B，未入库），文件已放回；但**会话（session_store.xml）已丢失**，只能等单设备登录冷却窗口过去后由编排者派一次登录。
 
 **流程教训（写进后续 runbook）：**
-1. 需要「未登录冷启动」时**不要用 `pm clear`**，用 `am force-stop` + 临时改名 prefs / 移走 `autologin.json`
-   （本轮第二次 dryRun 就是这么做的，见 §7.1，设备上凭据文件始终在位）。
-2. `pm clear` 会连带删掉用户放进去的 `autologin.real.json`（`files/` 是 `ext_data_rw`，不清空也会被整体 remove），
-   恢复只能靠仓库外的副本，属于不可逆操作。
+1. 需要「未登录冷启动」时**不要用 `pm clear`**，用 `am force-stop` + 临时改名 prefs / 移走 `autologin.json` （本轮第二次 dryRun 就是这么做的，见 §7.1，设备上凭据文件始终在位）。
+2. `pm clear` 会连带删掉用户放进去的 `autologin.real.json`（`files/` 是 `ext_data_rw`，不清空也会被整体 remove），恢复只能靠仓库外的副本，属于不可逆操作。
 
 ---
 
 ## 2. 用例清单（发了什么）
 
-全部经 `EndpointProbe` 用**生产拦截器栈**（SecureHeaders `headerSign` + `CryptoBody` 加解密）发出，
-base = `https://run.gxapp.iydsj.com/`。两轮：
+全部经 `EndpointProbe` 用**生产拦截器栈**（SecureHeaders `headerSign` + `CryptoBody` 加解密）发出， base = `https://run.gxapp.iydsj.com/`。两轮：
 
 | run 目录 | 目的 | case |
 | --- | --- | --- |
@@ -68,8 +57,7 @@ base = `https://run.gxapp.iydsj.com/`。两轮：
 | `20261030-073104` | **三态对照**（本报告主证据） | user/info、伪造路径、destrun、dist2000(真 sign)、five/points、geofence、zonelist |
 | `20261030-073321-dryrun` | `dryRun: true` 验证带鉴权 spec 的请求形状（不联网） | 11 条，见 §7 |
 
-**没有发出**的请求类型：`v70100/login`（只在 07:27 由 App 自动登录触发过一次，之后全部停）、
-任何 `save/record`、OBS、选课、改校区。探针 case 列表可逐条核对上表。
+**没有发出**的请求类型：`v70100/login`（只在 07:27 由 App 自动登录触发过一次，之后全部停）、任何 `save/record`、OBS、选课、改校区。探针 case 列表可逐条核对上表。
 
 ---
 
@@ -87,8 +75,7 @@ base = `https://run.gxapp.iydsj.com/`。两轮：
 | a2 | POST | `/api/v560/get/__no_such_route__/points`（**伪造对照**） | **404** | `No message available` | 路由不存在（对照基线） |
 | a3 | POST | `/api/v560/get/destinationRun/points` | **404** | `No message available` | **路由不存在** |
 
-首轮 `20261030-072627` 独立复现同一结果：destrun 404、其余 5 条 401、`dist2000` 带真 sign 与 `sign=""`
-两种 body 响应**逐字段相同**（都是 401 头信息不全）。
+首轮 `20261030-072627` 独立复现同一结果：destrun 404、其余 5 条 401、`dist2000` 带真 sign 与 `sign=""` 两种 body 响应**逐字段相同**（都是 401 头信息不全）。
 
 ---
 
@@ -102,13 +89,9 @@ base = `https://run.gxapp.iydsj.com/`。两轮：
 | 存在的路由 + 无/错 token | `401 {"status":401,"exception":"com.iydsj.server.campusapi.exception.ClientParameterException","message":"头信息不全"}` |
 | 存在的路由 + 有 token + 业务参数不合法 | `200 {"error":10137,"message":"请求不合法","data":null}`（上一轮 `055551/09` 的实测） |
 
-关键点：**404 先于 token 校验**。destrun 的 404 响应体里没有 `exception`、没有 `ClientParameterException`，
-和伪造路径逐字段同形（只有 `path` 与 `timestamp` 不同），说明它**根本没进网关的鉴权/业务链路**，
-而是在路由匹配阶段就被 Spring 判定「无此 handler」。
+关键点：**404 先于 token 校验**。destrun 的 404 响应体里没有 `exception`、没有 `ClientParameterException`，和伪造路径逐字段同形（只有 `path` 与 `timestamp` 不同），说明它**根本没进网关的鉴权/业务链路**，而是在路由匹配阶段就被 Spring 判定「无此 handler」。
 
-一个反例风险需要排除：会不会「路由存在，但网关对缺 token 的请求先做路由匹配、匹配不到就 404」？
-不可能——同一次运行里 a1/a4/a5/a6/a7 五条**确实存在**的路由在**同样缺 token**的情况下全部拿 401 而不是 404。
-对照成立。
+一个反例风险需要排除：会不会「路由存在，但网关对缺 token 的请求先做路由匹配、匹配不到就 404」？不可能——同一次运行里 a1/a4/a5/a6/a7 五条**确实存在**的路由在**同样缺 token**的情况下全部拿 401 而不是 404。对照成立。
 
 ### 4.1 与 06:55 那一轮（有真实会话）的对照
 
@@ -117,9 +100,7 @@ base = `https://run.gxapp.iydsj.com/`。两轮：
 - `09-p10-five-points.http.txt`：`/api/v560/get/1/distance/2000` → **200 / 10137**（穿过网关，业务层拒）
 - 同 run 内 `/api/v560/{roomId}/get/five/points` 在更早一轮（`2026-10-30-endpoint-probe.md` §3）是 **401**
 
-也就是说：**有 token 时**，`distance` 路由会进入业务层（200/10137），而 destrun 在 03:51 那轮
-（有更好的 token 缓存、但 header 不全）仍然是 404。两轮不同会话状态、同一结果，
-进一步坐实「destrun 不是鉴权问题」。
+也就是说：**有 token 时**，`distance` 路由会进入业务层（200/10137），而 destrun 在 03:51 那轮（有更好的 token 缓存、但 header 不全）仍然是 404。两轮不同会话状态、同一结果，进一步坐实「destrun 不是鉴权问题」。
 
 ---
 
@@ -167,8 +148,7 @@ body 的 `sign` = `45732c140c185c94e096316a297a6065`（离线算，见 §6），
  "message":"头信息不全","path":"/api/v560/get/1/distance/2000"}
 ```
 
-首轮 `20261030-072627` 里同路径有两发：`sign` 真值 vs `sign=""`，响应**逐字节相同**
-（`bodyLen=196`，message `头信息不全`）。→ **无会话时 sign 是否有效对响应无影响**，无法作为「sign 是关键变量」的证据。
+首轮 `20261030-072627` 里同路径有两发：`sign` 真值 vs `sign=""`，响应**逐字节相同**（`bodyLen=196`，message `头信息不全`）。→ **无会话时 sign 是否有效对响应无影响**，无法作为「sign 是关键变量」的证据。
 
 ### 5.4 a5 `POST /api/v560/1/get/five/points` → 401（路由存在）
 
@@ -178,26 +158,21 @@ body 的 `sign` = `45732c140c185c94e096316a297a6065`（离线算，见 §6），
  "message":"头信息不全","path":"/api/v560/1/get/five/points"}
 ```
 
-即：上一轮记的「`{roomId}/get/five/points` 401」**不是 404**，路由存在；`roomId` 位置填字面量 `1` 也能匹配到路由
-（Spring 路径变量不影响匹配）。这条路由在客户端是死代码（`CommonApiManager$getDueRunFivePoint$1` 无实例化点），
-但**服务端部署着**。
+即：上一轮记的「`{roomId}/get/five/points` 401」**不是 404**，路由存在；`roomId` 位置填字面量 `1` 也能匹配到路由（Spring 路径变量不影响匹配）。这条路由在客户端是死代码（`CommonApiManager$getDueRunFivePoint$1` 无实例化点），但**服务端部署着**。
 
 ### 5.5 a1 / a6 / a7 已知存在路由 → 401
 
-`user/info`、`getGeoFenceForRun`（body `{"geoFenceUpdateTime":0}`）、`campus/zonelist?unid=18402`
-三条均为 401 `头信息不全`，构成「路由存在」的对照组。
+`user/info`、`getGeoFenceForRun`（body `{"geoFenceUpdateTime":0}`）、`campus/zonelist?unid=18402` 三条均为 401 `头信息不全`，构成「路由存在」的对照组。
 
 ### 5.6 首轮 `20261030-072627` 之外的余额
 
-首轮 6 条全部为无鉴权结果（`session=none`），除 destrun 404 外全部 401。原始文件在
-`analysis/api/probe-out/20261030-072627/`。
+首轮 6 条全部为无鉴权结果（`session=none`），除 destrun 404 外全部 401。原始文件在 `analysis/api/probe-out/20261030-072627/`。
 
 ---
 
 ## 6. `sign` 离线复算校验
 
-公式（`docs/25` §3）：`sign = MD5_lower_hex( ("https://run.gxapp.iydsj.com"+path).replace("https","http") + salt5 )`，
-`salt5 = "2slhe02lsfiwowlcixisla_sls-_slaor"`（33 字符）。
+公式（`docs/25` §3）：`sign = MD5_lower_hex( ("https://run.gxapp.iydsj.com"+path).replace("https","http") + salt5 )`， `salt5 = "2slhe02lsfiwowlcixisla_sls-_slaor"`（33 字符）。
 
 本轮用 Python 独立复算（不读 `docs/25` 的值）：
 
@@ -227,9 +202,7 @@ sign = 959eb81bf04b7cf124f1a7c58ff5e7c0
 
 ## 7. 带鉴权 spec（已写好，会话恢复后一条命令执行）
 
-文件：`analysis/api/probe-specs/2026-10-30-run-points-authed.json`（11 条 case，`dryRun: false`）。
-已用 `dryRun: true` 在同设备上验证过**全部 11 条请求形状**（不联网）：产物
-`analysis/api/probe-out/20261030-073321-dryrun/`（坐标入库时已按 3 位小数脱敏，`sign`/`uuid`/`selectedUnid` 未改）。
+文件：`analysis/api/probe-specs/2026-10-30-run-points-authed.json`（11 条 case，`dryRun: false`）。已用 `dryRun: true` 在同设备上验证过**全部 11 条请求形状**（不联网）：产物 `analysis/api/probe-out/20261030-073321-dryrun/`（坐标入库时已按 3 位小数脱敏，`sign`/`uuid`/`selectedUnid` 未改）。
 
 执行方式：
 
@@ -281,13 +254,9 @@ adb -s 0586D49041A00540 shell am start -n com.campusrun.client.debug/com.campusr
 
 ### 8.1 定点跑线上实际走哪条路由
 
-- **`api/v560/get/destinationRun/points` 在 `run.gxapp.iydsj.com` 上不存在**（confirmed，鉴权无关）。
-  客户端 `RunEndStartViewModel` → `CommonApiManager$requestFivePoint$1` 的 `type == 3` 分支指向它，
-  线上必然落到 `RunEndStartViewModel.onError` → 搜「获取终点失败」。
+- **`api/v560/get/destinationRun/points` 在 `run.gxapp.iydsj.com` 上不存在**（confirmed，鉴权无关）。客户端 `RunEndStartViewModel` → `CommonApiManager$requestFivePoint$1` 的 `type == 3` 分支指向它，线上必然落到 `RunEndStartViewModel.onError` → 搜「获取终点失败」。
 - **不存在「换 distance 路由就成」的证据**：代码里没回退分支，本轮也没测出一条「定点跑取得点」的成功路径。
-- 因此「定点跑在线上到底走哪条」的**当前最强答案**是：
-  **客户端声明的那条线上没有**；剩下两种可能（a 服务端另有部署 / b 实际走 `distance` 路由但需要别的参数）
-  只能靠 §7 的 authed spec 判定，**现在还不能写成哪一条**。
+- 因此「定点跑在线上到底走哪条」的**当前最强答案**是：**客户端声明的那条线上没有**；剩下两种可能（a 服务端另有部署 / b 实际走 `distance` 路由但需要别的参数）只能靠 §7 的 authed spec 判定，**现在还不能写成哪一条**。
 
 ### 8.2 对 `docs/25` 的修订建议（本报告不改 doc）
 
@@ -298,16 +267,14 @@ adb -s 0586D49041A00540 shell am start -n com.campusrun.client.debug/com.campusr
 | §9 表 #4 | 「该路由只被定点跑的 type==3 用到，且上一轮实测 404；线上可达性 unconfirmed」 | 升级为 **absent**（本轮同运行对照已定），不再是 unconfirmed |
 | §10 未确认项 #2 | 「`destinationRun/points` 线上是否 404」 | **已关闭**：是 404，且与鉴权无关 |
 
-`analysis/api/endpoint-catalog.json` 的 `run.destination_run_points` 建议从 `unconfirmed` 改为 `absent`
-（依据本报告 §4；catalog 由他人维护，本轮未改）。
+`analysis/api/endpoint-catalog.json` 的 `run.destination_run_points` 建议从 `unconfirmed` 改为 `absent` （依据本报告 §4；catalog 由他人维护，本轮未改）。
 
 ### 8.3 还缺什么才能把「可选路由」写死
 
 1. **会话**（token/tokenSign/uid/DeviceId 必须来自真实会话）——本轮唯一缺口。
 2. **`runAreaId` 的真实值**：`v70103/runModePolicy` 的 `runAreas[]` → `RunAreaModels.id`（§7.2 的 g2）。
 3. **定点跑是否要求 `selectedUnid` 与 token 账号绑定**（上一轮 10137 的可疑项之一）。
-4. 若 k1 仍是 404、k2 变成 200/10000：则「定点跑在线上没有专用取点接口」可以写成结论，
-   并需要人工确认官方 App 在当前版本是否还能发起点定跑（这是产品层面的事实，不是静态能答的）。
+4. 若 k1 仍是 404、k2 变成 200/10000：则「定点跑在线上没有专用取点接口」可以写成结论，并需要人工确认官方 App 在当前版本是否还能发起点定跑（这是产品层面的事实，不是静态能答的）。
 
 ---
 
@@ -315,9 +282,6 @@ adb -s 0586D49041A00540 shell am start -n com.campusrun.client.debug/com.campusr
 
 - **没有**取到任何业务层响应的 `data` 结构（`PointAndPrize` 的字段名/数组长度）——被 401 挡住；不编造。
 - **没有**发登录、没有发任何写操作。
-- `v70103/runModePolicy` 的 body 只有静态线索（`$runMode` + `$jsonObject` 原样），`{}` 是否被接受未知；
-  g2 即为试探，失败不影响 k1–k7。
-- 首轮 `20261030-072627` 的 `headerSign` 是 1420 B，而 06:55 那轮是 1568 B：白盒信封长度**随 install 变**
-  （本轮 `pm clear` 后 `device_identity.xml` 重建，`DeviceId` 由 `1470***ac0` 变为 `f186***94b`）。
-  这本身是「`headerSign` 与 install 绑定」的一个旁证，但**不在本任务范围**，只记录不推断。
+- `v70103/runModePolicy` 的 body 只有静态线索（`$runMode` + `$jsonObject` 原样），`{}` 是否被接受未知； g2 即为试探，失败不影响 k1–k7。
+- 首轮 `20261030-072627` 的 `headerSign` 是 1420 B，而 06:55 那轮是 1568 B：白盒信封长度**随 install 变**（本轮 `pm clear` 后 `device_identity.xml` 重建，`DeviceId` 由 `1470***ac0` 变为 `f186***94b`）。这本身是「`headerSign` 与 install 绑定」的一个旁证，但**不在本任务范围**，只记录不推断。
 - 设备上 `files/` 现有 `autologin.json` 与 `autologin.real.json`（均 48 B，已恢复）；`probe.json` 每次运行后由探针自删。

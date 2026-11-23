@@ -1,12 +1,8 @@
 # 2026-10-30 entity 包恢复：原始命令与日志摘录
 
-设备：`emulator-5556`（`sdk_gphone64_x86_64`，Android 16 / API 36，`adb root` 可用）。
-另一台真机 `0586D49041A00540`（`25032RP42C`）同时在线，**shell 无 root**，`run-as` 不可用（non-debuggable），
-本次未使用。
+设备：`emulator-5556`（`sdk_gphone64_x86_64`，Android 16 / API 36，`adb root` 可用）。另一台真机 `0586D49041A00540`（`25032RP42C`）同时在线，**shell 无 root**，`run-as` 不可用（non-debuggable），本次未使用。
 
-工具：`tools/memdump/main.go`（Go，CGO_ENABLED=0，GOARCH=amd64），推到 `/data/local/tmp/memdump5`。
-产物：`analysis/extracts/memdex5/memdex5/`（67 个 carve 文件），其中主产物
-`carve_7800850645d0_038.dex` → 复制为 `analysis/dump/business-entity.dex`。
+工具：`tools/memdump/main.go`（Go，CGO_ENABLED=0，GOARCH=amd64），推到 `/data/local/tmp/memdump5`。产物：`analysis/extracts/memdex5/memdex5/`（67 个 carve 文件），其中主产物 `carve_7800850645d0_038.dex` → 复制为 `analysis/dump/business-entity.dex`。
 
 ---
 
@@ -19,8 +15,7 @@ F/libc    : Fatal signal 6 (SIGABRT) ... in tid 13xxx (Thread-13)
 E/libndk_translation: Unknown x86_64 sa_restorer in host sigaction!
 ```
 
-栈回溯到 `com.uc.crashsdk` / `UMCrash.init` 注册 guest signal handler：libndk_translation 不认识
-arm64 侧给的 `sa_restorer`，于是 abort。这是模拟器翻译层限制，不是包的问题。
+栈回溯到 `com.uc.crashsdk` / `UMCrash.init` 注册 guest signal handler：libndk_translation 不认识 arm64 侧给的 `sa_restorer`，于是 abort。这是模拟器翻译层限制，不是包的问题。
 
 试过且无效：
 
@@ -75,8 +70,7 @@ total_carved=67
 | `0x7800850645d0` | 9,370,148 | 8388 | **entity 镜像**（business 变体，含 entity 包） |
 | `0x780085956f20` | 8,958,176 | 8838 | 之前已有的 `business.dex`（不含 entity 包） |
 
-两个 business 变体 `class_defs` 不同（8388 vs 8838）、类集合**零重叠**，说明壳是按阶段给两份不同的
-dex 镜像，不是同一份加了些类。
+两个 business 变体 `class_defs` 不同（8388 vs 8838）、类集合**零重叠**，说明壳是按阶段给两份不同的 dex 镜像，不是同一份加了些类。
 
 ## 3. 回拉与固化
 
@@ -101,9 +95,7 @@ jadx -j 8 --no-res -d analysis/jadx-entity analysis/dump/business-entity.dex
 # ERROR - finished with errors, count: 14
 ```
 
-14 个错误来自合并镜像的重复/越界 proto 参数（jadx 跳过这些方法），不影响类输出。
-`find analysis/jadx-entity/sources -name '*.java' | wc -l` → 4548；
-其中 `entity/` 下 411 个 java 文件。
+14 个错误来自合并镜像的重复/越界 proto 参数（jadx 跳过这些方法），不影响类输出。 `find analysis/jadx-entity/sources -name '*.java' | wc -l` → 4548；其中 `entity/` 下 411 个 java 文件。
 
 逐个类核对（`dexparse.methods_of` / `fields_of`）：
 
@@ -130,8 +122,7 @@ analysis/jadx-entity/sources/com/zjwh/android_wh_physicalfitness/entity/sport/Ru
 ...
 ```
 
-（交接说明里写的「45 个 setter」在 dex 里实际是 **48 个** `set*` 方法 / 47 个字段；
-`UserInfo` 是 57 个 setter / 57 个字段。以 dex 为准。）
+（交接说明里写的「45 个 setter」在 dex 里实际是 **48 个** `set*` 方法 / 47 个字段； `UserInfo` 是 57 个 setter / 57 个字段。以 dex 为准。）
 
 ## 5. 覆盖率差集
 
@@ -144,6 +135,4 @@ refs = {s for s in dex.strings if s.startswith('Lcom/zjwh/android_wh_physicalfit
 | entity 镜像 | 1591 | 11 |
 | business 镜像 | 5897 | 15 |
 
-剩余缺失全部是 `R$anim/R$color/R$dimen/R$drawable/R$id/R$integer/R$layout/R$mipmap/R$raw/R$string/R$style`
-（外加 business 侧的 `R$array/R$attr/R$styleable`、`activity/RunPlanActivity`、`activity/mine/AboutUsActivity`）。
-**没有任何 `entity/**` 描述符缺失**——entity 包已完整。
+剩余缺失全部是 `R$anim/R$color/R$dimen/R$drawable/R$id/R$integer/R$layout/R$mipmap/R$raw/R$string/R$style` （外加 business 侧的 `R$array/R$attr/R$styleable`、`activity/RunPlanActivity`、`activity/mine/AboutUsActivity`）。**没有任何 `entity/**` 描述符缺失**——entity 包已完整。

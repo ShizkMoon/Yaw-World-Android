@@ -1,7 +1,6 @@
 # 21. 原生层逆向：libswsport / libnetseckit / libapp(AOT) 的边界
 
-日期：2026-10-30。目标：`libswsport.so`（签名/盐）、`libnetseckit-4.2.4.so`（网易易盾白盒）、
-`libapp.so`（Flutter AOT）三者之间"谁算签名、谁加密、谁发送"的边界。
+日期：2026-10-30。目标：`libswsport.so`（签名/盐）、`libnetseckit-4.2.4.so`（网易易盾白盒）、 `libapp.so`（Flutter AOT）三者之间"谁算签名、谁加密、谁发送"的边界。
 
 本文所有结论都带**工具命令 + 地址/偏移**。证据标签只有三档：
 
@@ -65,8 +64,7 @@ LOAD 0x350000 0x0000000000350000 ... 0x5d69b0 R E
 LOAD 0x930000 0x0000000000930000 ... 0x000080 RW
 ```
 
-`libapp.so` 三个 LOAD 都是 `file == vaddr`，所以 **blutter 打印的地址 = ELF vaddr = 文件偏移**。
-抽样验证（capstone 直接解文件 0x3de920）：
+`libapp.so` 三个 LOAD 都是 `file == vaddr`，所以 **blutter 打印的地址 = ELF vaddr = 文件偏移**。抽样验证（capstone 直接解文件 0x3de920）：
 
 ```text
 0x3de920  ldr  x0, [x26, #0x68]
@@ -77,8 +75,7 @@ LOAD 0x930000 0x0000000000930000 ... 0x000080 RW
 0x3de938  tbnz w4, #4, #0x3de960
 ```
 
-与 `api_service.dart` 的 `_send` 段逐条一致（blutter 同一处标注
-`InitLateStaticField(0xdb4) // ApiService::_dioCipher`）。
+与 `api_service.dart` 的 `_send` 段逐条一致（blutter 同一处标注 `InitLateStaticField(0xdb4) // ApiService::_dioCipher`）。
 
 ---
 
@@ -96,12 +93,9 @@ $ readelf --dyn-syms -W lib/arm64-v8a/libswsport.so | grep Java_
   238: 000000000001198c 1116 FUNC GLOBAL DEFAULT 10 Java_com_zjwh_sw_sport_SportJniUtils_getSecretKey
 ```
 
-【confirmed】**纯静态注册**：6 个 `Java_*` 导出；`JNI_OnLoad` / `RegisterNatives` 在
-`.dynsym` 里**一个都没有**（`readelf --dyn-syms | grep -cE 'JNI_OnLoad|RegisterNatives'` → `0`）。
+【confirmed】**纯静态注册**：6 个 `Java_*` 导出；`JNI_OnLoad` / `RegisterNatives` 在 `.dynsym` 里**一个都没有**（`readelf --dyn-syms | grep -cE 'JNI_OnLoad|RegisterNatives'` → `0`）。
 
-> `docs/15:27` 写"五个"，实际 `.dynsym` 里是 6 个 `Java_*`（上表逐个列出，可直接复算）。
-> 注意 `com/zjwh/sw/sport/` 与 `com/zjwh/p004sw/sport/` 两个包各有一份 `SportJniUtils`
-> （后者是 smali 重打包产生的混淆名），native 侧只认前者。
+> `docs/15:27` 写"五个"，实际 `.dynsym` 里是 6 个 `Java_*`（上表逐个列出，可直接复算）。注意 `com/zjwh/sw/sport/` 与 `com/zjwh/p004sw/sport/` 两个包各有一份 `SportJniUtils` （后者是 smali 重打包产生的混淆名），native 侧只认前者。
 
 Java 侧声明（`analysis/jadx-business/sources/com/zjwh/sw/sport/SportJniUtils.java`）：
 
@@ -129,8 +123,7 @@ public static native String  md5(String s);
 0x0119e4  br   x8
 ```
 
-**偏移换算有个坑**：`libswsport.so` 的第一个 PT_LOAD 是 `Offset == VirtAddr`，所以带表的是
-`file == vaddr`；第二个 LOAD（`.data/.bss/.got`）才是 `file = vaddr − 0x10000`。
+**偏移换算有个坑**：`libswsport.so` 的第一个 PT_LOAD 是 `Offset == VirtAddr`，所以带表的是 `file == vaddr`；第二个 LOAD（`.data/.bss/.got`）才是 `file = vaddr − 0x10000`。
 
 ```console
 $ readelf -lW lib/arm64-v8a/libswsport.so | grep LOAD
@@ -203,8 +196,7 @@ INIT_ARRAY    0xa5ec8     INIT_ARRAYSZ  72 (bytes)
 FINI_ARRAY    0xa5f10     FINI_ARRAYSZ  16 (bytes)
 ```
 
-`72 / 8 = 9` 项，文件里却是**全 0**（`od -A x -t x8 -j 0x95ec8` 一片零），
-真正的指针只存在于重定位表（`reports/swsport-exports.txt`）：
+`72 / 8 = 9` 项，文件里却是**全 0**（`od -A x -t x8 -j 0x95ec8` 一片零），真正的指针只存在于重定位表（`reports/swsport-exports.txt`）：
 
 ```console
 $ readelf -rW lib/arm64-v8a/libswsport.so | awk '$1>="00000000000a5ec8" && $1<="00000000000a5f20"'
@@ -220,11 +212,7 @@ $ readelf -rW lib/arm64-v8a/libswsport.so | awk '$1>="00000000000a5ec8" && $1<="
 0xa5f10  R_AARCH64_RELATIVE  0x10b60     ← .fini_array[0]
 ```
 
-**第 9 项（0xa5f08）没有任何重定位，文件里是 0。** 用 `0xa5f10` 的 `10b60` 来"补"是错的：
-`0x10b60` 是 `adrp x0,#0xab000; add x0,#0; b 0x10940`，而 `0x10940` 是
-`ldr x17,[got+0x978]; br x17` 的 PLT 桩，`0xaa978` 的 `JUMP_SLOT` 是 **`__cxa_finalize`**。
-所以 `10b60` 是**析构器**，它在 `.fini_array`，不在 `.init_array`。第 9 项在加载后恒为 NULL，
-glibc 的 `_dl_init` 会跳过空指针 —— 真实生效的构造函数是 8 个。
+**第 9 项（0xa5f08）没有任何重定位，文件里是 0。** 用 `0xa5f10` 的 `10b60` 来"补"是错的： `0x10b60` 是 `adrp x0,#0xab000; add x0,#0; b 0x10940`，而 `0x10940` 是 `ldr x17,[got+0x978]; br x17` 的 PLT 桩，`0xaa978` 的 `JUMP_SLOT` 是 **`__cxa_finalize`**。所以 `10b60` 是**析构器**，它在 `.fini_array`，不在 `.init_array`。第 9 项在加载后恒为 NULL， glibc 的 `_dl_init` 会跳过空指针 —— 真实生效的构造函数是 8 个。
 
 | # | 项 | 作用 | 标签 |
 | --- | --- | --- | --- |
@@ -261,13 +249,11 @@ glibc 的 `_dl_init` 会跳过空指针 —— 真实生效的构造函数是 8 
 
 同一函数的后半段换了常数：`0x129ac movi v24.16b,#0xbb`，配 `sub v25,v24,v25` + `eor v25,v25,v24`。
 
-**关键坑**：**任何"全局公式"都是错的**。用 `0x76−b` / `b+9` 去算 `0xab180` 的 `0xd2`
-得不到 `0x32`（`'2'`）—— 必须按块取常数。这直接排除了闭式解，只能整体模拟或整体跑一次。
+**关键坑**：**任何"全局公式"都是错的**。用 `0x76−b` / `b+9` 去算 `0xab180` 的 `0xd2` 得不到 `0x32`（`'2'`）—— 必须按块取常数。这直接排除了闭式解，只能整体模拟或整体跑一次。
 
 **(d) 模拟验证 + 平台交叉验证**
 
-`work/emu_swsport.py`（按 PT_LOAD 映射、重放 `R_AARCH64_RELATIVE`、依次跑 0x126dc → 0x13114，
-libc 走 Python 桩）读回（`reports/swsport-emulator.txt`）：
+`work/emu_swsport.py`（按 PT_LOAD 映射、重放 `R_AARCH64_RELATIVE`、依次跑 0x126dc → 0x13114， libc 走 Python 桩）读回（`reports/swsport-emulator.txt`）：
 
 ```text
 +0x010 len= 16  b'2019630bluetooth'
@@ -282,9 +268,7 @@ libc 走 Python 桩）读回（`reports/swsport-emulator.txt`）：
 getSecretKey(0..6) 与上表逐个相等；7、8 返回 b''
 ```
 
-arm32 构建（`lib/armeabi-v7a/libswsport.so`）同一位置用不同密文与常数：
-`out = (((b + 0x53) & 0x8c) | ((0x2c − b) & 0x73)) ^ 0x20`（手算逐字节一致）。
-两套 ABI、两份密文、两套常数 → 同一明文，【confirmed】该值不是设备/账号/资源派生。
+arm32 构建（`lib/armeabi-v7a/libswsport.so`）同一位置用不同密文与常数： `out = (((b + 0x53) & 0x8c) | ((0x2c − b) & 0x73)) ^ 0x20`（手算逐字节一致）。两套 ABI、两份密文、两套常数 → 同一明文，【confirmed】该值不是设备/账号/资源派生。
 
 ### 1.4 index 5 分支的完整指令序列
 
@@ -318,11 +302,7 @@ arm32 构建（`lib/armeabi-v7a/libswsport.so`）同一位置用不同密文与�
 0x011ccc  ret
 ```
 
-`0x11c04`–`0x11c20` 先取 `JNIEnv` 的 `NewStringUTF`（`ldr x8,[x19]; ldr x8,[x8,#0x538]`），
-`0x11c28`–`0x11c58` 是 `tst/and/csinc` 形式的长度校验（`sub x8,x9,#0x18; cmp x8,x22`），
-`0x11c60` 是 `b.ne` 落到的引用计数/异常路径。**结论：中间全是恒真谓词，salt 内容只在
-`.data` 里，函数不读任何外部输入。** `0x11cd0` 已经是索引 6 的入口（`mov w10,#0xb503;
-movk w10,#0xa57e`），不要误并进来。
+`0x11c04`–`0x11c20` 先取 `JNIEnv` 的 `NewStringUTF`（`ldr x8,[x19]; ldr x8,[x8,#0x538]`）， `0x11c28`–`0x11c58` 是 `tst/and/csinc` 形式的长度校验（`sub x8,x9,#0x18; cmp x8,x22`）， `0x11c60` 是 `b.ne` 落到的引用计数/异常路径。**结论：中间全是恒真谓词，salt 内容只在 `.data` 里，函数不读任何外部输入。** `0x11cd0` 已经是索引 6 的入口（`mov w10,#0xb503; movk w10,#0xa57e`），不要误并进来。
 
 ### 1.5 其余五个 native 方法
 
@@ -355,9 +335,7 @@ AES 关键片段（`reports/swsport-aes-disasm.txt`）：
 [EVP_EncryptInit_ex] key=30313233343536373839616263646566 iv=b'2019630bluetooth'
 ```
 
-即 `encodeByAES(plain, "0123456789abcdef".getBytes())` 时 **key 就是入参**，
-**IV 恒为 `.data+0x10` = `2019630bluetooth` = `getSecretKey(3)`**（同址，两用）。
-这一点 `docs/15` 未展开，补在这里。
+即 `encodeByAES(plain, "0123456789abcdef".getBytes())` 时 **key 就是入参**， **IV 恒为 `.data+0x10` = `2019630bluetooth` = `getSecretKey(3)`**（同址，两用）。这一点 `docs/15` 未展开，补在这里。
 
 `getBluetoothInfo` 的拼接格式（模拟输出）：
 
@@ -365,9 +343,7 @@ AES 关键片段（`reports/swsport-aes-disasm.txt`）：
 AA:BB:CC:DD:EE:FF=sig1!n1$0#sig2*n2_sig3
 ```
 
-分隔符原始字节（`.data+0x1dc` 起）：
-`3d 00 00 00 | 21 00 00 00 | 24 30 23 00 | 2a 00 00 00 | 5f 00 00 00 | 25 32 2e 32 78 00 00 00`
-→ `=`(0x3d) / `!`(0x21) / `$0#`(0x24 30 23) / `*`(0x2a) / `_`(0x5f) / `%2.2x`(0x25 32 2e 32 78)。
+分隔符原始字节（`.data+0x1dc` 起）： `3d 00 00 00 | 21 00 00 00 | 24 30 23 00 | 2a 00 00 00 | 5f 00 00 00 | 25 32 2e 32 78 00 00 00` → `=`(0x3d) / `!`(0x21) / `$0#`(0x24 30 23) / `*`(0x2a) / `_`(0x5f) / `%2.2x`(0x25 32 2e 32 78)。
 
 ### 1.6 与 `docs/15` 的对齐 / 纠正
 
@@ -382,10 +358,7 @@ AA:BB:CC:DD:EE:FF=sig1!n1$0#sig2*n2_sig3
 | `tokenSign` 是否被网关校验 | 仍 **unconfirmed** | 无服务端代码 |
 | 是否存在第三条签名路径 | **没有**（§4.3） | Dart 侧只经 MethodChannel |
 
-本轮新增证据：hybrid 路径的 `tokenSign` 由 `HttpUtil.getHeaderMap` →
-`o00O00O.OooO0oO(map, SportJniUtils.getSecretKey(5))` 生成
-（`analysis/jadx-business/.../core/o00O00O.java:24` 与 `:109-110`，`HttpUtil.java:101-110`），
-所以 **Flutter 请求与 Retrofit 请求的 tokenSign salt 是同一个 index 5**。
+本轮新增证据：hybrid 路径的 `tokenSign` 由 `HttpUtil.getHeaderMap` → `o00O00O.OooO0oO(map, SportJniUtils.getSecretKey(5))` 生成（`analysis/jadx-business/.../core/o00O00O.java:24` 与 `:109-110`，`HttpUtil.java:101-110`），所以 **Flutter 请求与 Retrofit 请求的 tokenSign salt 是同一个 index 5**。
 
 ---
 
@@ -419,12 +392,10 @@ s, k = "_Z4bT\\+xE\x12t?\x03\x11t", "1?@\u0011"
 * `System.loadLibrary(str)`，捕获 `UnsatisfiedLinkError`；
 * 目标文件已存在 → 直接 `System.load(path)`；
 * 否则 `ZipFile(new File(applicationInfo.sourceDir), 1)`，**重试 5 次**；
-* 按 `Build.SUPPORTED_ABIS` 顺序找 `lib/<abi>/libnetseckit-4.2.4.so`，拷到
-  `context.getDir("lib", 0)`，**4096 字节**缓冲；
+* 按 `Build.SUPPORTED_ABIS` 顺序找 `lib/<abi>/libnetseckit-4.2.4.so`，拷到 `context.getDir("lib", 0)`，**4096 字节**缓冲；
 * `context == null` → `SecException(101)`；`str` 为空 → `SecException(102)`。
 
-`AndroidManifest.xml` 相关两项（`analysis/apktool/AndroidManifest.xml`）：
-`android:extractNativeLibs="false"`、`android:name="com.netease.nis.wrapper.MyApplication"`。
+`AndroidManifest.xml` 相关两项（`analysis/apktool/AndroidManifest.xml`）： `android:extractNativeLibs="false"`、`android:name="com.netease.nis.wrapper.MyApplication"`。
 
 ### 2.2 初始化条件：为什么需要 license APK + `sourceDir`
 
@@ -463,44 +434,32 @@ $ readelf -rW … | grep 17cbd8
 17cbd8  R_AARCH64_RELATIVE  10240                                     （.fini_array）
 ```
 
-**注意 23 不是 22**：`.init_array` 的 `size 0xb8 = 184 = 23 × 8`，但重定位只给了 22 个，
-说明有 1 项与 `libswsport` 一样是**无重定位的 NULL 槽**（磁盘与运行时都是 0，加载器跳过）。
-真正会执行的是 22 个。
+**注意 23 不是 22**：`.init_array` 的 `size 0xb8 = 184 = 23 × 8`，但重定位只给了 22 个，说明有 1 项与 `libswsport` 一样是**无重定位的 NULL 槽**（磁盘与运行时都是 0，加载器跳过）。真正会执行的是 22 个。
 
-【confirmed】**初始化只需要 `JNIEnv`**：`JNI_OnLoad` 不读 `ApplicationInfo`、不读文件、不读系统属性。
-"需要 license APK / `sourceDir`"全部发生在 **Java 层**：`SecruityInfo(Context)` 把 `context`
-一路传进 14 个 JNI 方法，native 再用它取设备信息与 APK 自检。
+【confirmed】**初始化只需要 `JNIEnv`**：`JNI_OnLoad` 不读 `ApplicationInfo`、不读文件、不读系统属性。 "需要 license APK / `sourceDir`"全部发生在 **Java 层**：`SecruityInfo(Context)` 把 `context` 一路传进 14 个 JNI 方法，native 再用它取设备信息与 APK 自检。
 
 `sourceDir` 的硬依赖来自 `SecruityInfo` 构造成功与否：
 
-* `System.loadLibrary` 成功（APK 里带 so，`extractNativeLibs=false` 时系统从 APK 直接映射）
-  → `sourceDir` 不参与；
-* 一旦加载失败（ABI 不匹配 / so 被剥离 / 探针把 dex 打进内存），就必须能打开
-  `sourceDir` 这个 zip。我们的探针属于第二种，所以伪造 `ApplicationInfo.sourceDir`
-  指向 `license.apk`：
+* `System.loadLibrary` 成功（APK 里带 so，`extractNativeLibs=false` 时系统从 APK 直接映射） → `sourceDir` 不参与；
+* 一旦加载失败（ABI 不匹配 / so 被剥离 / 探针把 dex 打进内存），就必须能打开 `sourceDir` 这个 zip。我们的探针属于第二种，所以伪造 `ApplicationInfo.sourceDir` 指向 `license.apk`：
 
 ```text
 SECPROBE_CTX: getApplicationInfo -> SPOOFED src=/storage/emulated/0/…/official.apk size=677261
 SECPROBE: B=com.netease.NetSecKit.a.a.a@60c4f83     ← provider 创建成功
 ```
 
-【likely】`license.apk` 还承担第二件事：native 拿到 `context`/`sourceDir` 后做 APK 签名或
-zip 结构自检。依据：只填 `sourceDir` 不够，`tools/make-license.sh` 还必须
-（1）保留原始 APK 的 **APK Signing Block**（`tools/apksig-embed/*.py` 里的
-`SIG_BLOCK_MAGIC = b"APK Sig Block 42"`），（2）保留 `assets/pic_error_78219.png` 这个条目：
+【likely】`license.apk` 还承担第二件事：native 拿到 `context`/`sourceDir` 后做 APK 签名或 zip 结构自检。依据：只填 `sourceDir` 不够，`tools/make-license.sh` 还必须（1）保留原始 APK 的 **APK Signing Block**（`tools/apksig-embed/*.py` 里的 `SIG_BLOCK_MAGIC = b"APK Sig Block 42"`），（2）保留 `assets/pic_error_78219.png` 这个条目：
 
 ```bash
 $ sed -n 1,17p tools/make-license.sh
 python3 "$REPO/tools/apksig-embed/make_license_apk.py" "$SRC" "$OUT" assets/pic_error_78219.png
 ```
 
-换成任意 zip 时 `encryptStringToServer` 不给结果。这部分结果不进信封
-（`d/h/k` 每台设备一致），所以更像"门禁"而不是"密钥材料"——**具体判定逻辑 unconfirmed**。
+换成任意 zip 时 `encryptStringToServer` 不给结果。这部分结果不进信封（`d/h/k` 每台设备一致），所以更像"门禁"而不是"密钥材料"——**具体判定逻辑 unconfirmed**。
 
 ### 2.3 `RegisterNatives`：14 个方法，运行期建表
 
-`JNI_OnLoad` 调 `0x227ac`，后者在栈上拼字符串、填 `.data+0x181120` 的 `JNINativeMethod`
-数组（每条 24 字节：name / signature / fnPtr），最后在 `0x2862c` 调 `RegisterNatives`：
+`JNI_OnLoad` 调 `0x227ac`，后者在栈上拼字符串、填 `.data+0x181120` 的 `JNINativeMethod` 数组（每条 24 字节：name / signature / fnPtr），最后在 `0x2862c` 调 `RegisterNatives`：
 
 ```text
 0x02862c  adrp x2, #0x181000
@@ -534,8 +493,7 @@ python3 "$REPO/tools/apksig-embed/make_license_apk.py" "$SRC" "$OUT" assets/pic_
 | 12 | 0x21e70 | `w01c166e77807dbf0` | `(Ljava/lang/Object;)Ljava/lang/String;` |
 | 13 | 0x20e08 | `w734672804aee66ac` | 同上 |
 
-与 Java 侧 `com.netease.NetSecKit.factory.JNIFactory` 的 14 个 `native` 声明**集合完全相等**。
-表在磁盘上全 0（`file 0x171120` 起），**只在运行时存在** —— 静态看不到方法名是设计使然。
+与 Java 侧 `com.netease.NetSecKit.factory.JNIFactory` 的 14 个 `native` 声明**集合完全相等**。表在磁盘上全 0（`file 0x171120` 起），**只在运行时存在** —— 静态看不到方法名是设计使然。
 
 签名是从 `adrp x2,#0x13c000; add x2,#0xae8` 指向的 4 字节整数页拼的：
 
@@ -543,11 +501,7 @@ python3 "$REPO/tools/apksig-embed/make_license_apk.py" "$SRC" "$OUT" assets/pic_
 0x13cae8 6f 00 00 00 | 49 00 00 00 | 70 00 00 00     → 'o', 'I', 'p'（签名首字符片段）
 ```
 
-**注册这一步是否真的发生 = unconfirmed。** Unicorn 里 `0x2862c` / `0x28644` 的指令覆盖探针
-都是 False，`JNI_OnLoad` 在第 3 次外层遍历后于 `0x268a0` 正常收尾；唯一能进 `0x28628` 的入口
-是 `0x26668: cmp w26,#1; b.ls 0x28628`（全 `.text` 的 `b.cond` imm 扫描结果），模拟环境里从未成立。
-表内存被填好（写 hook 记录 19 次写入 0x181120 区间），但 `RegisterNatives` 没被调用。
-原因很可能无 Android 运行时导致 `context` 校验提前异常。**必须真机 Frida 观察实参**（§5 D1）。
+**注册这一步是否真的发生 = unconfirmed。** Unicorn 里 `0x2862c` / `0x28644` 的指令覆盖探针都是 False，`JNI_OnLoad` 在第 3 次外层遍历后于 `0x268a0` 正常收尾；唯一能进 `0x28628` 的入口是 `0x26668: cmp w26,#1; b.ls 0x28628`（全 `.text` 的 `b.cond` imm 扫描结果），模拟环境里从未成立。表内存被填好（写 hook 记录 19 次写入 0x181120 区间），但 `RegisterNatives` 没被调用。原因很可能无 Android 运行时导致 `context` 校验提前异常。**必须真机 Frida 观察实参**（§5 D1）。
 
 ### 2.4 调用契约：`encryptStringToServer` / `decryptStringFromServer`
 
@@ -578,14 +532,9 @@ public String decryptStringFromServer(String str, int i) {
 | 0 | `encryptStringToServer(str,0)` → `w3270a03dafee4a0a` (0x20058) | `decryptStringFromServer(str,0)` → `w1228bcedf6204eeb` (0x204b0) |
 | 1 | `encryptStringToServer(str,1)` → `w30f61757150c7426` (0x1fe2c) | `decryptStringFromServer(str,1)` → `wee0ce70608106cfb` (0x20284) |
 
-* **参数**：JNI 签名 `(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;`
-  —— 第 1 个是 `Context`，第 2 个是要加密的文本。
-  真机验证：`SecruityInfo` 在没伪造 `sourceDir` 时 `enc` 返回空串，伪造后立即正常，
-  所以 `Context` 确实参与前置校验；**校验里读了什么 = unconfirmed**（§5.2 D1 同批）。
-* **输入**：必须**已经是 Base64 文本**（Java 先 encode）；native 不认裸 UTF-8 JSON。
-  §2.5 的 `d_raw` 与 `4·⌈n/3⌉` 的关系就是从这里来的。
-* **返回**：永远是 `String`，内容是 §2.5 的信封 JSON；**失败返回空串 `""`**
-  （`!strA.isEmpty() ? strA.trim() : strA` 说明空串是合法返回）。
+* **参数**：JNI 签名 `(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;` —— 第 1 个是 `Context`，第 2 个是要加密的文本。真机验证：`SecruityInfo` 在没伪造 `sourceDir` 时 `enc` 返回空串，伪造后立即正常，所以 `Context` 确实参与前置校验；**校验里读了什么 = unconfirmed**（§5.2 D1 同批）。
+* **输入**：必须**已经是 Base64 文本**（Java 先 encode）；native 不认裸 UTF-8 JSON。 §2.5 的 `d_raw` 与 `4·⌈n/3⌉` 的关系就是从这里来的。
+* **返回**：永远是 `String`，内容是 §2.5 的信封 JSON；**失败返回空串 `""`** （`!strA.isEmpty() ? strA.trim() : strA` 说明空串是合法返回）。
 * **通道**：应用层**只用 0**。`NeteaseManager` 恒传 0：
 
   ```java
@@ -593,9 +542,7 @@ public String decryptStringFromServer(String str, int i) {
   public String encryptStringToServer(String str)   { return this.secruityInfo.encryptStringToServer(str, 0); }
   ```
 
-  hybrid（`NativeNetworkGatewayCipher`）与 Retrofit（`core/HttpUtil`、
-  `net/CommonEncryptionInterceptor`）都走 `SecretUtils.getSecretManager()`，即通道 0。
-  **信封里的 `t:"0"` 就是它。**（`docs/15 §4.3` 一致）
+hybrid（`NativeNetworkGatewayCipher`）与 Retrofit（`core/HttpUtil`、 `net/CommonEncryptionInterceptor`）都走 `SecretUtils.getSecretManager()`，即通道 0。**信封里的 `t:"0"` 就是它。**（`docs/15 §4.3` 一致）
 
 ### 2.5 返回长度规律（明文 44B → 密文 544B）
 
@@ -616,8 +563,7 @@ public String decryptStringFromServer(String str, int i) {
 | 600 | 1548 | 1560 | 1304 | 978 |
 | 1000 | 2292 | 2304 | 2048 | 1536 |
 
-信封骨架 40 字符 = `{"d":"","h":"","k":"","p":"101","t":"0"}`（12 个固定字符 + 引号/冒号/逗号）。
-`total` 能精确对上：
+信封骨架 40 字符 = `{"d":"","h":"","k":"","p":"101","t":"0"}`（12 个固定字符 + 引号/冒号/逗号）。 `total` 能精确对上：
 
 ```text
 total(ch0) = 40 + 236 + 32 + 172 = 480   （n = 7）
@@ -634,9 +580,7 @@ ENC  k b64len 172 pad 1 raw 128      ENC1 k b64len 152 pad 1 raw 113
 PY
 ```
 
-即 `d_b64 = 4·⌈raw/3⌉`（176 → 236、225 → 300、1536 → 2048 全部吻合）。
-注意：不要用 `d_b64·3/4` 反推 `d_raw`（会得到 177 而不是 176）——`=` 占了一个字符位，
-只有按 padding 数 1 解码才得到真实的 176 字节。
+即 `d_b64 = 4·⌈raw/3⌉`（176 → 236、225 → 300、1536 → 2048 全部吻合）。注意：不要用 `d_b64·3/4` 反推 `d_raw`（会得到 177 而不是 176）——`=` 占了一个字符位，只有按 padding 数 1 解码才得到真实的 176 字节。
 
 `d_raw` 的经验拟合（**分两段，n ≥ 60 全中，n ≤ 44 不成立**）：
 
@@ -663,17 +607,11 @@ total(n)     = 40 + 4·⌈d_raw/3⌉ + 32 + 172   # ch0
 | 600 | 800 | 50 | 1362 | 978 | ✗ |
 | 1000 | 1336 | 84 | 2178 | 1536 | ✗ |
 
-（我把 12 个点全列出来就是要显示：**没有找到精确公式**。上表右列是实测值，
-左列是任何自然拟合都会给出的值，两者相差 0–660 字节，且差值随 n 增大而变大——
-说明 `d` 里还压了别的东西，不是"每 16 字节 → 24 字节"的简单分组。）
+（我把 12 个点全列出来就是要显示：**没有找到精确公式**。上表右列是实测值，左列是任何自然拟合都会给出的值，两者相差 0–660 字节，且差值随 n 增大而变大—— 说明 `d` 里还压了别的东西，不是"每 16 字节 → 24 字节"的简单分组。）
 
-12 个实测点的 `d_raw - 162` 序列：`0, 0, 15, 30, 48, 63, 78, 144, 270, 543, 816, 1374`。
-除以 `plain_b64`：`0, 0, 1.25, 1.25, 1.09, 1.05, 0.975, 1.06, 1.01, 1.01, 1.02, 1.03` ——
-**n ≥ 200 时趋近 1.03**，即"密文 ≈ ISO/IEC 9797-1 padding + 少量开销"，
-但 n 小时膨胀比明显更大（0–32 字节的明文被放大 1.2–1.25 倍）。
+12 个实测点的 `d_raw - 162` 序列：`0, 0, 15, 30, 48, 63, 78, 144, 270, 543, 816, 1374`。除以 `plain_b64`：`0, 0, 1.25, 1.25, 1.09, 1.05, 0.975, 1.06, 1.01, 1.01, 1.02, 1.03` —— **n ≥ 200 时趋近 1.03**，即"密文 ≈ ISO/IEC 9797-1 padding + 少量开销"，但 n 小时膨胀比明显更大（0–32 字节的明文被放大 1.2–1.25 倍）。
 
-**结论：精确规律 unconfirmed**，只是"**44 → 544**"这一个点是确定值，可直接当回归断言；
-写客户端时按"**服务端接受任意长度信封、自身长度不可预测**"实现，不要硬编码 544。
+**结论：精确规律 unconfirmed**，只是"**44 → 544**"这一个点是确定值，可直接当回归断言；写客户端时按"**服务端接受任意长度信封、自身长度不可预测**"实现，不要硬编码 544。
 
 信封字段实测（`{"a":1}` 5 字节输入，通道 0）：
 
@@ -685,8 +623,7 @@ p      "101"            固定
 t      "0"              通道号，与 Java 传入的 int 一致
 ```
 
-两次调用（`ENC` / `ENC_AGAIN`）`d` 与 `h` 完全一致、`k` 不同 → **算法是确定性的，
-随机性全部在 `k` 里**。通道 1 的差异（`ENC1`，同一明文）：
+两次调用（`ENC` / `ENC_AGAIN`）`d` 与 `h` 完全一致、`k` 不同 → **算法是确定性的，随机性全部在 `k` 里**。通道 1 的差异（`ENC1`，同一明文）：
 
 ```text
 ch0: h 32 字符 (24 字节)   k 172 字符 (128 字节)   d 236 字符 (176 字节)
@@ -706,8 +643,7 @@ ch1: h 64 字符 (48 字节)   k 152 字符 (113 字节)   d 236 字符（与 ch
 | 通道号不是 0/1 | `""`（`strA` 保持初值 `""`） | `if (i==1) … else if (i==0) …` |
 | 解密失败 | `decryptStringFromServer` 返回 `""`；`GatewayCipher.decryptResponse` 回退原始 `rawText` | `NativeNetworkGatewayCipher.decryptResponse` 的 `Result` 兜底 |
 
-最后一行很重要：**解密失败不会让请求失败**，而是把原文当明文返回，业务层看到的是
-"JSON 解析失败"而不是"解密失败"。
+最后一行很重要：**解密失败不会让请求失败**，而是把原文当明文返回，业务层看到的是 "JSON 解析失败"而不是"解密失败"。
 
 ### 2.7 是否联网握手 / 反调试 / 二次加载
 
@@ -728,11 +664,9 @@ getsockname@LIBC  inet_ntop@LIBC  inet_ntoa@LIBC  connect@LIBC  inet_addr@LIBC
 | `inet_addr` | `GLOB_DAT`（GOT 0x180df8） | 同上 |
 | `getsockname` | `GLOB_DAT`（GOT 0x180910） | 同上 |
 
-（扫描方式：按 PT_LOAD 逐 4 字节线性反汇编 303163 条指令，记录 `bl` 目标 + `adrp`/`ldr` 的
-目标地址；脚本 `work/nst_strings.py`，结果记在 `reports/netseckit-secondary-load.txt`。）
+（扫描方式：按 PT_LOAD 逐 4 字节线性反汇编 303163 条指令，记录 `bl` 目标 + `adrp`/`ldr` 的目标地址；脚本 `work/nst_strings.py`，结果记在 `reports/netseckit-secondary-load.txt`。）
 
-所以白盒密钥在**本地**算出，SDK 不向易盾服务器要密钥、也不上报采集结果。
-`p:"101"` / `h` 是给**业务服务器**验证用的，不是易盾后台。
+所以白盒密钥在**本地**算出，SDK 不向易盾服务器要密钥、也不上报采集结果。 `p:"101"` / `h` 是给**业务服务器**验证用的，不是易盾后台。
 
 **PLT 桩表**（先建表，否则调用点全是错的）：
 
@@ -754,8 +688,7 @@ $ ./work/venv/bin/python work/armdis.py lib/arm64-v8a/libnetseckit-4.2.4.so 0xfa
 | `memset` | 0xf990 | 0x1807e0 | 0x546b8 / 0x547d8 | 给 resolver 的 char buf 清 0x100 字节 |
 | `syscall` | 0xf980 | 0x1807d8 | 0xfdb90 / 0xfdc78 / 0xfdcf0 | 只用于 `x0=0x62`（`__NR_gettid`） |
 
-**"二次加载"的真实内容**（不是加载易盾自家模块）：`0x54568` 在栈上逐字节拼
-两段缓冲，经常量传播可完整解出：
+**"二次加载"的真实内容**（不是加载易盾自家模块）：`0x54568` 在栈上逐字节拼两段缓冲，经常量传播可完整解出：
 
 ```text
 fp+0x58  7 字节  4b 4e 45 44 09 54 48
@@ -802,17 +735,11 @@ bytes(x^0x27 for x in [0x4b,0x4e,0x45,0x44,0x09,0x54,0x48])  # b'libc.so'
 0x0547e0  b    #0x546bc              ; 走 "memset + blr"
 ```
 
-**结论：所谓"二次加载"不是加载另一份 so，而是 `dlopen("libc.so")` +
-`dlsym("__system_property_get")`**，即运行期解析 libc 的 `__system_property_get`
-去读系统属性（`ro.*` 一类指纹），与"白盒密钥"无关。
+**结论：所谓"二次加载"不是加载另一份 so，而是 `dlopen("libc.so")` + `dlsym("__system_property_get")`**，即运行期解析 libc 的 `__system_property_get` 去读系统属性（`ro.*` 一类指纹），与"白盒密钥"无关。
 
-关于调用约定：`0x54580 mov x0, x8` 说明返回值是 `std::string`（x8 = 隐藏返回指针），
-`x1` 被当作 `JNIEnv*` 使用（`ldr x0,[x23]` → 取 `*env`，再 `ldur x0,[x0,#-0x18]` 做空检查）。
-**该空检查具体取的是哪个 JNI 函数 = unconfirmed**（JNIEnv 函数表里 `-0x18` 不对应标准的
-`FindClass(6)` 槽位，静态无法确定是不是混淆后的索引）。
+关于调用约定：`0x54580 mov x0, x8` 说明返回值是 `std::string`（x8 = 隐藏返回指针）， `x1` 被当作 `JNIEnv*` 使用（`ldr x0,[x23]` → 取 `*env`，再 `ldur x0,[x0,#-0x18]` 做空检查）。**该空检查具体取的是哪个 JNI 函数 = unconfirmed**（JNIEnv 函数表里 `-0x18` 不对应标准的 `FindClass(6)` 槽位，静态无法确定是不是混淆后的索引）。
 
-**静态无直接调用点 ≠ 不会执行**：`0x54568` 与 `0x4d6a0`（ptrace 桩）都只作为
-`.data.rel.ro` 的**虚表项**存在，注册者在 `.init_array[8] = 0x1059c`：
+**静态无直接调用点 ≠ 不会执行**：`0x54568` 与 `0x4d6a0`（ptrace 桩）都只作为 `.data.rel.ro` 的**虚表项**存在，注册者在 `.init_array[8] = 0x1059c`：
 
 ```console
 $ readelf -rW lib/arm64-v8a/libnetseckit-4.2.4.so | awk '$1>="000000000017ce30" && $1<="000000000017cf30"'
@@ -841,8 +768,7 @@ $ readelf -rW lib/arm64-v8a/libnetseckit-4.2.4.so | awk '$1>="000000000017ce30" 
 0x010614  strb w0, [x20, #0x11]       ; obj[0x11] = 1
 ```
 
-【confirmed】`0xf7c0` 是 `signal@LIBC` 的 PLT 桩（GOT **0x1806f8**）。
-handler 体 `0x4cf1c` 已完整解出，只有一条路径：
+【confirmed】`0xf7c0` 是 `signal@LIBC` 的 PLT 桩（GOT **0x1806f8**）。 handler 体 `0x4cf1c` 已完整解出，只有一条路径：
 
 ```text
 0x04cf1c  adrp x1, #0x3ca000
@@ -852,17 +778,12 @@ handler 体 `0x4cf1c` 已完整解出，只有一条路径：
 0x04cf2c  ret
 ```
 
-即**命中 SIGTRAP/SIGINT 只把计数器 +1，不自杀、不改行为**。【likely】用途是"探针检测/
-票数统计"（加载后读 `obj[0x10]` / `obj[0x11]` 判断是否收到过信号）；`obj+0x10/0x11` 的
-读取者静态没找到 = unconfirmed。
+即**命中 SIGTRAP/SIGINT 只把计数器 +1，不自杀、不改行为**。【likely】用途是"探针检测/ 票数统计"（加载后读 `obj[0x10]` / `obj[0x11]` 判断是否收到过信号）；`obj+0x10/0x11` 的读取者静态没找到 = unconfirmed。
 
 **`0x3ca350` 的两种用途不可混为一谈**：
 
-* `0x54568` 把 `0x3ca350` 当 **8 字节函数指针**缓存（`0x547b8 str x0,[x25,#0x350]`，
-  `0x546a0` / `0x547c4` 读回并 `blr`）；
-* `.init_array[9] = 0x10628` 只用 `0x3ca350` 当**基址算偏移**（`add x20, x19, #8` → 0x3ca358），
-  真正读写的对象是 **0x3ca358 / 0x3ca360 / 0x3ca368**（三段 `std::string`），
-  从不读 0x3ca350 的内容。两者地址相邻但**不共享状态**。
+* `0x54568` 把 `0x3ca350` 当 **8 字节函数指针**缓存（`0x547b8 str x0,[x25,#0x350]`， `0x546a0` / `0x547c4` 读回并 `blr`）；
+* `.init_array[9] = 0x10628` 只用 `0x3ca350` 当**基址算偏移**（`add x20, x19, #8` → 0x3ca358），真正读写的对象是 **0x3ca358 / 0x3ca360 / 0x3ca368**（三段 `std::string`），从不读 0x3ca350 的内容。两者地址相邻但**不共享状态**。
 
 `0x10628` 的真实动作是"3 段 5 字节局域名的 `std::string` + `__cxa_atexit` 注册"：
 
@@ -881,9 +802,7 @@ handler 体 `0x4cf1c` 已完整解出，只有一条路径：
 0x0106dc  bl   #0xfa00                ; __cxa_atexit
 ```
 
-两个容易读错的地方：(1) `bl 0xfa00` 是 `__cxa_atexit`，**不是** memcpy；(2) `0x10628`
-**不调用** `__system_property_get`，它只构造字符串并注册退出回调。
-`0x3ca358` 上真正的读取者 = **unconfirmed**。
+两个容易读错的地方：(1) `bl 0xfa00` 是 `__cxa_atexit`，**不是** memcpy；(2) `0x10628` **不调用** `__system_property_get`，它只构造字符串并注册退出回调。 `0x3ca358` 上真正的读取者 = **unconfirmed**。
 
 调用侧是纯虚分派（同表 `0x4d6c4`）：
 
@@ -896,10 +815,7 @@ handler 体 `0x4cf1c` 已完整解出，只有一条路径：
 0x04d6e0  blr  x1                ; 间接调用
 ```
 
-所以"静态无直接调用点"≠"不会执行"。**哪个业务路径会调到 0x17cf10 / 0x17ce40 这两个槽
-= unconfirmed**，需 hook（§5 D3/D4）。`0x3ca350` 的全库读点只有 `0x546a0` 与 `0x547c4`
-（都在 `0x54568` 内）——全 `.text` 扫 `ldr …, #0x350]` 共 5 处，其余 3 处是栈槽
-（`0xe5840` 的 `[x29,#0x350]`）或别的基础寄存器（`0x134d1c` / `0x1362f8`）。
+所以"静态无直接调用点"≠"不会执行"。**哪个业务路径会调到 0x17cf10 / 0x17ce40 这两个槽 = unconfirmed**，需 hook（§5 D3/D4）。`0x3ca350` 的全库读点只有 `0x546a0` 与 `0x547c4` （都在 `0x54568` 内）——全 `.text` 扫 `ldr …, #0x350]` 共 5 处，其余 3 处是栈槽（`0xe5840` 的 `[x29,#0x350]`）或别的基础寄存器（`0x134d1c` / `0x1362f8`）。
 
 ---
 
@@ -926,10 +842,7 @@ asm/sportworld_flutter/base/network/interceptors/net_exception_interceptor.dart 
 asm/sportworld_flutter/hybrid/channel_runtime/net/native_network_bridge.dart       2271 行
 ```
 
-**没有 OkHttp**【confirmed】：`grep -ril okhttp analysis/dump/blutter | wc -l` → `0`；
-`net_dio_factory.dart` 里是 `IOHttpClientAdapter()`，底层 `dart:io` 的 `_HttpClient`。
-Flutter 走 Dart 自己的 HTTP 栈，不经过 Java 的 OkHttp 拦截器 —— 这正是 hybrid 必须自己实现
-headerSign 的原因。
+**没有 OkHttp**【confirmed】：`grep -ril okhttp analysis/dump/blutter | wc -l` → `0`； `net_dio_factory.dart` 里是 `IOHttpClientAdapter()`，底层 `dart:io` 的 `_HttpClient`。 Flutter 走 Dart 自己的 HTTP 栈，不经过 Java 的 OkHttp 拦截器 —— 这正是 hybrid 必须自己实现 headerSign 的原因。
 
 ### 3.2 `ApiService::_request` 的完整调用链
 
@@ -972,24 +885,18 @@ ApiService::get / post
 0x3de960  ldr  x0, [x0, #0x1b60]   ; InitLateStaticField(0xdb0) → _dioPlain
 ```
 
-**加密与否只由 `bootstrap.flags.encipherEnabled` 决定**，与 URL、与 `isNormal` 表都无关。
-`_dioPlain` 与 `_dioCipher` 的形状：
+**加密与否只由 `bootstrap.flags.encipherEnabled` 决定**，与 URL、与 `isNormal` 表都无关。 `_dioPlain` 与 `_dioCipher` 的形状：
 
 ```text
 0x408ef8 _dioPlain : add x1, x22, #0x30（false） → bl 0x408f3c create
 0x409d44 _dioCipher: add x1, x22, #0x20（true）  → bl 0x408f3c create
 ```
 
-（blutter 全仓统计：`add x?,NULL,#0x20` = `true` 1883 次、`#0x30` = `false` 1887 次，无歧义。）
-宿主 `NativeNetworkEncipherPolicy.isEncipherEnabled()` 恒 `true`，所以 `_send` 永远走
-`_dioCipher`；只有 bootstrap 失败或 401 后 `StoreStaticField(0xdac, null)` 才会退到明文 Dio。
+（blutter 全仓统计：`add x?,NULL,#0x20` = `true` 1883 次、`#0x30` = `false` 1887 次，无歧义。）宿主 `NativeNetworkEncipherPolicy.isEncipherEnabled()` 恒 `true`，所以 `_send` 永远走 `_dioCipher`；只有 bootstrap 失败或 401 后 `StoreStaticField(0xdac, null)` 才会退到明文 Dio。
 
 ### 3.3 `NativeNetworkBridge` 的 op 分派表
 
-Channel 名 `native_network_channel`（Kotlin `NativeNetworkChannel.register()` 里
-`new MethodChannel(binaryMessenger, "native_network_channel")`）。Dart 侧调用点
-`native_network_bridge.dart`。Kotlin 侧是**两级分派**：先按 `call.method` 的 `hashCode`，
-再按 `op` 的 `hashCode`（数字与 `String.hashCode` 手算一致）：
+Channel 名 `native_network_channel`（Kotlin `NativeNetworkChannel.register()` 里 `new MethodChannel(binaryMessenger, "native_network_channel")`）。Dart 侧调用点 `native_network_bridge.dart`。Kotlin 侧是**两级分派**：先按 `call.method` 的 `hashCode`，再按 `op` 的 `hashCode`（数字与 `String.hashCode` 手算一致）：
 
 | `call.method` | hashCode | 分支 |
 | --- | --- | --- |
@@ -1015,13 +922,9 @@ Channel 名 `native_network_channel`（Kotlin `NativeNetworkChannel.register()` 
 | `decrypt_response` | `{text: …}`；参数 `rawText` |
 | 其他 | `result.error("unknown_inbound_op", …)` |
 
-Dart 侧字面量（`reports/bridge-payload-literals.txt`，带 `[pp+…]` 池偏移）：
-`"op" "prepared_security" "method" "domain" "path" "headers" "bodyText" "needEncryptBody"
-→ "network_outbound"`；`"op" "common_param_headers" "resolvedUrl" "headers"`；
-`"op" "host_action" "action"`；`"op" "decrypt_response" "rawText" → "network_inbound"`。
+Dart 侧字面量（`reports/bridge-payload-literals.txt`，带 `[pp+…]` 池偏移）： `"op" "prepared_security" "method" "domain" "path" "headers" "bodyText" "needEncryptBody" → "network_outbound"`；`"op" "common_param_headers" "resolvedUrl" "headers"`； `"op" "host_action" "action"`；`"op" "decrypt_response" "rawText" → "network_inbound"`。
 
-`getInterceptorPreparedRequestSecurity`（0x8b8f44）在 payload 里放的是**枚举名**而不是 URL，
-并且每个字段取自哪个实参，blutter 的 `SetupParameters` 与 `StoreField` 都能一一对上：
+`getInterceptorPreparedRequestSecurity`（0x8b8f44）在 payload 里放的是**枚举名**而不是 URL，并且每个字段取自哪个实参，blutter 的 `SetupParameters` 与 `StoreField` 都能一一对上：
 
 ```text
 0x8b8f50  SetupParameters(this→fp-0x18, r2→fp-0x20, r3→fp-0x28, r5→fp-0x30,
@@ -1037,9 +940,7 @@ Dart 侧字面量（`reports/bridge-payload-literals.txt`，带 `[pp+…]` 池�
 0x8b9070  StoreField r0->field_43 = r1（fp-0x40） ; needEncryptBody = r7
 ```
 
-即参数顺序是 `(this, method, path, headers, bodyText, needEncryptBody)`，
-而**`needEncryptBody` = r7 = 第 6 个实参（只在 r7 里，因为 r4 走栈）**。
-所以它是**调用方传进来的**，不是函数内算出来的。
+即参数顺序是 `(this, method, path, headers, bodyText, needEncryptBody)`，而**`needEncryptBody` = r7 = 第 6 个实参（只在 r7 里，因为 r4 走栈）**。所以它是**调用方传进来的**，不是函数内算出来的。
 
 调用方 `CommonEncryptionInterceptor.onRequest` 传的正是 `gatewayNeedEncryptBody` 的返回值：
 
@@ -1052,8 +953,7 @@ Dart 侧字面量（`reports/bridge-payload-literals.txt`，带 `[pp+…]` 池�
 0x8b8c30  ldur x7, [fp, #-0xd8]       ; → 第 6 实参 = gatewayNeedEncryptBody 的结果
 ```
 
-【confirmed】`needEncryptBody` **就是** `gatewayNeedEncryptBody` 的返回值
-（fp-0xd8 在 0x8b8bb8 被覆盖，之后不再写入）。
+【confirmed】`needEncryptBody` **就是** `gatewayNeedEncryptBody` 的返回值（fp-0xd8 在 0x8b8bb8 被覆盖，之后不再写入）。
 
 ### 3.4 Dio 拦截器注册顺序
 
@@ -1070,8 +970,7 @@ NetDioFactory::create(0x408f3c)
 0x409104  getInterceptorHttpLog()          ; [3]
 ```
 
-顺序 **NetException → CommonParam → CommonEncryption → HttpLog**（`reports/bridge-call-chain.txt §1`）。
-0x409070 的 `tbnz` 就是 `encipherEnabled`：false 时整条加密拦截器不挂。
+顺序 **NetException → CommonParam → CommonEncryption → HttpLog**（`reports/bridge-call-chain.txt §1`）。 0x409070 的 `tbnz` 就是 `encipherEnabled`：false 时整条加密拦截器不挂。
 
 `CommonEncryptionInterceptor.onRequest`（0x8b8760）关键步骤：
 
@@ -1102,8 +1001,7 @@ NetDioFactory::create(0x408f3c)
 0x8b95e0  add  x0, NULL, #0x20     ; true
 ```
 
-（Dart 布尔编码：`true = NULL+0x20` → bit5，`false = NULL+0x30` → bit4，
-所以 `tbnz w,#4` = "为 false 则跳"、`tbz w,#4` = "为 true 则跳"。）
+（Dart 布尔编码：`true = NULL+0x20` → bit5，`false = NULL+0x30` → bit4，所以 `tbnz w,#4` = "为 false 则跳"、`tbz w,#4` = "为 true 则跳"。）
 
 * `shouldEncryptBody(r1,r2)`（0x8b9808，指令级）：
 
@@ -1115,23 +1013,15 @@ NetDioFactory::create(0x408f3c)
   0x8b9864  eor  x1, x0, #0x10          ; 取反布尔
   ```
 
-  结合调用点实参（`0x8b8b0c mov x3,x0` 后 `fp-0xe8` 是 `encodeBody()` 的文本、
-  `0x8b8b2c` 的 `fp-0xe0` 来自 `request->field_7`），语义是"**body 非空且方法不是 GET**"。
-  r2 具体指向 `RequestOptions` 的哪个成员（`field_7` 的偏移与动态方法槽位）**unconfirmed**。
-* `plainBodyPathMatches`（0x8b95f8，属 `NetworkBootstrapHolder`）：`_normalizeRelativePath()` 后
-  `_plainBodyRelativePaths.contains(p)` ∨ `url.contains(fragment)`；命中即"明文直通"。
-* `_plainBodyRelativePaths` / `_plainBodyUrlContainsFragments` 的 Dart 侧默认值都是
-  **`const []`**，真正内容由 `NetworkBootstrapHolder.apply`（0x40a1fc `StoreStaticField(0xdec)`）
-  从 bootstrap 灌入。宿主下发的是 `NativeNetworkPlainBodyPaths`：
+结合调用点实参（`0x8b8b0c mov x3,x0` 后 `fp-0xe8` 是 `encodeBody()` 的文本、 `0x8b8b2c` 的 `fp-0xe0` 来自 `request->field_7`），语义是"**body 非空且方法不是 GET**"。 r2 具体指向 `RequestOptions` 的哪个成员（`field_7` 的偏移与动态方法槽位）**unconfirmed**。
+* `plainBodyPathMatches`（0x8b95f8，属 `NetworkBootstrapHolder`）：`_normalizeRelativePath()` 后 `_plainBodyRelativePaths.contains(p)` ∨ `url.contains(fragment)`；命中即"明文直通"。
+* `_plainBodyRelativePaths` / `_plainBodyUrlContainsFragments` 的 Dart 侧默认值都是 **`const []`**，真正内容由 `NetworkBootstrapHolder.apply`（0x40a1fc `StoreStaticField(0xdec)`）从 bootstrap 灌入。宿主下发的是 `NativeNetworkPlainBodyPaths`：
 
   ```text
   exactRelativePaths = ["/api/v4/upload/image/2", "/api/v70300/dynamic/exposure"]
   ```
 
-**所以**：POST 且 header 非空、path 不在那两条里 → `gatewayNeedEncryptBody = true`，
-且它的返回值经 `fp-0xd8` 直接成为 `getInterceptorPreparedRequestSecurity` 的第 6 实参
-`needEncryptBody`（§3.3 末尾的 `0x8b8c30`）。
-**"hybrid 的 POST body 会加密"因此是 confirmed（代码级），仍待抓包复核（§5 D6）。**
+**所以**：POST 且 header 非空、path 不在那两条里 → `gatewayNeedEncryptBody = true`，且它的返回值经 `fp-0xd8` 直接成为 `getInterceptorPreparedRequestSecurity` 的第 6 实参 `needEncryptBody`（§3.3 末尾的 `0x8b8c30`）。 **"hybrid 的 POST body 会加密"因此是 confirmed（代码级），仍待抓包复核（§5 D6）。**
 
 ### 3.5 `compose()` 的字节级契约
 
@@ -1161,18 +1051,12 @@ return {resolvedUrl, finalHeaders=h, finalBodyText=body,
 
 四个容易踩的点：
 
-1. **`Content-Length` 参与签名但在发送前删除**。服务端看到的头里没有它，签名明文里有。
-   客户端自签必须照做。
-2. **`remove("Content-Length")` 是大小写敏感的**，Dart 侧若本来就带同名头会被一并删掉 →
-   实际发出的 POST 可能没有 `Content-Length`（由 Dart 重新补）。**likely**，需抓包（§5 D11）。
-3. **顺序 = 插入序**：Flutter headers → `NativeNetworkFlutterParamHeaders.build()` → Content-Length
-   → headerSign。Retrofit 那条链用 `HashMap`（桶序），**两条链的签名明文顺序不同，不能互换**。
-4. `NativeNetworkFlutterParamHeaders.build(resolvedUrl)` 有两条分支：
-   `resolvedUrl` 命中 `api/v76/datacollection/verify` → `verifyLiteHeaders()`，
-   否则 → `fullCommonParamHeaders()`。
+1. **`Content-Length` 参与签名但在发送前删除**。服务端看到的头里没有它，签名明文里有。客户端自签必须照做。
+2. **`remove("Content-Length")` 是大小写敏感的**，Dart 侧若本来就带同名头会被一并删掉 → 实际发出的 POST 可能没有 `Content-Length`（由 Dart 重新补）。**likely**，需抓包（§5 D11）。
+3. **顺序 = 插入序**：Flutter headers → `NativeNetworkFlutterParamHeaders.build()` → Content-Length → headerSign。Retrofit 那条链用 `HashMap`（桶序），**两条链的签名明文顺序不同，不能互换**。
+4. `NativeNetworkFlutterParamHeaders.build(resolvedUrl)` 有两条分支： `resolvedUrl` 命中 `api/v76/datacollection/verify` → `verifyLiteHeaders()`，否则 → `fullCommonParamHeaders()`。
 
-`fullCommonParamHeaders()` 自带 3 个固定头（`Accept`、`Content-Type`、`appVersion`），
-再并入 `HttpUtil.getHeaderMap()` 的 **20 个**键：
+`fullCommonParamHeaders()` 自带 3 个固定头（`Accept`、`Content-Type`、`appVersion`），再并入 `HttpUtil.getHeaderMap()` 的 **20 个**键：
 
 ```text
 osType DeviceId osVersion deviceName IMEI logicPixel physicPixel androidId
@@ -1180,9 +1064,7 @@ blMac wifiMac cpuModel isRoot appUpdateTime appInstallTime nonce timeStamp
 CustomDeviceId uid token tokenSign
 ```
 
-合计 **3 + 20 = 23**，与 `docs/15` 的"23 个公共头"对得上。
-`tokenSign` 由 `o00O00O.OooO0oO(ArrayMap{timeStamp, token, uid})` 生成，
-salt = `SportJniUtils.getSecretKey(5)`（`o00O00O.java:24` 与 `:109`）。
+合计 **3 + 20 = 23**，与 `docs/15` 的"23 个公共头"对得上。 `tokenSign` 由 `o00O00O.OooO0oO(ArrayMap{timeStamp, token, uid})` 生成， salt = `SportJniUtils.getSecretKey(5)`（`o00O00O.java:24` 与 `:109`）。
 
 `headerSign` 的明文与输出（`NativeNetworkGatewayCipher`）：
 
@@ -1193,17 +1075,14 @@ private String encryptString(String input, boolean isNormal) {
 }
 ```
 
-`headerSignFromOrderedEntries` 把 `[{key,value}, …]` 重建成 `LinkedHashMap` 后
-`gson.toJson(map)`，**value 保留原类型（数字不加引号）**。
+`headerSignFromOrderedEntries` 把 `[{key,value}, …]` 重建成 `LinkedHashMap` 后 `gson.toJson(map)`，**value 保留原类型（数字不加引号）**。
 
 ### 3.6 端点/字段映射 → `endpoint-catalog.json`（只写 evidence）
 
 按简报，只写 `evidence`、不改结构。做法（`analysis/native/work/patch_catalog_evidence.py`）：
 
-* 读 `analysis/api/endpoint-catalog.json`（只读加载），对每个 `endpoints[*].evidence`
-  增加一个 `native_gateway` 对象；
-* 结构断言：顶层 key 集合、每个端点的 key 集合、`evidence` 之外的全部字段值、数组长度
-  都必须不变，`assert` 失败即退出；写前备份到 `reports/endpoint-catalog.before-native.json`。
+* 读 `analysis/api/endpoint-catalog.json`（只读加载），对每个 `endpoints[*].evidence` 增加一个 `native_gateway` 对象；
+* 结构断言：顶层 key 集合、每个端点的 key 集合、`evidence` 之外的全部字段值、数组长度都必须不变，`assert` 失败即退出；写前备份到 `reports/endpoint-catalog.before-native.json`。
 
 ```console
 $ ./work/venv/bin/python work/patch_catalog_evidence.py --check
@@ -1250,11 +1129,7 @@ not_encrypted     : /api/v4/upload/image/2
 | `response_decryption` | `needDecryptResponse = !isNormal` | `compose()` |
 | `netease_channel` | 恒 0 | `NeteaseManager` |
 
-统计：**89 个端点里 0 个命中 `NORMAL_URL`**，全部走"headerSign 加密 + 响应解密"；
-（87 为打补丁当时的快照；现 catalog 已是 89 条，`native_gateway` 覆盖 89/89）
-`/api/v4/upload/image/2` body 不加密；`/api/obs/temporary/url` body 只 trim。
-这与 `docs/17` 的 `login_boundary` / `absent_flows` 自洽：**登录、验证码、encryptData、
-alipay/auth 这些明文接口不在 Dart AOT 里**，由原生 Java/Kotlin 的独立 OkHttp 客户端承担。
+统计：**89 个端点里 0 个命中 `NORMAL_URL`**，全部走"headerSign 加密 + 响应解密"；（87 为打补丁当时的快照；现 catalog 已是 89 条，`native_gateway` 覆盖 89/89） `/api/v4/upload/image/2` body 不加密；`/api/obs/temporary/url` body 只 trim。这与 `docs/17` 的 `login_boundary` / `absent_flows` 自洽：**登录、验证码、encryptData、 alipay/auth 这些明文接口不在 Dart AOT 里**，由原生 Java/Kotlin 的独立 OkHttp 客户端承担。
 
 ---
 
@@ -1373,9 +1248,7 @@ C. lite/verify 明文接口
      只有 verifyLiteHeaders 与异常 fallback 用它）
 ```
 
-**libswsport 只在 A、B 的 Java 侧被调用，Dart 从不直接调它** —— 这是"三者边界"的核心结论：
-`libswsport` 是 **salt/AES 提供者**，`libnetseckit` 是 **白盒信封生成器**，
-`libapp` 只是 **编排者**。
+**libswsport 只在 A、B 的 Java 侧被调用，Dart 从不直接调它** —— 这是"三者边界"的核心结论： `libswsport` 是 **salt/AES 提供者**，`libnetseckit` 是 **白盒信封生成器**， `libapp` 只是 **编排者**。
 
 ---
 
@@ -1416,16 +1289,12 @@ C. lite/verify 明文接口
 
 ### 5.3 本轮的已知局限
 
-* **Unicorn 没有映射 heap**：`libnetseckit` 的 `malloc` 走桩返回固定指针，§2.3 的表能读出来，
-  但依赖堆布局的路径（vtable 分派）不可信。
-* **没有真机 root**：动态证据全部来自 `tools/secprobe`（非 root、伪造 `Context`），
-  它**不加载官方 `libapp.so`**，所以 Dart 侧只有静态 + blutter。
+* **Unicorn 没有映射 heap**：`libnetseckit` 的 `malloc` 走桩返回固定指针，§2.3 的表能读出来，但依赖堆布局的路径（vtable 分派）不可信。
+* **没有真机 root**：动态证据全部来自 `tools/secprobe`（非 root、伪造 `Context`），它**不加载官方 `libapp.so`**，所以 Dart 侧只有静态 + blutter。
 * **blutter 版本绑定**：`libapp.so` = `b4c6738f…`；换 APK 版本后 `pp.txt` 偏移全部失效。
 * **`p:"101"` 的含义**未解：可能 SDK 版本、可能算法版本，二进制里没有对应字符串。
 * `libswsport` 的 `.data` 解码器只对当前版本做了完整模拟；arm64 与 arm32 的常数不同。
-* `emu_swsport.py` 里 `0x103b0`(strlen)/`0x10250`(malloc)/`0x10670`(memset)/`0x10200`(free)/
-  `0x10800`(EVP_aes_128_cbc)/`0x106f0`(EVP_EncryptInit_ex) 等 174 个 PLT 桩用 Python 实现；
-  `_dioCipher` 之类只走 `strlen`+`assign` 的路径是可靠的，涉及 EVP 实际加解密的返回值未校验。
+* `emu_swsport.py` 里 `0x103b0`(strlen)/`0x10250`(malloc)/`0x10670`(memset)/`0x10200`(free)/ `0x10800`(EVP_aes_128_cbc)/`0x106f0`(EVP_EncryptInit_ex) 等 174 个 PLT 桩用 Python 实现； `_dioCipher` 之类只走 `strlen`+`assign` 的路径是可靠的，涉及 EVP 实际加解密的返回值未校验。
 
 ---
 
@@ -1479,12 +1348,7 @@ adb -s <serial> shell am start -n com.campusrun.secprobe/.MainActivity
 adb -s <serial> logcat -v brief | grep SECPROBE
 ```
 
-> blutter 的 CLI 是 `blutter.py <indir> <outdir>`，`indir` 必须**同时含** `libapp.so` 与
-> `libflutter.so`（`blutter.py:238` 的原话："An apk or a directory that contains both
-> libapp.so and libflutter.so"）。两个目录都满足，本文用 `analysis/native/lib/arm64-v8a`
-> （与 `analysis/native/lib` 的哈希同源，省一次跨目录引用）。
-> 其余 flag 只有 `--rebuild` / `--vs-sln` / `--no-analysis` / `--dart-version`，
-> **没有** `--libs` / `--dart` / `--output`。
+> blutter 的 CLI 是 `blutter.py <indir> <outdir>`，`indir` 必须**同时含** `libapp.so` 与 `libflutter.so`（`blutter.py:238` 的原话："An apk or a directory that contains both libapp.so and libflutter.so"）。两个目录都满足，本文用 `analysis/native/lib/arm64-v8a` （与 `analysis/native/lib` 的哈希同源，省一次跨目录引用）。其余 flag 只有 `--rebuild` / `--vs-sln` / `--no-analysis` / `--dart-version`，**没有** `--libs` / `--dart` / `--output`。
 
 ## 7. 产物索引（`analysis/native/reports/`）
 

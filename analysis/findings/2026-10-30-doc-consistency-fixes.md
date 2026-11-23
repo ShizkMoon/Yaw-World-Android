@@ -3,10 +3,8 @@
 ## §0 时间与依据
 
 - **作业时段**：2026-10-30 17:05–17:22（+08:00）。
-- **唯一依据**：`analysis/findings/2026-10-30-deliverable-audit.md` §6「建议修改清单」。
-  逐条照做，未另找问题；范围外发现只在 §2/§3 记录，不改文件。
-- **真相源**：`analysis/api/endpoint-catalog.json`（`schema_version 1.0`，本轮把 `generated_at`
-  从 `2026-10-29` 改为 `2026-10-30`，见 P2-9；`endpoints[]` 仍是 89 条，未增删）。
+- **唯一依据**：`analysis/findings/2026-10-30-deliverable-audit.md` §6「建议修改清单」。逐条照做，未另找问题；范围外发现只在 §2/§3 记录，不改文件。
+- **真相源**：`analysis/api/endpoint-catalog.json`（`schema_version 1.0`，本轮把 `generated_at` 从 `2026-10-29` 改为 `2026-10-30`，见 P2-9；`endpoints[]` 仍是 89 条，未增删）。
 - **命令**（全部只读，除标注的两处文件写入）：
 
 ```bash
@@ -23,9 +21,7 @@ grep -n 'comment/v703[27]0/publish' analysis/dump/blutter/asm/sportworld_flutter
 python3 -c "import json;json.load(open('analysis/api/endpoint-catalog.json'))"
 ```
 
-- **边界遵守**：只改 `.md`（`README.md`、`client/README.md`、`docs/00·02·03·04·05·11·16·21·24·27`）+ catalog 的
-  `generated_at`；未改 `.kt`、未动 `client/app/src/**`；**未运行 `./gradlew`**（P1-4 按简报跳过）；
-  未 git commit / push；未碰设备；未联网。
+- **边界遵守**：只改 `.md`（`README.md`、`client/README.md`、`docs/00·02·03·04·05·11·16·21·24·27`）+ catalog 的 `generated_at`；未改 `.kt`、未动 `client/app/src/**`；**未运行 `./gradlew`**（P1-4 按简报跳过）；未 git commit / push；未碰设备；未联网。
 
 ---
 
@@ -92,8 +88,7 @@ python3 -c "import json;json.load(open('analysis/api/endpoint-catalog.json'))"
 
 ### §2.1 P1-1 / P1-2 的现场重算结果（重点）
 
-审计给的目标值：**正文 43 分节 / §3.7 65 条 / 表末 4 条 / §4 3 条**，并称「其余 72 条」「上表合计 67 条」
-（其内部逻辑是：72 条 `static` 里有 7 条已有正文小节，72−7=65）。
+审计给的目标值：**正文 43 分节 / §3.7 65 条 / 表末 4 条 / §4 3 条**，并称「其余 72 条」「上表合计 67 条」（其内部逻辑是：72 条 `static` 里有 7 条已有正文小节，72−7=65）。
 
 **实测（`grep -c '^#### '` = 43；catalog `doc_section` 聚合）**：
 
@@ -109,59 +104,32 @@ doc_section:
 
 **审计的四处偏差**：
 
-1. **「其余 72 条」不成立**。72 是 `static` 的总数，不是「不在 §3.7 的端点数」。不在 §3.7 的实测是
-   **24 条**（89 − 65），其中 **21 条各自有 `####` 正文小节**、**3 条**在 §4。所以「其余 N 条」应为
-   **24**，且必须拆成 21 + 3，不能写成「表末 4 条 + §4」。
-2. **「§3.x 正文小节」的条数是 21，不是 17（也不是 24 − 4 = 20）**。审计的 7 条「已有正文小节的 static」
-   是对的（`§3.2.2 / §3.2.3 / §3.2.7 / §3.3.4 / §3.4.6 / §3.5.1 / §3.5.7`，已逐条核对），
-   但它漏算了**同一批小节里的 14 条非 static 端点**（10 confirmed + 3 routed + 1 business-error）。
-   这些端点在 catalog 里同样挂在 §3.x，只是不参与「72 条」这个算法的分母。
-3. **「表末 4 条」的口径是「没有独立分节 + 非 static」**，实测正好 4 条
-   （`v70320/get_one_record`、`campusZoneList`、`destinationRun/points`、`{roomId}/get/five/points`），
-   其中后 3 条同时在 §4.1–§4.3。这个 4 条**不构成 89 的分配项**，只与 §3.7 的 65 条并列展示才自洽。
-   按 `doc_section` 严格分配应为 **65 + 21 + 3 = 89**。
-4. **`user` 行 12 → 10 ✅ 审计正确**：`§3.7` 里 `category=user` 实测 10 条
-   （`interest` 4 + `mention` 2 + `upload/image/2` + `isUserBanned` + `block` 2）；
-   `homePageBaseUserInfo` / `homePageExtendedInfo` 的 catalog `doc_section` 分别是 `§3.2.2` / `§3.2.3`，
-   确属重复计数。改后 9 类合计 = 65，与 catalog 对齐。
+1. **「其余 72 条」不成立**。72 是 `static` 的总数，不是「不在 §3.7 的端点数」。不在 §3.7 的实测是 **24 条**（89 − 65），其中 **21 条各自有 `####` 正文小节**、**3 条**在 §4。所以「其余 N 条」应为 **24**，且必须拆成 21 + 3，不能写成「表末 4 条 + §4」。
+2. **「§3.x 正文小节」的条数是 21，不是 17（也不是 24 − 4 = 20）**。审计的 7 条「已有正文小节的 static」是对的（`§3.2.2 / §3.2.3 / §3.2.7 / §3.3.4 / §3.4.6 / §3.5.1 / §3.5.7`，已逐条核对），但它漏算了**同一批小节里的 14 条非 static 端点**（10 confirmed + 3 routed + 1 business-error）。这些端点在 catalog 里同样挂在 §3.x，只是不参与「72 条」这个算法的分母。
+3. **「表末 4 条」的口径是「没有独立分节 + 非 static」**，实测正好 4 条（`v70320/get_one_record`、`campusZoneList`、`destinationRun/points`、`{roomId}/get/five/points`），其中后 3 条同时在 §4.1–§4.3。这个 4 条**不构成 89 的分配项**，只与 §3.7 的 65 条并列展示才自洽。按 `doc_section` 严格分配应为 **65 + 21 + 3 = 89**。
+4. **`user` 行 12 → 10 ✅ 审计正确**：`§3.7` 里 `category=user` 实测 10 条（`interest` 4 + `mention` 2 + `upload/image/2` + `isUserBanned` + `block` 2）； `homePageBaseUserInfo` / `homePageExtendedInfo` 的 catalog `doc_section` 分别是 `§3.2.2` / `§3.2.3`，确属重复计数。改后 9 类合计 = 65，与 catalog 对齐。
 
-**结论**：43 / 65 / 10（user 行）✅ 采用审计值；**72 / 67 / 表末 4 条作 89 的分配项** ❌ 未采用，
-按现场统计改写为「65 + 21 + 3 = 89」，并在 `docs/24` 注明「已并入 §3.4.6 说明的 4 条」这一层。
-`docs/24:56-63` 与 `docs/24:1292-1297` 两处的措辞均以保证**能对上 89** 为准。
+**结论**：43 / 65 / 10（user 行）✅ 采用审计值；**72 / 67 / 表末 4 条作 89 的分配项** ❌ 未采用，按现场统计改写为「65 + 21 + 3 = 89」，并在 `docs/24` 注明「已并入 §3.4.6 说明的 4 条」这一层。 `docs/24:56-63` 与 `docs/24:1292-1297` 两处的措辞均以保证**能对上 89** 为准。
 
 ### §2.2 P2-13 的前提被证伪
 
 - 审计：「两条路径在 `libapp.strings.txt` 与 catalog 中都不存在 → 全量 grep 0 命中」。
-- 实测：`analysis/strings/libapp.strings.txt:8235` = `/api/comment/v70320/publish`，
-  `:16462` = `/api/comment/v70370/publish`；另有 `analysis/dump/blutter/pp.txt:24658/24678`、
-  `…/asm/sportworld_flutter/api/comment/comment_api.dart:2385/3143`（路径**作为字符串立即数**被
-  `CommunityCommentApi::_publishComment` / `publishQuickComment` 使用）、`ida_script/addNames.py:66434/66454`
-  同时命中。**catalog 里确实没有这两条**（catalog 的 `comment` 类只有 6 条、无 publish）。
+- 实测：`analysis/strings/libapp.strings.txt:8235` = `/api/comment/v70320/publish`， `:16462` = `/api/comment/v70370/publish`；另有 `analysis/dump/blutter/pp.txt:24658/24678`、 `…/asm/sportworld_flutter/api/comment/comment_api.dart:2385/3143`（路径**作为字符串立即数**被 `CommunityCommentApi::_publishComment` / `publishQuickComment` 使用）、`ida_script/addNames.py:66434/66454` 同时命中。**catalog 里确实没有这两条**（catalog 的 `comment` 类只有 6 条、无 publish）。
 - 另：审计指定的 `analysis/dump/libapp.strings.txt` **不存在**，实际文件是 `analysis/strings/libapp.strings.txt`。
-- 处理：不删除（既有字符串证据、又是 Flutter AOT 真实调用点），按「未做路由探测 → 视为 unconfirmed」
-  加尾注。这一处置比审计建议更保守，也不与「不编数据」冲突。
+- 处理：不删除（既有字符串证据、又是 Flutter AOT 真实调用点），按「未做路由探测 → 视为 unconfirmed」加尾注。这一处置比审计建议更保守，也不与「不编数据」冲突。
 
 ### §2.3 P1-3 的数字本身无需改
 
-审计 §1.2 #13 指出「表格 11 行 confirmed 而 catalog 只有 10」。实测 §5.1 表确实有 11 行带 ✅
-（第 1–8b 共 10 行 + 第 9 行 `distance/{d}`）。但「这 10 条」指的是**前 10 条 confirmed**，
-语义正确；错的是第 9 行的状态列标了 `confirmed`。故只改第 9 行 + 加一句注，`10 条` 保留。
+审计 §1.2 #13 指出「表格 11 行 confirmed 而 catalog 只有 10」。实测 §5.1 表确实有 11 行带 ✅ （第 1–8b 共 10 行 + 第 9 行 `distance/{d}`）。但「这 10 条」指的是**前 10 条 confirmed**，语义正确；错的是第 9 行的状态列标了 `confirmed`。故只改第 9 行 + 加一句注，`10 条` 保留。
 
 ### §2.4 行号漂移
 
-审计 §6 头部的复核说明准确：本轮所有条目的行号**除 P0-5（`:114`→`:115`）与 P1-7（`:245`→`:287`）
-按审计已校正的值命中外，其余全部命中**。另实测到「审计未点名的同类残留」时已按内容定位，见 §1 的
-P0-6b 行。
+审计 §6 头部的复核说明准确：本轮所有条目的行号**除 P0-5（`:114`→`:115`）与 P1-7（`:245`→`:287`）按审计已校正的值命中外，其余全部命中**。另实测到「审计未点名的同类残留」时已按内容定位，见 §1 的 P0-6b 行。
 
 ### §2.5 非本轮问题（不改，仅记录）
 
-- `docs/24:1307-1315` 各行的路径串大量使用**同行缩写**（`/like`、`/track`、`/v70320/list`、
-  `v70380/*`），无法逐个字符串直接对 catalog 校验；**计数逐类核对全部一致**
-  （comment 6 / community 12 / event 14 / message 8 / resource 1 / running 1 / share 1 /
-  shipping 6 / topic 6 / user 10，合计 65），抽查 `comment` 的 6 条与 catalog 的 `category=comment`
-  6 条一一对应（`like`→`v70300/like`、`track`→`v70370/quickComment/track`）。属写法差异，未改。
-- `docs/24:1301-1302`「`message` 的 9 条含 `allUnreadNum`、其余 8 条」与 `§3.7` 里 `message=8` 是两套口径
-  （9 = 8 + `allUnreadNum`）。不是错误，未改。
+- `docs/24:1307-1315` 各行的路径串大量使用**同行缩写**（`/like`、`/track`、`/v70320/list`、 `v70380/*`），无法逐个字符串直接对 catalog 校验；**计数逐类核对全部一致**（comment 6 / community 12 / event 14 / message 8 / resource 1 / running 1 / share 1 / shipping 6 / topic 6 / user 10，合计 65），抽查 `comment` 的 6 条与 catalog 的 `category=comment` 6 条一一对应（`like`→`v70300/like`、`track`→`v70370/quickComment/track`）。属写法差异，未改。
+- `docs/24:1301-1302`「`message` 的 9 条含 `allUnreadNum`、其余 8 条」与 `§3.7` 里 `message=8` 是两套口径（9 = 8 + `allUnreadNum`）。不是错误，未改。
 - `docs/00-overview.md:71`、`docs/06-roadmap.md:50`、`README.md:22/122` 的「单测 237 条」= P1-4，按简报跳过。
 
 ---
@@ -176,9 +144,7 @@ P0-6b 行。
 | 审计 §6 之外的发现（§2.5 两条） | 不改 | 简报：「不要自己另找问题、不要扩大范围」。 |
 
 **未纳入本轮但已注意到（仅记录，未改）**：
-- `docs/00-overview.md`、`docs/06-roadmap.md`、`README.md` 在会话开始时**已有他人未提交的改动**
-  （`git diff --stat`：00 = +26/−5、06 = +131/−64、README = +185/−57）。本轮的编辑是叠加在这些基线之上的
-  行级替换，未触碰其内容；若与并行 worker 冲突，以文件当前内容为准。
+- `docs/00-overview.md`、`docs/06-roadmap.md`、`README.md` 在会话开始时**已有他人未提交的改动**（`git diff --stat`：00 = +26/−5、06 = +131/−64、README = +185/−57）。本轮的编辑是叠加在这些基线之上的行级替换，未触碰其内容；若与并行 worker 冲突，以文件当前内容为准。
 
 ---
 

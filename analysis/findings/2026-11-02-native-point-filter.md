@@ -322,10 +322,7 @@ myLocationOoooO00.setType(iOooo);
 myLocationOoooO00.setTotalDis(this.OooOoO0);
 ```
 
-- 距离公式：`Oooo0.OooO0OO` → `o00O0O.OooO0O0` → `AMapUtils.calculateLineDistance(new LatLng(d3,d4), new LatLng(d,d2))`。
-  反编译的 `AMapUtils`（`/tmp/amapdec2/out3/sources/com/amap/api/maps/AMapUtils.java:156`）：
-  `return (float)(Math.asin(Math.sqrt(d14 + ((d15-d16)*(d15-d16))) / 2.0d) * 1.27420015798544E7d);`
-  → 球面弦长，**R = 6 371 000 m**。
+- 距离公式：`Oooo0.OooO0OO` → `o00O0O.OooO0O0` → `AMapUtils.calculateLineDistance(new LatLng(d3,d4), new LatLng(d,d2))`。反编译的 `AMapUtils`（`/tmp/amapdec2/out3/sources/com/amap/api/maps/AMapUtils.java:156`）： `return (float)(Math.asin(Math.sqrt(d14 + ((d15-d16)*(d15-d16))) / 2.0d) * 1.27420015798544E7d);` → 球面弦长，**R = 6 371 000 m**。
 - 速度 `Oooo00O`（`:631`）：
   ```java
   long j4 = j - j2;                          // 距上一个「被接受」点的时间差
@@ -334,7 +331,7 @@ myLocationOoooO00.setTotalDis(this.OooOoO0);
   if (v <= 0.0d || v > 10000.0d) return 0.0d;
   return v;
   ```
-  单位是 **m/s**（ms / (m × 60) 等价于 `ms / m / 1000` 的倒数？核对：`j3` ms、`d` m，`j3 / (d*60)` = 1000·s/(d·60) = 16.67·(s/d)。**不是**物理 m/s，是「每米毫秒数 / 60」。只有「<2.0」的用法和「>10000 归零」有意义，不要把它当物理速度。)
+单位是 **m/s**（ms / (m × 60) 等价于 `ms / m / 1000` 的倒数？核对：`j3` ms、`d` m，`j3 / (d*60)` = 1000·s/(d·60) = 16.67·(s/d)。**不是**物理 m/s，是「每米毫秒数 / 60」。只有「<2.0」的用法和「>10000 归零」有意义，不要把它当物理速度。)
 - 里程累加 `Oooo`（`:566`，关键分支）：
   ```java
   double d3 = (d - this.Oooo0o0) - this.Oooo0OO;   // 本跳 - 待补偿步数距离 - 已挂账跳变
@@ -349,7 +346,7 @@ myLocationOoooO00.setTotalDis(this.OooOoO0);
   }
   this.OooOoO0 += d3 > 0.0d ? d3 : 0.0d;   // totalDis 只加非负部分
   ```
-  **没有「跳变 > N 米」的常量**；超长跳变只是因为速度项巨大而照常计入（或 `>10000` 时速度归零 → `<2` → 不计）。
+**没有「跳变 > N 米」的常量**；超长跳变只是因为速度项巨大而照常计入（或 `>10000` 时速度归零 → `<2` → 不计）。
 - 平均速度/配速 `OooOoo0`（`:550`）：`50.0 / (d * 3.0)`，d==0 时 0。
 - 实时速度 `Oooo000`（`:623`）：`(j * 50) / (round2(totalDis) * 3.0)`，`(0,10000]` 外归零（`j` 秒）。
 - 步数补偿 `OoooOOO`（`:772`）：当 `stepDistance + 挂账 < 选定距离 × 0.2` 且连续驳回 `> 2` 次且不在暂停恢复时，补 `(当前步数 - 上次补偿时步数) × 0.8 m`，并把总补偿封顶在「选定距离的 20%」。

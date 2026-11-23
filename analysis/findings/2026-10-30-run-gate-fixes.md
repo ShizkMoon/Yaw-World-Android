@@ -1,17 +1,12 @@
 # 跑步门禁修复：老师绑定从「前置条件」降为「成绩归属」— 2026-10-30
 
-> **边界**：只改 `client/` 产品代码与单测，只跑 `./gradlew :app:testDebugUnitTest`。
-> **没碰设备**（无 adb / 无安装 / 无起跑）；**没改** `data/api/EndpointProbe.kt`、`data/api/NeteaseCipher.kt`；
-> **没改** `docs/`、`analysis/`（本文件除外）；**没 git commit**。
-> 绑定仍是写接口，本轮**没有**实现 `choose/class` 调用，老师页保持只读 + 现有绑定入口。
+> **边界**：只改 `client/` 产品代码与单测，只跑 `./gradlew :app:testDebugUnitTest`。**没碰设备**（无 adb / 无安装 / 无起跑）；**没改** `data/api/EndpointProbe.kt`、`data/api/NeteaseCipher.kt`；**没改** `docs/`、`analysis/`（本文件除外）；**没 git commit**。绑定仍是写接口，本轮**没有**实现 `choose/class` 调用，老师页保持只读 + 现有绑定入口。
 
 ---
 
 ## 0. 一句话结论
 
-「老师绑定」不再是起跑门槛：未绑定 / `quitClass=1` 时「开始跑步」照常可点，只在按钮上方多一行可忽略提示；
-`quitClass` 从 `entity.TeaClassResModel` 解析成 `TeacherBindingStatus` 并进入跑步页与老师页 UI；
-全量单测 **286 tests / 0 failures / 0 errors**。
+「老师绑定」不再是起跑门槛：未绑定 / `quitClass=1` 时「开始跑步」照常可点，只在按钮上方多一行可忽略提示； `quitClass` 从 `entity.TeaClassResModel` 解析成 `TeacherBindingStatus` 并进入跑步页与老师页 UI；全量单测 **286 tests / 0 failures / 0 errors**。
 
 ---
 

@@ -1,20 +1,14 @@
 # `unauthorized` / `useMobilityTools` 与官方对齐（P14）
 
-日期：2026-11-02。范围：Android 客户端 `client/`。`C/` = `client/app/src/main/java/com/campusrun/client/`，
-`B/` = `analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/`，
-`E/` = `analysis/jadx-entity/sources/com/zjwh/android_wh_physicalfitness/`。
+日期：2026-11-02。范围：Android 客户端 `client/`。`C/` = `client/app/src/main/java/com/campusrun/client/`， `B/` = `analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/`， `E/` = `analysis/jadx-entity/sources/com/zjwh/android_wh_physicalfitness/`。
 
 ---
 
 ## §0 结论
 
-1. `unauthorized` **不是常量 0**，是「权限不完整」标记：官方在建 `SportRecord` 时算一次
-   （`B/core/sport/OooOo.java:448`），三个权限**全部**授予才是 0，缺任何一个就是 1。
-2. 本 App 的清单缺 `MANAGE_EXTERNAL_STORAGE` 与 `ACCESS_BACKGROUND_LOCATION`（见 §2），
-   所以**本机应得的 `unauthorized = 1`**，改动后客户端正文与签名都会发 1。
-3. `useMobilityTools` 继续恒 0，但成立依据不是「官方默认 0」而是：我们发 `segmentJson=""`，
-   官方 `setSegmentJson(str, i, z)` 对空串**直接 return**（`E/entity/UploadFormatEntity.java:463-467`），
-   永远走不到写 1 的分支（`:486-490`）。已加注释与断言固定这一点。
+1. `unauthorized` **不是常量 0**，是「权限不完整」标记：官方在建 `SportRecord` 时算一次（`B/core/sport/OooOo.java:448`），三个权限**全部**授予才是 0，缺任何一个就是 1。
+2. 本 App 的清单缺 `MANAGE_EXTERNAL_STORAGE` 与 `ACCESS_BACKGROUND_LOCATION`（见 §2），所以**本机应得的 `unauthorized = 1`**，改动后客户端正文与签名都会发 1。
+3. `useMobilityTools` 继续恒 0，但成立依据不是「官方默认 0」而是：我们发 `segmentJson=""`，官方 `setSegmentJson(str, i, z)` 对空串**直接 return**（`E/entity/UploadFormatEntity.java:463-467`），永远走不到写 1 的分支（`:486-490`）。已加注释与断言固定这一点。
 
 ---
 
@@ -48,8 +42,7 @@ this.OooO00o.setUnauthorized(
   ```
 
 - `B/core/sport/OooOo.java:46-48`：`OooOo0o()` = `XxPermissionHelper.OooO0oO(false)` ⇒ **不含 CAMERA**。
-- `XxPermissionHelper.OooO00o(Context, List)`（`:218-221`）与 `OooO0O0(Context, String...)`（`:223-228`）
-  都是「列表里每一个都 granted」的语义；空的或不存在的权限名按未授予处理。
+- `XxPermissionHelper.OooO00o(Context, List)`（`:218-221`）与 `OooO0O0(Context, String...)`（`:223-228`）都是「列表里每一个都 granted」的语义；空的或不存在的权限名按未授予处理。
 
 ⇒ 判定式：
 
@@ -79,9 +72,7 @@ allGranted(ACCESS_BACKGROUND_LOCATION)
 
 ⇒ 三个条件缺两个 ⇒ **本机 `unauthorized = 1`**。
 
-这是 App 自己清单决定的应用级事实，与机型无关；官方 App 在同样清单下也是 1。本任务按约束
-**没有**新增这两个权限声明（`MANAGE_EXTERNAL_STORAGE` 会破坏上架；后台定位用户没给理由），
-所以「对齐官方」与「本机取 1」是同一件事。
+这是 App 自己清单决定的应用级事实，与机型无关；官方 App 在同样清单下也是 1。本任务按约束**没有**新增这两个权限声明（`MANAGE_EXTERNAL_STORAGE` 会破坏上架；后台定位用户没给理由），所以「对齐官方」与「本机取 1」是同一件事。
 
 ---
 
@@ -99,16 +90,11 @@ allGranted(ACCESS_BACKGROUND_LOCATION)
 | `C/data/run/upload/RunUploadQueue.kt` | `inputOf(..., unauthorized = context.unauthorized)`（**超出约束清单的一个文件**：`inputOf` 的唯一生产调用点在这里，是 `UploadContext → RunReportInput` 映射的实际位置）。 |
 | 测试 | 新增 `UploadPermissionsTest`；`RunReportBuilderTest` 新增 `theBodyAndTheSignatureCarryTheRunsOwnUnauthorized` 并在 `input()` 加 `unauthorized` 参数；`RunUploadPacketTest` 新增 `thePacketForwardsThePermissionVerdict`。 |
 
-`RunReportBuilder` 仍是纯 JVM（不 import 任何 Android API），权限读取只在 `AppContainer`/`RunViewModel`/
-`RunSessionHost` 这些本来就持有 `Context`/容器的地方发生。
+`RunReportBuilder` 仍是纯 JVM（不 import 任何 Android API），权限读取只在 `AppContainer`/`RunViewModel`/ `RunSessionHost` 这些本来就持有 `Context`/容器的地方发生。
 
 ### 3.1 与官方的已知差异（诚实记录）
 
-官方在建记录那一刻算完就存进 `SportRecord`，之后补传/历史重传读的是**落库值**；我们每个 run 的
-`UploadContext` 是构包时现算（app 生命周期内每次重试也算一次）。因为结果只取决于应用清单+用户授权，
-同一次安装里不会漂移；只有在「跑完 → 用户去设置里改权限 → 重试」这种极端序列下才会与官方不同。
-要做到逐 run 固化，需要把值落进 `SavedRun`/`RunUploadSnapshot`——那会改存储结构，超出本任务范围，
-留作后续。
+官方在建记录那一刻算完就存进 `SportRecord`，之后补传/历史重传读的是**落库值**；我们每个 run 的 `UploadContext` 是构包时现算（app 生命周期内每次重试也算一次）。因为结果只取决于应用清单+用户授权，同一次安装里不会漂移；只有在「跑完 → 用户去设置里改权限 → 重试」这种极端序列下才会与官方不同。要做到逐 run 固化，需要把值落进 `SavedRun`/`RunUploadSnapshot`——那会改存储结构，超出本任务范围，留作后续。
 
 ---
 
@@ -134,18 +120,9 @@ public void setSegmentJson(String str, int i, boolean z) {
 }
 ```
 
-这段我写报告时是按「分段未实现、正文恒发 `segmentJson=""`」论证的。**本任务进行中被更新了**：
-同一工作区的分段任务（P13）随后落了 `AnalysisSegment.kt` / `useMobilityToolsOf`，正文的
-`segmentJson` 仍恒 `""`（`RunReportBuilder.kt:1289-1298`，官方 `setSegmentJson` 最后一行
-`:494` 无条件清空），但签名与正文的 `useMobilityTools` 现在来自 `segmentsOf(input)` 算出的分段表
-（`RunReportBuilder.kt:291-294`），不再是常量。
+这段我写报告时是按「分段未实现、正文恒发 `segmentJson=""`」论证的。**本任务进行中被更新了**：同一工作区的分段任务（P13）随后落了 `AnalysisSegment.kt` / `useMobilityToolsOf`，正文的 `segmentJson` 仍恒 `""`（`RunReportBuilder.kt:1289-1298`，官方 `setSegmentJson` 最后一行 `:494` 无条件清空），但签名与正文的 `useMobilityTools` 现在来自 `segmentsOf(input)` 算出的分段表（`RunReportBuilder.kt:291-294`），不再是常量。
 
-结论不变、依据变了：分段表为空（本任务测试的输入没有 10 秒行）时 `useMobilityToolsOf` 在
-`AnalysisSegment.kt:171` 直接返回 0；有分段时它按 `:170-188` 复刻 `setSegmentJson` 的公式
-（`:486-490`，`openTimeInterval` = `timeInterval >= 10`）。所以正文/签名/信封三处同值，
-正常跑完（分段关闭或全部达标）仍是 0。
-`RunReportBuilderTest.theBodyAndTheSignatureCarryTheRunsOwnUnauthorized` 只断言「空分段输入下
-两侧都是 0」，不锁死有分段时的值（那是 P13 的覆盖面）。
+结论不变、依据变了：分段表为空（本任务测试的输入没有 10 秒行）时 `useMobilityToolsOf` 在 `AnalysisSegment.kt:171` 直接返回 0；有分段时它按 `:170-188` 复刻 `setSegmentJson` 的公式（`:486-490`，`openTimeInterval` = `timeInterval >= 10`）。所以正文/签名/信封三处同值，正常跑完（分段关闭或全部达标）仍是 0。 `RunReportBuilderTest.theBodyAndTheSignatureCarryTheRunsOwnUnauthorized` 只断言「空分段输入下两侧都是 0」，不锁死有分段时的值（那是 P13 的覆盖面）。
 
 ---
 
@@ -171,8 +148,7 @@ org.junit.ComparisonFailure: expected:<[1]> but was:<[0]>
     at ...RunReportBuilderTest.kt:1173
 ```
 
-（`UploadPermissionsTest` 4 个用例、`RunUploadPacketTest.thePacketForwardsThePermissionVerdict` 在红态
-下也通过——它们不经过构建器的两处取值，正好说明这两条测试各自守的是哪一段。）
+（`UploadPermissionsTest` 4 个用例、`RunUploadPacketTest.thePacketForwardsThePermissionVerdict` 在红态下也通过——它们不经过构建器的两处取值，正好说明这两条测试各自守的是哪一段。）
 
 ### 5.2 后绿
 
@@ -197,21 +173,16 @@ BUILD SUCCESSFUL in 7s
 | `RunUploadQueueTest` | 13 | 0 | 0 | 0 |
 | `UploadPermissionsTest` | 4 | 0 | 0 | 0 |
 
-（含新增的 `theBodyAndTheSignatureCarryTheRunsOwnUnauthorized`、`thePacketForwardsThePermissionVerdict`、
-`thePermissionVerdictReachesTheBuiltPacket`。）
+（含新增的 `theBodyAndTheSignatureCarryTheRunsOwnUnauthorized`、`thePacketForwardsThePermissionVerdict`、 `thePermissionVerdictReachesTheBuiltPacket`。）
 
 ### 5.3 全量单测：本任务内未跑完
 
 `./gradlew :app:testDebugUnitTest`（不带 `--tests`）两次未走到结论，原因都不是本任务：
 
 1. Gradle daemon 跑全量时崩溃退出（`Gradle build daemon disappeared unexpectedly`）。
-2. 以 `--no-daemon` 重跑时，`RunSessionControllerTest`
-   `aServerClockCorrectionRewritesTheStartTimeButNotTheRawStamp`（`RunSessionControllerTest.kt:639`）
-   在测试 worker 里自旋 13 分钟以上（线程栈停在那一行，CPU 100%），全量跑不到头。该文件属于会话
-   控制器任务，本任务未触碰。
+2. 以 `--no-daemon` 重跑时，`RunSessionControllerTest` `aServerClockCorrectionRewritesTheStartTimeButNotTheRawStamp`（`RunSessionControllerTest.kt:639`）在测试 worker 里自旋 13 分钟以上（线程栈停在那一行，CPU 100%），全量跑不到头。该文件属于会话控制器任务，本任务未触碰。
 
-结论：**改动面已验证（编译 + 相关四类共 97 个用例全绿）；全量单测要等那个自旋用例修好后重跑**，
-建议由最后收尾的任务统一跑一次 `./gradlew :app:testDebugUnitTest --console=plain`。
+结论：**改动面已验证（编译 + 相关四类共 97 个用例全绿）；全量单测要等那个自旋用例修好后重跑**，建议由最后收尾的任务统一跑一次 `./gradlew :app:testDebugUnitTest --console=plain`。
 
 ### 5.4 验收 grep
 

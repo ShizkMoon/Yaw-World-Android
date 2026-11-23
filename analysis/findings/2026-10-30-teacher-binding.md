@@ -1,17 +1,12 @@
 # 选老师 / 绑班级 两条写接口：静态证据（2026-10-30）
 
-对象：`com.zjwh.android_wh_physicalfitness` 7.3.93 (versionCode 407)。
-范围：`POST api/v67/student/choose/class`、`POST api/v43/student/cancel/class`，
-以及读侧 `GET api/v69/student/get/class`、UI 链路、本地模型、后续请求的关联。
-方法：**纯静态**。输入只有 `analysis/jadx-business/sources/`、`analysis/jadx-entity/sources/`、
-`analysis/apktool/`、`analysis/dump/*.dex`（用 `tools/dexparse/dexparse.py` 直接读 DEX 结构 + 字符串池）。
+对象：`com.zjwh.android_wh_physicalfitness` 7.3.93 (versionCode 407)。范围：`POST api/v67/student/choose/class`、`POST api/v43/student/cancel/class`，以及读侧 `GET api/v69/student/get/class`、UI 链路、本地模型、后续请求的关联。方法：**纯静态**。输入只有 `analysis/jadx-business/sources/`、`analysis/jadx-entity/sources/`、 `analysis/apktool/`、`analysis/dump/*.dex`（用 `tools/dexparse/dexparse.py` 直接读 DEX 结构 + 字符串池）。
 
 本文件只放证据与推理链，结论表在 `docs/26-teacher-binding-contract.md`。
 
 证据等级沿用 `docs/16` 的轴：`confirmed`（代码/实测直接证明）/ `likely`（多条间接证据）/ `unconfirmed`。
 
-> 未改动：`client/`、`docs/16`、`docs/21`、`docs/24`、`docs/25`。
-> 未碰设备、未发任何请求、未做写操作、未 git commit。
+> 未改动：`client/`、`docs/16`、`docs/21`、`docs/24`、`docs/25`。未碰设备、未发任何请求、未做写操作、未 git commit。
 
 ---
 
@@ -81,9 +76,7 @@ public final OooO o000o0O0(String body, com.zjwh.android_wh_physicalfitness.http
 }
 ```
 
-`o000o0O0(String, …)` 是 `choose/class` 的唯一入口，**全树没有任何 `.o000o0O0(` 调用点**
-（`grep -rn "\.o000o0O0(" analysis/jadx-business/sources` 无结果）——因为调用它的
-`uploadData` 是 native，字节码被抽走。
+`o000o0O0(String, …)` 是 `choose/class` 的唯一入口，**全树没有任何 `.o000o0O0(` 调用点**（`grep -rn "\.o000o0O0(" analysis/jadx-business/sources` 无结果）——因为调用它的 `uploadData` 是 native，字节码被抽走。
 
 ### 2.2 两个 suspend lambda 都只做透传
 
@@ -105,8 +98,7 @@ this.label = 1;
 obj = commonServer.cancelChooseTeacher(this);     // 无 body 可传
 ```
 
-即：`choose/class` 的 body **只能是 `String $body`**，其内容在别处（native）生成；
-`cancel/class` 在 Retrofit 层**不可能带 body**。
+即：`choose/class` 的 body **只能是 `String $body`**，其内容在别处（native）生成； `cancel/class` 在 Retrofit 层**不可能带 body**。
 
 ### 2.3 body 的唯一来源是 native 方法
 
@@ -169,11 +161,7 @@ private final native void updateCourseData(ChooseCourseEvt chooseCourseEvt);
 public final native void getCourseList();
 ```
 
-对照：`ChooseTeacherActivity.initData()` 在 jadx 里是**空实现**（`:163-164`，`public void initData() {}`）；
-`ChooseCourseActivity` 的 21 个方法里只有 6 个留着字节码——`<init>`、`Oooo0`、两个 `access$…`
-和 `initView ()V`；其余 15 个（含 `initRecyclerView`、`uploadData`、`initData`、`setBottomTime`、
-所有 `show*` UI 方法）全是 `ACC_NATIVE`。`ChooseCourseActivity` 里唯一有字节码的业务逻辑
-就是 §6.2/§6.3 那两个内部类（`OooO00o`/`OooO0OO`），它们的方法在**另一个** class_def 里。
+对照：`ChooseTeacherActivity.initData()` 在 jadx 里是**空实现**（`:163-164`，`public void initData() {}`）； `ChooseCourseActivity` 的 21 个方法里只有 6 个留着字节码——`<init>`、`Oooo0`、两个 `access$…` 和 `initView ()V`；其余 15 个（含 `initRecyclerView`、`uploadData`、`initData`、`setBottomTime`、所有 `show*` UI 方法）全是 `ACC_NATIVE`。`ChooseCourseActivity` 里唯一有字节码的业务逻辑就是 §6.2/§6.3 那两个内部类（`OooO00o`/`OooO0OO`），它们的方法在**另一个** class_def 里。
 
 完整方法表（`dexparse`，`business.dex`）：
 
@@ -209,12 +197,9 @@ L.../ChooseTeacherActivity;  <clinit>/<init> code | Oooo0 code
 | `analysis/extracts/memdex5/…/carve_7800850645d0_038.dex` | 9,370,148 | 8,388 | ❌ | ✅（与 business-entity.dex 同字节） |
 | 其余 ~205 个 dex（memdex2/memdex5/emu-dex） | — | 1–9,529 | ❌ | ❌ |
 
-`ChooseCourseActivity` 的 `class_data_off` 在主文件与内存副本中**一致（0x82eadf）**，
-说明抓下来的就是同一个（已被 native 化的）产物，没有"另一份原始字节码"。
+`ChooseCourseActivity` 的 `class_data_off` 在主文件与内存副本中**一致（0x82eadf）**，说明抓下来的就是同一个（已被 native 化的）产物，没有"另一份原始字节码"。
 
-`classes.dex` 只是**壳**：命中 `L.../ChooseCourseActivity;` 的那一处位于字符串池
-（`.../ChooseCourseActivity$initData$1;\x00A Lcom/.../ChooseCourseActivity;`），
-该 dex 只有 30 个 class_def（`a/auu/a`、`com/netease/nis/wrapper/*` 等）。
+`classes.dex` 只是**壳**：命中 `L.../ChooseCourseActivity;` 的那一处位于字符串池（`.../ChooseCourseActivity$initData$1;\x00A Lcom/.../ChooseCourseActivity;`），该 dex 只有 30 个 class_def（`a/auu/a`、`com/netease/nis/wrapper/*` 等）。
 
 ---
 
@@ -271,12 +256,9 @@ protos referencing ClassReqModel: []          ← 没有任何方法原型用这
 method_ids: []                                ← 没有任何方法签名提到它
 ```
 
-也就是说：`business.dex` 只保留了"这个类存在"的类型条目（很可能是类初始化/反射擦除留下的残留），
-**没有任何代码以它为参数、局部变量或返回值**。真正的 `toString()`/构造代码在
-`business-entity.dex`，而那个 dex 里没有 `ChooseCourseActivity`。
+也就是说：`business.dex` 只保留了"这个类存在"的类型条目（很可能是类初始化/反射擦除留下的残留），**没有任何代码以它为参数、局部变量或返回值**。真正的 `toString()`/构造代码在 `business-entity.dex`，而那个 dex 里没有 `ChooseCourseActivity`。
 
-> 推论（**unconfirmed**）：`uploadData(ClassResModel)` 很可能就是 `new ClassReqModel(mid, cid)` → Gson → String。
-> 但这条链上**没有一步**能在现有产物里看到，所以字段名仍然不能钉死。
+> 推论（**unconfirmed**）：`uploadData(ClassResModel)` 很可能就是 `new ClassReqModel(mid, cid)` → Gson → String。但这条链上**没有一步**能在现有产物里看到，所以字段名仍然不能钉死。
 
 ---
 
@@ -305,8 +287,7 @@ public final native void OooO0O0(Activity activity);
 public final native void OooO00o(Activity activity);
 ```
 
-⚠️ `ChooseTeacherActivity` **不 import** `ChooseCourseActivity`；两页之间的跳转（谁启动谁）
-埋在这两个 native 启动器或 `initRecyclerView` 的点击处理里，静态看不到。见 §12 第 8 条。
+⚠️ `ChooseTeacherActivity` **不 import** `ChooseCourseActivity`；两页之间的跳转（谁启动谁）埋在这两个 native 启动器或 `initRecyclerView` 的点击处理里，静态看不到。见 §12 第 8 条。
 
 ### 6.2 二次确认：选课
 
@@ -358,9 +339,7 @@ public static final class OooO0OO implements com.zjwh...httpmanager.net.OooO0O0 
 }
 ```
 
-`OooO` 是 `o00OoOO0.OooO`（`analysis/jadx-business/sources/o00OoOO0/OooO.java`）：
-一个单例，持有 9 个 `MutableLiveData`；`OooO00o()` 返回 `OooO0Oo`（`Boolean.FALSE` 初值），
-`postValue(Boolean.TRUE)` 的作用是让其它观察者刷新，**与绑定持久化无关**。
+`OooO` 是 `o00OoOO0.OooO`（`analysis/jadx-business/sources/o00OoOO0/OooO.java`）：一个单例，持有 9 个 `MutableLiveData`；`OooO00o()` 返回 `OooO0Oo`（`Boolean.FALSE` 初值）， `postValue(Boolean.TRUE)` 的作用是让其它观察者刷新，**与绑定持久化无关**。
 
 ### 6.4 二次确认：退课
 
@@ -403,8 +382,7 @@ public void onError(int i, String str, String str2) {
 }
 ```
 
-`R.string.nocourse = "暂无任何课程数据"`（`analysis/apktool/res/values/strings.xml:1006`）。
-`11101` 的具体含义（"没有绑定"还是"没有课程数据"）**unconfirmed**。
+`R.string.nocourse = "暂无任何课程数据"`（`analysis/apktool/res/values/strings.xml:1006`）。 `11101` 的具体含义（"没有绑定"还是"没有课程数据"）**unconfirmed**。
 
 ### 6.5 选老师页的搜索与空行
 
@@ -461,9 +439,7 @@ if (times == null) {
 }
 ```
 
-`isMax()` = `maxStudent == -1`（`ClassResModel.java:122`）。
-实测 v69 的 255 个班 `maxStudent` **全部为 -1**，`start/end/systemTime` **全部 null** →
-真实 UI 恒走 `times == null` + `isMax()` 分支：显示"名称(人数)"、按钮恒为"选择"。
+`isMax()` = `maxStudent == -1`（`ClassResModel.java:122`）。实测 v69 的 255 个班 `maxStudent` **全部为 -1**，`start/end/systemTime` **全部 null** → 真实 UI 恒走 `times == null` + `isMax()` 分支：显示"名称(人数)"、按钮恒为"选择"。
 
 ### 6.7 布局
 
@@ -473,10 +449,7 @@ if (times == null) {
 - `ff_exit` 内：`ivArrow`（`android:text="去选课"`，visible）+ `iv_exit_class`（`src=@drawable/ic_coures_exit`，gone）
 - `tv_class_tip` 硬编码 `"注：选择后不可更改，请谨慎选择"`
 
-`activity_choose_teacher.xml`：`@string/choose_teacher`、`etSearch`、`rvTeacher`、`tvSelectCourseTimeRange`。
-`activity_choose_course.xml`：`@string/choose_course`、`mRecyclerView`、`tvSelectCourseTimeRange`。
-`item_teacher.xml`：`tv_teachername`、`tv_teachernumber`、`iv_choose`（gone，`teacher_select_icon`）、`line`。
-`item_course.xml`：`tvCourse`、`tvChoose`（默认 `android:text="选择"`）、`line`。
+`activity_choose_teacher.xml`：`@string/choose_teacher`、`etSearch`、`rvTeacher`、`tvSelectCourseTimeRange`。 `activity_choose_course.xml`：`@string/choose_course`、`mRecyclerView`、`tvSelectCourseTimeRange`。 `item_teacher.xml`：`tv_teachername`、`tv_teachernumber`、`iv_choose`（gone，`teacher_select_icon`）、`line`。 `item_course.xml`：`tvCourse`、`tvChoose`（默认 `android:text="选择"`）、`line`。
 
 ---
 
@@ -532,8 +505,7 @@ mid=17530 campusId=11942 myTeacher=False
     cid=1257038 "周三34节大二篮球中山"   myClass=False studentCount=18 maxStudent=-1
 ```
 
-→ **修正**：任务描述与早期摘要里的 `TeaClassResModel{teacherResModels[], classResModels[]}` 不成立；
-`TeaClassResModel` 只有 `teacherResModels`，班在 `TeacherResModel.classResModels`。
+→ **修正**：任务描述与早期摘要里的 `TeaClassResModel{teacherResModels[], classResModels[]}` 不成立； `TeaClassResModel` 只有 `teacherResModels`，班在 `TeacherResModel.classResModels`。
 
 ---
 
@@ -590,13 +562,11 @@ v69 mid 集合     =    3909 …   45064      → 不含 377853
 
 （`analysis/api/probe-out/20261030-055551/02-p2-user-info.http.txt` 与 `03-p3-student-class.http.txt`）
 
-→ `UserInfo.classId` 是**行政班级**（院系-年级-班级），不是体育课 `cid`。选课成功后
-`ChooseCourseActivity.onSuccess` 里**没有任何** `UserInfo` 写操作（`:118-137` 全文见 §6.3）。
+→ `UserInfo.classId` 是**行政班级**（院系-年级-班级），不是体育课 `cid`。选课成功后 `ChooseCourseActivity.onSuccess` 里**没有任何** `UserInfo` 写操作（`:118-137` 全文见 §6.3）。
 
 ### 8.4 SharedPreferences
 
-`http_token` / `http_uid` 存在 `share_date` 是历史结论（见 `docs/12`/`docs/14`），
-但**本轮没有找到任何把 `cid`/`mid` 写进 SharedPreferences 的代码**；写点若存在也在 native 里。
+`http_token` / `http_uid` 存在 `share_date` 是历史结论（见 `docs/12`/`docs/14`），但**本轮没有找到任何把 `cid`/`mid` 写进 SharedPreferences 的代码**；写点若存在也在 native 里。
 
 ---
 
@@ -612,8 +582,7 @@ v69 mid 集合     =    3909 …   45064      → 不含 377853
 | `POST v55/runnings/recordssummary/semester` | `{"sid": 9617}` | 实测：`sid=9617`→`semesterDis=6168`；`sid=0`→全零空对象（`analysis/findings/2026-10-30-client-live-e2e.md:146-149,172-177`） |
 | `GET v70390/user/info` | 无 | 返回 `classId/campusId/username/gradeClass`（同上 `:147`） |
 
-结论：**`recordssummary` 的 `sid` 是学期 id，不是班级绑定 id，也不需要先绑定**。
-`sid` 的来源是 `POST v41/running/getPersonalSemesterInfo` 的 `sid` 或 `home/page.semesterInfoJson` 的 `semesterInfoModel.sid`。
+结论：**`recordssummary` 的 `sid` 是学期 id，不是班级绑定 id，也不需要先绑定**。 `sid` 的来源是 `POST v41/running/getPersonalSemesterInfo` 的 `sid` 或 `home/page.semesterInfoJson` 的 `semesterInfoModel.sid`。
 
 ---
 
@@ -653,8 +622,7 @@ classId=377853  gradeClass="数字***(len=11)"  showClassEnum=true
 role=1  unid=18402  departmentId=86703  depart="医药***(len=8)"  enrollmentYear=2025
 ```
 
-→ `username` = **登录账号**（本账号恰好是 5 位学号）；学号语义在 `campusId`；
-`TeacherResModel.campusId`（老师工号）与 `UserInfo.campusId`（学生学号）**同名字段、不同语义**，按所在实体验证。
+→ `username` = **登录账号**（本账号恰好是 5 位学号）；学号语义在 `campusId`； `TeacherResModel.campusId`（老师工号）与 `UserInfo.campusId`（学生学号）**同名字段、不同语义**，按所在实体验证。
 
 ---
 
@@ -709,9 +677,7 @@ public final OooO00o OooO0O0(String url) {
 }
 ```
 
-→ 未声明 `@ApiCrypto` 且不在 `NORMAL_URL` 的 URL（含这两条写接口）实际策略：
-`encryptBody=true, decryptResponse=true, encryptHeaderSign=true`。
-**没有 body 内 `sign` 字段**；签名只有 `headerSign` 头（`docs/15` 已有格式与 salt 讨论）。
+→ 未声明 `@ApiCrypto` 且不在 `NORMAL_URL` 的 URL（含这两条写接口）实际策略： `encryptBody=true, decryptResponse=true, encryptHeaderSign=true`。**没有 body 内 `sign` 字段**；签名只有 `headerSign` 头（`docs/15` 已有格式与 salt 讨论）。
 
 ---
 
@@ -730,6 +696,4 @@ public final OooO00o OooO0O0(String url) {
 | 9 | `myTeacher/myClass` 是否写后立即翻转 | 响应 `BasicBean<String>` 无绑定模型 |
 | 10 | `username` 是否恒为学号 | 登录接受"学号/手机号" |
 
-**唯一的静态替代方案**（需要设备，本轮不做）：
-在 `CommonEncryptionInterceptor` 的 `"----->>>加密前body "` 日志处、或 `CommonApiManager.o000o0O0(String, …)`
-的入参处下 Frida hook，让用户自己在真机上点一次选课，打印那个明文 JSON。
+**唯一的静态替代方案**（需要设备，本轮不做）：在 `CommonEncryptionInterceptor` 的 `"----->>>加密前body "` 日志处、或 `CommonApiManager.o000o0O0(String, …)` 的入参处下 Frida hook，让用户自己在真机上点一次选课，打印那个明文 JSON。

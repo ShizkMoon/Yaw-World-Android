@@ -1,12 +1,8 @@
 # 2026-10-30 客户端真机冒烟（emulator-5556，x86_64 AVD）
 
-角色：冒烟测试，只验证、不改产品代码。设备固定 `emulator-5556`（Android 16 / x86_64，1080x2400 @420dpi），
-真机 `0586D49041A00540` 全程未触碰（所有 adb 命令都带 `-s emulator-5556`）。
+角色：冒烟测试，只验证、不改产品代码。设备固定 `emulator-5556`（Android 16 / x86_64，1080x2400 @420dpi），真机 `0586D49041A00540` 全程未触碰（所有 adb 命令都带 `-s emulator-5556`）。
 
-结论：**Demo 模式三页在真机上可交互、无崩溃（FATAL = 0），但发现 7 个真实缺陷**：
-无定位时开始跑步不提示；定位关闭时反而显示假的 `±5 m` 精度；老师绑定不持久；
-重启后「我的」本学期里程/次数不刷新；含易盾 SDK 的 APK 在 x86_64 上白盒不可用（`libnetseckit` 只有 arm 版）；
-老师列表首屏裁切；版本号串成 `0.2.0-live-debug`。
+结论：**Demo 模式三页在真机上可交互、无崩溃（FATAL = 0），但发现 7 个真实缺陷**：无定位时开始跑步不提示；定位关闭时反而显示假的 `±5 m` 精度；老师绑定不持久；重启后「我的」本学期里程/次数不刷新；含易盾 SDK 的 APK 在 x86_64 上白盒不可用（`libnetseckit` 只有 arm 版）；老师列表首屏裁切；版本号串成 `0.2.0-live-debug`。
 
 ---
 
@@ -24,14 +20,11 @@ $ echo $?
 - 产物 25,989,984 B，`classes16.dex` = 9,690,004 B（= `analysis/dump/netease-sdk.dex` 原大小）。
 - 签名 `apksigner verify --print-certs` 通过：`CN=Android Debug`，V3 证书 SHA-256 `9a731b33958bfb9f2d647239e9f1f2b3611c4a84f75f148c3ae5e4f06412f1f7`。
 - **sha256**：`5b5313b44520f285c071c5327b5e275b2baaec36c09de21f003aa8be6d4ac7de`
-- 安装：`adb -s emulator-5556 install -r -t build/sdk-out/app-debug-sdk.apk` → `Success`；
-  `dumpsys package`：`versionName=0.2.0-live-debug`，`lastUpdateTime=2026-10-30 05:32:40`。
+- 安装：`adb -s emulator-5556 install -r -t build/sdk-out/app-debug-sdk.apk` → `Success`； `dumpsys package`：`versionName=0.2.0-live-debug`，`lastUpdateTime=2026-10-30 05:32:40`。
 
 ## 2. 起点
 
-安装后先 `am force-stop` + `pm clear` 做一次真正的冷启动（清掉上一版 APK 的 SharedPreferences）。
-冷启动落的是**登录/落地页**，页面写明「未配置 API Base URL。这里不会发送账号或密码，也不会把演示数据当作真实登录。」，点「进入演示模式」进主界面。
-之后逐页验证。全程 `topResumedActivity` 都是：
+安装后先 `am force-stop` + `pm clear` 做一次真正的冷启动（清掉上一版 APK 的 SharedPreferences）。冷启动落的是**登录/落地页**，页面写明「未配置 API Base URL。这里不会发送账号或密码，也不会把演示数据当作真实登录。」，点「进入演示模式」进主界面。之后逐页验证。全程 `topResumedActivity` 都是：
 
 ```
 topResumedActivity=ActivityRecord{... com.campusrun.client.debug/com.campusrun.client.MainActivity t81}
@@ -74,11 +67,9 @@ topResumedActivity=ActivityRecord{... com.campusrun.client.debug/com.campusrun.c
 | 老师 | 浅 / 深 | 38.0% / 38.0% | 62.0% / 62.0% |
 | 我的 | 浅 / 深 | 56.5% / 56.5% | 43.5% / 43.5% |
 
-深色模式下三页主色为 `#0e1512 / #161e19 / #1a221e`，浅色为 `#f7f8f3 / #f0f3ee / #e5eae9`，符合预期背景。
-文字对比度用「文字节点 bounds 内像素亮度分位数取前景、众数取背景」估算，两套主题下正文均 ≥3:1（唯一低于 3:1 的两个节点是老师列表滚动裁切处的标签，属布局问题非配色问题）。
+深色模式下三页主色为 `#0e1512 / #161e19 / #1a221e`，浅色为 `#f7f8f3 / #f0f3ee / #e5eae9`，符合预期背景。文字对比度用「文字节点 bounds 内像素亮度分位数取前景、众数取背景」估算，两套主题下正文均 ≥3:1（唯一低于 3:1 的两个节点是老师列表滚动裁切处的标签，属布局问题非配色问题）。
 
-> 方法学备注：uiautomator dump 在 text 含双引号时会写成单引号属性（如历史行配速 `text='--&apos;--"'`），
-> 用 `text="..."` 正则抓节点的脚本会漏掉这类节点，统计「关键文案是否存在」时要带上单引号分支。
+> 方法学备注：uiautomator dump 在 text 含双引号时会写成单引号属性（如历史行配速 `text='--&apos;--"'`），用 `text="..."` 正则抓节点的脚本会漏掉这类节点，统计「关键文案是否存在」时要带上单引号分支。
 
 ---
 

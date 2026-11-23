@@ -1,18 +1,12 @@
 # 跑步起跑端到端验收 · 第三轮（真机 · arm64）— 2026-10-30 16:15–16:24
 
-> **边界声明**：本轮**启动了跑步**（`16:18:30` → 计时到 `04:07`），**没有正常结束**、**没有点「结束并保存」**、
-> **没有 `save/record`**、**没有 OBS 上传**、**没有调任何写接口**（含 `choose/class`）。
-> **没有 `pm clear` / `uninstall`**、**没有改 `files/autologin*.json*`**（`autologin.json.hold` 原样在，`autologin.real.json` 未改名）、
-> **全程没有 `v70100/login`**（会话复用了 `shared_prefs/session_store.xml`）。
-> **未改 `client/` 产品代码**、**未 git commit**。设备只有 `0586D49041A00540`，全程 `-s`；`emulator-5556` 未碰。
+> **边界声明**：本轮**启动了跑步**（`16:18:30` → 计时到 `04:07`），**没有正常结束**、**没有点「结束并保存」**、**没有 `save/record`**、**没有 OBS 上传**、**没有调任何写接口**（含 `choose/class`）。**没有 `pm clear` / `uninstall`**、**没有改 `files/autologin*.json*`**（`autologin.json.hold` 原样在，`autologin.real.json` 未改名）、**全程没有 `v70100/login`**（会话复用了 `shared_prefs/session_store.xml`）。**未改 `client/` 产品代码**、**未 git commit**。设备只有 `0586D49041A00540`，全程 `-s`；`emulator-5556` 未碰。
 
 ---
 
 ## 0. 一句话结论
 
-「未绑定老师」门禁**已确认解除**：IDLE 页 `run_start` 与 `teacher_note` 同时可见、按钮可点；点击后进入 RUNNING，**计时连续三次 dump 走字（00:04 → 00:12 → 01:27 → 03:09）**，状态胶囊 `准备 → 进行中`；
-本轮**由于 app 没有「放弃」出口**，用 `am force-stop` + 冷启动把只存在于内存里的本次跑步丢弃，页面回到 IDLE `00:00`，三条证据全部成立（IDLE 复位 / 禁用端点 grep 全 0 / `shared_prefs` 无新增跑步记录文件）。
-**遗留 P1：产品缺「放弃本次跑步」路径**——RUNNING/PAUSED 只有「暂停/继续/结束」，结束对话框只有「结束并保存 / 继续跑」，没有任何不落盘的退出方式。
+「未绑定老师」门禁**已确认解除**：IDLE 页 `run_start` 与 `teacher_note` 同时可见、按钮可点；点击后进入 RUNNING，**计时连续三次 dump 走字（00:04 → 00:12 → 01:27 → 03:09）**，状态胶囊 `准备 → 进行中`；本轮**由于 app 没有「放弃」出口**，用 `am force-stop` + 冷启动把只存在于内存里的本次跑步丢弃，页面回到 IDLE `00:00`，三条证据全部成立（IDLE 复位 / 禁用端点 grep 全 0 / `shared_prefs` 无新增跑步记录文件）。**遗留 P1：产品缺「放弃本次跑步」路径**——RUNNING/PAUSED 只有「暂停/继续/结束」，结束对话框只有「结束并保存 / 继续跑」，没有任何不落盘的退出方式。
 
 ---
 
@@ -44,8 +38,7 @@
 | `files/autologin*` | **`autologin.json` 不存在**（app 只在 `getExternalFilesDir(null)` 下找这个精确文件名），`autologin.json.hold` / `autologin.real.json` 都原样在外部目录，**未改名、未删除** | `ls -la /sdcard/Android/data/com.campusrun.client.debug/files/` |
 | 冷启动 | `am start -W` → `LaunchState: COLD`，`TotalTime 561ms`，直接进跑步页（Live 角标），**没有登录页** | `16:17:08` |
 
-> 说明：内部 `files/` 目录里从来没有过 `autologin.json.hold`——`.hold` / `.real` 两份都在 `/sdcard/Android/data/com.campusrun.client.debug/files/`，即 `getExternalFilesDir(null)`。
-> 因此「app 不会自动登录」是因为**精确文件名 `autologin.json` 不存在**，`.hold` 后缀并不参与判断（`client/app/src/main/java/com/campusrun/client/ui/CampusRunApp.kt:82`）。
+> 说明：内部 `files/` 目录里从来没有过 `autologin.json.hold`——`.hold` / `.real` 两份都在 `/sdcard/Android/data/com.campusrun.client.debug/files/`，即 `getExternalFilesDir(null)`。因此「app 不会自动登录」是因为**精确文件名 `autologin.json` 不存在**，`.hold` 后缀并不参与判断（`client/app/src/main/java/com/campusrun/client/ui/CampusRunApp.kt:82`）。
 
 ---
 
@@ -102,9 +95,7 @@
 | `student/get/class` | **0**（本轮窗口内；那次读取发生在 16:17 更早，已被环形缓冲冲刷） |
 | `choose/class` / `v70100/login` / `uploaddata` / `obsclient` / `v70260` | **0** |
 
-> **「只发一次」是成立的**，但要写清楚**口径**：一次**页面挂载**内 `refreshZone()` 有 `zoneJob?.isActive` 去重（`RunViewModel.kt:173-174`），所以在 16:17→16:18:30 这段单次挂载里 `runModePolicy` / `distance` **各 1 次**；
-> 切到「老师」页再切回跑步页会**重新挂载**并**再发一轮**（16:21:26–27），这是设计行为（`LifecycleResumeEffect` + `onPauseOrDispose { }` 不解绑）。
-> 起跑/暂停/继续/打开结束对话框**都不产生任何请求**（16:18:30–16:22:48 期间 `WireLog` **0 行**）。
+> **「只发一次」是成立的**，但要写清楚**口径**：一次**页面挂载**内 `refreshZone()` 有 `zoneJob?.isActive` 去重（`RunViewModel.kt:173-174`），所以在 16:17→16:18:30 这段单次挂载里 `runModePolicy` / `distance` **各 1 次**；切到「老师」页再切回跑步页会**重新挂载**并**再发一轮**（16:21:26–27），这是设计行为（`LifecycleResumeEffect` + `onPauseOrDispose { }` 不解绑）。起跑/暂停/继续/打开结束对话框**都不产生任何请求**（16:18:30–16:22:48 期间 `WireLog` **0 行**）。
 
 ### 4.4 距离
 
@@ -121,8 +112,7 @@
 2 POST /api/v560/get/1/distance/1500
 2 POST /api/v70103/runModePolicy
 ```
-**8 条，全部只读 GET/POST，无 PUT/DELETE/PATCH**（`grep -cE "WireLog.*(PUT|DELETE|PATCH)"` → **0**）。
-两轮分别是 16:17:08（首次冷启动，缓冲已冲刷大半）与 16:21:26（从老师页切回，整轮可见）以及 16:23:30（丢弃后冷启动）。
+**8 条，全部只读 GET/POST，无 PUT/DELETE/PATCH**（`grep -cE "WireLog.*(PUT|DELETE|PATCH)"` → **0**）。两轮分别是 16:17:08（首次冷启动，缓冲已冲刷大半）与 16:21:26（从老师页切回，整轮可见）以及 16:23:30（丢弃后冷启动）。
 
 ---
 
@@ -237,9 +227,7 @@ diff /tmp/r3_prefs_before.txt /tmp/r3_prefs_after.txt
   - `client/app/src/main/java/com/campusrun/client/ui/run/RunScreen.kt:596-616`（RUNNING）/ `:618-640`（PAUSED）——只有 `暂停/继续` 与 `结束`；
   - `:281-306` 结束对话框——只有 `结束并保存`（调 `viewModel.finishRun()`）与 `继续跑`（只 `showFinishDialog = false`，见 `:304`）；
   - `client/app/src/main/java/com/campusrun/client/ui/run/RunViewModel.kt:357-399` `finishRun()` **无条件** 落盘；`:401-403` `resetToIdle()` 要求 `status == FINISHED`，且**不删**记录。
-- **最小修复建议**：在 `RunViewModel` 增加 `abandonRun()`——`ticker?.cancel()`、`locationJob?.cancel()`、`locationProvider.stop()`、`track = RunTrack()`、`checkpointTracker.reset()`，把 `status` 置 `IDLE`、`elapsedMillis/distance/averagePace/currentPace/checkpointsPassed/samples/lastRun` 归零（照抄 `resetToIdle()` 的 body，但**去掉** `status != FINISHED` 的守卫，并且**不**调 `trackStore.append`）；
-  在 `RunScreen.kt:281` 的 `AlertDialog` 增加第三个按钮「放弃本次」（`TextButton`，`testTag("discard_run")`），PAUSED 分支同时加一个 `OutlinedButton("放弃")`。
-  单测：`abandonRun()` 后 `status == IDLE`、`savedRuns` 不变、`trackStore.append` **0 次调用**（用现有 `FakeRunTrackStore` 断言）。
+- **最小修复建议**：在 `RunViewModel` 增加 `abandonRun()`——`ticker?.cancel()`、`locationJob?.cancel()`、`locationProvider.stop()`、`track = RunTrack()`、`checkpointTracker.reset()`，把 `status` 置 `IDLE`、`elapsedMillis/distance/averagePace/currentPace/checkpointsPassed/samples/lastRun` 归零（照抄 `resetToIdle()` 的 body，但**去掉** `status != FINISHED` 的守卫，并且**不**调 `trackStore.append`）；在 `RunScreen.kt:281` 的 `AlertDialog` 增加第三个按钮「放弃本次」（`TextButton`，`testTag("discard_run")`），PAUSED 分支同时加一个 `OutlinedButton("放弃")`。单测：`abandonRun()` 后 `status == IDLE`、`savedRuns` 不变、`trackStore.append` **0 次调用**（用现有 `FakeRunTrackStore` 断言）。
 
 ### P2（观察，非本轮引入）`runModePolicy` / `distance` 在「切页返回」时会重发
 

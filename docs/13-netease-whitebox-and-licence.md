@@ -1,20 +1,16 @@
 # 易盾白盒加密：放行条件与最小许可证包
 
-日期：2026-10-29。设备：小米平板 `25032RP42C`（`jinghu`），Android 17 / SDK 37，
-arm64-v8a，**非 root**。所有结论都来自在这台真机上的对照实验，命令可复现。
+日期：2026-10-29。设备：小米平板 `25032RP42C`（`jinghu`），Android 17 / SDK 37， arm64-v8a，**非 root**。所有结论都来自在这台真机上的对照实验，命令可复现。
 
 ## 结论先行
 
-`com.netease.NetSecKit.interfacejni.SecruityInfo` 可以直接在第三方 App 里复用，
-不需要 root、不需要原包名、不需要 Frida。它判定宿主是否合法的依据是：
+`com.netease.NetSecKit.interfacejni.SecruityInfo` 可以直接在第三方 App 里复用，不需要 root、不需要原包名、不需要 Frida。它判定宿主是否合法的依据是：
 
 1. 只回调一个 Java 方法 —— `Context.getApplicationInfo()`；
-2. 自己打开 `ApplicationInfo.sourceDir` 指向的 zip，读 **APK Signing Block** 里的
-   签名证书；
+2. 自己打开 `ApplicationInfo.sourceDir` 指向的 zip，读 **APK Signing Block** 里的签名证书；
 3. 再按名字取 `assets/pic_error_78219.png` 并做内容校验。
 
-把 `sourceDir` 指向一份 677 KB 的"许可证 APK"（官方签名块 + 该资源），并把
-`packageName` / `processName` / `getPackageName()` 伪装成官方包名，就能拿到真实密文。
+把 `sourceDir` 指向一份 677 KB 的"许可证 APK"（官方签名块 + 该资源），并把 `packageName` / `processName` / `getPackageName()` 伪装成官方包名，就能拿到真实密文。
 
 实测输出（真机，冷启动后第一次调用）：
 
@@ -44,8 +40,7 @@ I SECPROBE: WBS=8774D3EED4025F96A138E59055F7F31ACEC3E594
 | 文件尺寸 | 官方包 +1 MB 填充 | **能过** → 不校验尺寸 |
 | AssetManager | `SpyContext` 记录 `getAssets()` | 从未被调用 → 不用 AssetManager |
 
-`SpyContext`（`tools/secprobe/.../SpyContext.kt`）把 Context 的每个访问器都打日志，
-失败时唯一出现的回调是：
+`SpyContext`（`tools/secprobe/.../SpyContext.kt`）把 Context 的每个访问器都打日志，失败时唯一出现的回调是：
 
 ```
 I SECPROBE_CTX: getApplicationInfo -> pkg=com.zjwh... src=/data/app/.../base.apk flags=...
@@ -54,22 +49,18 @@ I SECPROBE: ENC=
 
 ## 关键实验：把 sourceDir 换成官方 APK
 
-`SpyContext.getApplicationInfo()` 返回一份 `ApplicationInfo` 拷贝，只改
-`sourceDir` / `publicSourceDir` 指向磁盘上的官方 APK：
+`SpyContext.getApplicationInfo()` 返回一份 `ApplicationInfo` 拷贝，只改 `sourceDir` / `publicSourceDir` 指向磁盘上的官方 APK：
 
 ```
 I SECPROBE_CTX: getApplicationInfo -> SPOOFED src=.../official.apk size=330321806
 I SECPROBE: ENC={"d":"AqniiKbVcqbHMz7Dbw4tVl62UmLbcQmbi+FcVwS4q7QLTSMw5PyHDzSs6DibGIum...
 ```
 
-第一次拿到非空密文。之后按 `logcat` 里的崩溃栈确认：`getCheckValue()` /
-`getFingerPrint()` 会去取 WiFi 信息，在 Android 17 上把进程 SIGSEGV，属于该 SDK 的
-兼容性问题，`headerSign` 用不到这两个接口，客户端不调用即可。
+第一次拿到非空密文。之后按 `logcat` 里的崩溃栈确认：`getCheckValue()` / `getFingerPrint()` 会去取 WiFi 信息，在 Android 17 上把进程 SIGSEGV，属于该 SDK 的兼容性问题，`headerSign` 用不到这两个接口，客户端不调用即可。
 
 ## 缩小到 677 KB：binary search 记录
 
-对官方 APK 的 650 个 `assets/*` 条目做二分删除（`tools/apksig-embed/drop_asset_slice.py`），
-每轮重建 zip + 贴回官方签名块 + 装机实测：
+对官方 APK 的 650 个 `assets/*` 条目做二分删除（`tools/apksig-embed/drop_asset_slice.py`），每轮重建 zip + 贴回官方签名块 + 装机实测：
 
 | 删除范围 | 结果 |
 | --- | --- |
@@ -95,14 +86,11 @@ I SECPROBE: ENC={"d":"AqniiKbVcqbHMz7Dbw4tVl62UmLbcQmbi+FcVwS4q7QLTSMw5PyHDzSs6D
 | 1.2 MB 随机内容 | FAIL |
 | 前 16 字节真 + 其余全零 | FAIL |
 
-读起来像是"这个资源被当作指纹的一部分，但校验是模糊的"。结论只需要一条：**必须带
-官方原样的 `assets/pic_error_78219.png`**。没有继续深挖它具体怎么参与派生，因为
-677 KB 的许可证包已经足够小，可以直接随客户端分发。
+读起来像是"这个资源被当作指纹的一部分，但校验是模糊的"。结论只需要一条：**必须带官方原样的 `assets/pic_error_78219.png`**。没有继续深挖它具体怎么参与派生，因为 677 KB 的许可证包已经足够小，可以直接随客户端分发。
 
 ## 身份伪装范围
 
-只改 `sourceDir` 不够（`applicationId` 换成 `com.campusrun.client` 时仍返回空串）。
-实测需要同时满足：
+只改 `sourceDir` 不够（`applicationId` 换成 `com.campusrun.client` 时仍返回空串）。实测需要同时满足：
 
 - `ApplicationInfo.sourceDir` / `publicSourceDir` → 许可证 APK
 - `ApplicationInfo.packageName` → `com.zjwh.android_wh_physicalfitness`
@@ -134,10 +122,6 @@ adb -s <serial> logcat -d | grep NeteaseCipher
 
 ## 仍未确认
 
-- ~~服务端是否接受我们这份 `headerSign`~~ **已确认（2026-10-30 真机 live）**：客户端自己生成的 `headerSign`
-  被网关接受，`login` / `user/info` / `student/get/class` / `recordssummary` 全部 200/10000
-  （`analysis/findings/2026-10-30-client-live-e2e.md` §3）。缺签名时网关回 200 + 空体，这条对照也成立。
-- 官方 `headerSign` 的 `tokenSign` salt 由 native `getSecretKey(5)` 派生，
-  当前用的是 `res/values/strings.xml:md5_sign_salt` 的 fallback
-  `&wh2016_swcampus`。
+- ~~服务端是否接受我们这份 `headerSign`~~ **已确认（2026-10-30 真机 live）**：客户端自己生成的 `headerSign` 被网关接受，`login` / `user/info` / `student/get/class` / `recordssummary` 全部 200/10000 （`analysis/findings/2026-10-30-client-live-e2e.md` §3）。缺签名时网关回 200 + 空体，这条对照也成立。
+- 官方 `headerSign` 的 `tokenSign` salt 由 native `getSecretKey(5)` 派生，当前用的是 `res/values/strings.xml:md5_sign_salt` 的 fallback `&wh2016_swcampus`。
 - 跑步记录上传的服务端校验规则（蓝牙/步频/轨迹一致性），未做任何伪造。

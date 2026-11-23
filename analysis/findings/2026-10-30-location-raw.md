@@ -1,11 +1,6 @@
 # 2026-10-30 定位链路原始证据：SDK / 坐标系 / 载荷字段
 
-对象：`com.zjwh.android_wh_physicalfitness` v7.3.93（Flutter + 原生混合，网易 NIS 加固）。
-方法：纯静态。Java 侧来自 `analysis/dump/business.dex` 的 jadx 产物
-`analysis/jadx-business/sources/`，Dart 侧来自 blutter 产物
-`analysis/dump/blutter/asm/sportworld_flutter/`，Dex 字符串来自
-`analysis/strings/classes.strings.txt`（含 `classes.dex` 加固壳与运行期 dump 的业务类）。
-所有路径均已 `ls`/`grep` 确认存在。
+对象：`com.zjwh.android_wh_physicalfitness` v7.3.93（Flutter + 原生混合，网易 NIS 加固）。方法：纯静态。Java 侧来自 `analysis/dump/business.dex` 的 jadx 产物 `analysis/jadx-business/sources/`，Dart 侧来自 blutter 产物 `analysis/dump/blutter/asm/sportworld_flutter/`，Dex 字符串来自 `analysis/strings/classes.strings.txt`（含 `classes.dex` 加固壳与运行期 dump 的业务类）。所有路径均已 `ls`/`grep` 确认存在。
 
 凡"未在静态分析中找到"的条目，均为实际检索为空，未做推测。
 
@@ -35,8 +30,7 @@
  26052524  01-01-1981 01:01   lib/armeabi-v7a/libAMapSDK_NAVI_v10_0_700.so
 ```
 
-同名库旁还有 `assets/amap_sdk_shaders/*.glsl`、`assets/amap_resource1_0_0.png` 等渲染资源，
-版本号 `v10_0_700` 即高德 3D 地图 SDK 10.0.700。
+同名库旁还有 `assets/amap_sdk_shaders/*.glsl`、`assets/amap_resource1_0_0.png` 等渲染资源，版本号 `v10_0_700` 即高德 3D 地图 SDK 10.0.700。
 
 ### 1.2 类引用计数
 
@@ -86,9 +80,7 @@
 
 ### 1.4 是否绕过 SDK 直连系统定位
 
-业务 dex 中 `android.location.LocationManager` 的**类引用为 0**（`grep -rln` 无命中）；
-`requestLocationUpdates` / `getLastKnownLocation` 也无业务调用点。唯一涉及系统定位的是
-`core/o00Oo0.java` 里对 `android.location.ILocationManager` 的 Binder 代理，且只打日志、不篡改结果：
+业务 dex 中 `android.location.LocationManager` 的**类引用为 0**（`grep -rln` 无命中）； `requestLocationUpdates` / `getLastKnownLocation` 也无业务调用点。唯一涉及系统定位的是 `core/o00Oo0.java` 里对 `android.location.ILocationManager` 的 Binder 代理，且只打日志、不篡改结果：
 
 ```java
 // com/zjwh/android_wh_physicalfitness/core/o00Oo0.java:65
@@ -99,8 +91,7 @@ Log.e("DebugHooks", Log.getStackTraceString(new Throwable()));
 return StringsKt__StringsKt.Oooo0o(str, "requestLocation", true) || ... || StringsKt__StringsKt.Oooo0o(str, "addGeofence", true);
 ```
 
-调用入口 `core/DebugHooks$hookLocation$1.java` 以 `"android.location.ILocationManager"` 包装原 binder。
-结论：这是调试埋点，不是第二套定位实现。
+调用入口 `core/DebugHooks$hookLocation$1.java` 以 `"android.location.ILocationManager"` 包装原 binder。结论：这是调试埋点，不是第二套定位实现。
 
 ---
 
@@ -142,8 +133,7 @@ public class SWLatLng {
 }
 ```
 
-注意 `toString` 里 `gLon` 与 `bLat` 之间**缺逗号**（`", gLon=" + gLon + "bLat="`），
-这是原始代码如此，排查日志时容易看错。
+注意 `toString` 里 `gLon` 与 `bLat` 之间**缺逗号**（`", gLon=" + gLon + "bLat="`），这是原始代码如此，排查日志时容易看错。
 
 `com/zjwh/sw/map/entity/SWFixedPoint.java` 继承 `SWLatLng`，构造函数同样按 `(gLat,gLon,bLat,bLon)` 传入：
 
@@ -178,8 +168,7 @@ public static SWLatLng OooO0Oo(SWLatLng sWLatLng, Context context) {
 }
 ```
 
-- 入参判定用"纬度<1"作为"未填充"哨兵，与 AMap 回调里的过滤条件
-  `aMapLocation.getLatitude() < 1.0d` 一致（见 3.1）。
+- 入参判定用"纬度<1"作为"未填充"哨兵，与 AMap 回调里的过滤条件 `aMapLocation.getLatitude() < 1.0d` 一致（见 3.1）。
 - 转换完全委托 SDK（`CoordType.BAIDU` = BD-09 → GCJ-02），App 侧不含任何椭球参数。
 - 距离计算也委托 SDK：`OooO0O0(...)` 调 `AMapUtils.calculateLineDistance(new LatLng(d3,d4), new LatLng(d,d2))`。
 
@@ -192,8 +181,7 @@ $ grep -rl -F "3.14159265358979324"   analysis/strings analysis/jadx-business/so
 $ grep -rl -F "0.0066934"             analysis/strings analysis/jadx-business/sources   # 无输出
 ```
 
-结论：**App 自身没有 GCJ-02/BD-09 的火星坐标偏移算法**，全部依赖 AMap SDK 内部实现
-（SDK 的 Java 类未在本次 jadx 产物中展开，因此 SDK 内部的公式常量无法在此仓库内引用）。
+结论：**App 自身没有 GCJ-02/BD-09 的火星坐标偏移算法**，全部依赖 AMap SDK 内部实现（SDK 的 Java 类未在本次 jadx 产物中展开，因此 SDK 内部的公式常量无法在此仓库内引用）。
 
 ### 2.5 坐标系字符串常量
 
@@ -214,8 +202,7 @@ String lowerCase = coordType.toLowerCase(locale);
 this$0.OooO0O0.OooO0OO(new o000O00O(..., address, adCode, lowerCase, aMapLocation.getTrustedLevel() - 1, 0.0d));
 ```
 
-该串最终落到 `LocationData.coorType` → `MyLocation.coorType`（DB 列 `coorType`，见 5.2），
-即"坐标系类型"是**随点位上报**的字段，服务端可据此判定客户端坐标属于 GCJ-02 还是 WGS-84。
+该串最终落到 `LocationData.coorType` → `MyLocation.coorType`（DB 列 `coorType`，见 5.2），即"坐标系类型"是**随点位上报**的字段，服务端可据此判定客户端坐标属于 GCJ-02 还是 WGS-84。
 
 ---
 
@@ -252,8 +239,7 @@ this$0.OooO0O0.OooO0OO(new o000O00O(satellites, latitude, longitude, strOooO00o,
         aMapLocation.getTrustedLevel() - 1, 0.0d));
 ```
 
-`-1.0d, -1.0d` 对应 `bLat/bLng`：**在 AMap 链路上百度坐标为哨兵值 -1**，
-所以上传轨迹点里 `bLat/bLon` 恒为 -1（除非某处显式用百度数据构造，未在静态分析中找到这样的写入点）。
+`-1.0d, -1.0d` 对应 `bLat/bLng`：**在 AMap 链路上百度坐标为哨兵值 -1**，所以上传轨迹点里 `bLat/bLon` 恒为 -1（除非某处显式用百度数据构造，未在静态分析中找到这样的写入点）。
 
 ### 3.2 地图/选点链路（`com.zjwh.map.gaode.Oooo0`）
 
@@ -281,9 +267,7 @@ this.OooO0O0.OooOOOO(new SWLatLng(aMapLocation.getLatitude(), aMapLocation.getLo
 
 ### 3.3 单次定位链路（`com.zjwh.map.gaode.OooO`）
 
-`OooO.java:54-64`：`Battery_Saving` + `setOnceLocation(true)` + `setOnceLocationLatest(true)` +
-`setMockEnable(false)`，回调 `:28` 直接把 `getLatitude()/getLongitude()` 交给
-`OooO00o.OooO0oo(lat, lon, "省市区", errorCode)`。
+`OooO.java:54-64`：`Battery_Saving` + `setOnceLocation(true)` + `setOnceLocationLatest(true)` + `setMockEnable(false)`，回调 `:28` 直接把 `getLatitude()/getLongitude()` 交给 `OooO00o.OooO0oo(lat, lon, "省市区", errorCode)`。
 
 ### 3.4 Flutter 桥（`native_amap_channel`）
 
@@ -309,15 +293,9 @@ if (o000o00o == null) {
 }
 ```
 
-Dart 侧 `analysis/dump/blutter/asm/sportworld_flutter/hybrid/channel_runtime/amap/native_amap_bridge.dart`
-中 `"current_location"`（第 866 行）、`"latitude"`（415/604 行）、`"longitude"`（474/633 行）
-与上述一致，返回类型 `({double latitude, double longitude})`（856 行），
-异常串 `"bad_location"` / `"定位信息为空"`（1011/1016 行）与 Java 侧 `no_location` 是两套错误码。
+Dart 侧 `analysis/dump/blutter/asm/sportworld_flutter/hybrid/channel_runtime/amap/native_amap_bridge.dart` 中 `"current_location"`（第 866 行）、`"latitude"`（415/604 行）、`"longitude"`（474/633 行）与上述一致，返回类型 `({double latitude, double longitude})`（856 行），异常串 `"bad_location"` / `"定位信息为空"`（1011/1016 行）与 Java 侧 `no_location` 是两套错误码。
 
-`HybridAmapNearbyPoi.java`：入参 `latitude`/`longitude`/`keyword`/`radiusMeters`（clamp 100..20000，默认 1000）/
-`pageSize`(20)/`pageNum`(0)，出参每项 `name,city,address,distanceMeters,latitude,longitude`
-（`:95`，坐标取自 `PoiItem` 的 `LatLonPoint`，高德 = GCJ-02）；缺参时 `:120` 报
-`result.error("invalid_args", "latitude and longitude are required", null)`。
+`HybridAmapNearbyPoi.java`：入参 `latitude`/`longitude`/`keyword`/`radiusMeters`（clamp 100..20000，默认 1000）/ `pageSize`(20)/`pageNum`(0)，出参每项 `name,city,address,distanceMeters,latitude,longitude` （`:95`，坐标取自 `PoiItem` 的 `LatLonPoint`，高德 = GCJ-02）；缺参时 `:120` 报 `result.error("invalid_args", "latitude and longitude are required", null)`。
 
 ### 3.5 逆地理编码
 
@@ -331,8 +309,7 @@ public static final void OooO0o(Context context, double d, double d2, Function1 
 }
 ```
 
-200m 半径、`"autonavi"` 关键字——确认走高德 Web 服务。上报字段是 `realAddress`
-（`LocationData.realAddress`，见 4.2），坐标本身不上报此接口。
+200m 半径、`"autonavi"` 关键字——确认走高德 Web 服务。上报字段是 `realAddress` （`LocationData.realAddress`，见 4.2），坐标本身不上报此接口。
 
 ---
 
@@ -392,8 +369,7 @@ LocationData(count=, gLat=, gLng=, getTime=, locType=, radius=, isGPSLocation=,
 | mockGpsProbability | `OooOOOO()` | 109 | `OooOo00` |
 | disToRealLocation | `OooO()` | 53 | `OooOo0` |
 
-> 上表逐条由 `return this.OooXXX;` 反查得到，`OooO0O0()`/`OooO0O0` 字段名与 getter 名同名
-> 但指向不同成员，容易看错，已单独核对。
+> 上表逐条由 `return this.OooXXX;` 反查得到，`OooO0O0()`/`OooO0O0` 字段名与 getter 名同名但指向不同成员，容易看错，已单独核对。
 
 `RunStartViewModel.java:209` 的取值顺序（第 2/3 位 = gLat/gLng，第 12/13 位 = bLat/bLng）：
 
@@ -429,8 +405,7 @@ public interface oo0o0Oo {
 | `gLat` / `gLon` | `pages/publish_post/publish_post_page.dart` 2933/28096 行；`pages/post/widgets/location_widget.dart` 849 行 | 发帖选点；`_readGaoDeLatLng` 的取键顺序为 `"gLat"` → `"latitude"` → `"lat"`，经度 `"gLon"` → `"longitude"` → `"lng"` |
 | `allLocJson` | `api/community/community_dynamic_feed_api.dart` 1073 行；`pages/publish_post/publish_post_page.dart` 773、48548 行 | Flutter 侧读取跑步记录的轨迹 JSON 字段 |
 
-Dart 侧**没有任何 amap/baidu/geolocator 插件包**（`analysis/strings/libapp.strings.txt` 无 `geolocator` 等命中），
-全部通过上述 MethodChannel 取坐标。
+Dart 侧**没有任何 amap/baidu/geolocator 插件包**（`analysis/strings/libapp.strings.txt` 无 `geolocator` 等命中），全部通过上述 MethodChannel 取坐标。
 
 ---
 
@@ -498,14 +473,9 @@ String str = "/api/v560/get/1/distance/" + getMDistance();
        return myLocation;
    }
    ```
-   实参顺序（`RunStartViewModel.java:235`）为 `count, bLat, bLng, getTime, locType, radius,
-   bdAltitude, bdDirection, bdGpsStatus, bdSpeed, gLat, gLng, mockGpsStrategy, realAddress, 1,
-   locationId, coorType, mockGpsProbability, disToRealLocation`。
-2. DB 迁移 `core/o00O0O.java`：`bdA/bdD/bdG/bdS`（48-51 行）、`state/stepDistance/gLng/gLat`（160-163 行）、
-   `validTime/validDis/queueNum`（210-212 行）、`im/ra`（230-231 行）、
-   `locationId/coorType/mp/dtr`（241-244 行）。
-3. 模型字段读写 `mvi/sport/BaseRunPImpl.java:2369-2410`（`updateLastValidPoint`）与
-   `mvi/sport/helper/OooO0O0.java:71-101`，两者逐字段拷贝：
+实参顺序（`RunStartViewModel.java:235`）为 `count, bLat, bLng, getTime, locType, radius, bdAltitude, bdDirection, bdGpsStatus, bdSpeed, gLat, gLng, mockGpsStrategy, realAddress, 1, locationId, coorType, mockGpsProbability, disToRealLocation`。
+2. DB 迁移 `core/o00O0O.java`：`bdA/bdD/bdG/bdS`（48-51 行）、`state/stepDistance/gLng/gLat`（160-163 行）、 `validTime/validDis/queueNum`（210-212 行）、`im/ra`（230-231 行）、 `locationId/coorType/mp/dtr`（241-244 行）。
+3. 模型字段读写 `mvi/sport/BaseRunPImpl.java:2369-2410`（`updateLastValidPoint`）与 `mvi/sport/helper/OooO0O0.java:71-101`，两者逐字段拷贝：
    ```java
    myLocation.setLng(...getLng());  myLocation.setLat(...getLat());     // bd 系
    myLocation.setgLng(...getgLng()); myLocation.setgLat(...getgLat());  // GCJ 系
@@ -525,8 +495,7 @@ uploadFormatEntity = new UploadFormatEntity();
 uploadFormatEntity.setAllLocJson("");                      // ★ 明文全轨迹字段被置空
 ```
 
-`mvi/sport/helper/RunUploadHelper.java` 是同一逻辑的翻版（`:238` `new LocJsonEntity(false, ...)`、
-`:248` `setAllLocJson("")`、`:306` `new RunDataEntity(...)`、`:312` `new PointJsonEntity(...)`）：
+`mvi/sport/helper/RunUploadHelper.java` 是同一逻辑的翻版（`:238` `new LocJsonEntity(false, ...)`、 `:248` `setAllLocJson("")`、`:306` `new RunDataEntity(...)`、`:312` `new PointJsonEntity(...)`）：
 
 ```java
 // RunUploadHelper.java:306
@@ -539,11 +508,7 @@ String json8 = o0O0O00.OooO0Oo().toJson(new PointJsonEntity(false, json7, numVal
 
 要点：
 
-- **全量轨迹点（含 `gLat/gLng`、`bLat/bLng`、`mp`、`dtr`、`coorType`、`im`、`ra`）被 Gson 序列化后
-  包进 `LocJsonEntity` 写入本地文件，再由 `core/o0OO00O` gzip+Base64 装进 `run_data` 字段，
-  以 `PUT text/plain` 上传到华为云 OBS**，正文接口只拿到 `uuid` 与 OBS 路径；
-  `UploadFormatEntity.allLocJson` 显式置为空串——这解释了为什么正文里看不到轨迹点。
-  落文件的确切调用（`BaseRunPImpl.java:1533-1537`）：
+- **全量轨迹点（含 `gLat/gLng`、`bLat/bLng`、`mp`、`dtr`、`coorType`、`im`、`ra`）被 Gson 序列化后包进 `LocJsonEntity` 写入本地文件，再由 `core/o0OO00O` gzip+Base64 装进 `run_data` 字段，以 `PUT text/plain` 上传到华为云 OBS**，正文接口只拿到 `uuid` 与 OBS 路径； `UploadFormatEntity.allLocJson` 显式置为空串——这解释了为什么正文里看不到轨迹点。落文件的确切调用（`BaseRunPImpl.java:1533-1537`）：
 
   ```java
   String json3 = o0O0O00.OooO0Oo().toJson(locJsonEntity);   // LocJsonEntity → JSON 字符串
@@ -552,16 +517,13 @@ String json8 = o0O0O00.OooO0Oo().toJson(new PointJsonEntity(false, json7, numVal
   runDataEntity2.OooOOo(absolutePath);                      // 路径塞进 RunDataEntity
   ```
 
-  `BaseDueRunPImpl.java:1129/1249`（定期跑/定时跑）是同一模式的另一份实现。
-- `RunDataEntity` 的字段含义未在静态分析中确认（类体未出现在产物里，见第 8 节），
-  只能确定其中两个 JSON 串参数位分别承接步频/配速（`json5/json6`）与轨迹（`json`），
-  最后一位 `49152` 是位掩码常量。
+`BaseDueRunPImpl.java:1129/1249`（定期跑/定时跑）是同一模式的另一份实现。
+- `RunDataEntity` 的字段含义未在静态分析中确认（类体未出现在产物里，见第 8 节），只能确定其中两个 JSON 串参数位分别承接步频/配速（`json5/json6`）与轨迹（`json`），最后一位 `49152` 是位掩码常量。
 - 相关 OBS 接口：`@POST("api/obs/temporary/url")`（`net/CommonServer.java:473`）。
 
 #### 5.2.1 OBS 请求体格式（已确认）
 
-上传实现分两步：先把 `RunDataEntity` 的各 JSON 串**逐个 gzip + Base64**，拼成一个 fastjson `JSONObject`；
-再把这段字节流 PUT 到华为云 OBS 的临时签名 URL。
+上传实现分两步：先把 `RunDataEntity` 的各 JSON 串**逐个 gzip + Base64**，拼成一个 fastjson `JSONObject`；再把这段字节流 PUT 到华为云 OBS 的临时签名 URL。
 
 序列化器 `core/o0OO00O.java:74-177`（`OooO0O0(RunDataEntity)`）：
 
@@ -629,8 +591,7 @@ obsClient.OooOOOO(mapOooO00o, strOooO0O0, bArr, "text/plain", function1, str, fu
 | 轨迹坐标载体 | `run_data`（gzip+Base64 的 `LocJsonEntity` JSON，内含 `gLat/gLng/lat/lng/mp/dtr/coorType`） | `:99-107` + `BaseRunPImpl.java:1533-1537` |
 | 失败上报 | `CrashReport.postCatchedException(new Throwable("跑步 OBS上传失败..."))` | 同上 `:173,213,218` |
 
-**结论：轨迹坐标不以明文出现在任何请求体里，而是"本地文件 → gzip → Base64"塞进 `run_data` 字段后 PUT 到 OBS。**
-若要在抓包里定位坐标，必须先 Base64 解码、再 gunzip 解压 `run_data`，然后按 `MyLocation` 列名取值。
+**结论：轨迹坐标不以明文出现在任何请求体里，而是"本地文件 → gzip → Base64"塞进 `run_data` 字段后 PUT 到 OBS。**若要在抓包里定位坐标，必须先 Base64 解码、再 gunzip 解压 `run_data`，然后按 `MyLocation` 列名取值。
 
 ### 5.3 反作弊详情接口
 
@@ -680,10 +641,7 @@ arrayList.add(new RunPhotoSaveItemModel(longitude, latitude, thumbUrl2, original
 String json = o0O0O00.OooO0Oo().toJson(new RunPhotoBatchSaveReqModel(this.$rrid, arrayList));
 ```
 
-`toString` 前缀 `RunPhotoSaveItemModel(glon=` 见 `classes.strings.txt:465342`，
-字段实际名 `glon/glat`（读侧 `RunHistoryMapPhotoHelper.java:552-553` 用 `getGlat()/getGlon()`）。
-本地表 `runPhoto` 的 DDL 明确有 `latitude REAL NOT NULL, longitude REAL NOT NULL`
-（`classes.strings.txt:519498`）。坐标系为 GCJ-02（来自高德地图选点）。
+`toString` 前缀 `RunPhotoSaveItemModel(glon=` 见 `classes.strings.txt:465342`，字段实际名 `glon/glat`（读侧 `RunHistoryMapPhotoHelper.java:552-553` 用 `getGlat()/getGlon()`）。本地表 `runPhoto` 的 DDL 明确有 `latitude REAL NOT NULL, longitude REAL NOT NULL` （`classes.strings.txt:519498`）。坐标系为 GCJ-02（来自高德地图选点）。
 
 ---
 
@@ -697,9 +655,7 @@ String json = o0O0O00.OooO0Oo().toJson(new RunPhotoBatchSaveReqModel(this.$rrid,
 | `com/zjwh/map/gaode/Oooo0.java:53` | `setMockEnable(false)` | 地图页/选点 |
 | `com/zjwh/map/gaode/OooO.java:64` | `setMockEnable(false)` | 单次定位/逆地理 |
 
-`setMockEnable(true)` 的含义是"允许接受 Android 模拟定位提供者的坐标"。也就是说
-**跑步轨迹链路不会因为系统开着模拟定位而丢弃点**，而是把点照收，
-再由 `mockGpsStrategy` 等字段标记后交给服务端判定。
+`setMockEnable(true)` 的含义是"允许接受 Android 模拟定位提供者的坐标"。也就是说**跑步轨迹链路不会因为系统开着模拟定位而丢弃点**，而是把点照收，再由 `mockGpsStrategy` 等字段标记后交给服务端判定。
 
 ### 6.2 三个"疑似反作弊"字段
 
@@ -719,9 +675,7 @@ String json = o0O0O00.OooO0Oo().toJson(new RunPhotoBatchSaveReqModel(this.$rrid,
 //                     ^ mockGpsStrategy=1                          ^ disToRealLocation=0.0
 ```
 
-即 `mockGpsStrategy` 恒为字面量 `1`（来源不是 SDK），`mockGpsProbability` 恒 0，
-`disToRealLocation` 恒 `0.0`。**未在静态分析中找到任何对这三项赋非常量值的代码路径**——
-说明跑步链路的 mock 判定不在 Java 层，而可能：
+即 `mockGpsStrategy` 恒为字面量 `1`（来源不是 SDK），`mockGpsProbability` 恒 0， `disToRealLocation` 恒 `0.0`。**未在静态分析中找到任何对这三项赋非常量值的代码路径**—— 说明跑步链路的 mock 判定不在 Java 层，而可能：
 
 - 在 native（`SportJniUtils` / `libswsport.so`）；或
 - 在服务端（反作弊接口 5.3）。
@@ -730,11 +684,7 @@ String json = o0O0O00.OooO0Oo().toJson(new RunPhotoBatchSaveReqModel(this.$rrid,
 
 ### 6.3 DB 侧标记列
 
-`core/o00O0O.java:230-231, 241-244` 给 `MyLocation` 加了 `im`、`ra`、`locationId`、`coorType`、`mp`、`dtr`，
-其中 `mp` ↔ `mockGpsProbability`、`dtr` ↔ `disToRealLocation`（由 `Utils.Oooo0oo` 的
-`setDtr(d6)` 与 `setMp` 的拷贝链对应）。**`mp` 的实际赋值点未在静态分析中找到**：
-`Utils.Oooo0oo` 只调了 `setDtr`，没有 `setMp`；`BaseRunPImpl`/`OooO0O0` 只是从另一条 `MyLocation`
-拷贝 `getMp()`。`im`/`ra` 同理（只拷贝、未找到原始写入点）。
+`core/o00O0O.java:230-231, 241-244` 给 `MyLocation` 加了 `im`、`ra`、`locationId`、`coorType`、`mp`、`dtr`，其中 `mp` ↔ `mockGpsProbability`、`dtr` ↔ `disToRealLocation`（由 `Utils.Oooo0oo` 的 `setDtr(d6)` 与 `setMp` 的拷贝链对应）。**`mp` 的实际赋值点未在静态分析中找到**： `Utils.Oooo0oo` 只调了 `setDtr`，没有 `setMp`；`BaseRunPImpl`/`OooO0O0` 只是从另一条 `MyLocation` 拷贝 `getMp()`。`im`/`ra` 同理（只拷贝、未找到原始写入点）。
 
 ### 6.4 上传类型常量（仅残留）
 
@@ -750,27 +700,18 @@ public static final int UPLOAD_TYPE_MOCK = 1;
 public static final int UPLOAD_TYPE_VIRTUAL = 3;
 ```
 
-`SP_MOCK_LIST` 只在 `:509` 被 `o0000OO0.OooO0Oo(SP_MOCK_LIST)` 清除一次；
-`UPLOAD_TYPE_*` 三个常量**全工程只有声明、0 处引用**（`grep` 计数 3，全在声明行）——
-很可能是被裁剪掉的旧逻辑，或只在缺失的 dex 中使用（见第 8 节）。
+`SP_MOCK_LIST` 只在 `:509` 被 `o0000OO0.OooO0Oo(SP_MOCK_LIST)` 清除一次； `UPLOAD_TYPE_*` 三个常量**全工程只有声明、0 处引用**（`grep` 计数 3，全在声明行）—— 很可能是被裁剪掉的旧逻辑，或只在缺失的 dex 中使用（见第 8 节）。
 
 ### 6.5 字符串里的 `isMock`
 
-- `classes.strings.txt:69218 isMock`、`:156357 isMock`：方法名级字符串，**未在反编译源码中找到调用点**，
-  不能确认属于业务代码还是第三方 SDK（同区块 `:156358 isMockEnable` 与 AMap 的
-  `setMockEnable` 同名，倾向于 SDK 内部）。
-- `classes.strings.txt:69017 / 156184 isFromMockProvider`：`android.location.Location` 的同名方法，
-  同样只是字符串出现，**未找到业务代码调用点**，也未找到反射调用它的位置。
-- `classes.strings.txt:324623 mock_location` 与 `mock_label`/`mock_diagonalsColor`/`mock_showLabel`
-  相邻，属于**地图渲染/图表样式表**，不是定位语义。
-- **未找到** payload 中包含 `isMock*` 字段的证据。上传侧与 mock 相关的只有
-  `mp`/`dtr`/`mockGpsStrategy` 这三个数值/整型字段（见 6.2、6.3）。
+- `classes.strings.txt:69218 isMock`、`:156357 isMock`：方法名级字符串，**未在反编译源码中找到调用点**，不能确认属于业务代码还是第三方 SDK（同区块 `:156358 isMockEnable` 与 AMap 的 `setMockEnable` 同名，倾向于 SDK 内部）。
+- `classes.strings.txt:69017 / 156184 isFromMockProvider`：`android.location.Location` 的同名方法，同样只是字符串出现，**未找到业务代码调用点**，也未找到反射调用它的位置。
+- `classes.strings.txt:324623 mock_location` 与 `mock_label`/`mock_diagonalsColor`/`mock_showLabel` 相邻，属于**地图渲染/图表样式表**，不是定位语义。
+- **未找到** payload 中包含 `isMock*` 字段的证据。上传侧与 mock 相关的只有 `mp`/`dtr`/`mockGpsStrategy` 这三个数值/整型字段（见 6.2、6.3）。
 
 ### 6.6 反作弊结论接口的消费方
 
-`CommonApiManager.getRunCheatingDetails(int rrid)`（`CommonApiManager.java:461`）→
-`runCheatingDetails`（5.3）。**调用该方法的界面层代码未在静态分析中找到**
-（`grep` 只命中定义与接口声明），推测在 Dart 侧或未 dump 的类中，见第 8 节。
+`CommonApiManager.getRunCheatingDetails(int rrid)`（`CommonApiManager.java:461`）→ `runCheatingDetails`（5.3）。**调用该方法的界面层代码未在静态分析中找到**（`grep` 只命中定义与接口声明），推测在 Dart 侧或未 dump 的类中，见第 8 节。
 
 ---
 
@@ -812,30 +753,14 @@ Utils.Oooo0oo(...) → MyLocation  (DB 列: gLat/gLng, lat/lng, mp, dtr, coorTyp
 
 ## 8. 未确认项 / 缺口
 
-1. **`FivePoint`、`MyLocation`、`RunPoint`、`RunDataEntity`、`UploadFormatEntity`、`LocJsonEntity`、
-   `AntCheatingDetailsEntity` 的类体不在产物中。**
-   实测（`ls`）：
-   `analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/entity/database/MyLocation.java`
-   等 7 个文件均 **不存在**；`business.dex` 只有类型引用。
-   因此上述模型的**精确字段名/JSON 键名**无法从类体确认，本文只能给出"被调用的 setter/getter 名"
-   与"DB 迁移列名"。`MyLocation` 的 DB 列 100% 确认（`addColumn` 调用），但完整的 `CREATE TABLE`
-   DDL 未在字符串中出现（`classes.strings.txt` 无 `myLocation` 建表语句）。
-2. **`MyLocation.mp / im / ra` 的原始写入点未找到。** 只找到从既有 `MyLocation` 拷贝这些字段的代码
-   （`BaseRunPImpl.java:2403-2408`、`helper/OooO0O0.java:95-100`）。`Utils.Oooo0oo` 只写 `dtr`。
+1. **`FivePoint`、`MyLocation`、`RunPoint`、`RunDataEntity`、`UploadFormatEntity`、`LocJsonEntity`、 `AntCheatingDetailsEntity` 的类体不在产物中。**实测（`ls`）： `analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/entity/database/MyLocation.java` 等 7 个文件均 **不存在**；`business.dex` 只有类型引用。因此上述模型的**精确字段名/JSON 键名**无法从类体确认，本文只能给出"被调用的 setter/getter 名" 与"DB 迁移列名"。`MyLocation` 的 DB 列 100% 确认（`addColumn` 调用），但完整的 `CREATE TABLE` DDL 未在字符串中出现（`classes.strings.txt` 无 `myLocation` 建表语句）。
+2. **`MyLocation.mp / im / ra` 的原始写入点未找到。** 只找到从既有 `MyLocation` 拷贝这些字段的代码（`BaseRunPImpl.java:2403-2408`、`helper/OooO0O0.java:95-100`）。`Utils.Oooo0oo` 只写 `dtr`。
 3. **`mockGpsStrategy` 恒为 1 的原因未找到。** 无分支代码给它赋其他值。
 4. **`getRunCheatingDetails` 的 UI 调用点未找到。** 仅见定义与 Retrofit 声明。
-5. **OBS 上传的请求格式已确认（见 §5.2.1），但仍有一处未确认：`run_data` 解压后的内容是否
-   与 `LocJsonEntity` 里那份 Gson JSON 逐字节相同。** 代码路径显示 `run_data` 来源是
-   `o0Oo0oo.OooOOo(entity.OooO0O0(), ...)` 从 `absolutePath` 指向的本地文件读回（`core/o0OO00O.java:99-107`），
-   而该本地文件由 `BaseRunPImpl.java:1533-1537` 写入的内容是 `gson.toJson(locJsonEntity)` 的 Gson JSON 串，
-   两者**语义上应一致但未做字节级比对**；`o0Oo0oo.OooOOo` 是带偏移量的读文件工具（参数含 `false, 2`），
-   其具体解码行为未展开。此外 `RunDataEntity.getType()` 的完整取值域未确认（只知 `"run"` 走完整分支）。
-6. **AMap SDK 自身实现的 GCJ-02 公式未在本仓库验证。** SDK 的 `com.amap.api.*` 类未反编译到
-   `analysis/jadx*/sources`（`find -name "CoordinateConverter*"` 为空），只有描述符与调用点。
+5. **OBS 上传的请求格式已确认（见 §5.2.1），但仍有一处未确认：`run_data` 解压后的内容是否与 `LocJsonEntity` 里那份 Gson JSON 逐字节相同。** 代码路径显示 `run_data` 来源是 `o0Oo0oo.OooOOo(entity.OooO0O0(), ...)` 从 `absolutePath` 指向的本地文件读回（`core/o0OO00O.java:99-107`），而该本地文件由 `BaseRunPImpl.java:1533-1537` 写入的内容是 `gson.toJson(locJsonEntity)` 的 Gson JSON 串，两者**语义上应一致但未做字节级比对**；`o0Oo0oo.OooOOo` 是带偏移量的读文件工具（参数含 `false, 2`），其具体解码行为未展开。此外 `RunDataEntity.getType()` 的完整取值域未确认（只知 `"run"` 走完整分支）。
+6. **AMap SDK 自身实现的 GCJ-02 公式未在本仓库验证。** SDK 的 `com.amap.api.*` 类未反编译到 `analysis/jadx*/sources`（`find -name "CoordinateConverter*"` 为空），只有描述符与调用点。
 7. **WGS-84 的真实用途未找到。** 只有 `COORD_TYPE_WGS84`/`WGS84` 两个字符串，无对应数据通路。
-8. **`LocationRow` 等字符串**（`classes.strings.txt:533748`）指向一个列表 UI 类，与坐标系无关，
-   但同区块存在第二个 `LocationData(lat=` 的 toString（`:533747`），说明**存在两个不同的
-   LocationData 类**（一个 21 字段的 `o000O00O`，一个 `lat=` 为前缀的未定位类），后者未在 Java 源码中找到。
+8. **`LocationRow` 等字符串**（`classes.strings.txt:533748`）指向一个列表 UI 类，与坐标系无关，但同区块存在第二个 `LocationData(lat=` 的 toString（`:533747`），说明**存在两个不同的 LocationData 类**（一个 21 字段的 `o000O00O`，一个 `lat=` 为前缀的未定位类），后者未在 Java 源码中找到。
 
 ---
 

@@ -1,8 +1,6 @@
 # Task 03 — two-destination shell (跑步 / 我的), teacher as a second-level page, MD3 Expressive theme
 
-Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client.
-Read first: `.design/run-shell-spec.md` (authoritative), `ui/CampusRunApp.kt`, `ui/profile/ProfileScreen.kt`, `ui/teacher/TeacherScreen.kt`, `ui/theme/Theme.kt`, `app/src/androidTest/java/com/campusrun/client/MainFlowTest.kt`, `client/README.md`.
-Coworkers are editing other files in the same worktree: `data/**` and `build.gradle.kts` (deps) are being changed concurrently. Do not edit `data/**` or `build.gradle.kts`; if a build fails only because a dependency another worker is adding is not resolvable yet, wait 60 s and retry (max 3), and say so in the report.
+Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client. Read first: `.design/run-shell-spec.md` (authoritative), `ui/CampusRunApp.kt`, `ui/profile/ProfileScreen.kt`, `ui/teacher/TeacherScreen.kt`, `ui/theme/Theme.kt`, `app/src/androidTest/java/com/campusrun/client/MainFlowTest.kt`, `client/README.md`. Coworkers are editing other files in the same worktree: `data/**` and `build.gradle.kts` (deps) are being changed concurrently. Do not edit `data/**` or `build.gradle.kts`; if a build fails only because a dependency another worker is adding is not resolvable yet, wait 60 s and retry (max 3), and say so in the report.
 
 ## Target (ownership — edit only these)
 - `app/src/main/java/com/campusrun/client/ui/CampusRunApp.kt`
@@ -11,8 +9,7 @@ Coworkers are editing other files in the same worktree: `data/**` and `build.gra
 - `app/src/main/java/com/campusrun/client/ui/theme/Theme.kt`, `ui/theme/Type.kt`
 - new `app/src/main/java/com/campusrun/client/ui/profile/HistoryScreen.kt` (or under `ui/history/`)
 - `app/src/androidTest/java/com/campusrun/client/MainFlowTest.kt`
-- `app/src/test/java/com/campusrun/client/ui/**` (only tests for files you own)
-Do NOT touch `ui/run/**`, `ui/map/**`, `ui/components/**` (you may add new components under `ui/components/` if needed, but do not modify `Common.kt`/`StateViews.kt` signatures).
+- `app/src/test/java/com/campusrun/client/ui/**` (only tests for files you own) Do NOT touch `ui/run/**`, `ui/map/**`, `ui/components/**` (you may add new components under `ui/components/` if needed, but do not modify `Common.kt`/`StateViews.kt` signatures).
 
 ## Change
 1. **Navigation.** Add `androidx.navigation:navigation-compose:2.9.5` (verified on Google Maven) to `app/build.gradle.kts` — this is the one edit allowed there. Create a `NavHost` with routes `run`, `profile`, `profile/teacher`, `profile/history`. The bottom `NavigationBar` exposes only 跑步 / 我的 and must keep dispatching to the top-level graph; a bottom-tab tap from a second-level page returns to that tab's root (`popUpTo(startDestination) { saveState = true }`, `restoreState = true`). Launch destination is `run` (do not restore a previous tab on cold start — `rememberSaveable` tab index must go).

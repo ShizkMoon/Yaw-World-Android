@@ -284,14 +284,14 @@ jSONObject.put("uuid", str);
    {"username":"<account>","uuid":"<new-uuid>","unid":"","type":2}
    ```
 
-   返回 `BasicBean<Boolean>`。
+返回 `BasicBean<Boolean>`。
 3. 如果 `data == true`，直接把同一个 `uuid` 放进登录 body：
 
    ```json
    {"loginType":1,"device_model":"...","os_version":"...","uuid":"<new-uuid>"}
    ```
 
-   官方 `LoginViewModel.requestGt4` 在 `checkGeeUse` 成功且结果为 true 时，直接 `requestLogin(loginType, uuid)`，不再弹验证码。
+官方 `LoginViewModel.requestGt4` 在 `checkGeeUse` 成功且结果为 true 时，直接 `requestLogin(loginType, uuid)`，不再弹验证码。
 4. 如果 `data == false`，走 GeeTest v4：
    - 用 `GeeTestHelper` 拿 `lot_number`、`captcha_output`、`pass_token`、`gen_time`。
    - 调 `POST api/v70270/security/geevalidate`，body 字段：`lotNumber`、`captchaOutput`、`passToken`、`genTime`、`isOffline`、`osType`、`businessType`、`uuid`、`username`。

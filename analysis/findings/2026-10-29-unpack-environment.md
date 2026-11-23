@@ -48,8 +48,7 @@ vendor        0..200983            linear super 6311936
 
 耗时 2.5 s，退出码 0。
 
-`lpunpack -p system -p vendor -p product -p system_ext -p system_dlkm` 耗时
-1.7 s，退出码 0，产物在 `analysis/dump/qemu-2026-10-29/lp/`：
+`lpunpack -p system -p vendor -p product -p system_ext -p system_dlkm` 耗时 1.7 s，退出码 0，产物在 `analysis/dump/qemu-2026-10-29/lp/`：
 
 ```text
 system.img       835,977,216
@@ -65,8 +64,7 @@ system_dlkm.img      348,160
 lz4 -dc ramdisk.img > ramdisk.cpio      # magic 02 21 4c 18 = LZ4 legacy
 ```
 
-解压后 3,282,944 字节，含 **两个拼接 cpio**（`TRAILER!!!` 出现 2 次）。
-第二个 archive 里才有：
+解压后 3,282,944 字节，含 **两个拼接 cpio**（`TRAILER!!!` 出现 2 次）。第二个 archive 里才有：
 
 ```text
 first_stage_ramdisk/fstab.ranchu
@@ -90,8 +88,7 @@ encryptionkey.img  GPT: metadata  LBA 2048..34815  (16 MiB)
 vendor.img         GPT: vendor    LBA 2048..204799
 ```
 
-`a003c00.virtio_mmio` 是 ranchu 上加密盘的固定槽位；`-M virt` 的槽位从
-`a000000` 开始，路径对不上。
+`a003c00.virtio_mmio` 是 ranchu 上加密盘的固定槽位；`-M virt` 的槽位从 `a000000` 开始，路径对不上。
 
 ### 3. mainline qemu 直启
 
@@ -109,8 +106,7 @@ vendor.img         GPT: vendor    LBA 2048..204799
 | 8 | metadata 改 `/dev/block/by-name/metadata` | 同上 @1.06s | 0 | `...042652.log` |
 | 9 | fstab 放根目录 + `fstab_suffix=ranchu` | 同上 @1.11s | 0 | `...042841.log` |
 
-共 7 次，单次墙钟 1.3–1.4 s，均为 guest 自行 reboot、`-no-reboot` 使 qemu
-正常退出。日志目录：`analysis/dump/qemu-2026-10-29/logs/`。
+共 7 次，单次墙钟 1.3–1.4 s，均为 guest 自行 reboot、`-no-reboot` 使 qemu 正常退出。日志目录：`analysis/dump/qemu-2026-10-29/logs/`。
 
 关键片段（第 7 次，空 fstab，仍然失败）：
 
@@ -122,12 +118,9 @@ vendor.img         GPT: vendor    LBA 2048..204799
 [0.831] reboot: Restarting system with command 'bootloader'
 ```
 
-结论：失败点与 fstab 内容、模块列表、`force_normal_boot`、`boot_devices` 都无关；
-`-M virt` 的设备模型不足以完成该镜像的 first-stage 挂载。
+结论：失败点与 fstab 内容、模块列表、`force_normal_boot`、`boot_devices` 都无关； `-M virt` 的设备模型不足以完成该镜像的 first-stage 挂载。
 
-另外记录一个操作坑：第一次在 PTY 后台用 `-nographic` 启动，qemu 读 stdin 触发
-SIGTTIN，进程处于 `T (stopped)`，日志为 0 字节。改成
-`-display none -serial file:$LOG` 后正常。
+另外记录一个操作坑：第一次在 PTY 后台用 `-nographic` 启动，qemu 读 stdin 触发 SIGTTIN，进程处于 `T (stopped)`，日志为 0 字节。改成 `-display none -serial file:$LOG` 后正常。
 
 ### 4. 被排除的 emulator 路线
 
@@ -146,8 +139,7 @@ ANDROID_SDK_ROOT=~/Android/sdk-rw ~/Android/emulator-30.9.5/emulator/emulator \
 #         emulator on x86_64 host. System image must match the host architecture.
 ```
 
-用 `LD_PRELOAD` 的 `uname` shim 把 `machine` 改成 `aarch64` 后结果一致，说明是
-编译期判断，不是 `uname`。
+用 `LD_PRELOAD` 的 `uname` shim 把 `machine` 改成 `aarch64` 后结果一致，说明是编译期判断，不是 `uname`。
 
 ### 5. classes.dex 容器
 
@@ -169,8 +161,7 @@ class_defs       30   @ 0x3b08
 data_size        50244 @ 0x3ec8
 ```
 
-逻辑 dex 结束于 `0x3ec8 + 0xc444 = 0x1030c`（66,316 字节）；文件尾随
-70,994,916 字节。
+逻辑 dex 结束于 `0x3ec8 + 0xc444 = 0x1030c`（66,316 字节）；文件尾随 70,994,916 字节。
 
 尾随区 4 KiB 窗口熵：
 
@@ -199,8 +190,7 @@ data_size        50244 @ 0x3ec8
 0x33e7f3a "Lcom/zjwh/android_wh_physicalfitness/advertise/AdvertiseControl;"
 ```
 
-但第一个 string 指针（0x52b13e）指向高熵数据，解不出合法 UTF-8 字符串；说明
-容器是部分明文、部分加密，不是"只坏 header"的 dex。
+但第一个 string 指针（0x52b13e）指向高熵数据，解不出合法 UTF-8 字符串；说明容器是部分明文、部分加密，不是"只坏 header"的 dex。
 
 `jadx` 对原 APK 的产物：
 
@@ -227,9 +217,7 @@ lib/arm64-v8a/libnetseckit-4.2.4.so  1,516,424
 [12] .dynstr        0x179d90 size 0x51018
 ```
 
-`.dynstr` 中的符号名是乱码，`JNI_OnLoad` / `Java_*` 均不可见；导入表正常
-（`dlopen/dlsym/mmap/mprotect/popen/uname` 等）。即字符串和 JNI 注册在运行时
-解密，静态 strings 拿不到算法。
+`.dynstr` 中的符号名是乱码，`JNI_OnLoad` / `Java_*` 均不可见；导入表正常（`dlopen/dlsym/mmap/mprotect/popen/uname` 等）。即字符串和 JNI 注册在运行时解密，静态 strings 拿不到算法。
 
 ### 7. Java 侧解码结果
 
@@ -244,9 +232,7 @@ extract_switch_0 / provider_switch_1 / shell_limit_0
 dalvik.system.BaseDexClassLoader / pathList / nativeLibraryDirectories
 ```
 
-`MyJni` 的 asset fallback 对 `libnesec` / `libnesec64` 只处理前 4 字节
-（`bArr[i] ^ 55`），但 `unzip -l apk/base.apk` 中 **没有** `assets/libnesec*`，
-该分支在本版本是死路径。
+`MyJni` 的 asset fallback 对 `libnesec` / `libnesec64` 只处理前 4 字节（`bArr[i] ^ 55`），但 `unzip -l apk/base.apk` 中 **没有** `assets/libnesec*`，该分支在本版本是死路径。
 
 ## 判定
 
@@ -265,5 +251,4 @@ frida-dexdump -U -f com.zjwh.android_wh_physicalfitness \
   -o analysis/dump/device --sleep 12
 ```
 
-校验 `class_defs_size` 与 `AdvertiseControl` 的命令见
-`docs/archive/10-unpack-environment.md`「下一条最有把握的路线」。
+校验 `class_defs_size` 与 `AdvertiseControl` 的命令见 `docs/archive/10-unpack-environment.md`「下一条最有把握的路线」。

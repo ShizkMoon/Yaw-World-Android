@@ -1,10 +1,8 @@
 # 剩余「未证实偏差」只读收口（R2，2026-11-02）
 
-只读核查。**本轮没有改 `client/`、没有跑 Gradle、没有碰 `analysis/device-logs/`、没有
-`git add/commit/push`。** 唯一写入是本文件。
+只读核查。**本轮没有改 `client/`、没有跑 Gradle、没有碰 `analysis/device-logs/`、没有 `git add/commit/push`。** 唯一写入是本文件。
 
-承接 `2026-11-02-upload-body-parity.md`（45 键对账已完成，不重开）。那一版留下的 6 个
-「口径已知但证据不完整」的点在这里逐个收口。
+承接 `2026-11-02-upload-body-parity.md`（45 键对账已完成，不重开）。那一版留下的 6 个「口径已知但证据不完整」的点在这里逐个收口。
 
 **路径缩写**（与上一版一致）：
 
@@ -12,15 +10,11 @@
 - `E/` = `analysis/jadx-entity/sources/com/zjwh/android_wh_physicalfitness/`
 - `C/` = `client/app/src/main/java/com/campusrun/client/`
 
-**证据强度**：`confirmed` = 反编译体直接可读的事实；`derived` = 由已读代码按 Java/Kotlin
-语义推得、无运行/抓包佐证；`unverified` = 本轮拿不到，写清缺什么。
+**证据强度**：`confirmed` = 反编译体直接可读的事实；`derived` = 由已读代码按 Java/Kotlin 语义推得、无运行/抓包佐证；`unverified` = 本轮拿不到，写清缺什么。
 
-**复现**：下文每个 `B/…:N` / `E/…:N` 都随附实际执行过的 `sed -n '<N>p'` 与输出首行
-（多地引用的函数用 `sed -n 'a,bp'` 贴整段）。复跑时把 `B/`、`E/` 展开成上面的绝对前缀。
+**复现**：下文每个 `B/…:N` / `E/…:N` 都随附实际执行过的 `sed -n '<N>p'` 与输出首行（多地引用的函数用 `sed -n 'a,bp'` 贴整段）。复跑时把 `B/`、`E/` 展开成上面的绝对前缀。
 
-**行号漂移**：`RunReportBuilder.kt` 本轮实测 **1245 行**，`"unauthorized"` 在
-`:943`（signFields）与 `:1230`（bodyOf），`"state"` 在 `:843` / `:900`。上一版引用的
-`:939` 已漂移，本文全部按新行号。
+**行号漂移**：`RunReportBuilder.kt` 本轮实测 **1245 行**，`"unauthorized"` 在 `:943`（signFields）与 `:1230`（bodyOf），`"state"` 在 `:843` / `:900`。上一版引用的 `:939` 已漂移，本文全部按新行号。
 
 ---
 
@@ -51,8 +45,7 @@ $ sed -n '217,222p' B/othe/XxPermissionHelper.java
     }
 ```
 
-读法：**空列表（过滤后）→ `true`**（vacuous）；非空 → 交给 `OooOO0.OooO`，后者是「全部
-granted」：
+读法：**空列表（过滤后）→ `true`**（vacuous）；非空 → 交给 `OooOO0.OooO`，后者是「全部 granted」：
 
 ```bash
 $ sed -n '123,134p' /tmp/r2-jadx/out3/sources/o00O0OO0/OooO00o.java
@@ -66,11 +59,7 @@ $ sed -n '123,134p' /tmp/r2-jadx/out3/sources/o00O0OO0/OooO00o.java
     }
 ```
 
-> ⚠ 这两级调用链在仓库内的可复现性有限：`o00O0OO0/OooO00o` 与 `oOO00O/OooOO0`（hjq 权限库）
-> 在任何 dump dex 的 `class_defs` 里都不存在（幻影类），上面这段来自
-> `analysis/extracts/memdex5/memdex5/carve_780088252a90_038.dex` 的 Frida 内存雕刻，
-> JADX 输出在 `/tmp/r2-jadx/out3`（**临时目录，不入库**）。仓库内 `B/othe/XxPermissionHelper.java:221`
-> 只能证明调用的是 `OooOO0.OooO`。语义在仓库内 **derived**，在 carve 上 **confirmed**（见 §7-5）。
+> ⚠ 这两级调用链在仓库内的可复现性有限：`o00O0OO0/OooO00o` 与 `oOO00O/OooOO0`（hjq 权限库）在任何 dump dex 的 `class_defs` 里都不存在（幻影类），上面这段来自 `analysis/extracts/memdex5/memdex5/carve_780088252a90_038.dex` 的 Frida 内存雕刻， JADX 输出在 `/tmp/r2-jadx/out3`（**临时目录，不入库**）。仓库内 `B/othe/XxPermissionHelper.java:221` 只能证明调用的是 `OooOO0.OooO`。语义在仓库内 **derived**，在 carve 上 **confirmed**（见 §7-5）。
 
 ### 1.2 `OooOo0o()` 返回什么
 
@@ -89,9 +78,7 @@ $ sed -n '269,275p' B/othe/XxPermissionHelper.java
     }
 ```
 
-`sed -n '47p'` → `        return (String[]) XxPermissionHelper.OooO0oO(false).toArray(new String[0]);`
-列表 = `{ACTIVITY_RECOGNITION, MANAGE_EXTERNAL_STORAGE}`（`z=false`，不加 CAMERA）。
-`OooOO0(names)` 还会按 `isUnusedBodyPermission` 过滤，但不动这两个。→ **confirmed**。
+`sed -n '47p'` → `        return (String[]) XxPermissionHelper.OooO0oO(false).toArray(new String[0]);` 列表 = `{ACTIVITY_RECOGNITION, MANAGE_EXTERNAL_STORAGE}`（`z=false`，不加 CAMERA）。 `OooOO0(names)` 还会按 `isUnusedBodyPermission` 过滤，但不动这两个。→ **confirmed**。
 
 ### 1.3 指定设备上 `unauthorized = 1`
 
@@ -123,9 +110,7 @@ com/…/mvi/run/mode/RunHistoryPImpl.java:1688: …同样…
 com/…/core/sport/OooOo.java:320/322:                    public int OooOooo() { … getUnauthorized(); }
 ```
 
-其余命中（`plugin/OooOo00.java`、`PunchDialog.java`、`BluetoothService.java`）是**同名不同类**
-的方法，与 `unauthorized` 无关。→ 全部命中里**没有一处**把 `unauthorized` 当 `if` 条件；
-它只写 DB、只进正文。→ **confirmed**。
+其余命中（`plugin/OooOo00.java`、`PunchDialog.java`、`BluetoothService.java`）是**同名不同类**的方法，与 `unauthorized` 无关。→ 全部命中里**没有一处**把 `unauthorized` 当 `if` 条件；它只写 DB、只进正文。→ **confirmed**。
 
 `OooOooo()` 自身：
 
@@ -169,8 +154,7 @@ $ sed -n '49,51p' /home/shizuku/Repo/sports-world-campus-analysis/analysis/jadx-
     }
 ```
 
-同款 `EmptyList.INSTANCE` 还出现在 `B/mvi/run/mode/RunHistoryPImpl.java:693`、`:705`，
-以及 `RunHistoryDetailPImpl` 的 `stepsPerTenSec`（下）。→ **confirmed**。
+同款 `EmptyList.INSTANCE` 还出现在 `B/mvi/run/mode/RunHistoryPImpl.java:693`、`:705`，以及 `RunHistoryDetailPImpl` 的 `stepsPerTenSec`（下）。→ **confirmed**。
 
 ### 2.2 唯一会非空的地方：历史详情
 
@@ -193,8 +177,7 @@ $ sed -n '199,201p' E/entity/database/SportRecord.java
     }
 ```
 
-即 `speedPerTenSec` 非空、`stepsPerTenSec` 仍空。注意这是**历史详情**的构建，与实际是否发出
-还要看 `:689` 的 `HttpUtil.signRunRecord(...)`（同函数内，见 §2.4）。
+即 `speedPerTenSec` 非空、`stepsPerTenSec` 仍空。注意这是**历史详情**的构建，与实际是否发出还要看 `:689` 的 `HttpUtil.signRunRecord(...)`（同函数内，见 §2.4）。
 
 ### 2.3 跑完直传走哪条
 
@@ -210,8 +193,7 @@ $ sed -n '497,506p' B/mvi/sport/helper/RunUploadHelper.java
     }
 ```
 
-`uploadHelper.OooO0o0(...)` 才是发请求的那一步。`CreditRunViewModel:1251` 与
-`OutdoorRunViewModel:1622` 的 `uploadRecord(entity)` 最终也都调 `uploadHelper.OooO0o0`。
+`uploadHelper.OooO0o0(...)` 才是发请求的那一步。`CreditRunViewModel:1251` 与 `OutdoorRunViewModel:1622` 的 `uploadRecord(entity)` 最终也都调 `uploadHelper.OooO0o0`。
 
 **`UploadRecordPImpl` 的调用方**：
 
@@ -226,8 +208,7 @@ $ grep -rn "uploadRecord(" --include=*.java B/ | grep -v "public void uploadReco
 
 **全部是历史/室内重传 UI**，跑完直传不经过它。→ **confirmed**。
 
-（`BaseRunPImpl:2517`、`BaseDueRunPImpl:2021` 的 `r8.uploadRecord()` 是**同名无参**方法，
-不是 `UploadRecordPImpl`；它们最后也汇到 §6 的 `uploadRecord()` → `OooOO0O` 请求体。）
+（`BaseRunPImpl:2517`、`BaseDueRunPImpl:2021` 的 `r8.uploadRecord()` 是**同名无参**方法，不是 `UploadRecordPImpl`；它们最后也汇到 §6 的 `uploadRecord()` → `OooOO0O` 请求体。）
 
 ### 2.4 `OooOOO:666-667` 的来源
 
@@ -237,15 +218,11 @@ $ sed -n '666,667p' B/core/sport/OooOOO.java
         SpeedPerTenSec speedPerTenSec = new SpeedPerTenSec(d, this.OoooOO0, jCurrentTimeMillis, jOooOoo0, iOooO0o0, this.Oooo0O0);
 ```
 
-外层 `:659-683 Ooooo00()` 用 `saveBindingId()` 落表，`@Table` 名分别是
-`steps_record` / `speed_record`（`E/entity/database/StepsPerTenSec.java`、`SpeedPerTenSec.java`）。
-`flag` 是当前记录的时间戳，与 `SportRecord.getSpeeds` 的过滤键同一套。
+外层 `:659-683 Ooooo00()` 用 `saveBindingId()` 落表，`@Table` 名分别是 `steps_record` / `speed_record`（`E/entity/database/StepsPerTenSec.java`、`SpeedPerTenSec.java`）。 `flag` 是当前记录的时间戳，与 `SportRecord.getSpeeds` 的过滤键同一套。
 
 ### 2.5 结论
 
-实时路径两字段 `[]`，客户端做 `[]` **一致**。历史详情重传 `speedPerTenSec` 非空，我们不做
-历史重传、无偏差。官方历史详情是否**真的**发出非空 `speedPerTenSec`，本轮无抓包 → 实际频次
-**unverified**（§7-4）。
+实时路径两字段 `[]`，客户端做 `[]` **一致**。历史详情重传 `speedPerTenSec` 非空，我们不做历史重传、无偏差。官方历史详情是否**真的**发出非空 `speedPerTenSec`，本轮无抓包 → 实际频次 **unverified**（§7-4）。
 
 ---
 
@@ -274,12 +251,9 @@ $ sed -n '1550,1555p' B/mvi/sport/BaseRunPImpl.java
                 com.zjwh.android_wh_physicalfitness.core.sport.OooOo.OooO().Oooo0OO(this.checkStatus);
 ```
 
-即**无配置分支硬置 0**，再同步进 `OooOo` 单例；`zOooO0o` 为真时改由 `uploadEntity$2` 协程决定
-（内部就是 `faceCheckConfig != null` 那套 1/2 推导）。
+即**无配置分支硬置 0**，再同步进 `OooOo` 单例；`zOooO0o` 为真时改由 `uploadEntity$2` 协程决定（内部就是 `faceCheckConfig != null` 那套 1/2 推导）。
 
-另有注释提到 `:657 checkStatus = faceCheckState ? 1 : 2`、`:765 faceCheckState = true`、
-`:768 isSessionIdPause = true`，以及 `:2072-2074 setFaceState(...)` 回写 DB 的 `faceState`，
-都不覆盖上面三个 0 写点。
+另有注释提到 `:657 checkStatus = faceCheckState ? 1 : 2`、`:765 faceCheckState = true`、 `:768 isSessionIdPause = true`，以及 `:2072-2074 setFaceState(...)` 回写 DB 的 `faceState`，都不覆盖上面三个 0 写点。
 
 ### 3.2 `CreditRunPIml` 的 `checkStatus`
 
@@ -300,8 +274,7 @@ $ sed -n '730p' B/mvi/sport/CreditRunPIml.java
                 this.checkStatus = z2 ? 1 : 2;
 ```
 
-`CreditRunPIml` 没有显式初始化 `checkStatus` → Java 默认 **0**；`:474` 有 `== 1` 守卫，
-`:730` 只在 `runFaceCheckConfigDTO.OooO0o() && z` 时进入。**没有配置时它一直是 0。**
+`CreditRunPIml` 没有显式初始化 `checkStatus` → Java 默认 **0**；`:474` 有 `== 1` 守卫， `:730` 只在 `runFaceCheckConfigDTO.OooO0o() && z` 时进入。**没有配置时它一直是 0。**
 
 ### 3.3 打包点
 
@@ -318,15 +291,11 @@ $ sed -n '552,556p' B/mvi/sport/CreditRunPIml.java
 
 ### 3.4 重传路径
 
-`RunHistoryPImpl:1018-1025` 从 DB `faceCheck` 按「配置 + `checkStatus`」重推 `0/2/1`；
-`RunHistoryDetailPImpl:675` 直接透传 `bean.getFaceCheck()`。两条都**不造新值**，源头仍是
-上面几个 0 写点。
+`RunHistoryPImpl:1018-1025` 从 DB `faceCheck` 按「配置 + `checkStatus`」重推 `0/2/1`； `RunHistoryDetailPImpl:675` 直接透传 `bean.getFaceCheck()`。两条都**不造新值**，源头仍是上面几个 0 写点。
 
 ### 3.5 结论
 
-我们写 0：`runFaceCheckConfigDTO == null` 时与官方一致（`analysis/api` 里
-`runFaceCheckConfigDTO` 19 处命中全 `null`）。若服务端下发过非空配置，官方会写 1/2、我们
-仍 0，那才是偏差。本轮无配置非空样本 → §7-7。
+我们写 0：`runFaceCheckConfigDTO == null` 时与官方一致（`analysis/api` 里 `runFaceCheckConfigDTO` 19 处命中全 `null`）。若服务端下发过非空配置，官方会写 1/2、我们仍 0，那才是偏差。本轮无配置非空样本 → §7-7。
 
 ---
 
@@ -342,8 +311,7 @@ $ sed -n '14p;60p' E/entity/UploadFormatEntity.java
     private long validTime;
 ```
 
-47 个 `private` 字段，`:14` 起 `address`、`:60` 止 `validTime`，**无 `@SerializedName` /
-`transient` / `@Expose`**。
+47 个 `private` 字段，`:14` 起 `address`、`:60` 止 `validTime`，**无 `@SerializedName` / `transient` / `@Expose`**。
 
 ### 4.2 序列化器
 
@@ -360,8 +328,7 @@ public abstract class o0O0O00 {
     …
 ```
 
-`new Gson()` 默认 `serializeNulls = false` → null 字段被省略 → 47 − 2 = **45 键**。
-→ 45 键就是正文本身，**confirmed**（结构层）。
+`new Gson()` 默认 `serializeNulls = false` → null 字段被省略 → 47 − 2 = **45 键**。 → 45 键就是正文本身，**confirmed**（结构层）。
 
 ### 4.3 签名对象不是正文
 
@@ -389,8 +356,7 @@ $ sed -n '45,72p' E/entity/UploadSignEntity.java
     }
 ```
 
-`signRunRecord` **返回 `uploadFormatEntity` 的 JSON**；`UploadSignEntity` 只用来算
-`originalSign`/`signature`（31 字段 map，全 `String.valueOf`，null 变成字符串 `"null"`）。→ **confirmed**。
+`signRunRecord` **返回 `uploadFormatEntity` 的 JSON**；`UploadSignEntity` 只用来算 `originalSign`/`signature`（31 字段 map，全 `String.valueOf`，null 变成字符串 `"null"`）。→ **confirmed**。
 
 ### 4.4 正文进日志是明文
 
@@ -442,10 +408,7 @@ $ sed -n '10,22p' B/hybrid/channel_runtime/net/NativeNetworkEncipherPolicy.java
     }
 ```
 
-`new OooO0o(false, 1, null)` 走合成构造：`(i & 1) != 0` → `z = true` → `OooO0O0 = true`
-→ **拦截器是装上的**。`save/record` 用的是 `CommonServerManager.getCommonServer()` 这个
-客户端（`CommonApiManager$getSaveSportRecord$1` 里 `CommonServerManager.INSTANCE.getCommonServer()`），
-`@POST` 上**没有 `@ApiCrypto`**，所以加密开关取自 URL 白名单兜底：
+`new OooO0o(false, 1, null)` 走合成构造：`(i & 1) != 0` → `z = true` → `OooO0O0 = true` → **拦截器是装上的**。`save/record` 用的是 `CommonServerManager.getCommonServer()` 这个客户端（`CommonApiManager$getSaveSportRecord$1` 里 `CommonServerManager.INSTANCE.getCommonServer()`）， `@POST` 上**没有 `@ApiCrypto`**，所以加密开关取自 URL 白名单兜底：
 
 ```bash
 $ sed -n '25,62p' B/net/OooO00o.java
@@ -499,25 +462,16 @@ $ sed -n '278,286p' B/net/CommonEncryptionInterceptor.java
                 OooOOO0(new OooO00o.OooO0O0("----->>>加密后body " + requestBodyBody));
 ```
 
-`OooO0oO` = `SecretUtils.getSecretManager().encryptStringToServer(...)`
-（`B/net/CommonEncryptionInterceptor.java:327-333`）→ `NeteaseManager.encryptStringToServer`
-→ `SecruityInfo.encryptStringToServer(str, 0)`（native）。
+`OooO0oO` = `SecretUtils.getSecretManager().encryptStringToServer(...)` （`B/net/CommonEncryptionInterceptor.java:327-333`）→ `NeteaseManager.encryptStringToServer` → `SecruityInfo.encryptStringToServer(str, 0)`（native）。
 
-**但这里有一处矛盾，本轮未解**：同一 `intercept()` 的 `:403-418` 会
-`addHeader("headerSign", strOooO0oO)`，而抓包记录（`analysis/findings/2026-10-29-login-contract.md`）
-里的 `save/record` 请求是**带 headerSign 的**；可 `headerSign` 只由这个拦截器（或
-`core/HttpUtil:184` 的 xUtils 路径、`NativeNetworkRequestSecurityComposer:61` 的 hybrid 路径）
-产生。三条可能：①我们抓的就是这条链、45 键是「加密前」、线上格式待解；②`save/record` 实际
-走的是另一个客户端；③我们抓的包是别的阶段。**需要抓一条 `save/record` 的线上字节**才能定。
-→ **unverified**（§7-1）。
+**但这里有一处矛盾，本轮未解**：同一 `intercept()` 的 `:403-418` 会 `addHeader("headerSign", strOooO0oO)`，而抓包记录（`analysis/findings/2026-10-29-login-contract.md`）里的 `save/record` 请求是**带 headerSign 的**；可 `headerSign` 只由这个拦截器（或 `core/HttpUtil:184` 的 xUtils 路径、`NativeNetworkRequestSecurityComposer:61` 的 hybrid 路径）产生。三条可能：①我们抓的就是这条链、45 键是「加密前」、线上格式待解；②`save/record` 实际走的是另一个客户端；③我们抓的包是别的阶段。**需要抓一条 `save/record` 的线上字节**才能定。 → **unverified**（§7-1）。
 
 ### 4.6 结论
 
 - 45 键 = 正文 = `Gson.toJson(UploadFormatEntity)`：**confirmed**。
 - 签名 31 字段 ≠ 正文：**confirmed**。
 - 明文日志可抓：**confirmed**。
-- 线上信封（是否 `{"data":…}`、headerSign 从哪来）：**unverified**。**不影响** 45 键对账
-  （那是对明文层做的），但复刻请求不能用「明文 JSON 直接 PUT」的假设。
+- 线上信封（是否 `{"data":…}`、headerSign 从哪来）：**unverified**。**不影响** 45 键对账（那是对明文层做的），但复刻请求不能用「明文 JSON 直接 PUT」的假设。
 
 ---
 
@@ -564,9 +518,7 @@ $ sed -n '108,130p' analysis/jadx-business/sources/oo00oO/OooO0O0.java
         }
 ```
 
-接口注释写明：`OooO00o()` = SCREEN_ON（`:110-113`），`OooO0O0()` = USER_PRESENT（`:116-119`），
-`OooO0OO()` = SCREEN_OFF（`:124-128`）→ **亮屏 1 / 解锁 3 / 息屏 2**，**confirmed**。
-注意 `oo00oO/OooO0O0.java` 不在 `com/zjwh/...` 下，路径是 `B/../oo00oO/OooO0O0.java`。
+接口注释写明：`OooO00o()` = SCREEN_ON（`:110-113`），`OooO0O0()` = USER_PRESENT（`:116-119`）， `OooO0OO()` = SCREEN_OFF（`:124-128`）→ **亮屏 1 / 解锁 3 / 息屏 2**，**confirmed**。注意 `oo00oO/OooO0O0.java` 不在 `com/zjwh/...` 下，路径是 `B/../oo00oO/OooO0O0.java`。
 
 ### 5.2 默认值链
 
@@ -607,8 +559,7 @@ $ sed -n '412,424p' E/entity/database/MyLocation.java
     }
 ```
 
-`MyLocation` 无参构造**不设** `state`（`sed -n '122,128p'` 只设 lng/lat/gLng/gLat），
-但实时路径用的是九参构造，所以 `state` 首值为 **1**。
+`MyLocation` 无参构造**不设** `state`（`sed -n '122,128p'` 只设 lng/lat/gLng/gLat），但实时路径用的是九参构造，所以 `state` 首值为 **1**。
 
 ### 5.3 一直亮屏跑完 → 官方写 1
 
@@ -625,9 +576,7 @@ $ sed -n '838,843p' C/data/run/upload/RunReportBuilder.kt
                 addProperty("state", 1)
 ```
 
-取值 1 与官方一致（derived）；内层 `fivePointJson` 的 `state` 写 0（`:900`），
-`FivePoint.state` 无初值 → 0（`E/entity/database/FivePoint.java:36-37`），**一致**。
-但注释出处是错的 → §8-1。
+取值 1 与官方一致（derived）；内层 `fivePointJson` 的 `state` 写 0（`:900`）， `FivePoint.state` 无初值 → 0（`E/entity/database/FivePoint.java:36-37`），**一致**。但注释出处是错的 → §8-1。
 
 ---
 
@@ -675,9 +624,7 @@ $ sed -n '2497,2517p' B/mvi/sport/BaseRunPImpl.java
                         r8.uploadRecord()
 ```
 
-读法：`getIsSessionIdPause()` 为真 → 每 200 ms 递增 `$countTime`；到 `100`（≈20 s）就
-`setSessionIdPause(false)` 再跳回 `L1a`；`false` 时记「SessionId 回来了」并 `uploadRecord()`。
-**超时一定上传。**
+读法：`getIsSessionIdPause()` 为真 → 每 200 ms 递增 `$countTime`；到 `100`（≈20 s）就 `setSessionIdPause(false)` 再跳回 `L1a`；`false` 时记「SessionId 回来了」并 `uploadRecord()`。**超时一定上传。**
 
 ### 6.2 谁置 false
 
@@ -710,9 +657,7 @@ $ sed -n '19,24p' analysis/jadx-entity/sources/o00OoO0o/OooO0OO.java
     public static int OooOOoo = -999;
 ```
 
-即 holder 的**静态初值**就是 `("", -999)`。`DeepKnowUtils$emitSenseData$2` 里
-200/-200/-300/-500/-501 各有映射，其余写到同一组 `("", -999)`。所以「GeeGuard 没回话」
-时官方上送的就是 `geeToken=""`、`errorCode=-999` —— 我们现在的值**正是官方可达值**，→ **confirmed**。
+即 holder 的**静态初值**就是 `("", -999)`。`DeepKnowUtils$emitSenseData$2` 里 200/-200/-300/-500/-501 各有映射，其余写到同一组 `("", -999)`。所以「GeeGuard 没回话」时官方上送的就是 `geeToken=""`、`errorCode=-999` —— 我们现在的值**正是官方可达值**，→ **confirmed**。
 
 ### 6.4 `requestEmitSenseDataThenUpload` 与 `uploadObs` 不是同一条链
 
@@ -733,10 +678,7 @@ $ sed -n '2415,2417p' B/mvi/sport/BaseRunPImpl.java
         RunDataUploadManger.OooO00o.OooOOo(DateUtil.OooO00o.OooO0OO("yyyyMMddHH", getUploadEntity().getStartTime()), this.runDataEntity, new Function1<String, kotlin.oo000o>(this) {
 ```
 
-两条都是独立的上传入口（OBS 段数据），**共享同一个 GeeGuard 回调内核** `DeepKnowUtils$emitSenseData$2`
-（`CommonApiManager.Oooo0o` → `DeepKnowUtils.OooO0OO`），所以 `geeToken`/`errorCode` 同源；
-但串行控制不同：`BaseRunPImpl` 有 `isSessionIdPause` 的 20 s 兜底，`OutdoorRunViewModel` 那条没有。
-→ **confirmed**。
+两条都是独立的上传入口（OBS 段数据），**共享同一个 GeeGuard 回调内核** `DeepKnowUtils$emitSenseData$2` （`CommonApiManager.Oooo0o` → `DeepKnowUtils.OooO0OO`），所以 `geeToken`/`errorCode` 同源；但串行控制不同：`BaseRunPImpl` 有 `isSessionIdPause` 的 20 s 兜底，`OutdoorRunViewModel` 那条没有。 → **confirmed**。
 
 ---
 
@@ -770,14 +712,9 @@ $ sed -n '838,843p' C/data/run/upload/RunReportBuilder.kt
                 addProperty("state", 1)
 ```
 
-**问题**：`plugin/OooOOO0.java` / `plugin/OooO0O0.java` 不含屏幕状态常量（那是五点位插件）。
-真实链：
+**问题**：`plugin/OooOOO0.java` / `plugin/OooO0O0.java` 不含屏幕状态常量（那是五点位插件）。真实链：
 
-`B/o0O00o0/OooO00o`（SCREEN_ON/OFF/USER_PRESENT 广播，`:23-36`）
-→ `oo00oO/OooO0O0.OooO00o/OooO0O0/OooO0OO`（1/3/2，`:108-130`）
-→ `B/core/sport/OooOOO0.OooO0Oo(int)`（`:188-191`，字段初值 `:116` 的 1）
-→ `B/core/Utils.Oooo0oo(int,…)`（`:678-688`）
-→ `E/entity/database/MyLocation` 九参构造（`:412-424`，`this.state = i3`）。
+`B/o0O00o0/OooO00o`（SCREEN_ON/OFF/USER_PRESENT 广播，`:23-36`） → `oo00oO/OooO0O0.OooO00o/OooO0O0/OooO0OO`（1/3/2，`:108-130`） → `B/core/sport/OooOOO0.OooO0Oo(int)`（`:188-191`，字段初值 `:116` 的 1） → `B/core/Utils.Oooo0oo(int,…)`（`:678-688`） → `E/entity/database/MyLocation` 九参构造（`:412-424`，`this.state = i3`）。
 
 **取值不变**（1 仍对），**只改注释出处**。
 
@@ -795,20 +732,13 @@ $ sed -n '278,286p' B/net/CommonEncryptionInterceptor.java
                 requestBodyBody = OooO0o(string, oooO00o);
 ```
 
-`NativeNetworkEncipherPolicy:16-18` 硬编码 `return true`，`save/record` 不在 `NORMAL_URL`
-（`:31-53`）→ `OooO0o` 里 `OooO00o.OooO0O0()` 为真 → body 被加密。
+`NativeNetworkEncipherPolicy:16-18` 硬编码 `return true`，`save/record` 不在 `NORMAL_URL` （`:31-53`）→ `OooO0o` 里 `OooO00o.OooO0O0()` 为真 → body 被加密。
 
-**应改成**：「headerSign 不覆盖 body；但 body 在 URL 不在 NORMAL_URL 时会被
-`CommonEncryptionInterceptor` 换成密文（策略硬编码 true），`save/record` 属于该集合。
-信封格式未定（§7-1）。」这也**不推翻** 45 键对账（那是对明文层做的），但复刻请求时不能用
-「明文 JSON 直接 PUT」的假设。
+**应改成**：「headerSign 不覆盖 body；但 body 在 URL 不在 NORMAL_URL 时会被 `CommonEncryptionInterceptor` 换成密文（策略硬编码 true），`save/record` 属于该集合。信封格式未定（§7-1）。」这也**不推翻** 45 键对账（那是对明文层做的），但复刻请求时不能用「明文 JSON 直接 PUT」的假设。
 
 ### 8-3 客户端 `unauthorized` 恒 0 应标为偏差
 
-`C/data/run/upload/RunReportBuilder.kt:943`（signFields）与 `:1230`（bodyOf）都写 0，
-官方在指定设备（有 ACTIVITY_RECOGNITION、无 MANAGE_EXTERNAL_STORAGE、有
-ACCESS_BACKGROUND_LOCATION）上算出 **1**（§1.3）。上一版把这条列为「一致」，**应改为偏差**
-（除非服务端不校验，见 §7-6）。
+`C/data/run/upload/RunReportBuilder.kt:943`（signFields）与 `:1230`（bodyOf）都写 0，官方在指定设备（有 ACTIVITY_RECOGNITION、无 MANAGE_EXTERNAL_STORAGE、有 ACCESS_BACKGROUND_LOCATION）上算出 **1**（§1.3）。上一版把这条列为「一致」，**应改为偏差**（除非服务端不校验，见 §7-6）。
 
 ---
 

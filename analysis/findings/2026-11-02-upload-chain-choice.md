@@ -1,7 +1,6 @@
 # 学分跑（sportType=1）到底走哪条上传链：Presenter vs ViewModel
 
-> 只读调查，未改动 `client/` 任何文件。所有 `file:line` 均可用 `sed -n 'X,Yp' <path>` 复现。
-> 与 `2026-11-02-upload-timing.md` 重叠的部分（时序、`uploadRecord` 内部、GeeGuard 与 `gmttime` 的区别、轮询）一律只引用，不重复。
+> 只读调查，未改动 `client/` 任何文件。所有 `file:line` 均可用 `sed -n 'X,Yp' <path>` 复现。与 `2026-11-02-upload-timing.md` 重叠的部分（时序、`uploadRecord` 内部、GeeGuard 与 `gmttime` 的区别、轮询）一律只引用，不重复。
 
 ---
 
@@ -147,8 +146,7 @@ RunEndActivity.getPresenter().finishSport(true)                 mvi/run/RunEndAc
 
 ## §3 逐字段对照
 
-> 「序列化后」一列按 §2 的 Gson 规则（非 null Gson、`String` null 丢键）。
-> 「我方现值」= `client/.../RunReportBuilder.kt` 的正文与签名。
+> 「序列化后」一列按 §2 的 Gson 规则（非 null Gson、`String` null 丢键）。「我方现值」= `client/.../RunReportBuilder.kt` 的正文与签名。
 
 | 字段 | 链 A（Presenter） | 链 B（VM/历史） | 我方现值 | 是否需改 |
 | --- | --- | --- | --- | --- |

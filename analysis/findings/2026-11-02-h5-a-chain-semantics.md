@@ -1,18 +1,10 @@
 # H5：A 链（实时直传）五个字段的语义核对
 
-日期：2026-11-02。**只读**任务，本文件是唯一产出；**未改任何生产代码**，§建议 里的行号是「如果改，改这里」。
-证据 = `analysis/jadx-*/sources/`（dex 反编译）+ `client/app/src/main/`（现有实现）+ 既有报告（引用而不重复取证）。
+日期：2026-11-02。**只读**任务，本文件是唯一产出；**未改任何生产代码**，§建议 里的行号是「如果改，改这里」。证据 = `analysis/jadx-*/sources/`（dex 反编译）+ `client/app/src/main/`（现有实现）+ 既有报告（引用而不重复取证）。
 
-记号：`B/` = `analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/`，
-`E/` = `analysis/jadx-entity/sources/com/zjwh/android_wh_physicalfitness/`，
-`C/` = `client/app/src/main/java/com/campusrun/client/`。
-强度：**confirmed** = dex 直接可见；**derived** = 由调用链/等式推出；**unverified** = 无静态证据。
+记号：`B/` = `analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/`， `E/` = `analysis/jadx-entity/sources/com/zjwh/android_wh_physicalfitness/`， `C/` = `client/app/src/main/java/com/campusrun/client/`。强度：**confirmed** = dex 直接可见；**derived** = 由调用链/等式推出；**unverified** = 无静态证据。
 
-A 链已由 H4 证明（已证，见 `2026-11-02-h4-upload-entry.md`）：
-`CreditRunPIml.getSportRecord()`（`B/mvi/sport/CreditRunPIml.java:511-556`）→
-`BaseRunPImpl.getUploadEntity()`（`B/mvi/sport/BaseRunPImpl.java:1380-1710`）→
-`HttpUtil.signRunRecord(uploadEntity, false)`（`B/core/HttpUtil.java:204-218`）→ `save/record`。
-B 链不可达，本报告不讨论它，也**不建议**把 `complete` / `unCompleteReason` / `selRunTime` 改成 B 链常量。
+A 链已由 H4 证明（已证，见 `2026-11-02-h4-upload-entry.md`）： `CreditRunPIml.getSportRecord()`（`B/mvi/sport/CreditRunPIml.java:511-556`）→ `BaseRunPImpl.getUploadEntity()`（`B/mvi/sport/BaseRunPImpl.java:1380-1710`）→ `HttpUtil.signRunRecord(uploadEntity, false)`（`B/core/HttpUtil.java:204-218`）→ `save/record`。 B 链不可达，本报告不讨论它，也**不建议**把 `complete` / `unCompleteReason` / `selRunTime` 改成 B 链常量。
 
 ---
 
@@ -30,8 +22,7 @@ B 链不可达，本报告不讨论它，也**不建议**把 `complete` / `unCom
 | **Q5** `faceCheck` | `= this.checkStatus`（`CreditRunPIml.java:554`），`int` 字段默认 **0**（`BaseRunPImpl.java:112-113`）。人脸验证关闭 → 显式 `checkStatus = 0`（`:1550-1554`、`:1698-1702`；恢复分支 `:1265`）；开启 → 恢复时 `faceCheckState ? 1 : 2`（`:657`）、回调 `setFaceState`（`:2072-2074`）、协程（`BaseRunPImpl$uploadEntity$2.java:85`）。**正常跑步（无抽检）= 0** | 正文 `addProperty("faceCheck", 0)`（`:1270`），签名 `"faceCheck" to "0"`（`:994`） | ✅ 一致（confirmed）。前提是官方该场次「人脸验证关闭」——线上样本 `runFaceCheckConfigDTO` 全为 `null`（已证，见 `2026-11-02-upload-body-parity.md` §6.8） |
 | ↳ `unauthorized` | `((allGranted(ACTIVITY_RECOGNITION, MANAGE_EXTERNAL_STORAGE) && granted(ACCESS_BACKGROUND_LOCATION)) ? 1 : 0) ^ 1`（`B/core/sport/OooOo.java:448`；权限表 `OooOo0o()` `:46-48` → `XxPermissionHelper.java:269-275`，`false` = 不含 CAMERA）。**建记录时算一次**，上传时读回（`OooOo.java:320-326` ← `CreditRunPIml.java:552`）。官方清单声明三个（`analysis/apktool/AndroidManifest.xml:95/105/107`）⇒ 权限齐 = **0**，缺任一 = **1** | 同一个式子（`C/data/run/upload/UploadPermissions.kt:38`），每次构包现查（`C/data/AppContainer.kt:159-164` → `:204` → `RunUploadPacket.kt:211`）。但本清单只声明 `ACTIVITY_RECOGNITION`（`client/app/src/main/AndroidManifest.xml:24`），缺另两个 ⇒ **恒 1** | ⚠️ **不一致**（我们恒等于「三权限不齐」分支）。0.3.0 发的是字面 `0`（`git show aae20d9:...RunReportBuilder.kt:411`、`:482`），P14 后改成按实况算——**注意 `upload-body-parity.md` §2:195 / §4.8 的「我们恒 0」已过期** |
 
-**一句话**：Q1 当年是**真致命**（量纲差 1000 倍），现已与官方逐位相等；Q2/Q3/Q4/Q5-faceCheck 全部一致；
-唯一仍开口的是 **Q5-`unauthorized`（我们恒 1，官方常规设备 0）**。
+**一句话**：Q1 当年是**真致命**（量纲差 1000 倍），现已与官方逐位相等；Q2/Q3/Q4/Q5-faceCheck 全部一致；唯一仍开口的是 **Q5-`unauthorized`（我们恒 1，官方常规设备 0）**。
 
 ---
 
@@ -74,9 +65,7 @@ public static final double OooOooO(double d, int i) {
 }
 ```
 
-⇒ 正文 `speed` 的整数单位 = **min/km × 1000**（千分之一分每公里）。两步取整：
-①`setScale(2, HALF_UP)`（十进制字符串构造，不是二进制近似）→ ②乘 1000 → ③`(long)` 截断。
-`(long)` 对 `double` 截断的 IEEE754 隐患见 §1.5。
+⇒ 正文 `speed` 的整数单位 = **min/km × 1000**（千分之一分每公里）。两步取整： ①`setScale(2, HALF_UP)`（十进制字符串构造，不是二进制近似）→ ②乘 1000 → ③`(long)` 截断。 `(long)` 对 `double` 截断的 IEEE754 隐患见 §1.5。
 
 ### 1.3 数值例子
 
@@ -88,9 +77,7 @@ public static final double OooOooO(double d, int i) {
 | 真机记录 | 2609 s / 6168 m | 7.049827 | 7.05 | **7050** |
 | 被拒那个包（0.3.0 实际发的） | 27 s / 289 m | 1.557093 | 1.56 | **1560** ← 实际发了 **1 551 720** |
 
-（`analysis/findings/2026-11-01-save-record-10000.md` 里那句「speedMillis = 毫秒每公里」是错的：
-`(分/公里)×1000` 是「千分之一分每公里」，不是毫秒/公里；数值 1551720 两者都能对上，但语义只有前者成立——
-因为官方报文的 `speed` 字段类型是 `long`、来自 `setSpeed(double)`。）
+（`analysis/findings/2026-11-01-save-record-10000.md` 里那句「speedMillis = 毫秒每公里」是错的：`(分/公里)×1000` 是「千分之一分每公里」，不是毫秒/公里；数值 1551720 两者都能对上，但语义只有前者成立—— 因为官方报文的 `speed` 字段类型是 `long`、来自 `setSpeed(double)`。）
 
 ### 1.4 同一个仓库里另外三处「speed」不是同一个量
 
@@ -101,14 +88,9 @@ public static final double OooOooO(double d, int i) {
 | 行 `MyLocation.avgSpeed` | 逐点 | **m/s**（`50/(3·min/km)`） | `OooOOO.java:173-178`（`Oooo0OO`），写入 `:516` |
 | `SpeedPerTenSec.distance` | 每 10 秒 | **该窗口的 Δ距离（米）**，根本不是速度 | `OooOOO.java:659-667` |
 
-我们行内两列已按此分开：`rowPaceMinutesPerKm`（`RunReportBuilder.kt:513-514`，委托 `TrackMath`）、
-`rowAvgSpeedMetersPerSecond`（`:521-522`，`50/(pace*3)`，注释强调「必须用未取整的原始 pace」），
-写入点 `:843`（avgSpeed）与 `:908`（speed）。
+我们行内两列已按此分开：`rowPaceMinutesPerKm`（`RunReportBuilder.kt:513-514`，委托 `TrackMath`）、 `rowAvgSpeedMetersPerSecond`（`:521-522`，`50/(pace*3)`，注释强调「必须用未取整的原始 pace」），写入点 `:843`（avgSpeed）与 `:908`（speed）。
 
-**10 秒行与正文无关**：A 链把两个数组都设成空
-（`setStepsPerTenSec(OooOO0O())`/`setSpeedPerTenSec(OooOO0O())`，`BaseRunPImpl.java:1484-1485`），
-它们只进 OBS 信封的 `step_freq_json`/`speed_json`（`E/entity/rundata/RunDataEntity.java:59-67`；
-我们写 `RunReportBuilder.kt:599-600`）。所以「10 秒行的 speed 是什么单位」对 `save/record` 没有影响。
+**10 秒行与正文无关**：A 链把两个数组都设成空（`setStepsPerTenSec(OooOO0O())`/`setSpeedPerTenSec(OooOO0O())`，`BaseRunPImpl.java:1484-1485`），它们只进 OBS 信封的 `step_freq_json`/`speed_json`（`E/entity/rundata/RunDataEntity.java:59-67`；我们写 `RunReportBuilder.kt:599-600`）。所以「10 秒行的 speed 是什么单位」对 `save/record` 没有影响。
 
 ### 1.5 我们的实现（逐位对齐）
 
@@ -129,22 +111,14 @@ fun storedSpeed(distanceMeters: Double, durationSeconds: Long): Long {
 }
 ```
 
-- 分母是**米**、`ceil2` 到厘米、`50/3` 在线性乘除的**最后**（`(t/m)*50/3` 与 `(t/m)*(50/3)` 在双精度下
-  只在末位有 ulp 级差异，而下一步就是 `setScale(2, HALF_UP)`，容差 ≥5e-3）。
+- 分母是**米**、`ceil2` 到厘米、`50/3` 在线性乘除的**最后**（`(t/m)*50/3` 与 `(t/m)*(50/3)` 在双精度下只在末位有 ulp 级差异，而下一步就是 `setScale(2, HALF_UP)`，容差 ≥5e-3）。
 - `BigDecimal(pace.toString())` 与 dex 的 `BigDecimal(String.valueOf(d))` 同一条构造路径 ⇒ 同 round2。
-- 正文 `addProperty("speed", speedStored)`（`:1298`）与签名 `"speed" to speedStored.toString()`（`:1002`）
-  用的是**同一个局部值**（`build()` 里只算一次，`:318`），物理上不可能分叉。
+- 正文 `addProperty("speed", speedStored)`（`:1298`）与签名 `"speed" to speedStored.toString()`（`:1002`）用的是**同一个局部值**（`build()` 里只算一次，`:318`），物理上不可能分叉。
 - 测试：5000 / 3330 / 7050 与两条零边界（`RunReportBuilderTest.kt:1091-1103`）。
 
-**一个端点计算问题（delta，不是偏差）**：零点几秒的计时差会被公式放大 1000 倍（`t/m` 再 ×`50/3`、再 ×1000）。
-例如 289 m 跑 27 s vs 28 s：1560 vs **1618**。所以「官方值」必须按**同一个 `totalTime`/`totalDis`** 比，
-跨包比较 `speed` 没有意义。我们的 `distanceOf`（`:1325`）与官方 `max(totalDis, mTotalDis)` 同源
-（两边都是「数据库里程」，见 `RunSessionController.kt:709` 的 `distanceMeters`），不会出现「一边取行末累计、
-一边取 GPS 累加」的错位。
+**一个端点计算问题（delta，不是偏差）**：零点几秒的计时差会被公式放大 1000 倍（`t/m` 再 ×`50/3`、再 ×1000）。例如 289 m 跑 27 s vs 28 s：1560 vs **1618**。所以「官方值」必须按**同一个 `totalTime`/`totalDis`** 比，跨包比较 `speed` 没有意义。我们的 `distanceOf`（`:1325`）与官方 `max(totalDis, mTotalDis)` 同源（两边都是「数据库里程」，见 `RunSessionController.kt:709` 的 `distanceMeters`），不会出现「一边取行末累计、一边取 GPS 累加」的错位。
 
-**残余（unverified，量级 ≤1，两边同病）**：`setScale(2)` 之后 `×1000` 在 IEEE754 下可能落在 `N.999…`
-（如 2.01 min/km → `2009.9999999999998`），`(long)` 截断成 2009。这**不是我们的偏差**——dex 是同一段代码同一语义
-（Kotlin `toLong()` 与 Java `(long)` 都是向零截断）。**不要**把它「修」成 `round()`：那才会制造不一致。
+**残余（unverified，量级 ≤1，两边同病）**：`setScale(2)` 之后 `×1000` 在 IEEE754 下可能落在 `N.999…` （如 2.01 min/km → `2009.9999999999998`），`(long)` 截断成 2009。这**不是我们的偏差**——dex 是同一段代码同一语义（Kotlin `toLong()` 与 Java `(long)` 都是向零截断）。**不要**把它「修」成 `round()`：那才会制造不一致。
 
 ---
 
@@ -162,17 +136,13 @@ public List<MyLocation> getLocList(DbManager dbManager) throws DbException {
 }
 ```
 
-- 唯一排除项 `count = -999` = 收尾补写的**合成总计行**（`BaseRunPImpl.java:2386-2396`：
-  `setTotalTime(mTotalTime)`、`setTotalDis(mTotalDis)`、`setCount(-999)`），不是轨迹点。
-- **被拒点没被排除**：`OooOOO` 对每次回调都 `saveBindingId(myLocation)`（`:538`）；
-  判无效时只是 `iOoooOOO = -1`（`:529-532`）→ `setType(-1)`（`:534`）。行仍在表里 ⇒ 仍在 `locList` 里。
+- 唯一排除项 `count = -999` = 收尾补写的**合成总计行**（`BaseRunPImpl.java:2386-2396`： `setTotalTime(mTotalTime)`、`setTotalDis(mTotalDis)`、`setCount(-999)`），不是轨迹点。
+- **被拒点没被排除**：`OooOOO` 对每次回调都 `saveBindingId(myLocation)`（`:538`）；判无效时只是 `iOoooOOO = -1`（`:529-532`）→ `setType(-1)`（`:534`）。行仍在表里 ⇒ 仍在 `locList` 里。
 - 起跑行（`type = 5`）、恢复基线行（`:518-522`）、收尾行也都在。
 
 ### 2.2 算法（引用既有结论）
 
-三数中位数包络 → `(int) max(max − min, 0)`（`B/core/o0000oo.java:13-40`；中位数 `OooO0O0(a,b,c)` `:42-50`）。
-逐行结论已证（见 `2026-11-02-upload-body-parity.md` §2 `totalAscent` 行、§4.4），本报告只补输入集与该行的等价性：
-我按 6 个取值枚举全部 216 组 `(prev, cur, next)`（含负数/小数），我们 `median3` 与 dex 分支**逐一相等**。
+三数中位数包络 → `(int) max(max − min, 0)`（`B/core/o0000oo.java:13-40`；中位数 `OooO0O0(a,b,c)` `:42-50`）。逐行结论已证（见 `2026-11-02-upload-body-parity.md` §2 `totalAscent` 行、§4.4），本报告只补输入集与该行的等价性：我按 6 个取值枚举全部 216 组 `(prev, cur, next)`（含负数/小数），我们 `median3` 与 dex 分支**逐一相等**。
 
 ### 2.3 我们传的是什么（derived）
 
@@ -190,19 +160,13 @@ fun totalAscent(samples: List<TrackSample>): Int {
 }
 ```
 
-- `build()` 传 `input.samples`（`:317`）← `run.samples`（`RunUploadPacket.kt:185`）← `RunTrack` 的**全部**样本
-  （被拒样本 `addRow(sample, TrackSample.TYPE_REJECTED)`，`C/data/run/track/RunTrack.kt:353/358/368/398`）。
-  `RunTrack.kt:249-253` 的注释也是按 `getLocList` 不过滤 `type` 写的。⇒ 输入集同构。
-- 高度字段对得上：官方 `bdA` = AMap `getAltitude()`（**米**，double，`E/.../MyLocation.java:31-32`）；
-  我们 `TrackSample.altitudeMeters` = `Location.getAltitude()`（`C/data/location/AndroidLocationSource.kt:294`，
-  `GeoPoint.kt:22`，拿不到时 `NaN`）→ `bdAOf` 写 `0.0`（`:572-573`）。
+- `build()` 传 `input.samples`（`:317`）← `run.samples`（`RunUploadPacket.kt:185`）← `RunTrack` 的**全部**样本（被拒样本 `addRow(sample, TrackSample.TYPE_REJECTED)`，`C/data/run/track/RunTrack.kt:353/358/368/398`）。 `RunTrack.kt:249-253` 的注释也是按 `getLocList` 不过滤 `type` 写的。⇒ 输入集同构。
+- 高度字段对得上：官方 `bdA` = AMap `getAltitude()`（**米**，double，`E/.../MyLocation.java:31-32`）；我们 `TrackSample.altitudeMeters` = `Location.getAltitude()`（`C/data/location/AndroidLocationSource.kt:294`， `GeoPoint.kt:22`，拿不到时 `NaN`）→ `bdAOf` 写 `0.0`（`:572-573`）。
 - 汇总与行内共用 `bdAOf`（`:554` 与 `:848`）⇒ 「行里 0、汇总却忽略它」这种矛盾结构上不会发生。
 
 ### 2.4 唯一残余
 
-混合场景（真实海拔 30 m 的点 + 若干 `NaN→0` 的点）：包络下界被拉到 0，`totalAscent` 虚高约 30 m。
-官方 `bdA` 恒有值（0 或真实值），没有「缺失」这个状态。**建议维持现状**（见 §建议 2），
-因为「跳过 NaN」会让行内 `bdA`（0.0）与汇总（忽略）分叉，而官方没有这个分支。
+混合场景（真实海拔 30 m 的点 + 若干 `NaN→0` 的点）：包络下界被拉到 0，`totalAscent` 虚高约 30 m。官方 `bdA` 恒有值（0 或真实值），没有「缺失」这个状态。**建议维持现状**（见 §建议 2），因为「跳过 NaN」会让行内 `bdA`（0.0）与汇总（忽略）分叉，而官方没有这个分支。
 
 ---
 
@@ -221,11 +185,8 @@ else { iOooO0O0 = o00oO0o.OooO0O0((stepsNum * 60.0f) / totalTime); }   // Math.r
 ```
 
 - **不是**「10 秒行步频的平均」，而是「总步数 / 总跑步秒 × 60」，一次算完。`derived`。
-- 分母 `totalTime`：计时器每秒 `OooO0oo++` 后 `timeChanged(j2)`（`OooOOO.java:364-366`）；
-  暂停时入口第一件事 `if (!this.OooO0o0) return;`（`:350-359`），暂停标志由 `OooOO0O` 写 `:388`。
-  ⇒ **暂停时间不进分母**（confirmed）。
-- `state == 0` 过滤在实时路径恒为真（构造器写死 0，`E/.../StepsPerTenSec.java:135`；唯一改值点写 0，
-  `B/core/sport/OooO00o.java:136`），但不能去掉：分析段会重写行表，过滤保证口径不变。
+- 分母 `totalTime`：计时器每秒 `OooO0oo++` 后 `timeChanged(j2)`（`OooOOO.java:364-366`）；暂停时入口第一件事 `if (!this.OooO0o0) return;`（`:350-359`），暂停标志由 `OooOO0O` 写 `:388`。 ⇒ **暂停时间不进分母**（confirmed）。
+- `state == 0` 过滤在实时路径恒为真（构造器写死 0，`E/.../StepsPerTenSec.java:135`；唯一改值点写 0， `B/core/sport/OooO00o.java:136`），但不能去掉：分析段会重写行表，过滤保证口径不变。
 
 ### 3.2 我们（derived）
 
@@ -243,17 +204,13 @@ private fun stepsNumOf(input: RunReportInput): Int =
         ?: input.totalSteps
 ```
 
-- 同式、同 float 域（`:303-314` 的注释解释了为什么不能用 `Long` 做分母：会提升成 Double，走到
-  `Math.round(double)` 重载）。`stepsNum` 只算一次、`totalSteps` 与 `avgStepFreq` 共用（`:301`、`:309`）。
-- 分母 `duration` 同口径：`runDurationMillis` ← `SavedRun.durationMillis = final.accumulatedMillis`
-  （`RunSessionController.kt:708`），`RunSessionState.kt:58-59`「Run time accumulated up to the last pause;
-  excludes paused spans」。
+- 同式、同 float 域（`:303-314` 的注释解释了为什么不能用 `Long` 做分母：会提升成 Double，走到 `Math.round(double)` 重载）。`stepsNum` 只算一次、`totalSteps` 与 `avgStepFreq` 共用（`:301`、`:309`）。
+- 分母 `duration` 同口径：`runDurationMillis` ← `SavedRun.durationMillis = final.accumulatedMillis` （`RunSessionController.kt:708`），`RunSessionState.kt:58-59`「Run time accumulated up to the last pause; excludes paused spans」。
 - 10 秒行 `state` 恒 0（`TenSecondRow.kt:31`）⇒ 过滤前后同值。
 
 ### 3.3 唯一差别（有意为之）
 
-`stepsPerTenSec` 为空 → 我们回退 `input.totalSteps`，官方给 0。影响两条路：①<10 s 的跑步；
-②0.3.0 时期没落 10 秒行的旧记录。第 ② 条是主动保留的（否则重传签 0 步）。
+`stepsPerTenSec` 为空 → 我们回退 `input.totalSteps`，官方给 0。影响两条路：①<10 s 的跑步； ②0.3.0 时期没落 10 秒行的旧记录。第 ② 条是主动保留的（否则重传签 0 步）。
 
 ---
 
@@ -282,8 +239,7 @@ uploadFormatEntity.setValidTime(totalTime);            // :1500
 两点备忘：
 
 1. primitive `int` 非 null ⇒ Gson **一定发**这两个键，值 0。我们确实写了。
-2. 它们**不在签名里**：`UploadSignEntity` 31 个字段（`E/.../UploadSignEntity.java:10-40`）没有它们；
-   我们的 `signFields`（`RunReportBuilder.kt:988-1025`）正好 31 项、同样不含。
+2. 它们**不在签名里**：`UploadSignEntity` 31 个字段（`E/.../UploadSignEntity.java:10-40`）没有它们；我们的 `signFields`（`RunReportBuilder.kt:988-1025`）正好 31 项、同样不含。
 
 ---
 
@@ -308,15 +264,11 @@ this.OooO00o.setUnauthorized(
 | 返回值 | 三权限全齐 → `1 ^ 1 = 0`；缺任一 → `0 ^ 1 = 1`。**只有两个分支** | `:448` |
 | 消费 | 建记录时算一次 → `OooOo.OooOooo()`（`:320-326`，记录空时返回 0）← `CreditRunPIml.java:552` | confirmed |
 
-我们：同一式子（`C/data/run/upload/UploadPermissions.kt:38`），`SIGNED` 三个权限（`:25-29`），
-每次构包现查（`C/data/AppContainer.kt:159-164`，注入点 `:204`）。**输入不同**：本清单只声明
-`ACTIVITY_RECOGNITION`（`client/app/src/main/AndroidManifest.xml:24`），另两个未声明 ⇒ `checkSelfPermission`
-永远 DENIED ⇒ **恒 1**。官方在「三权限齐全」的设备上发 0。
+我们：同一式子（`C/data/run/upload/UploadPermissions.kt:38`），`SIGNED` 三个权限（`:25-29`），每次构包现查（`C/data/AppContainer.kt:159-164`，注入点 `:204`）。**输入不同**：本清单只声明 `ACTIVITY_RECOGNITION`（`client/app/src/main/AndroidManifest.xml:24`），另两个未声明 ⇒ `checkSelfPermission` 永远 DENIED ⇒ **恒 1**。官方在「三权限齐全」的设备上发 0。
 
 两个旧结论要更正引用：
 - `2026-11-02-upload-body-parity.md` §2:195 / §4.8 写「我们恒 0 …… 两端同值」——**已过期**（P14 之前）。
-- 0.3.0 发的是字面 0（`git show aae20d9:.../RunReportBuilder.kt:411`、`:482`）。
-  **`UploadPermissions.kt` 目前仍是未跟踪文件**（`git status` 显示 `??`）⇒ 这个改动还没进任何提交。
+- 0.3.0 发的是字面 0（`git show aae20d9:.../RunReportBuilder.kt:411`、`:482`）。 **`UploadPermissions.kt` 目前仍是未跟踪文件**（`git status` 显示 `??`）⇒ 这个改动还没进任何提交。
 
 ### 5.2 `faceCheck`（confirmed）
 
@@ -341,55 +293,38 @@ this.OooO00o.setUnauthorized(
 | **Q5 `unauthorized = 1`** | 仍是差异。官方在常规已授权设备上发 0；我们发 1 是**真的**（清单确实缺权限），不是编造。服务端是否读它、读了做什么，无静态证据。**unverified**。 |
 | 其余（Q2/Q3/Q4/Q5-faceCheck） | 本次核对后可按这几个字段排除量纲级偏差。剩余差异只在「<10 s / 旧记录 / 混合海拔」边界上。 |
 
-`-10000` 的其它已知成因（`complete`、`segmentJson`、`fivePointJson` 形状）属 H4/10000 报告范围；
-按本任务约束，**不建议**把它们改成 B 链常量。
+`-10000` 的其它已知成因（`complete`、`segmentJson`、`fivePointJson` 形状）属 H4/10000 报告范围；按本任务约束，**不建议**把它们改成 B 链常量。
 
 ### B. 只影响成绩展示
 
 - `totalAscent` 在混合海拔场景可能虚高（`NaN→0` 拉低下界）。
-- `totalSteps` 在无 10 秒行时回退 `input.totalSteps`。
-两者都不改签名集合，也不改变 `save/record` 的必填形状。
+- `totalSteps` 在无 10 秒行时回退 `input.totalSteps`。两者都不改签名集合，也不改变 `save/record` 的必填形状。
 
 ### C. 无影响
 
-- 行内 `speed`/`avgSpeed`（min/km、m/s）、10 秒行两个数组（只进 OBS 信封）、`maxRunTime`/`minSteps`（恒 0）、
-  `faceCheck`（恒 0）。
+- 行内 `speed`/`avgSpeed`（min/km、m/s）、10 秒行两个数组（只进 OBS 信封）、`maxRunTime`/`minSteps`（恒 0）、 `faceCheck`（恒 0）。
 
 ---
 
 ## §建议（只写「改哪一行、改成什么」，本轮**不动手**）
 
-1. **Q1：不要动。** `RunReportBuilder.kt:474-479` / `:497-502` 已与 dex 逐位一致，测试钉死（`RunReportBuilderTest.kt:1091-1103`）。
-   特别注意**不要**把 `(rounded.toDouble() * 1000.0).toLong()` 改成 `Math.round(...)`：dex 就是截断。
-2. **Q2：维持现状。** 若一定要区分「缺海拔」与「海拔 0」，改动点在 `RunReportBuilder.kt:552-554`（把 `samples.map(::bdAOf)`
-   换成 `samples.mapNotNull { it.altitudeMeters.takeIf(Double::isFinite) }`），但这样行内 `bdA`（`:848` 的 0.0）与汇总口径分叉，
-   与官方（全量参与包络）不同 ⇒ **不推荐**。
+1. **Q1：不要动。** `RunReportBuilder.kt:474-479` / `:497-502` 已与 dex 逐位一致，测试钉死（`RunReportBuilderTest.kt:1091-1103`）。特别注意**不要**把 `(rounded.toDouble() * 1000.0).toLong()` 改成 `Math.round(...)`：dex 就是截断。
+2. **Q2：维持现状。** 若一定要区分「缺海拔」与「海拔 0」，改动点在 `RunReportBuilder.kt:552-554`（把 `samples.map(::bdAOf)` 换成 `samples.mapNotNull { it.altitudeMeters.takeIf(Double::isFinite) }`），但这样行内 `bdA`（`:848` 的 0.0）与汇总口径分叉，与官方（全量参与包络）不同 ⇒ **不推荐**。
 3. **Q3：维持现状。** 严格对齐的话删 `RunReportBuilder.kt:457-458` 的 `?: input.totalSteps` 两行，但 0.3.0 旧记录会签 0 步 ⇒ 不建议。
 4. **Q5 `unauthorized`：二选一。**
-   - (a) **维持现状（恒 1）**——推荐。本客户端不依赖全盘存储/后台定位也能跑，为一个 `unauthorized=0` 去要两个高危权限不划算。
-     `AppContainer.kt:154-157` 的注释（「本机恒为 1 …… 官方在同样的清单下也是 1，这就是对齐」）结论正确。
-   - (b) 想让值按实况变成 0/1：在 `client/app/src/main/AndroidManifest.xml:24` 之后补
-     `<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>` 与
-     `<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>`，并在开跑前**真的**申请
-     （`MANAGE_EXTERNAL_STORAGE` 需要 `ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION` 跳系统设置，否则永远 granted 不了）。
-     代码一行不用改。**若只声明不申请 ⇒ 仍是 1，且多两个永不满足的权限**。
-5. **文档（非代码）**：`2026-11-02-upload-body-parity.md` §2:195 / §4.8 / §5:249 的「我们恒 0」已被 P14 取代，
-   建议改为「按实况算，本清单下恒 1」。本轮按「只写一份报告」的约束**没有改它**。
+   - (a) **维持现状（恒 1）**——推荐。本客户端不依赖全盘存储/后台定位也能跑，为一个 `unauthorized=0` 去要两个高危权限不划算。 `AppContainer.kt:154-157` 的注释（「本机恒为 1 …… 官方在同样的清单下也是 1，这就是对齐」）结论正确。
+   - (b) 想让值按实况变成 0/1：在 `client/app/src/main/AndroidManifest.xml:24` 之后补 `<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>` 与 `<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>`，并在开跑前**真的**申请（`MANAGE_EXTERNAL_STORAGE` 需要 `ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION` 跳系统设置，否则永远 granted 不了）。代码一行不用改。**若只声明不申请 ⇒ 仍是 1，且多两个永不满足的权限**。
+5. **文档（非代码）**：`2026-11-02-upload-body-parity.md` §2:195 / §4.8 / §5:249 的「我们恒 0」已被 P14 取代，建议改为「按实况算，本清单下恒 1」。本轮按「只写一份报告」的约束**没有改它**。
 
 ---
 
 ## §未证实清单
 
 1. **服务端如何用 `speed`**：是否校验、与谁比（行内配速？`totalDis/totalTime` 反算？）、越界是否 → `-10000`。无静态证据。
-2. **`-10000` 的确切成因**仍未证。本次只能确认：`speed` 量纲问题**真实存在过**（0.3.0）、现已修；
-   其余四问不再有量纲级偏差。要继续缩小范围需要一份**修复后**的包被接受的样本，或服务端错误日志。
+2. **`-10000` 的确切成因**仍未证。本次只能确认：`speed` 量纲问题**真实存在过**（0.3.0）、现已修；其余四问不再有量纲级偏差。要继续缩小范围需要一份**修复后**的包被接受的样本，或服务端错误日志。
 3. **服务端是否读 `unauthorized`**、读 `1` 是否降级/拒收。
-4. **`locList` 是否真的等于「每一次定位回调」**：我只证到「构造出的 `MyLocation` 都会落库」；
-   更上游（`PluginableLocationManager`）写库前是否丢弃部分回调没有逐行核。若有丢弃，我们的 `samples` 基数与
-   `locList` 可能不同，`totalAscent` 的边缘会移动。
-5. **`AMapLocation.getAltitude()` 在非 GPS 点是否恒 0.0**：`bdA` 是原值 double，我们据此把 0 当「缺失哨兵」。
-   若 AMap 给别的值，§Q2 的「同值」结论要重开。
-6. **`checkStatus` 的异步窗口**：`BaseRunPImpl$uploadEntity$2.java:57-86` 在实体返回**之后**才写 1/2；
-   开启人脸验证的场次，本包 `faceCheck` 可能是旧值。官方自己有此时序，我们（无抽检）不涉及，仅登记。
+4. **`locList` 是否真的等于「每一次定位回调」**：我只证到「构造出的 `MyLocation` 都会落库」；更上游（`PluginableLocationManager`）写库前是否丢弃部分回调没有逐行核。若有丢弃，我们的 `samples` 基数与 `locList` 可能不同，`totalAscent` 的边缘会移动。
+5. **`AMapLocation.getAltitude()` 在非 GPS 点是否恒 0.0**：`bdA` 是原值 double，我们据此把 0 当「缺失哨兵」。若 AMap 给别的值，§Q2 的「同值」结论要重开。
+6. **`checkStatus` 的异步窗口**：`BaseRunPImpl$uploadEntity$2.java:57-86` 在实体返回**之后**才写 1/2；开启人脸验证的场次，本包 `faceCheck` 可能是旧值。官方自己有此时序，我们（无抽检）不涉及，仅登记。
 7. **`totalSteps` 回退对旧记录的影响**：取决于服务端是否用 `totalSteps` 反推展示步频，无样本可比。
 8. **`speed` 的 IEEE754 截断**（§1.5）：两边同段代码 ⇒ 不构成偏差，但「服务端是否用十进制回读再比对」无证据。

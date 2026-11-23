@@ -1,7 +1,6 @@
 # ClaudeAgentTeam — CampusRun 交付计划
 
-格式与 Orca ClaudeAgentTeam 一致：三个角色、一台机、同一工作树、按工单交接。
-协调者（本文件维护人）只做顶层设计、派发、回读、监控、验收；不直接改业务代码。
+格式与 Orca ClaudeAgentTeam 一致：三个角色、一台机、同一工作树、按工单交接。协调者（本文件维护人）只做顶层设计、派发、回读、监控、验收；不直接改业务代码。
 
 ## Roster
 

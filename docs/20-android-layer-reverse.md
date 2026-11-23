@@ -1,14 +1,8 @@
 # 业务层逆向总览（Android / dex）
 
-日期：2026-10-30。对象：`analysis/dump/business.dex`（业务 dex，8,958,176 B）与
-`analysis/dump/netease-sdk.dex`（第三方 SDK dex，9,690,004 B），补充以
-`analysis/apktool/`（shell + manifest + 资源）与 `analysis/dump/classes.dex`（壳 dex）。
+日期：2026-10-30。对象：`analysis/dump/business.dex`（业务 dex，8,958,176 B）与 `analysis/dump/netease-sdk.dex`（第三方 SDK dex，9,690,004 B），补充以 `analysis/apktool/`（shell + manifest + 资源）与 `analysis/dump/classes.dex`（壳 dex）。
 
-**本文的定位**：把业务 dex 按「分层 → 启动 → 网络 → 风控 → 登录 → 第三方 → 盲区」
-七层摊平，给出可直接照抄的检索路径。登录契约细节**不重复**
-[`docs/14-login-contract.md`](14-login-contract.md)；native salt / headerSign 的
-密码学细节**不重复** [`docs/15-native-salt-and-headersign.md`](15-native-salt-and-headersign.md)；
-端点清单**不重复** [`docs/16-endpoint-coverage.md`](16-endpoint-coverage.md)。本文只引用。
+**本文的定位**：把业务 dex 按「分层 → 启动 → 网络 → 风控 → 登录 → 第三方 → 盲区」七层摊平，给出可直接照抄的检索路径。登录契约细节**不重复** [`docs/14-login-contract.md`](14-login-contract.md)；native salt / headerSign 的密码学细节**不重复** [`docs/15-native-salt-and-headersign.md`](15-native-salt-and-headersign.md)；端点清单**不重复** [`docs/16-endpoint-coverage.md`](16-endpoint-coverage.md)。本文只引用。
 
 **证据约定**
 
@@ -22,11 +16,8 @@
 
 **前置事实（两条，后面各章都依赖）**
 
-1. jadx 输出目录做了一次**包名重映射**：dex 里是 `utils/` 与 `mvi/me/`，输出里是
-   `core/` 与 `mvi/mine/`。证据见 §1.3。
-2. 这份 dump **不是全量 dex**：`entity/`、`databinding/`、`adapter/`、`advertise/`、
-   `common/`、`application/` 等 12 个包只出现在 `type_ids` 引用里，**没有任何
-   `class_def`**。证据见 §1.2 / §7.2。
+1. jadx 输出目录做了一次**包名重映射**：dex 里是 `utils/` 与 `mvi/me/`，输出里是 `core/` 与 `mvi/mine/`。证据见 §1.3。
+2. 这份 dump **不是全量 dex**：`entity/`、`databinding/`、`adapter/`、`advertise/`、 `common/`、`application/` 等 12 个包只出现在 `type_ids` 引用里，**没有任何 `class_def`**。证据见 §1.2 / §7.2。
 
 ---
 
@@ -51,9 +42,7 @@
 
 ### 1.1 全量包表（class_def 与 type 引用对照）
 
-统计口径：`/tmp/dexlib.py` 逐个 `class_def` 取 `class_idx → type_ids → string_ids`，
-按 `com/zjwh/android_wh_physicalfitness/` 之后的**第一段路径**分组；
-`type_ids` 一列是同口径的「被引用类型数」。
+统计口径：`/tmp/dexlib.py` 逐个 `class_def` 取 `class_idx → type_ids → string_ids`，按 `com/zjwh/android_wh_physicalfitness/` 之后的**第一段路径**分组； `type_ids` 一列是同口径的「被引用类型数」。
 
 ```text
 pkg              class_defs type_ids
@@ -121,9 +110,7 @@ EOF
 | **view（自定义控件）** | `view/` | 624 类 / 161 个 java 文件 | `view/running/RunStartButtonState`、`view/dialog/*` | UI 组件层 |
 | 其它 | `wearable` 82、`httpmanager` 64、`statistics` 63、`manager` 57、`othe` 49、`service` 16、`mvp` 9、`model` 8、`secruity` 5、`wxapi` 2、`receiver` 1 | — | `httpmanager/net/RequestManager`、`manager/OooO`（SDK 初始化）、`statistics/AdEventTrackingManager`、`secruity/SecretUtils` | `httpmanager` 是 Retrofit/OkHttp 的封装底座；`manager/OooO` 是第三方 SDK 的统一装配点 |
 
-关键点：**`advertise` 是唯一「有引用无实现」的业务包**：`type_ids` 里 17 条
-（16 个类 + 1 个 `[L…AdPosition;` 数组类型，见 §1.1 上方脚本），`class_def` 0 条，
-jadx 输出目录里也没有 `advertise/`。业务侧对它的引用却很密：
+关键点：**`advertise` 是唯一「有引用无实现」的业务包**：`type_ids` 里 17 条（16 个类 + 1 个 `[L…AdPosition;` 数组类型，见 §1.1 上方脚本），`class_def` 0 条， jadx 输出目录里也没有 `advertise/`。业务侧对它的引用却很密：
 
 ```text
 $ grep -rn '\.advertise\.' analysis/jadx-business/sources --include=*.java | wc -l
@@ -132,17 +119,9 @@ $ grep -rl '\.advertise\.' … | wc -l
 9                                     # 分布在 9 个文件
 ```
 
-9 个文件：`mvi/splash/SplashActivity`、`mvi/splash/AdActivity`、`mvi/home/HomeViewModel`、
-`mvi/home/fragment/HomeFragment`、`mvi/home/fragment/SportFragment`、`mvi/login/LoginViewModel`、
-`mvi/register/TouristAccountViewModel`、`mvi/run/mode/RunHistoryDetailPImpl`、
-`statistics/AdEventTrackingManager`。
+9 个文件：`mvi/splash/SplashActivity`、`mvi/splash/AdActivity`、`mvi/home/HomeViewModel`、 `mvi/home/fragment/HomeFragment`、`mvi/home/fragment/SportFragment`、`mvi/login/LoginViewModel`、 `mvi/register/TouristAccountViewModel`、`mvi/run/mode/RunHistoryDetailPImpl`、 `statistics/AdEventTrackingManager`。
 
-`SplashActivity` 里 `import ...advertise.AdManager / AdPosition / IAdCallback /
-guandian.GuandianAdProvider`（`mvi/splash/SplashActivity.java:19-22`），实现了
-`onAdClicked/onAdDismiss/onAdExposed/onAdOff` 四个回调（`:145-170`），
-但 `AdManager` 只有 1 条 `class_def` 引用、0 个方法体。
-所以 [`docs/archive/11-ad-removal-plan.md`](archive/11-ad-removal-plan.md) 里「AdManager 没有方法体」的
-观察**成立且原因确定了**：不是 jadx 失败，是这块 dex 没 dump 出来（§7.2）。
+`SplashActivity` 里 `import ...advertise.AdManager / AdPosition / IAdCallback / guandian.GuandianAdProvider`（`mvi/splash/SplashActivity.java:19-22`），实现了 `onAdClicked/onAdDismiss/onAdExposed/onAdOff` 四个回调（`:145-170`），但 `AdManager` 只有 1 条 `class_def` 引用、0 个方法体。所以 [`docs/archive/11-ad-removal-plan.md`](archive/11-ad-removal-plan.md) 里「AdManager 没有方法体」的观察**成立且原因确定了**：不是 jadx 失败，是这块 dex 没 dump 出来（§7.2）。
 
 ### 1.3 jadx 输出与 dex 的包名错位（**读任何行号前必须知道**）
 
@@ -159,11 +138,7 @@ $ grep -rh 'renamed from' analysis/jadx-business/sources --include=*.java | wc -
 $ grep -rl 'renamed from' analysis/jadx-business/sources --include=*.java | wc -l   # 命中文件数
 ```
 
-`reason:` 后续值是 `from kotlin metadata` / `invalid class name` / `avoid collision
-after fix types in other method` / `collision with other inner class name` 等，
-说明这一层改名是 jadx 的**命名策略**（含 Kotlin metadata 恢复），不是包结构调整。
-**引用行号时请以 `core/`、`mvi/mine/` 的实际路径为准；文档里出现的 `utils/…`、
-`mvi/me/…` 都指同一批类的原始 dex 名。**
+`reason:` 后续值是 `from kotlin metadata` / `invalid class name` / `avoid collision after fix types in other method` / `collision with other inner class name` 等，说明这一层改名是 jadx 的**命名策略**（含 Kotlin metadata 恢复），不是包结构调整。**引用行号时请以 `core/`、`mvi/mine/` 的实际路径为准；文档里出现的 `utils/…`、 `mvi/me/…` 都指同一批类的原始 dex 名。**
 
 ---
 
@@ -216,8 +191,7 @@ after fix types in other method` / `collision with other inner class name` 等�
 启动链上共有三个断点，后面章节的结论都绕不开：
 
 1. `SplashActivity` 20 个 native 方法（§2.2）→ 跳转/广告/埋点时机不可静态解析。
-2. `application/MyApplication` 有 4 个 `type_ids` 引用但 0 个 `class_def`
-   （`Lcom/…/application/MyApplication;`、`MyApplication$OooO00o`、`SWActivityLifecycleCallbacks$OooO00o` 等）。
+2. `application/MyApplication` 有 4 个 `type_ids` 引用但 0 个 `class_def` （`Lcom/…/application/MyApplication;`、`MyApplication$OooO00o`、`SWActivityLifecycleCallbacks$OooO00o` 等）。
 3. `hybrid/application/FlutterApplication` 是 **abstract**，唯一的具象子类同样在缺失分片里。
 
 ---
@@ -235,9 +209,7 @@ httpmanager/net/OooO00o.OooO0Oo()            ← 唯一 OkHttpClient 工厂
   :61  OooO00o(builder.hostnameVerifier(new OooO0o()))     ← 抽象钩子，子类加拦截器
 ```
 
-`httpmanager/net/OooO0o`(HostnameVerifier) `:9-11` 永远返回 `true`；
-`httpmanager/net/OooO0OO`(X509TrustManager) `:9-19` 三方法全空 —— **全信任 TLS**，
-这是后面任何中间人抓包都能成功的前提（也是 `docs/16` 实测同构的原因）。
+`httpmanager/net/OooO0o`(HostnameVerifier) `:9-11` 永远返回 `true`； `httpmanager/net/OooO0OO`(X509TrustManager) `:9-19` 三方法全空 —— **全信任 TLS**，这是后面任何中间人抓包都能成功的前提（也是 `docs/16` 实测同构的原因）。
 
 拦截器装配只有一个地方：
 
@@ -253,8 +225,7 @@ if (this.OooO0O0) {                                   // 默认 true（:31-33 sy
 }
 ```
 
-> 名字坑：这个类在 jadx 里是 `net/OooO0o.java`（小写 o），而
-> `net/OooO0OO.java`（大写 O）是第 3 个拦截器（头部）。检索时务必区分大小写。
+> 名字坑：这个类在 jadx 里是 `net/OooO0o.java`（小写 o），而 `net/OooO0OO.java`（大写 O）是第 3 个拦截器（头部）。检索时务必区分大小写。
 
 ### 3.2 四个拦截器逐层说明
 
@@ -284,28 +255,17 @@ if (this.OooO0O0) {                                   // 默认 true（:31-33 sy
 | `EOFException` | 400 / `请检查您的网络设置` | `:110-114` |
 | 兜底 | -999 / `未知错误` | `:75`、`:115` |
 
-注意 `:89`、`:97` 用的是字符串包含判断 `"Socket closed"` / `"Canceled"`，
-所以主动取消的请求**不会**抛 `ApiException`（会继续落到外层 catch）。
+注意 `:89`、`:97` 用的是字符串包含判断 `"Socket closed"` / `"Canceled"`，所以主动取消的请求**不会**抛 `ApiException`（会继续落到外层 catch）。
 
 #### ③ `net/OooO0OO` — 头部
 
-两套头部，由 `@ApiCrypto(liteHeaders = true)` 或 URL 是否含
-`api/v76/datacollection/verify` 决定（策略见 §3.3）。
+两套头部，由 `@ApiCrypto(liteHeaders = true)` 或 URL 是否含 `api/v76/datacollection/verify` 决定（策略见 §3.3）。
 
-**lite 头部**（`net/OooO0OO.java:29-95`）：`Accept`、`Content-Type`、`appVersion`、
-`DeviceId`、`osVersion`、`deviceName`、`osType="0"`、`uid`、`token`、`timeStamp`、
-`tokenSign`、`nonce`。
-`tokenSign = MD5(sortedQuery(timeStamp/token/uid) + salt)`，salt 由
-`MyApplication…getString(R.string.md5_sign_salt)` 取（`:59`）。
+**lite 头部**（`net/OooO0OO.java:29-95`）：`Accept`、`Content-Type`、`appVersion`、 `DeviceId`、`osVersion`、`deviceName`、`osType="0"`、`uid`、`token`、`timeStamp`、 `tokenSign`、`nonce`。 `tokenSign = MD5(sortedQuery(timeStamp/token/uid) + salt)`，salt 由 `MyApplication…getString(R.string.md5_sign_salt)` 取（`:59`）。
 
-**全量头部**（`core/HttpUtil.java:105-126`，由 `:139` 调用）：
-`osType="0"`、`DeviceId`、`osVersion`、`deviceName`、`IMEI=""`、`logicPixel`、
-`physicPixel`、`androidId=""`、`blMac=""`、`wifiMac=""`、`cpuModel`、`isRoot`、
-`appUpdateTime`、`appInstallTime`、`nonce`、`timeStamp`、`CustomDeviceId=""`、
-`uid`、`token`、`tokenSign`。
+**全量头部**（`core/HttpUtil.java:105-126`，由 `:139` 调用）： `osType="0"`、`DeviceId`、`osVersion`、`deviceName`、`IMEI=""`、`logicPixel`、 `physicPixel`、`androidId=""`、`blMac=""`、`wifiMac=""`、`cpuModel`、`isRoot`、 `appUpdateTime`、`appInstallTime`、`nonce`、`timeStamp`、`CustomDeviceId=""`、 `uid`、`token`、`tokenSign`。
 
-两者的 `timeStamp` 都来自 `System.currentTimeMillis()`，`nonce` 都来自
-`core/Utils.Oooo0o()` = `UUID.randomUUID().toString()`（`core/Utils.java:652-654`）。
+两者的 `timeStamp` 都来自 `System.currentTimeMillis()`，`nonce` 都来自 `core/Utils.Oooo0o()` = `UUID.randomUUID().toString()`（`core/Utils.java:652-654`）。
 
 拦截器入口还会补三个固定头（`:131-133`）：`Accept`、`Content-Type`、`appVersion`。
 
@@ -317,9 +277,7 @@ if (this.OooO0O0) {                                   // 默认 true（:31-33 sy
 :113 OooO0oo(Map, String salt)   // → OooO0O0(OooOO0(map), salt) 再 MD5 大写
 ```
 
-`SportJniUtils.getSecretKey(5)` 是 `libswsport.so` 的 native 导出
-（`com/zjwh/sw/sport/SportJniUtils.java:15`），返回值与来源已在
-[`docs/15`](15-native-salt-and-headersign.md) 确认，本文不重复。
+`SportJniUtils.getSecretKey(5)` 是 `libswsport.so` 的 native 导出（`com/zjwh/sw/sport/SportJniUtils.java:15`），返回值与来源已在 [`docs/15`](15-native-salt-and-headersign.md) 确认，本文不重复。
 
 #### ④ `net/CommonEncryptionInterceptor` — 请求/响应加解密
 
@@ -333,22 +291,15 @@ intercept(:403)
   :423  OooO0O0(response, policy)   ← 解响应
 ```
 
-响应解密（`:243-256`）：`try decrypt` → 失败退回原文；解密结果长度为 0 也退回原文。
-解密本体 `:258-262` 调 `SecretUtils.getSecretManager().decryptStringFromServer(trim)`。
+响应解密（`:243-256`）：`try decrypt` → 失败退回原文；解密结果长度为 0 也退回原文。解密本体 `:258-262` 调 `SecretUtils.getSecretManager().decryptStringFromServer(trim)`。
 
 请求体加密（`:264-317`）：
 - `application/json` → `OooO0o(body, policy)`，`:319-323` 调 `encryptStringToServer`；
-- `FormBody` → **丢了原 body**，只加密了读出来的字符串追加到日志，返回空 `FormBody`
-  （`:287-297`，**:289 `new FormBody.Builder(...).build()` 没有 put 任何参数**）；
+- `FormBody` → **丢了原 body**，只加密了读出来的字符串追加到日志，返回空 `FormBody` （`:287-297`，**:289 `new FormBody.Builder(...).build()` 没有 put 任何参数**）；
 - 其它 media type → 原 body 不动（`:298-306`）；
 - 非 POST 直接返回原 builder（`:308-310`）。
 
-> **FormBody 这个 bug 值得单独记一笔**：`net/CommonServer` 里所有
-> `@POST @FormUrlEncoded` 的方法如果走了加密拦截器，body 会被清空。
-> 由于 `NativeNetworkEncipherPolicy.isEncipherEnabled()` 恒为 `true`（§3.3），
-> 这条路径是**热点**。是否真被触发取决于服务端接口是否还有 FormBody 声明：
-> `grep -rn 'FormUrlEncoded' …/net/` → 0 处（业务接口全 JSON），
-> 所以现状下**不会触发**，但保留作隐患。
+> **FormBody 这个 bug 值得单独记一笔**：`net/CommonServer` 里所有 `@POST @FormUrlEncoded` 的方法如果走了加密拦截器，body 会被清空。由于 `NativeNetworkEncipherPolicy.isEncipherEnabled()` 恒为 `true`（§3.3），这条路径是**热点**。是否真被触发取决于服务端接口是否还有 FormBody 声明： `grep -rn 'FormUrlEncoded' …/net/` → 0 处（业务接口全 JSON），所以现状下**不会触发**，但保留作隐患。
 
 Whitebox 链路（`secruity/`）：
 
@@ -361,14 +312,11 @@ NeteaseManager.encryptStringToServer/decrypt…        secruity/NeteaseManager.j
   → com.netease.NetSecKit.interfacejni.SecruityInfo
 ```
 
-`SecretInfoFactory` 的 `hashCode` 分支（`:10-13`）里 `str.equals(SECRET_TYPE_NETEASE)`
-的**返回值被丢弃**，所以不论 SECRET_TYPE 是什么，非 `"ajm"` 一律 netease —— 这是
-第二个「写了但不起作用」的判定（与 §3.3 的 NORMAL_URL 同类）。
+`SecretInfoFactory` 的 `hashCode` 分支（`:10-13`）里 `str.equals(SECRET_TYPE_NETEASE)` 的**返回值被丢弃**，所以不论 SECRET_TYPE 是什么，非 `"ajm"` 一律 netease —— 这是第二个「写了但不起作用」的判定（与 §3.3 的 NORMAL_URL 同类）。
 
 ### 3.3 `ApiCryptoPolicy` 决策表（含一个死逻辑）
 
-注解定义（`net/ApiCrypto.java:17-25`）：`decryptResponse/encryptBody/encryptHeaderSign`
-默认 `true`，`liteHeaders` 默认 `false`。
+注解定义（`net/ApiCrypto.java:17-25`）：`decryptResponse/encryptBody/encryptHeaderSign` 默认 `true`，`liteHeaders` 默认 `false`。
 
 决策入口（`net/OooO00o.java:30-43`）：
 
@@ -388,9 +336,7 @@ NeteaseManager.encryptStringToServer/decrypt…        secruity/NeteaseManager.j
 :60     return new OooO00o(!z, !z, true, url.contains("api/v76/datacollection/verify"));
 ```
 
-`z` 的最终值**恒为 false**，因此兜底策略恒为
-`encryptBody=true, decryptResponse=true, encryptHeaderSign=true,
-liteHeaders = (url 含 api/v76/datacollection/verify)`。
+`z` 的最终值**恒为 false**，因此兜底策略恒为 `encryptBody=true, decryptResponse=true, encryptHeaderSign=true, liteHeaders = (url 含 api/v76/datacollection/verify)`。
 
 smali 复核（`/tmp/bs/…/net/OooO00o$OooO00o.smali`）：
 
@@ -400,8 +346,7 @@ xor-int/2addr  v0, v3        # !z → decryptResponse
 invoke-direct {v5, v6, v0, v3, p1}   # (encryptBody, decryptResponse, true, liteHeaders)
 ```
 
-即 **NORMAL_URL 列表在运行时不产生任何效果**，只有 16 个显式带
-`@ApiCrypto(decryptResponse=false, encryptBody=false)` 的接口是明文。
+即 **NORMAL_URL 列表在运行时不产生任何效果**，只有 16 个显式带 `@ApiCrypto(decryptResponse=false, encryptBody=false)` 的接口是明文。
 
 决策表（实际生效）：
 
@@ -412,8 +357,7 @@ invoke-direct {v5, v6, v0, v3, p1}   # (encryptBody, decryptResponse, true, lite
 | 其余所有接口 | true | true | true | false | `:60` |
 | 类里的两个预置常量 `OooO0o` / `OooO0oO` | 四个字段全 false | — | — | 未被网络栈使用（无引用点） | `net/OooO00o.java:21-22` |
 
-16 处明文接口（`grep -rn '@ApiCrypto' … --include=*.java | wc -l` → 17，
-其中 `net/OooO00o.java:40` 是日志字符串、`net/ApiCrypto.java` 是注解定义本身，实际注解 16 条）：
+16 处明文接口（`grep -rn '@ApiCrypto' … --include=*.java | wc -l` → 17，其中 `net/OooO00o.java:40` 是日志字符串、`net/ApiCrypto.java` 是注解定义本身，实际注解 16 条）：
 
 | 文件 | 行 | 方法数 |
 | --- | --- | --- |
@@ -422,19 +366,9 @@ invoke-direct {v5, v6, v0, v3, p1}   # (encryptBody, decryptResponse, true, lite
 | `net/PartnerServer.java` | 21 | 1 |
 | `net/SystemServer.java` | 24、29、34、43、52、57、62 | 7 |
 
-NORMAL_URL 19 条（`net/CommonServerManager.java:32-52`，**仅作 SDK 配置用**）：
-`api/v76/datacollection/verify`、`api/v70260/datacollection/ad/pv`、`api/v76/startup/pv`、
-`api/v76/datacollection/err_log`、`api/v76/datacollection/share`、`api/v76/datacollection/pv`、
-`https://aip.baidubce.com/oauth/2.0/token`、`https://aip.baidubce.com/rest/2.0/face/v3/detect`、
-`api/v620/datacollection/geetest/deviceVerify`、`api/yqb/v650/encryptData`、
-`api/baodai/v650/encryptData`、`policyBase/baseAPI/sportResource`、
-`policyBase/baseAPI/sportMyPagePolicy`、`ec-scene/api/getPidAndTid`、
-`api/lujijin/v61200/encryptData`、`api/bingbird/v1/unionlogin`、
-`api/v70100/run/facecheck/save`、`api/v70240/run/pv`、`api/v70380/run/alipay/auth`。
+NORMAL_URL 19 条（`net/CommonServerManager.java:32-52`，**仅作 SDK 配置用**）： `api/v76/datacollection/verify`、`api/v70260/datacollection/ad/pv`、`api/v76/startup/pv`、 `api/v76/datacollection/err_log`、`api/v76/datacollection/share`、`api/v76/datacollection/pv`、 `https://aip.baidubce.com/oauth/2.0/token`、`https://aip.baidubce.com/rest/2.0/face/v3/detect`、 `api/v620/datacollection/geetest/deviceVerify`、`api/yqb/v650/encryptData`、 `api/baodai/v650/encryptData`、`policyBase/baseAPI/sportResource`、 `policyBase/baseAPI/sportMyPagePolicy`、`ec-scene/api/getPidAndTid`、 `api/lujijin/v61200/encryptData`、`api/bingbird/v1/unionlogin`、 `api/v70100/run/facecheck/save`、`api/v70240/run/pv`、`api/v70380/run/alipay/auth`。
 
-**但它们被消费的地方在 Flutter 侧**：`NativeNetworkPlainBodyPaths.java:67` 把
-`NORMAL_URL` 原样塞进 bootstrap 的 `flags.plainBodyUrlContainsFragments`（§3.5），
-所以列表对 **Flutter 发出的请求**仍然有效；对原生 Retrofit 请求无效。
+**但它们被消费的地方在 Flutter 侧**：`NativeNetworkPlainBodyPaths.java:67` 把 `NORMAL_URL` 原样塞进 bootstrap 的 `flags.plainBodyUrlContainsFragments`（§3.5），所以列表对 **Flutter 发出的请求**仍然有效；对原生 Retrofit 请求无效。
 
 服务器基址（四处，全部在 `CommonServerManager`）：
 
@@ -445,8 +379,7 @@ NORMAL_URL 19 条（`net/CommonServerManager.java:32-52`，**仅作 SDK 配置�
 | `PartnerServer` | `https://partner.iydsj.com` | `:92` |
 | `SystemServer` | `https://partner.iydsj.com` | `:104` |
 
-Retrofit 统一出口：`httpmanager/net/OooO00o.OooO0O0(serverClass, baseUrl)`（`:29-33`），
-`GsonConverterFactory` 是唯一 converter。
+Retrofit 统一出口：`httpmanager/net/OooO00o.OooO0O0(serverClass, baseUrl)`（`:29-33`）， `GsonConverterFactory` 是唯一 converter。
 
 ### 3.4 请求/响应全链路（原生 Retrofit 侧）
 
@@ -469,13 +402,11 @@ $ grep -rn 'RequestManager.OooO0o0' …/net/ --include=*.java | wc -l
 209
 ```
 
-209 处调用对应 `net/` 里 200 多个 `CommonApiManager$xxx$1` / `DiscoveryApiManager$xxx$1`
-协程体（每个接口一个）。`net/` 的 282 个类里约 250 个是这种 `$1` 内部类。
+209 处调用对应 `net/` 里 200 多个 `CommonApiManager$xxx$1` / `DiscoveryApiManager$xxx$1` 协程体（每个接口一个）。`net/` 的 282 个类里约 250 个是这种 `$1` 内部类。
 
 ### 3.5 Flutter 侧的网络通道（与原生并行的一套）
 
-Flutter 不用 Retrofit，而是通过 MethodChannel `native_network_channel` 向原生借三样东西：
-bootstrap 配置、请求头、加解密。
+Flutter 不用 Retrofit，而是通过 MethodChannel `native_network_channel` 向原生借三样东西： bootstrap 配置、请求头、加解密。
 
 | 能力 | 协议常量 | 原生实现 |
 | --- | --- | --- |
@@ -487,18 +418,11 @@ bootstrap 配置、请求头、加解密。
 | 响应解密 | `network_inbound` + `op=decrypt_response`（`:17`、`:29`） | `NativeNetworkSecurityHelper.decryptResponse`（`:97-101`） |
 | demo 用 | `demo_native_publish_dynamic`（`:38`） | — |
 
-bootstrap 配置内容（`NativeNetworkBootstrap.java:29-55`）：
-`environment`（`pre.run.` → `"187"`、`test.gxapp.` → `"185"`、否则 `"online"`，`:33-37`）、
-`serverTimeMillis`、`domains{run, discovery, dataCollection, activity→http://api.physictool.iydsj.com, partner}`、
-`auth{uid, token, loggedIn}`、`device{rawDeviceId, deviceId, deviceName, osVersion}`、
-`flags{encipherEnabled=true, httpLog=false, plainBodyRelativePaths, plainBodyUrlContainsFragments}`。
+bootstrap 配置内容（`NativeNetworkBootstrap.java:29-55`）： `environment`（`pre.run.` → `"187"`、`test.gxapp.` → `"185"`、否则 `"online"`，`:33-37`）、 `serverTimeMillis`、`domains{run, discovery, dataCollection, activity→http://api.physictool.iydsj.com, partner}`、 `auth{uid, token, loggedIn}`、`device{rawDeviceId, deviceId, deviceName, osVersion}`、 `flags{encipherEnabled=true, httpLog=false, plainBodyRelativePaths, plainBodyUrlContainsFragments}`。
 
-`NativeNetworkPlainBodyPaths.java:57-58` 的两条精确白名单：
-`"/api/v4/upload/image/2"`、`"/api/v70300/dynamic/exposure"`。
+`NativeNetworkPlainBodyPaths.java:57-58` 的两条精确白名单： `"/api/v4/upload/image/2"`、`"/api/v70300/dynamic/exposure"`。
 
-`NativeNetworkEncipherPolicy.isEncipherEnabled()` **常量返回 true**
-（`hybrid/channel_runtime/net/NativeNetworkEncipherPolicy.java`，无字段无分支），
-所以原生侧第 4 个拦截器与 Flutter 侧 `encipherEnabled` 都是「永远开」。
+`NativeNetworkEncipherPolicy.isEncipherEnabled()` **常量返回 true** （`hybrid/channel_runtime/net/NativeNetworkEncipherPolicy.java`，无字段无分支），所以原生侧第 4 个拦截器与 Flutter 侧 `encipherEnabled` 都是「永远开」。
 
 ---
 
@@ -529,14 +453,9 @@ OAID 来源  core/OAidHelper.java
                  DataStore 为空时优先写 OAID，OAID 为空写 customDeviceId(:228-242)
 ```
 
-结论：**`DeviceId` = 大写 MD5(OAID，取不到则 MD5(时间戳) 的兜底串)**，
-服务端看到的是一个 32 位大写 hex，与真机 IMEI/AndroidId 无关（这两项硬编码为空串，
-`core/HttpUtil.java:110/113`）。埋点同源（`manager/ObsClient$downloadOAid$1/2` 负责拉证书）。
+结论：**`DeviceId` = 大写 MD5(OAID，取不到则 MD5(时间戳) 的兜底串)**，服务端看到的是一个 32 位大写 hex，与真机 IMEI/AndroidId 无关（这两项硬编码为空串， `core/HttpUtil.java:110/113`）。埋点同源（`manager/ObsClient$downloadOAid$1/2` 负责拉证书）。
 
-补充：`CoreComponentFactory` 是 manifest:165 的 `appComponentFactory`，
-`analysis/dump/classes.dex` 里有 `com/netease/nis/wrapper/g`（`extends AppComponentFactory`），
-即壳包了一层 AppComponentFactory（这是 androidx 的 `CoreComponentFactory` 与壳的组合，
-壳侧 `g` 的具体行为 **unconfirmed**）。
+补充：`CoreComponentFactory` 是 manifest:165 的 `appComponentFactory`， `analysis/dump/classes.dex` 里有 `com/netease/nis/wrapper/g`（`extends AppComponentFactory`），即壳包了一层 AppComponentFactory（这是 androidx 的 `CoreComponentFactory` 与壳的组合，壳侧 `g` 的具体行为 **unconfirmed**）。
 
 ### 4.2 isRoot
 
@@ -552,8 +471,7 @@ OAID 来源  core/OAidHelper.java
 | 6 | `OooO0O0()` | `:52-58` | `"test_ok".equals(OooOoO0())`（`:58`） |
 | 合并 | `OooOo()` | `:206-208` | `(1||2||3||4||5||6) ? 1 : 0` |
 
-结果写进 `core/CacheDataUtils.java:127` 的 `"isRoot"`，随每个请求头发出（§3.2 ③）。
-**反制成本很低**：把 `OooOo()` 固定返回 0，或 hook `File.exists` / `Runtime.exec`。
+结果写进 `core/CacheDataUtils.java:127` 的 `"isRoot"`，随每个请求头发出（§3.2 ③）。**反制成本很低**：把 `OooOo()` 固定返回 0，或 hook `File.exists` / `Runtime.exec`。
 
 ### 4.3 GeeTest 三条触发路径
 
@@ -569,13 +487,7 @@ LoginViewModel.requestGt4(loginType, geeTestHelper)                      mvi/log
   返回 false → GeeTest v4：(core/geetst/GeeTestHelper.java)
 ```
 
-Java 侧能看到的调用面有两处：`LoginViewModel.requestGt4`（`:578-583`，显式）与
-`CommonApiManager$getCodeDialog$1`（`:50-56`，真正的 HTTP）。但 `LoginActivity` 把
-登录编排交给了 native（`goLogin(int)` 是 native，`:760`），所以**运行期到底先走
-`requestGt4` 还是先走 native 分支，静态不可判**（`unconfirmed`）。
-另注意 `BaseDueRunPImpl` 里的 `getCodeDialog()` 只是 `uploadScore()` 的别名
-（`mvi/sport/BaseDueRunPImpl.java:516-518`），与登录用的同名方法**没有关系**。
-契约与实测状态见 [`docs/14`](14-login-contract.md) §5.2 / §5.3，本文不重复。
+Java 侧能看到的调用面有两处：`LoginViewModel.requestGt4`（`:578-583`，显式）与 `CommonApiManager$getCodeDialog$1`（`:50-56`，真正的 HTTP）。但 `LoginActivity` 把登录编排交给了 native（`goLogin(int)` 是 native，`:760`），所以**运行期到底先走 `requestGt4` 还是先走 native 分支，静态不可判**（`unconfirmed`）。另注意 `BaseDueRunPImpl` 里的 `getCodeDialog()` 只是 `uploadScore()` 的别名（`mvi/sport/BaseDueRunPImpl.java:516-518`），与登录用的同名方法**没有关系**。契约与实测状态见 [`docs/14`](14-login-contract.md) §5.2 / §5.3，本文不重复。
 
 #### 路径 B：跑单上传前的设备校验
 
@@ -589,10 +501,7 @@ BaseDueRunPImpl.saveSportRecord()                    mvi/sport/BaseDueRunPImpl.j
 同一文件 BaseRunPImpl.java:2051 有同构分支
 ```
 
-`gtCheckFailed` 是 `BaseDueRunPImpl` 的抽象方法（Metadata 的 `gtCheckFailed` 条目），
-具体实现同样在 native / 缺失分片里，**unconfirmed**。
-`deviceVerify` 端点（partner 域）只在 `CommonApiManager$getKeepReceipt$1.java:64` 出现一次，
-是「收据」校验里拼进去的，语义 **unconfirmed**：
+`gtCheckFailed` 是 `BaseDueRunPImpl` 的抽象方法（Metadata 的 `gtCheckFailed` 条目），具体实现同样在 native / 缺失分片里，**unconfirmed**。 `deviceVerify` 端点（partner 域）只在 `CommonApiManager$getKeepReceipt$1.java:64` 出现一次，是「收据」校验里拼进去的，语义 **unconfirmed**：
 
 ```java
 commonServer.getKeepKnowVerify("https://partner.iydsj.com/api/v620/datacollection/geetest/deviceVerify", …)
@@ -610,15 +519,9 @@ DeepKnowUtils$emitSenseData$1.java:50
   GeeGuard.submitReceipt(ctx, json, new GeeGuard.CallbackHandler(){ onCompletion(Integer, GeeGuardReceipt) })
 ```
 
-调用点（`grep -rn 'DeepKnowUtils' … --include=*.java` → 6 个文件）：
-`mvi/sport/RunEndPImpl.java:65`、`RunFreePImpl.java:298`、`RunSequencePImpl.java:163`（scene=6/7 上报跑单结束）、
-`BaseDueRunPImpl.java:522`、`BaseRunPImpl.java:803`（拿 receipt 后继续上传流程）。
+调用点（`grep -rn 'DeepKnowUtils' … --include=*.java` → 6 个文件）： `mvi/sport/RunEndPImpl.java:65`、`RunFreePImpl.java:298`、`RunSequencePImpl.java:163`（scene=6/7 上报跑单结束）、 `BaseDueRunPImpl.java:522`、`BaseRunPImpl.java:803`（拿 receipt 后继续上传流程）。
 
-`GeeGuard` 的实现类 `com/geetest/core/GeeGuard` **不在 dump 里**（§7.2），
-所以提交内容与回调时序 **unconfirmed**。同族的 `com.geetest.deepknow.DPAPI`
-在 `core/OooO0O0.java:57` 被调用一次（`DPAPI.getInstance(ctx).closeSQL()`，在进程收尾路径里），
-这是 GeeTest 的**另一套**（DeepKnow）SDK，与 `com.geetest.captcha`（验证码）
-是不同制品；两者在 `business.dex` 与 `netease-sdk.dex` 里都是「只有引用、没有实现」。
+`GeeGuard` 的实现类 `com/geetest/core/GeeGuard` **不在 dump 里**（§7.2），所以提交内容与回调时序 **unconfirmed**。同族的 `com.geetest.deepknow.DPAPI` 在 `core/OooO0O0.java:57` 被调用一次（`DPAPI.getInstance(ctx).closeSQL()`，在进程收尾路径里），这是 GeeTest 的**另一套**（DeepKnow）SDK，与 `com.geetest.captcha`（验证码）是不同制品；两者在 `business.dex` 与 `netease-sdk.dex` 里都是「只有引用、没有实现」。
 
 ### 4.4 Netease SDK 初始化时机与风险
 
@@ -662,15 +565,9 @@ LOGIN_ERROR_DEVICE_UUID_TIMEOUT = 10504
 | `Error` 其它 | `dismissLoadingDialog()` + `loginFailed(msg, code == 10504)` | `:220-229` |
 | `Loading(false)` | dismiss + `loginFailed(null, false)` | `:237-246` |
 
-`loginType = 0` 是自动登录（`:51`），`1` 是手动登录（`:52`）；两者的**请求体差异**
-已在 [`docs/14`](14-login-contract.md) §0 说明，此处不重复。
-`requestLogin(loginType, uuid)`（`:585-588`）与 `requestDeviceOperate(error, code)`
-（`:561-576`，18002 会置 `isApply=true`）是两类后续动作。
+`loginType = 0` 是自动登录（`:51`），`1` 是手动登录（`:52`）；两者的**请求体差异**已在 [`docs/14`](14-login-contract.md) §0 说明，此处不重复。 `requestLogin(loginType, uuid)`（`:585-588`）与 `requestDeviceOperate(error, code)` （`:561-576`，18002 会置 `isApply=true`）是两类后续动作。
 
-`authorizeLogin(loginType, code, token, ctx)`（`:526-545`）是第三方登录入口，
-body 直接 `new JSONObject().put("loginType", …).put("code", …)`（`:535-540`），
-`loginType` 在这里是**第三方类型**（`THIRD_TYPE_QQ = 1`、`THIRD_TYPE_WX = 2`，`:59-60`），
-不是登录方式 —— 两个同名参数语义不同，容易被误读。
+`authorizeLogin(loginType, code, token, ctx)`（`:526-545`）是第三方登录入口， body 直接 `new JSONObject().put("loginType", …).put("code", …)`（`:535-540`）， `loginType` 在这里是**第三方类型**（`THIRD_TYPE_QQ = 1`、`THIRD_TYPE_WX = 2`，`:59-60`），不是登录方式 —— 两个同名参数语义不同，容易被误读。
 
 ### 5.2 token 落盘与刷新
 
@@ -688,17 +585,9 @@ body 直接 `new JSONObject().put("loginType", …).put("code", …)`（`:535-54
         没有 refresh_token 机制，401 = 清态重登（§3.2 ② :46-50）
 ```
 
-其它写入点同构（`grep -rn 'http_token' … --include=*.java | wc -l` → 19 行，分布在
-`LoginViewModel`、`BindPhoneViewModel`、`RegisterViewModel`、`TouristAccountViewModel`、
-`BindAccountActivity`、`CardActivity`、`CreditVerifyController`、`RunFreeFragment`、
-`RunCreditFragment` 等）。**登录成功后的收尾**也在 `loginSuccess` 里：
-`o00O0O0O.OooO00o().OooO(0)`（重置 UserInfo 序号）、清 `sp_key_run_campus` /
-`sp_key_run_unid`、`core/OooO0O0.OooO00o.OooOO0(LoginActivity.class)`（把登录页从
-Activity 栈移除，`core/OooO0O0.java:171-187` 的 `OooOO0` 实现）、`getAdItemOpen(registed)`
-—— 全在 `:518-523`。**注销/退出的清态代码不在这份 dump 里**（`unconfirmed`）。
+其它写入点同构（`grep -rn 'http_token' … --include=*.java | wc -l` → 19 行，分布在 `LoginViewModel`、`BindPhoneViewModel`、`RegisterViewModel`、`TouristAccountViewModel`、 `BindAccountActivity`、`CardActivity`、`CreditVerifyController`、`RunFreeFragment`、 `RunCreditFragment` 等）。**登录成功后的收尾**也在 `loginSuccess` 里： `o00O0O0O.OooO00o().OooO(0)`（重置 UserInfo 序号）、清 `sp_key_run_campus` / `sp_key_run_unid`、`core/OooO0O0.OooO00o.OooOO0(LoginActivity.class)`（把登录页从 Activity 栈移除，`core/OooO0O0.java:171-187` 的 `OooOO0` 实现）、`getAdItemOpen(registed)` —— 全在 `:518-523`。**注销/退出的清态代码不在这份 dump 里**（`unconfirmed`）。
 
-**结论**：会话态是「SP 主存 + UserInfo 内存副本 + 无刷新」的简单结构；只要拿到
-`share_date.xml` 就能复刻登录态（这也是 `docs/16` 里 debug 包 bridged 会话能工作的原因）。
+**结论**：会话态是「SP 主存 + UserInfo 内存副本 + 无刷新」的简单结构；只要拿到 `share_date.xml` 就能复刻登录态（这也是 `docs/16` 里 debug 包 bridged 会话能工作的原因）。
 
 ---
 
@@ -799,16 +688,11 @@ for s in ['LQoZSw8WESsEBwBPHQw9SwMXAAMVKxdaKBgyFT4JHQYABwwhCw==','ORcVFREWFw==']
 EOF
 ```
 
-> 对 [`docs/01-packing-and-shell.md`](01-packing-and-shell.md) 的一处修订：该文说密钥是
-> `Netease`（小写 t）。按上表实测，能完整解出 `wrapper` 的密钥是 `NetEase`；
-> smali 里的数组是 `NetEase` 的变体（第 4 字节 `0x45`），产出带大小写噪声的串。
-> 两种说法都能「解出可读串」，但干净解码要用 `NetEase`。
+> 对 [`docs/01-packing-and-shell.md`](01-packing-and-shell.md) 的一处修订：该文说密钥是 `Netease`（小写 t）。按上表实测，能完整解出 `wrapper` 的密钥是 `NetEase`； smali 里的数组是 `NetEase` 的变体（第 4 字节 `0x45`），产出带大小写噪声的串。两种说法都能「解出可读串」，但干净解码要用 `NetEase`。
 
 ### 7.2 那份 dump 到底缺了什么（**最重要的盲区**）
 
-business.dex 自身完好：`file_size`、`adler32`（`0x8a3aed87`）均对得上，
-8,838 个 `class_def`、47,111 个方法（含 2,391 个 native = 5.1%），
-`baksmali` 复核 0 处成员不一致。缺的是**另一份 dex**：
+business.dex 自身完好：`file_size`、`adler32`（`0x8a3aed87`）均对得上， 8,838 个 `class_def`、47,111 个方法（含 2,391 个 native = 5.1%）， `baksmali` 复核 0 处成员不一致。缺的是**另一份 dex**：
 
 | 观察 | 数值 | 命令 |
 | --- | --- | --- |
@@ -825,18 +709,12 @@ business.dex 自身完好：`file_size`、`adler32`（`0x8a3aed87`）均对得�
 **已经排除的解释**：
 
 - 不是 dex 损坏（adler32 / file_size / baksmali 三项全过）。
-- 不是 jadx 丢类：`analysis/dump/emu-dex/`（70 个运行时 vdex 抽出的 dex）里
-  没有额外的业务 dex，也没有 `advertise` 相关的 vdex。
+- 不是 jadx 丢类：`analysis/dump/emu-dex/`（70 个运行时 vdex 抽出的 dex）里没有额外的业务 dex，也没有 `advertise` 相关的 vdex。
 - 不是抽错了包：`analysis/dump/classes.dex`（71 MB）确认是壳 dex（30 类）。
 
-**结论**：业务代码被拆成至少两份 dex，dump 只拿到了「网络 + 页面 + 设备」这一份；
-`entity/databinding/adapter/advertise/application/common` 与部分 native 桥在另一份里。
-这条结论直接决定了 §4.3、§6.3 里所有「实现不可见」的标注。
+**结论**：业务代码被拆成至少两份 dex，dump 只拿到了「网络 + 页面 + 设备」这一份； `entity/databinding/adapter/advertise/application/common` 与部分 native 桥在另一份里。这条结论直接决定了 §4.3、§6.3 里所有「实现不可见」的标注。
 
-修复路径（不在本轮范围）：在 `attachBaseContext` 之后、`onCreate` 之前对
-`/proc/<pid>/map_files` + `dalvik-cache/vdex` 全量 dump，或用
-`frida-dexdump --deep` 在 `Application.attach` 后立刻抓；判据是
-`grep -c 'advertise' <dump>/` 非 0。
+修复路径（不在本轮范围）：在 `attachBaseContext` 之后、`onCreate` 之前对 `/proc/<pid>/map_files` + `dalvik-cache/vdex` 全量 dump，或用 `frida-dexdump --deep` 在 `Application.attach` 后立刻抓；判据是 `grep -c 'advertise' <dump>/` 非 0。
 
 ### 7.3 其它加固残留
 
@@ -857,15 +735,10 @@ java files 3878
 
 - 5,598 个「缺」里 **4,639 个是 `$` 内部类**（jadx 把它并进外层，路径不同但内容在）。
 - 530 个是 `OooO0…` 命名的类，jadx 大量是 `DONT_GENERATE`（空方法体或纯 lambda 壳）。
-- 剩 **590** 个是 `hybrid/channels/Oooo000`、`hybrid/channels/o00Oo0` 这类 R8 命名的类，
-  与 §7.2 的 665 个未定义类型高度重合。
-- 本轮跑 jadx 1.5.6 时 stdout 尾部出现过 `progress: N of 2870` 与
-  `finished with errors, count: 35`；该输出**没有落盘**，只保留在会话记录里，
-  引用时按 **unconfirmed** 处理。可复现的只有上面的覆盖率和下面的交叉验证。
+- 剩 **590** 个是 `hybrid/channels/Oooo000`、`hybrid/channels/o00Oo0` 这类 R8 命名的类，与 §7.2 的 665 个未定义类型高度重合。
+- 本轮跑 jadx 1.5.6 时 stdout 尾部出现过 `progress: N of 2870` 与 `finished with errors, count: 35`；该输出**没有落盘**，只保留在会话记录里，引用时按 **unconfirmed** 处理。可复现的只有上面的覆盖率和下面的交叉验证。
 
-统计补齐方式：`/tmp/dexlib.py`（手写 dex 解析器，per-list ULEB 累加）
-与 `baksmali`（`/tmp/baksmali-fat.jar` → `/tmp/bs`，8,838 个 smali 文件）交叉验证：
-两者方法数、native 数、成员数**完全一致**（0 处不一致），所以包表可信。
+统计补齐方式：`/tmp/dexlib.py`（手写 dex 解析器，per-list ULEB 累加）与 `baksmali`（`/tmp/baksmali-fat.jar` → `/tmp/bs`，8,838 个 smali 文件）交叉验证：两者方法数、native 数、成员数**完全一致**（0 处不一致），所以包表可信。
 
 ---
 
@@ -885,8 +758,7 @@ java files 3878
 
 ## 9 未确认清单（按影响排序）
 
-1. **另一份 dex 分片的内容**：`advertise/`、`entity/`、`databinding/`、`adapter/`、
-   `application/MyApplication`、`common/BaseActivity` 的方法体。→ 影响 §1.2、§6.3、§7.2 的全部「实现不可见」结论。
+1. **另一份 dex 分片的内容**：`advertise/`、`entity/`、`databinding/`、`adapter/`、 `application/MyApplication`、`common/BaseActivity` 的方法体。→ 影响 §1.2、§6.3、§7.2 的全部「实现不可见」结论。
 2. **`NativeNetworkEncipherPolicy.isEncipherEnabled()` 是否会翻转**：目前常量 `true`，但由谁/何时置 false 未找到（可能在缺失分片的 Application 里按构建类型注入）。
 3. **`SplashActivity` 的 native 跳转逻辑**：`startJump` / `startData` 的判定条件（版本升级、强制更新、广告时长、deep link）。
 4. **`LoginActivity.goLogin` 的 native 编排**：`checkGeeUse` 的真实调用时序、`uuid` 复用与 `gtCheckFailed` 的写入点。

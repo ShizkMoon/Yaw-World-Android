@@ -1,7 +1,6 @@
 # 交付物一致性审计（只读）— 2026-10-30
 
-> **审计性质**：只读审计。除本文件外**未写、未改、未删任何文件**；未做 git 操作；未碰设备（未执行任何 adb）。
-> 对 `docs/17` / `docs/24` / `docs/27` 的判定只记录观察结果，**不判定谁对谁错**（这三份正在被并行修订）。
+> **审计性质**：只读审计。除本文件外**未写、未改、未删任何文件**；未做 git 操作；未碰设备（未执行任何 adb）。对 `docs/17` / `docs/24` / `docs/27` 的判定只记录观察结果，**不判定谁对谁错**（这三份正在被并行修订）。
 
 ---
 
@@ -20,8 +19,7 @@
 | `docs/25-run-session-contract.md` | 2026-10-30 10:07:27 |
 | `docs/27-run-mode-availability.md` | 2026-10-30 16:53:53 |
 
-参照文件 mtime：`analysis/api/endpoint-catalog.json` 09:58:45 · `README.md` 10:00:08 · `docs/16-endpoint-coverage.md` 15:41:59 ·
-`docs/06-roadmap.md` 15:41:22 · `docs/00-overview.md` 15:34:28 · `docs/22-client-minimal.md` 15:42:15 · `client/README.md` 15:40:26。
+参照文件 mtime：`analysis/api/endpoint-catalog.json` 09:58:45 · `README.md` 10:00:08 · `docs/16-endpoint-coverage.md` 15:41:59 · `docs/06-roadmap.md` 15:41:22 · `docs/00-overview.md` 15:34:28 · `docs/22-client-minimal.md` 15:42:15 · `client/README.md` 15:40:26。
 
 **用到的命令**（全部只读）：
 
@@ -75,9 +73,7 @@ grep -rn '@Test' client/app/src/test --include=*.kt | wc -l
 | `unconfirmed` | **0** |
 | **合计** | **89** |
 
-旁证（同口径可复核）：`bridge_calls` 2 条（均 `confirmed`）；`absent_flows` 4 条；每条 `endpoint` 都有
-`evidence.native_gateway`（89/89，`is_normal` 全 `false`）；`doc_section` 覆盖 89/89；`live_probe.probe_out`
-引用的 **21 个** `.http.txt` 全部实际存在（0 悬空）。
+旁证（同口径可复核）：`bridge_calls` 2 条（均 `confirmed`）；`absent_flows` 4 条；每条 `endpoint` 都有 `evidence.native_gateway`（89/89，`is_normal` 全 `false`）；`doc_section` 覆盖 89/89；`live_probe.probe_out` 引用的 **21 个** `.http.txt` 全部实际存在（0 悬空）。
 
 ### §1.2 逐处比对
 
@@ -105,11 +101,8 @@ grep -rn '@Test' client/app/src/test --include=*.kt | wc -l
 
 ### §1.3 附带发现（数字类，不计入清单但影响可信度）
 
-- `docs/21-native-layer-reverse.md:1228-1234` 引用的 `patch_catalog_evidence.py` 输出写的是「新增 key 集合:
-  `{('native_gateway',)}`」。当前 catalog 的 cover 是 89/89，说明**补丁后来在全量上重跑过**，但该节的复核输出没有同步更新 → 与 #16 同因。
-- `docs/16-endpoint-coverage.md:469` 与 `docs/16:102` 对 `homePageBaseUserInfo` 的「9 字段 / 9 个字段」自洽；`docs/16:115`
-  「`user/info`（52 字段）」在 `docs/24` 亦为 52；「36 个老师」「9 条 × 19 字段」「53 字段」在 `docs/16`、`docs/24`
-  与 `live-probe-results.json` 之间未见冲突。
+- `docs/21-native-layer-reverse.md:1228-1234` 引用的 `patch_catalog_evidence.py` 输出写的是「新增 key 集合: `{('native_gateway',)}`」。当前 catalog 的 cover 是 89/89，说明**补丁后来在全量上重跑过**，但该节的复核输出没有同步更新 → 与 #16 同因。
+- `docs/16-endpoint-coverage.md:469` 与 `docs/16:102` 对 `homePageBaseUserInfo` 的「9 字段 / 9 个字段」自洽；`docs/16:115` 「`user/info`（52 字段）」在 `docs/24` 亦为 52；「36 个老师」「9 条 × 19 字段」「53 字段」在 `docs/16`、`docs/24` 与 `live-probe-results.json` 之间未见冲突。
 
 ---
 
@@ -134,9 +127,7 @@ grep -rn '@Test' client/app/src/test --include=*.kt | wc -l
 
 ### §3.1 `destinationRun/points`（404/absent 还是「待验证」）
 
-**主流表述（一致）**：`absent`，已定论。出现在 `README.md:20,159`、`docs/06-roadmap.md:58,70`、`docs/16:11,28,55,91,111,154,332`、
-`docs/17:153,306`、`docs/22:181`、`docs/24:40,51,77,1319,1348`、`docs/25:12,23,94,123,133,562,592`、`docs/27:17,26,56,80,223,224,278,329`、
-`analysis/api/endpoint-catalog.json`（`run.destination_run_points.confidence = "absent"`）。
+**主流表述（一致）**：`absent`，已定论。出现在 `README.md:20,159`、`docs/06-roadmap.md:58,70`、`docs/16:11,28,55,91,111,154,332`、 `docs/17:153,306`、`docs/22:181`、`docs/24:40,51,77,1319,1348`、`docs/25:12,23,94,123,133,562,592`、`docs/27:17,26,56,80,223,224,278,329`、 `analysis/api/endpoint-catalog.json`（`run.destination_run_points.confidence = "absent"`）。
 
 **仍留「待验证 / 未测」残留**：
 
@@ -150,9 +141,7 @@ grep -rn '@Test' client/app/src/test --include=*.kt | wc -l
 
 ### §3.2 `{roomId}/get/five/points`（business-error 还是可用）
 
-**主流表述（一致）**：`business-error`，且 App 内**死代码**、**不可用**。见 `README.md:159`、`docs/06:70`、
-`docs/16:28,92,113,153,413`、`docs/17:307`、`docs/24:39,41,49,70,81,1320,1341,1364`、`docs/25:572`、
-catalog `run.five_points_by_room.confidence = "business-error"`。
+**主流表述（一致）**：`business-error`，且 App 内**死代码**、**不可用**。见 `README.md:159`、`docs/06:70`、 `docs/16:28,92,113,153,413`、`docs/17:307`、`docs/24:39,41,49,70,81,1320,1341,1364`、`docs/25:572`、 catalog `run.five_points_by_room.confidence = "business-error"`。
 
 | 位置 | 原文摘要 | 判定 |
 | --- | --- | --- |
@@ -177,11 +166,7 @@ catalog `run.five_points_by_room.confidence = "business-error"`。
 | `docs/24-api-reference.md:1438` | 「`choose/class` body 字段名无依据…**不实现写操作**」 | 规避，无等级断言 |
 | **`docs/16-endpoint-coverage.md:671`** | 「请求体 `{"cid": <int>}`（`CommonApiManager$getStudentList$1.java:45`，**confirmed**）」 | **❌ confirmed** |
 
-**判定（⚠️ 措辞风险，不是文档间矛盾）**：`docs/16:671` 的 `{"cid": <int>}` 其实属于 **`§4.4` `teacher/get/student`**（老师端名单；`docs/16:637-638` 已明说「那是老师端名单接口」），
-与 `choose/class` 不是同一条接口，**归属正确**；但该行写「请求体 … confirmed」而没写主语，读者若把 `§4.2`（`:625-640`，
-`choose/class`「字段名未确认」）和 `§4.4` 连读，就会得出「`choose/class` body 已 confirmed」的错误结论。
-所以这里的处理是**补主语**（见 P1-5），不是改等级。其余 `likely` / `unconfirmed` / 「无依据」三种措辞用词不同但方向一致
-（都不可当契约），**不构成矛盾**。
+**判定（⚠️ 措辞风险，不是文档间矛盾）**：`docs/16:671` 的 `{"cid": <int>}` 其实属于 **`§4.4` `teacher/get/student`**（老师端名单；`docs/16:637-638` 已明说「那是老师端名单接口」），与 `choose/class` 不是同一条接口，**归属正确**；但该行写「请求体 … confirmed」而没写主语，读者若把 `§4.2`（`:625-640`， `choose/class`「字段名未确认」）和 `§4.4` 连读，就会得出「`choose/class` body 已 confirmed」的错误结论。所以这里的处理是**补主语**（见 P1-5），不是改等级。其余 `likely` / `unconfirmed` / 「无依据」三种措辞用词不同但方向一致（都不可当契约），**不构成矛盾**。
 
 ### §3.4 `NeteaseCipher` 的 native 库预检（是否 false negative、是否已移除）
 
@@ -193,8 +178,7 @@ catalog `run.five_points_by_room.confidence = "business-error"`。
 | `client/app/src/main/java/com/campusrun/client/data/api/NeteaseCipher.kt:90,144-146` | `create() = createWithLoader { initialise(context) }`，`createWithLoader` 是测试注入点 | ✅ **代码已无 `nativeLibraryInstalled`**（全仓 grep 0 命中） | ✅ **代码已无 `nativeLibraryInstalled`**（全仓 grep 0 命中，唯 `client/README.md:236` 提及「已删除」） |
 | `README.md:163`、`docs/00-overview.md` 等 | 只写「x86_64 没有 `libnetseckit`」，未写预检 | ✅ 无不一致 |
 
-**结论**：**无矛盾**。「预检是 false negative」与「已移除」两件事在 `client/README.md` 与三份 findings 中口径一致，
-代码侧也一致。`analysis/` 下 findings 保留「修复前」的 logcat 原文属证据记录，不算过期表述。
+**结论**：**无矛盾**。「预检是 false negative」与「已移除」两件事在 `client/README.md` 与三份 findings 中口径一致，代码侧也一致。`analysis/` 下 findings 保留「修复前」的 logcat 原文属证据记录，不算过期表述。
 
 ### §3.5 跑步是否被老师绑定硬性门禁
 
@@ -207,8 +191,7 @@ catalog `run.five_points_by_room.confidence = "business-error"`。
 | `analysis/findings/2026-10-30-run-gate-fixes.md:12` | 「「老师绑定」不再是起跑门槛：未绑定 / `quitClass=1` 时「开始跑步」**照常可点**」 | —— |
 | **`client/README.md:105`** | 「**未绑定老师时点「开始定点跑」只会提示去绑定，不启动计时。**」 | **❌ 与上 6 处矛盾**：代码与 findings 说「照常可点、只多一行可忽略提示」，此处说「不启动计时」 |
 
-**判定（真矛盾）**：`client/README.md:105` 是**修复前**的行为（`run-gate-fixes` 之前），未随 16:14 的改动更新。
-`README.md`、`docs/17`、`docs/22`、`docs/25`、`docs/26` 均未对该门禁作断言（无对立表述），因此**矛盾只存在于 `client/README.md` 与代码之间**。
+**判定（真矛盾）**：`client/README.md:105` 是**修复前**的行为（`run-gate-fixes` 之前），未随 16:14 的改动更新。 `README.md`、`docs/17`、`docs/22`、`docs/25`、`docs/26` 均未对该门禁作断言（无对立表述），因此**矛盾只存在于 `client/README.md` 与代码之间**。
 
 ### §3.6 其他跨文档矛盾（附带）
 
@@ -222,8 +205,7 @@ catalog `run.five_points_by_room.confidence = "business-error"`。
 
 ## §4 过期表述（「去广告」仍被写成主线目标，`docs/01`–`docs/16`）
 
-现状：`README.md:8`、`docs/00-overview.md:59-60`、`docs/06-roadmap.md:84` 已明确「去广告不在交付范围，仅历史归档」。
-但 `docs/01`–`docs/16` 中仍有多处把去广告当作**待执行目标 / 下一步**的表述：
+现状：`README.md:8`、`docs/00-overview.md:59-60`、`docs/06-roadmap.md:84` 已明确「去广告不在交付范围，仅历史归档」。但 `docs/01`–`docs/16` 中仍有多处把去广告当作**待执行目标 / 下一步**的表述：
 
 | # | 位置 | 原文摘要 | 性质 |
 | --- | --- | --- | --- |
@@ -240,37 +222,27 @@ catalog `run.five_points_by_room.confidence = "business-error"`。
 | 11 | `docs/archive/02-ad-inventory.md:1-3` | 标题「广告 SDK 与组件清单」，**无归档横幅**；正文为纯清单 | P3（清单本身仍是有效历史） |
 | 12 | `docs/01-packing-and-shell.md:5` | 「直接 `jadx` 或 `apktool` 只能得到壳类，**不能据此判断广告逻辑**」——把「判断广告逻辑」当成分析目的 | P3 |
 
-**已正确标注的（不列为问题，供对照）**：`README.md:48/49/51/57`（四条都写了「**历史产物（去广告研究，已归档）**」）、
-`README.md:8`、`docs/00-overview.md:59-60`、`docs/06-roadmap.md:84`、`docs/06-roadmap.md:85`（`docs/archive/05` 引用）。
+**已正确标注的（不列为问题，供对照）**：`README.md:48/49/51/57`（四条都写了「**历史产物（去广告研究，已归档）**」）、 `README.md:8`、`docs/00-overview.md:59-60`、`docs/06-roadmap.md:84`、`docs/06-roadmap.md:85`（`docs/archive/05` 引用）。
 
-**建议**：`docs/archive/02`、`docs/archive/03`、`docs/archive/05`、`docs/archive/11` 四篇在**文首**各加一行归档横幅（与 README 表里的一致），
-`docs/00-overview.md:46-50` 的「分析或去广告主要围绕四处」改成「历史分析曾围绕广告…；当前攻击面见 `docs/24`」。
+**建议**：`docs/archive/02`、`docs/archive/03`、`docs/archive/05`、`docs/archive/11` 四篇在**文首**各加一行归档横幅（与 README 表里的一致）， `docs/00-overview.md:46-50` 的「分析或去广告主要围绕四处」改成「历史分析曾围绕广告…；当前攻击面见 `docs/24`」。
 
 ---
 
 ## §5 悬空引用
 
-方法：把 `README.md` + `docs/*.md` 里**所有**反引号路径与 markdown 链接取出，剥离 `:行号` 后缀后逐个 `os.path.exists()`；
-`docs/NN` 短形式按 `docs/NN-*.md` 展开匹配；`client/.../X.kt` 省略号形式按**文件名**在 `client/` 全树匹配。
-共 169 个去重目标，**1 个悬空**：
+方法：把 `README.md` + `docs/*.md` 里**所有**反引号路径与 markdown 链接取出，剥离 `:行号` 后缀后逐个 `os.path.exists()`； `docs/NN` 短形式按 `docs/NN-*.md` 展开匹配；`client/.../X.kt` 省略号形式按**文件名**在 `client/` 全树匹配。共 169 个去重目标，**1 个悬空**：
 
 | # | 位置 | 引用 | 实际 |
 | --- | --- | --- | --- |
 | 1 | `docs/27-run-mode-availability.md:287`（终态复核时点位置；首次扫到在 `:245`，该文件 `:240-246` 期间被并行修订移动过） | `` `docs/16/21/24/25/26` `` | 目录 `docs/16/` 不存在；应为 5 个独立编号。**并行修订中的文件，仅记录** |
 
-**已确认存在、此前疑似悬空但实为「省略号路径」（不计入）**：
-`client/.../ApiEnvelope.kt`、`client/.../ConfirmedEndpoints.kt`、`client/.../SportsWorldApi.kt`（`docs/14`、`docs/24`）、
-`client/.../CommonApiManager.kt`（`docs/24:1369`）、`tools/secprobe/.../SpyContext.kt`（`docs/13:47`）——省略号只是缩写，
-目标文件都真实存在（如 `tools/secprobe/app/src/main/java/com/campusrun/secprobe/SpyContext.kt`）。
+**已确认存在、此前疑似悬空但实为「省略号路径」（不计入）**： `client/.../ApiEnvelope.kt`、`client/.../ConfirmedEndpoints.kt`、`client/.../SportsWorldApi.kt`（`docs/14`、`docs/24`）、 `client/.../CommonApiManager.kt`（`docs/24:1369`）、`tools/secprobe/.../SpyContext.kt`（`docs/13:47`）——省略号只是缩写，目标文件都真实存在（如 `tools/secprobe/app/src/main/java/com/campusrun/secprobe/SpyContext.kt`）。
 
-**野引用（存在但行号已对不上的）**——`docs/27:223` 引 `docs/25:80`、`docs/27:224` 引 `docs/25:496`：
-`docs/25:80` 现为 `### 1.1 policy 的来源链`（靠前 ~2 行可接受）；`docs/25:496` 现落在 §6.x 正文，**定位已偏**（§10 的 open 项在 `:590-592`）。
-同一个文件里 `docs/27:223-224` 是按**旧版 `docs/25` 行号**写的。
+**野引用（存在但行号已对不上的）**——`docs/27:223` 引 `docs/25:80`、`docs/27:224` 引 `docs/25:496`： `docs/25:80` 现为 `### 1.1 policy 的来源链`（靠前 ~2 行可接受）；`docs/25:496` 现落在 §6.x 正文，**定位已偏**（§10 的 open 项在 `:590-592`）。同一个文件里 `docs/27:223-224` 是按**旧版 `docs/25` 行号**写的。
 
 **`analysis/findings/*.md` / `analysis/api/*.json` / `.http.txt`**：全部存在（含 catalog `live_probe.probe_out` 的 21 个样本文件）。
 
-**`docs/archive/04` 的路径笔误（4 条，均为「路径串确实存在于字符串表，但写错了路由段」）**——这是本轮唯一发现的**内容级**路径错误，
-不是悬空（它们本来就不是可点击引用）：
+**`docs/archive/04` 的路径笔误（4 条，均为「路径串确实存在于字符串表，但写错了路由段」）**——这是本轮唯一发现的**内容级**路径错误，不是悬空（它们本来就不是可点击引用）：
 
 | # | `docs/archive/04` 行 | 写作 | 字符串表/字符串池真实值 | 证据 |
 | --- | --- | --- | --- | --- |
@@ -279,19 +251,13 @@ catalog `run.five_points_by_room.confidence = "business-error"`。
 | 3 | `docs/archive/04:113` | `/api/v70310/message/competitionListP` | `/api/v70310/message/competitionList`（`P` 是 Flutter 符号后缀污染） | `libapp.strings.txt:19444` 上下文紧邻 `_MaterialTextSelectionHandleControls…` 等符号；catalog 用无 `P` 版本 |
 | 4 | `docs/archive/04:73`、`:75` | `/api/comment/v70320/publish`、`/api/comment/v70370/publish` | 两条路径在 `libapp.strings.txt` 与 catalog 中**都不存在**（catalog 的 publish 只有 `/api/v70390/community/dynamic/publish`） | 全量 grep 0 命中 |
 
-**`client/.../Xxx.kt`**：`client/app/src/main/java` 下被引用的 Kotlin 文件（`RemoteTeacherRepository.kt`、`GeeTestActivity.kt`、
-`RunPolicy.kt` 等 40+ 个）**全部存在**；唯 `docs/archive/11` 里的 `AdManager.kt`、`AdvertiseControl.kt` 是**反编译类**（非本仓库文件），
-写作反引号会被读成路径，属措辞问题不属悬空。
+**`client/.../Xxx.kt`**：`client/app/src/main/java` 下被引用的 Kotlin 文件（`RemoteTeacherRepository.kt`、`GeeTestActivity.kt`、 `RunPolicy.kt` 等 40+ 个）**全部存在**；唯 `docs/archive/11` 里的 `AdManager.kt`、`AdvertiseControl.kt` 是**反编译类**（非本仓库文件），写作反引号会被读成路径，属措辞问题不属悬空。
 
 ---
 
 ## §6 建议修改清单
 
-> **【复核 2026-10-30T17:01:28+08:00 → 17:03 二次校正】** 下列行号已对 mtime（17 号 16:51:34 / 24 号 16:54:32 / 25 号 10:07:27 / 27 号 16:53:53）重新
-> `grep -n` 定位一遍；`docs/17`/`docs/24`/`docs/27` 若有他人在改，命中即视为「并行修订中」并只保留「待确认」标注。
-> 复核结果：**除 `docs/27` 的 `docs/16/21/24/25/26` 引用从 `:245` 移到 `:287`、`docs/16` 的「另有两条」从 `:114` 校正为 `:115` 外，
-> 其余条目行号全部有效、内容均未被并行修订覆盖**（`docs/24` 的 §3.7 三处口径、§5.1 第 9 行、`client/README.md:105`、
-> 四处「237」、`docs/21` 的「87」在 17:03 重查时仍是原样）。
+> **【复核 2026-10-30T17:01:28+08:00 → 17:03 二次校正】** 下列行号已对 mtime（17 号 16:51:34 / 24 号 16:54:32 / 25 号 10:07:27 / 27 号 16:53:53）重新 `grep -n` 定位一遍；`docs/17`/`docs/24`/`docs/27` 若有他人在改，命中即视为「并行修订中」并只保留「待确认」标注。复核结果：**除 `docs/27` 的 `docs/16/21/24/25/26` 引用从 `:245` 移到 `:287`、`docs/16` 的「另有两条」从 `:114` 校正为 `:115` 外，其余条目行号全部有效、内容均未被并行修订覆盖**（`docs/24` 的 §3.7 三处口径、§5.1 第 9 行、`client/README.md:105`、四处「237」、`docs/21` 的「87」在 17:03 重查时仍是原样）。
 
 ### P0（对外口径错误 / 硬矛盾）
 
@@ -340,10 +306,7 @@ catalog `run.five_points_by_room.confidence = "business-error"`。
 
 ## §7 一句话总结
 
-真相源（catalog 89 = 10/72/3/2/2/0）与 `README`、`docs/00`、`docs/06`、`docs/16`、`docs/24` 的**主数字全部一致**；
-真正需要动手的是四类：**`client/README.md:105` 的起跑门禁已过时**、**`README.md:42` 的 00–26 与缺 `docs/27`**、
-**`docs/21` 的 87 → 89**、**`docs/24` §3.7 的 42/72/67 三处口径与 catalog `doc_section` 对不上**；
-其余为历史文档归档横幅（`docs/archive/02/03/05/11` 四篇缺文首标注）与 `docs/archive/04` 的 5 条路径笔误（2 条 `topic` 段序、1 条 `competitionListP`、2 条 `comment/publish` 无据）。
+真相源（catalog 89 = 10/72/3/2/2/0）与 `README`、`docs/00`、`docs/06`、`docs/16`、`docs/24` 的**主数字全部一致**；真正需要动手的是四类：**`client/README.md:105` 的起跑门禁已过时**、**`README.md:42` 的 00–26 与缺 `docs/27`**、 **`docs/21` 的 87 → 89**、**`docs/24` §3.7 的 42/72/67 三处口径与 catalog `doc_section` 对不上**；其余为历史文档归档横幅（`docs/archive/02/03/05/11` 四篇缺文首标注）与 `docs/archive/04` 的 5 条路径笔误（2 条 `topic` 段序、1 条 `competitionListP`、2 条 `comment/publish` 无据）。
 
 ---
 

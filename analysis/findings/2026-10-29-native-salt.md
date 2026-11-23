@@ -1,8 +1,6 @@
 # 2026-10-29 原生 salt：getSecretKey(5) 证据记录
 
-对象：`lib/arm64-v8a/libswsport.so`
-（sha256 `f85fd2e96003b5c4cbc09c8acf67a5c121279e0f3b1e6bcdf95ca471326db3b0`）
-与 `lib/armeabi-v7a/libswsport.so`（来自 `apk/base.apk`）。
+对象：`lib/arm64-v8a/libswsport.so` （sha256 `f85fd2e96003b5c4cbc09c8acf67a5c121279e0f3b1e6bcdf95ca471326db3b0`）与 `lib/armeabi-v7a/libswsport.so`（来自 `apk/base.apk`）。
 
 ## 结论
 
@@ -10,9 +8,7 @@
 SportJniUtils.getSecretKey(5) = "2slhe02lsfiwowlcixisla_sls-_slaor"   (33 chars)
 ```
 
-状态：**confirmed**（静态，双 ABI 交叉验证 + 全函数模拟）。来源：`.data` 中的
-编译期常量，由 `.init_array` 构造函数在库加载时原地解码；不读资源、不读系统属性、
-不依赖运行时状态。
+状态：**confirmed**（静态，双 ABI 交叉验证 + 全函数模拟）。来源：`.data` 中的编译期常量，由 `.init_array` 构造函数在库加载时原地解码；不读资源、不读系统属性、不依赖运行时状态。
 
 ## 1. 实现位置
 
@@ -22,8 +18,7 @@ $ readelf --dyn-syms -W lib/arm64-v8a/libswsport.so | grep getSecretKey
 ```
 
 - vaddr `0x1198c`，长度 1116 → 结束于 `0x11de8`（下一个函数 `getBluetoothInfo`）。
-- 静态导出，仓库里没有 `RegisterNatives` 调用；Java 声明在
-  `com/zjwh/sw/sport/SportJniUtils.java:15`。
+- 静态导出，仓库里没有 `RegisterNatives` 调用；Java 声明在 `com/zjwh/sw/sport/SportJniUtils.java:15`。
 - 参数：`(JNIEnv*, jclass, jint index)`。
 
 ## 2. 跳转表
@@ -63,8 +58,7 @@ index 5 路径只有一次 `append`：
 
 ## 3. 谁解码 `.data`
 
-`.data` 在文件里是密文（vaddr `0xab000` / file `0x9b000`），load 时由
-`.init_array`（vaddr `0xa5ec8`）前两项解码：
+`.data` 在文件里是密文（vaddr `0xab000` / file `0x9b000`），load 时由 `.init_array`（vaddr `0xa5ec8`）前两项解码：
 
 ```console
 $ readelf -rW lib/arm64-v8a/libswsport.so | grep -E "0a5ec8|0a5ed0"
@@ -72,9 +66,7 @@ $ readelf -rW lib/arm64-v8a/libswsport.so | grep -E "0a5ec8|0a5ed0"
 00000000000a5ed0  0000012400000101 R_AARCH64_ABS64  0000000000013114 .cd14542015180467461159 + 0
 ```
 
-`0x126dc` 原地重写 `.data`（Unicorn 计数 493 条指令），`0x13114` 156 条。
-两个函数只做逐块位选择 `((b+A)&M) | ((K-b)&~M)`，块间常量不同；无 JNI 调用、
-无文件/属性访问。`.bss` 的 `0xbf848` / `0xbf84c` 只被不透明谓词读取（恒 0）。
+`0x126dc` 原地重写 `.data`（Unicorn 计数 493 条指令），`0x13114` 156 条。两个函数只做逐块位选择 `((b+A)&M) | ((K-b)&~M)`，块间常量不同；无 JNI 调用、无文件/属性访问。`.bss` 的 `0xbf848` / `0xbf84c` 只被不透明谓词读取（恒 0）。
 
 ## 4. 密文与明文
 
@@ -99,8 +91,7 @@ arm32（vaddr `0x58180` / file `0x57180`，34 字节含 NUL）：
 0ecdece8e3100eeccde2e7d1e9d1ecdde7d8e7cdecdfb9cdeccd2bb9cdecdfe9ce00
 ```
 
-解码函数 `0x9f34`（init_array vaddr `0x564e0` → `0x9f35` / `0xa609`），该块在
-`0xa262`–`0xa284` 使用：
+解码函数 `0x9f34`（init_array vaddr `0x564e0` → `0x9f35` / `0xa609`），该块在 `0xa262`–`0xa284` 使用：
 
 ```text
 rsb.w r3, r1, 0x2c ; adds r1, 0x53 ; and r3, 0x73 ; and r1, 0x8c ; orrs r1,r3 ; eor r1, 0x20
@@ -116,8 +107,7 @@ MATCH: True
 
 ## 5. 全函数模拟输出
 
-映射 PT_LOAD、应用 1473 条 `R_AARCH64_RELATIVE`、先跑两个构造函数，再把
-`NewStringUTF` 换成桩函数执行 `0x1198c`：
+映射 PT_LOAD、应用 1473 条 `R_AARCH64_RELATIVE`、先跑两个构造函数，再把 `NewStringUTF` 换成桩函数执行 `0x1198c`：
 
 ```text
 0  06cd0220-2b46-482d-9d51-58bab113d9cb
@@ -131,8 +121,7 @@ MATCH: True
 8  (empty)
 ```
 
-注：模拟需要为 `strlen` / `memcpy` / `memmove` 等 PLT 导入打桩；未打桩时会在
-`bl strlen` 处以 `PC=0` 崩，属模拟环境缺桩，不是代码路径问题。
+注：模拟需要为 `strlen` / `memcpy` / `memmove` 等 PLT 导入打桩；未打桩时会在 `bl strlen` 处以 `PC=0` 崩，属模拟环境缺桩，不是代码路径问题。
 
 ## 6. Java 侧用法
 
@@ -146,15 +135,12 @@ MATCH: True
 | `hybrid/.../NativeNetworkFlutterParamHeaders.verifyLiteHeaders()` | `R.string.md5_sign_salt` |
 | `core/sport/OooOOO`、`OooOOO0`、`CreditRunPIml` | index 2（AES key） |
 
-`R.string.md5_sign_salt` = `&wh2016_swcampus`
-（`analysis/apktool/res/values/strings.xml:841`）。
+`R.string.md5_sign_salt` = `&wh2016_swcampus` （`analysis/apktool/res/values/strings.xml:841`）。
 
 ## 7. 未确认
 
-- 网关是否真的校验 `tokenSign`、是否同时接受两个 salt：静态无解，需要带登录态做
-  双盐对照（文档 §6 E2）。
-- 动态 worker 已证明 `headerSign` 被接受（11307 → 10003），与本条结论不冲突：
-  登录请求 token 为空，tokenSign 本来就是空串。
+- 网关是否真的校验 `tokenSign`、是否同时接受两个 salt：静态无解，需要带登录态做双盐对照（文档 §6 E2）。
+- 动态 worker 已证明 `headerSign` 被接受（11307 → 10003），与本条结论不冲突：登录请求 token 为空，tokenSign 本来就是空串。
 
 ## 8. 复现
 

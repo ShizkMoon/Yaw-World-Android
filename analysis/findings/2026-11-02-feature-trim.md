@@ -255,9 +255,7 @@ data/AppContainer.kt:98-103, 228-232      写
 
 ## 8. 执行顺序（每阶段一个原子提交，编译/单测全绿再进下一阶段）
 
-> 校验命令（每个阶段结束跑一次）：
-> `./gradlew :app:compileDebugKotlin :app:testDebugUnitTest`
-> androidTest 涉及的两个文件在阶段 1 同步改，想跑就 `:app:connectedDebugAndroidTest`。
+> 校验命令（每个阶段结束跑一次）： `./gradlew :app:compileDebugKotlin :app:testDebugUnitTest` androidTest 涉及的两个文件在阶段 1 同步改，想跑就 `:app:connectedDebugAndroidTest`。
 
 ### 阶段 0 — 基线
 只读：记录 `./gradlew :app:testDebugUnitTest` 当前是否全绿，作为后续对比。**不改任何文件。**
@@ -287,8 +285,7 @@ data/AppContainer.kt:98-103, 228-232      写
 1. 删 `data/diagnostics/DiagnosticsExport.kt`、`SessionDiagnostics.kt`
 2. 删 `AndroidManifest.xml:66–75` 的 provider、`res/xml/file_paths.xml`
 3. 删 `DiagnosticsExportContentTest.kt`
-4. **保留** `DiagnosticsStore`/`DiagnosticsLog`/`LogCollector`（§5.3 的 13 个写入点太多，单独一个任务处理）
-   —— 或作为阶段 3b：连写入侧一起拆，改动面见 §5.3，**不建议**与本次收收敛混做。
+4. **保留** `DiagnosticsStore`/`DiagnosticsLog`/`LogCollector`（§5.3 的 13 个写入点太多，单独一个任务处理） —— 或作为阶段 3b：连写入侧一起拆，改动面见 §5.3，**不建议**与本次收收敛混做。
 
 ### 阶段 4 — 收尾死代码
 1. `RunViewModel.kt`：删 `clearSavedRuns()`(299–308)、`retryUpload(runId)`(914–950)；若确认不需要任何 UI 消费 `savedRuns`，再删字段 101 + `recordsError` 111 + `observeRecordsHealth`(288–297)，并同步 `RunViewModelTest` 的 5 处断言

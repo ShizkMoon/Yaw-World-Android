@@ -2,10 +2,7 @@
 
 ## 结论
 
-在 Windows 11 + WHPX 上按 `docs/12-dex-extraction-and-auth.md` 的路线重新脱壳成功。
-7.4.01 的壳不再解出 2 个 dex，而是解出 8 个互不重复的 dex（合计 67,333 个
-class_defs，71,286,092 字节）。8 个全部通过 `file_size` 与实际字节数、adler32
-与头部 checksum 的双重校验。
+在 Windows 11 + WHPX 上按 `docs/12-dex-extraction-and-auth.md` 的路线重新脱壳成功。 7.4.01 的壳不再解出 2 个 dex，而是解出 8 个互不重复的 dex（合计 67,333 个 class_defs，71,286,092 字节）。8 个全部通过 `file_size` 与实际字节数、adler32 与头部 checksum 的双重校验。
 
 | # | 匿名段（本次运行地址，ASLR 每次变） | 文件大小 | class_defs | adler32 | 内容 |
 | --- | --- | --- | --- | --- | --- |
@@ -22,11 +19,9 @@ class_defs，71,286,092 字节）。8 个全部通过 `file_size` 与实际字�
 
 - `analysis/dump/business.dex` = 表内 #2，jadx 输出 `analysis/jadx-business/`
 - `analysis/dump/entity.dex` = 表内 #3，jadx 输出 `analysis/jadx-entity/`
-- 其余 6 个解包后的 dex 与原始段转储留在 `analysis/dump/win/`
-  （`seg-<addr>.dex`、`seg-<addr>.bin`、`manifest.json`）
+- 其余 6 个解包后的 dex 与原始段转储留在 `analysis/dump/win/` （`seg-<addr>.dex`、`seg-<addr>.bin`、`manifest.json`）
 
-8 个 dex 的 class descriptor 互不重叠（重复描述符 0 个），说明它们是同一套
-multidex，不是同一文件的多份拷贝。
+8 个 dex 的 class descriptor 互不重叠（重复描述符 0 个），说明它们是同一套 multidex，不是同一文件的多份拷贝。
 
 ## 环境
 
@@ -45,10 +40,7 @@ multidex，不是同一文件的多份拷贝。
 | JDK | `C:\Users\Administrator\agent-src\tools\jdk21` |
 | jadx | 1.5.6 |
 
-`ro.debuggable=1`、`ro.build.type=userdebug` 来自镜像本身，`adb root` 直接可用。
-`/system/lib64/libndk_translation.so` 存在，`ro.product.cpu.abilist=x86_64,arm64-v8a`，
-应用以 arm64 翻译方式运行，业务 UI（协议弹窗）正常出现，截图
-`analysis/dump/win/screen1.png`。
+`ro.debuggable=1`、`ro.build.type=userdebug` 来自镜像本身，`adb root` 直接可用。 `/system/lib64/libndk_translation.so` 存在，`ro.product.cpu.abilist=x86_64,arm64-v8a`，应用以 arm64 翻译方式运行，业务 UI（协议弹窗）正常出现，截图 `analysis/dump/win/screen1.png`。
 
 ## 安装与建 AVD
 
@@ -78,11 +70,7 @@ firstboot.bootFromLocalSnapshot=no
 firstboot.bootFromDownloadableSnapshot=no
 ```
 
-坑一：`avdmanager` 在 `--sdk_root` 指向非标准布局时把 `image.sysdir.1` 写成
-`android-sdk\system-images\...`，emulator 启动时报
-`Broken AVD system path. Check your ANDROID_SDK_ROOT value`。改成
-`image.sysdir.1=system-images\android-36\google_apis\x86_64\`（相对 SDK 根）即可。
-顺手用的脚本：`C:\Users\Administrator\agent-src\tools\android-sdk\fix-sysdir.py`。
+坑一：`avdmanager` 在 `--sdk_root` 指向非标准布局时把 `image.sysdir.1` 写成 `android-sdk\system-images\...`，emulator 启动时报 `Broken AVD system path. Check your ANDROID_SDK_ROOT value`。改成 `image.sysdir.1=system-images\android-36\google_apis\x86_64\`（相对 SDK 根）即可。顺手用的脚本：`C:\Users\Administrator\agent-src\tools\android-sdk\fix-sysdir.py`。
 
 启动（无窗口，避免抢焦点）：
 
@@ -106,8 +94,7 @@ $A shell am start -W -n com.zjwh.android_wh_physicalfitness/.mvi.splash.SplashAc
 $A shell pidof com.zjwh.android_wh_physicalfitness      # 3938（本次）
 ```
 
-`/proc/3938/cmdline` 里进程名就是包名，`TracerPid: 0`，全程没有装过
-frida-server，只做 `dd` 读 `/proc/<pid>/mem`。
+`/proc/3938/cmdline` 里进程名就是包名，`TracerPid: 0`，全程没有装过 frida-server，只做 `dd` 读 `/proc/<pid>/mem`。
 
 扫段（`tools/scan-anon.sh`，推送到 `/data/local/tmp` 执行）：
 
@@ -117,15 +104,11 @@ $A shell "chmod 755 /data/local/tmp/scan-anon.sh; /data/local/tmp/scan-anon.sh 3
   > analysis/dump/win/anon-scan.txt
 ```
 
-531 个匿名 rw-p 段，其中 8 个段首是 `30 33 38 00`（`038\0`）。段首即 dex 起点，
-段长度正好等于 `file_size + 4` 向上取整到页。
+531 个匿名 rw-p 段，其中 8 个段首是 `30 33 38 00`（`038\0`）。段首即 dex 起点，段长度正好等于 `file_size + 4` 向上取整到页。
 
-坑二：设备上的 `mksh` 算术是 32 位有符号，`$((0x7df5d4cea000 / 4096))` 会溢出成
-负数，`dd` 报 `dd: bad -176918`。改成把页号按十六进制字面量交给 `dd`：
-`skip=0x${start%???}`（页对齐地址去掉末三位十六进制就是页号）。
+坑二：设备上的 `mksh` 算术是 32 位有符号，`$((0x7df5d4cea000 / 4096))` 会溢出成负数，`dd` 报 `dd: bad -176918`。改成把页号按十六进制字面量交给 `dd`： `skip=0x${start%???}`（页对齐地址去掉末三位十六进制就是页号）。
 
-坑三：`adb shell` 走 pty，二进制会做 LF→CRLF 转换（4096 字节变 4107 字节）。
-二进制一律用 `adb exec-out` 或先 `dd` 到 `/data/local/tmp` 再 `adb pull`。
+坑三：`adb shell` 走 pty，二进制会做 LF→CRLF 转换（4096 字节变 4107 字节）。二进制一律用 `adb exec-out` 或先 `dd` 到 `/data/local/tmp` 再 `adb pull`。
 
 拉段：
 
@@ -143,10 +126,7 @@ $A pull /data/local/tmp/seg-7df5d51ad000.bin analysis/dump/win/
 python tools/verify-dump.py analysis/dump/win analysis/dump/win/seg-*.bin
 ```
 
-剥掉 4 字节 magic 后，头部字段整体前移，读偏移是 `checksum=0x04`、
-`file_size=0x1c`、`header_size=0x20`、`endian_tag=0x24`、`class_defs_size=0x5c`。
-一开始按标准布局读 `0x08` 当 checksum，8 个 dex 全报 MISMATCH；改到 `0x04` 后全
-match。
+剥掉 4 字节 magic 后，头部字段整体前移，读偏移是 `checksum=0x04`、 `file_size=0x1c`、`header_size=0x20`、`endian_tag=0x24`、`class_defs_size=0x5c`。一开始按标准布局读 `0x08` 当 checksum，8 个 dex 全报 MISMATCH；改到 `0x04` 后全 match。
 
 校验输出：
 
@@ -184,8 +164,7 @@ $JADX -d analysis/jadx-business --no-res analysis/dump/business.dex   # 3,955 �
 $JADX -d analysis/jadx-entity  --no-res analysis/dump/entity.dex      # 4,737 个 java，22 个类失败
 ```
 
-单个 9 MB dex 十几秒跑完，`-Xmx8G` 只是保险；失败类数与 7.3.93 那次（35 个）
-同量级，属于 jadx 对个别畸形/超大方法的常规放弃，不是取包问题。
+单个 9 MB dex 十几秒跑完，`-Xmx8G` 只是保险；失败类数与 7.3.93 那次（35 个）同量级，属于 jadx 对个别畸形/超大方法的常规放弃，不是取包问题。
 
 ## 验收证据
 
@@ -233,24 +212,17 @@ analysis/jadx-entity/sources/com/zjwh/android_wh_physicalfitness/entity/UploadFo
 | 二进制传输 | `adb pull` | `adb pull` 可用，但 `adb shell` 直出会 CRLF 污染，必须 `exec-out` |
 | 头部读偏移 | 文档给的是补头后的 `0x20` | 剥头状态下 checksum 在 `0x04`，file_size 在 `0x1c`，class_defs 在 `0x5c` |
 
-其他：`apk/base.apk` 里只有 `classes.dex`（71,534,700 B，壳），没有任何
-`classes2.dex` 之类的明文 dex，8 个 payload 全部来自壳的运行时解密。
+其他：`apk/base.apk` 里只有 `classes.dex`（71,534,700 B，壳），没有任何 `classes2.dex` 之类的明文 dex，8 个 payload 全部来自壳的运行时解密。
 
 ## 已知边界
 
 - 根目录 `manifest.json` 还写着 7.3.93 / 407 / sha256 `1eefb0bd...`，那是旧 APK 的记录；`apk/base.apk` 现在是 7.4.01，两份数据对不上。该文件不在本次可写范围内，未改。
-- 只扫了每个匿名段的段首。若某 payload 落在更大段的中部，本方法会漏；本次 8 个
-  段的长度与 `file_size+4` 页对齐精确吻合，漏掉第九个 dex 的可能性低但没有做全
-  内存 `038` 模式扫描来排除。
-- dex 顺序与 APK 内 `classesN.dex` 的编号对应关系无法从 APK 直接确认（APK 内只有
-  一个壳 dex），表里的编号只是匿名段地址顺序。
-- `analysis/jadx-business` 只喂了业务主 dex，跨 dex 引用的 entity/SDK 类型是未解析
-  符号；需要看调用链时把 #3 一起喂给 jadx 或先看 `analysis/jadx-entity`。
-- 本次只到隐私协议页，没有点「同意」，没有登录，没有验证 docs/12 里的认证链路在
-  7.4.01 是否变化。
+- 只扫了每个匿名段的段首。若某 payload 落在更大段的中部，本方法会漏；本次 8 个段的长度与 `file_size+4` 页对齐精确吻合，漏掉第九个 dex 的可能性低但没有做全内存 `038` 模式扫描来排除。
+- dex 顺序与 APK 内 `classesN.dex` 的编号对应关系无法从 APK 直接确认（APK 内只有一个壳 dex），表里的编号只是匿名段地址顺序。
+- `analysis/jadx-business` 只喂了业务主 dex，跨 dex 引用的 entity/SDK 类型是未解析符号；需要看调用链时把 #3 一起喂给 jadx 或先看 `analysis/jadx-entity`。
+- 本次只到隐私协议页，没有点「同意」，没有登录，没有验证 docs/12 里的认证链路在 7.4.01 是否变化。
 
 ## 新增脚本
 
 - `tools/scan-anon.sh`：在设备上遍历一个进程的匿名 rw-p 段，打印每段前 16 字节。
-- `tools/verify-dump.py`：补 `dex\n`、按头部字段与实际长度校验、算 adler32 与
-  sha256、报告业务标记，直接产出可喂 jadx 的 dex。
+- `tools/verify-dump.py`：补 `dex\n`、按头部字段与实际长度校验、算 adler32 与 sha256、报告业务标记，直接产出可喂 jadx 的 dex。

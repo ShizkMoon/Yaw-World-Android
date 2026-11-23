@@ -1,29 +1,22 @@
 # OEM 自适应设计系统 · 五包风格方案
 
-日期：2026-11-17。适用范围：client/（Kotlin Compose）。本文是 OEM 自适应界面的设计决策
-与实现规范，和 .design/run-shell-spec.md 并列——后者定信息架构和布局，本文定控件形态。
+日期：2026-11-17。适用范围：client/（Kotlin Compose）。本文是 OEM 自适应界面的设计决策与实现规范，和 .design/run-shell-spec.md 并列——后者定信息架构和布局，本文定控件形态。
 
-五包：HYPER（小米）、ONE（三星）、ORIGIN（vivo/iQOO）、COLOR（OPPO/一加/realme）、MATERIAL（默认）。
-HARMONY 和 iOS 不在本期——HarmonyOS 不跑 Android APK，iOS 用 SwiftUI 重写。
+五包：HYPER（小米）、ONE（三星）、ORIGIN（vivo/iQOO）、COLOR（OPPO/一加/realme）、MATERIAL（默认）。 HARMONY 和 iOS 不在本期——HarmonyOS 不跑 Android APK，iOS 用 SwiftUI 重写。
 
-设计目标：同一套 Compose 代码，在小米上像 HyperOS、在三星上像 One UI、在 vivo 上像
-OriginOS、在 OPPO 上像 ColorOS、在其他设备上是干净的 MD3 Expressive。不换包、不编译分支。
+设计目标：同一套 Compose 代码，在小米上像 HyperOS、在三星上像 One UI、在 vivo 上像 OriginOS、在 OPPO 上像 ColorOS、在其他设备上是干净的 MD3 Expressive。不换包、不编译分支。
 
 ## 0. 核心原则
 
-**功能不变，只换皮肤。** 所有 OEM 差异只在控件形态（形状、圆角、描边、阴影、动效时长），
-信息架构、布局结构、数据流不动一行。跑屏的「零滚动 + 4 大数字 + 地图占满」不变。
+**功能不变，只换皮肤。** 所有 OEM 差异只在控件形态（形状、圆角、描边、阴影、动效时长），信息架构、布局结构、数据流不动一行。跑屏的「零滚动 + 4 大数字 + 地图占满」不变。
 
-**检测是隐式的。** 用户装了应用就该看到自己系统的设计语言，不给设置项。
-调试构建里暴露强制切换（BuildConfig.OEM_STYLE_OVERRIDE）方便 A/B。
+**检测是隐式的。** 用户装了应用就该看到自己系统的设计语言，不给设置项。调试构建里暴露强制切换（BuildConfig.OEM_STYLE_OVERRIDE）方便 A/B。
 
-**语义组件层，不是平台模拟层。** 不复制 miuix 或 OneUI_Kit——那些库维护成本高，
-而且每个都假设自己是全应用主题。只抽跑屏需要的少数控件令牌。
+**语义组件层，不是平台模拟层。** 不复制 miuix 或 OneUI_Kit——那些库维护成本高，而且每个都假设自己是全应用主题。只抽跑屏需要的少数控件令牌。
 
 ## 1. OEM 检测
 
-`Build.MANUFACTURER` 做主判定，`SystemProperties` 辅助确认（hidden API 拦截风险，
-判定失败默认 MATERIAL）：
+`Build.MANUFACTURER` 做主判定，`SystemProperties` 辅助确认（hidden API 拦截风险，判定失败默认 MATERIAL）：
 
 | 风格族 | 主判定 | 辅助确认 |
 | --- | --- | --- |
@@ -35,8 +28,7 @@ OriginOS、在 OPPO 上像 ColorOS、在其他设备上是干净的 MD3 Expressi
 
 ## 2. 风格空间
 
-风格空间 = `StyleTokens` 数据类 + `CompositionLocal`。
-每族定义一组令牌，只包含与 MD3 默认不同的维度：
+风格空间 = `StyleTokens` 数据类 + `CompositionLocal`。每族定义一组令牌，只包含与 MD3 默认不同的维度：
 
 ```kotlin
 data class StyleTokens(
@@ -54,8 +46,7 @@ data class StyleTokens(
 )
 ```
 
-注入：`ui/theme/CampusStyle.kt` 定义 `LocalCampusStyle`，`CampusRunTheme` 里
-`detect()` → 选 tokens → `CompositionLocalProvider`。
+注入：`ui/theme/CampusStyle.kt` 定义 `LocalCampusStyle`，`CampusRunTheme` 里 `detect()` → 选 tokens → `CompositionLocalProvider`。
 
 控件层替换规则：
 
@@ -69,10 +60,7 @@ data class StyleTokens(
 | 卡片间距 `spacedBy(18.dp)` | `spacedBy(style.cardGap)` |
 | 卡片 `shadowElevation = 0.dp` | `shadowElevation = style.cardShadow` |
 
-悬浮规则：面板不贴屏幕底边。面板下边留 `PANEL_FLOAT_GAP`（16dp，应用自己的值，与手势条
-占位相加），上边与地图间距用 `cardGap`，左右跟着页面 16dp 装订线；卡片与页面边缘、卡片之间
-同样用 `cardGap` 和 16dp 装订线。阴影值除以皮肤原有排序外不做别的区分：面板乘 1.5，卡片用
-`cardShadow`。
+悬浮规则：面板不贴屏幕底边。面板下边留 `PANEL_FLOAT_GAP`（16dp，应用自己的值，与手势条占位相加），上边与地图间距用 `cardGap`，左右跟着页面 16dp 装订线；卡片与页面边缘、卡片之间同样用 `cardGap` 和 16dp 装订线。阴影值除以皮肤原有排序外不做别的区分：面板乘 1.5，卡片用 `cardShadow`。
 
 ### HYPER（小米 HyperOS 2/3）
 
@@ -112,8 +100,7 @@ data class StyleTokens(
 
 ### ORIGIN（vivo OriginOS 4/5）
 
-OriginOS 的设计语言：**圆润卡片 + 轻微渐变 + 中等圆角按钮**。比 HyperOS 收敛，
-比 One UI 圆润；OriginOS 4 之后卡片圆角统一到 16dp，按钮 20dp。
+OriginOS 的设计语言：**圆润卡片 + 轻微渐变 + 中等圆角按钮**。比 HyperOS 收敛，比 One UI 圆润；OriginOS 4 之后卡片圆角统一到 16dp，按钮 20dp。
 
 | 令牌 | 值 |
 | --- | --- |
@@ -131,8 +118,7 @@ OriginOS 的设计语言：**圆润卡片 + 轻微渐变 + 中等圆角按钮**�
 
 ### COLOR（OPPO ColorOS 15/16）
 
-ColorOS 的设计语言：**卡片 + 轻圆角 + 微阴影**。ColorOS 15 起卡片圆角 16dp，
-按钮是圆角矩形（18dp），整体比 OriginOS 更方正。地图卡片与面板同圆角。
+ColorOS 的设计语言：**卡片 + 轻圆角 + 微阴影**。ColorOS 15 起卡片圆角 16dp，按钮是圆角矩形（18dp），整体比 OriginOS 更方正。地图卡片与面板同圆角。
 
 | 令牌 | 值 |
 | --- | --- |
@@ -166,9 +152,7 @@ ColorOS 的设计语言：**卡片 + 轻圆角 + 微阴影**。ColorOS 15 起卡
 
 ## 3. 实现拆法
 
-新建 `ui/theme/OemStyle.kt`（~70 行）：`enum class OemStyle` + `detect()`。
-新建 `ui/theme/CampusStyle.kt`（~100 行）：`StyleTokens` + `LocalCampusStyle` + 五套令牌常量。
-改 `ui/theme/Theme.kt`（~10 行）：`CampusRunTheme` 加 `CompositionLocalProvider`。
+新建 `ui/theme/OemStyle.kt`（~70 行）：`enum class OemStyle` + `detect()`。新建 `ui/theme/CampusStyle.kt`（~100 行）：`StyleTokens` + `LocalCampusStyle` + 五套令牌常量。改 `ui/theme/Theme.kt`（~10 行）：`CampusRunTheme` 加 `CompositionLocalProvider`。
 
 改控件调用点：
 

@@ -1,11 +1,8 @@
 # `uploadData` 的 JSON 键：独立复算（校验报告，2026-10-30）
 
-对象：`analysis/findings/2026-10-30-uploaddata-native.md`（下称「原报告」，309 行）。
-本文件**只做校验**：用独立的解析器和独立的命令，把原报告的 5 条论据逐条复算，判定成立 / 不成立 / 部分成立。
-**原报告不改、`docs/` 不改、`client/` 不改、不碰设备、不发请求、不 git commit。**
+对象：`analysis/findings/2026-10-30-uploaddata-native.md`（下称「原报告」，309 行）。本文件**只做校验**：用独立的解析器和独立的命令，把原报告的 5 条论据逐条复算，判定成立 / 不成立 / 部分成立。**原报告不改、`docs/` 不改、`client/` 不改、不碰设备、不发请求、不 git commit。**
 
-所有临时脚本在 `/tmp/verify-uploaddata/`（`dexstr.py` / `classdump.py` / `codescan.py` / `soscan.py`），
-`/tmp/swsd/` 是原作者的脚本，**本报告没有复用它**（`ls /tmp/swsd/` 确实还在，但为了独立性全部重写）。
+所有临时脚本在 `/tmp/verify-uploaddata/`（`dexstr.py` / `classdump.py` / `codescan.py` / `soscan.py`）， `/tmp/swsd/` 是原作者的脚本，**本报告没有复用它**（`ls /tmp/swsd/` 确实还在，但为了独立性全部重写）。
 
 ---
 
@@ -29,9 +26,7 @@
 
 ### 方法
 
-自己写 DEX 解析器（`/tmp/verify-uploaddata/dexstr.py`）：读 `header.string_ids_off/size` →
-逐项取 `string_data_off` → 解 MUTF-8（uleb128 长度前缀 + 1/2/3 字节编码）。
-**不用 `strings`**，因为它默认 `minlen=4`。
+自己写 DEX 解析器（`/tmp/verify-uploaddata/dexstr.py`）：读 `header.string_ids_off/size` → 逐项取 `string_data_off` → 解 MUTF-8（uleb128 长度前缀 + 1/2/3 字节编码）。**不用 `strings`**，因为它默认 `minlen=4`。
 
 ```sh
 python3 -I /tmp/verify-uploaddata/dexstr.py analysis/dump/business-entity.dex cid mid
@@ -62,9 +57,7 @@ total strings: 62335
     ...
 ```
 
-**裸串只有 1 处各一个**，且 `cid` 的同前缀邻居是 `ci`/`circle`，`mid` 的邻居是 `mi_market_rc`/`midApproveRemark`。
-—— 这是 DEX 字符串池按字典序排的必然结果，**`cid` 与 `mid` 的相邻项里没有任何 `"cid"` 带引号形态，也没有 `"cid":` 形态**
-（JSON 模板不存在，这一点也否掉；见 §5.5 对 `.so` 的同类检查）。
+**裸串只有 1 处各一个**，且 `cid` 的同前缀邻居是 `ci`/`circle`，`mid` 的邻居是 `mi_market_rc`/`midApproveRemark`。 —— 这是 DEX 字符串池按字典序排的必然结果，**`cid` 与 `mid` 的相邻项里没有任何 `"cid"` 带引号形态，也没有 `"cid":` 形态**（JSON 模板不存在，这一点也否掉；见 §5.5 对 `.so` 的同类检查）。
 
 ### 逐字节确认（不是靠解码器自证）
 
@@ -98,9 +91,7 @@ field_id[58876] ChooseCourseEvt;.mid (I) name_idx=48745
 (48745, '.../entity/reduction/ReductionDetail;', '<init>', ...)
 ```
 
-也就是说：**`cid`/`mid` 这两条裸串在整个 dex 里唯一可能被业务代码使用的途径就是字段名表（反射）**。
-这一点支持原报告的机制解释，但**恰恰说明它证明不了「JSON 键」**——字段名表同时服务于 `toString()`/反射，
-不专属于 Gson。
+也就是说：**`cid`/`mid` 这两条裸串在整个 dex 里唯一可能被业务代码使用的途径就是字段名表（反射）**。这一点支持原报告的机制解释，但**恰恰说明它证明不了「JSON 键」**——字段名表同时服务于 `toString()`/反射，不专属于 Gson。
 
 ### 判定
 
@@ -117,9 +108,7 @@ strings -n 3 business-entity.dex | grep -cx mid   -> 1
 
 ### 方法
 
-`/tmp/verify-uploaddata/classdump.py`：`class_def` → `class_data_off` → 解 `class_data_item`
-（static/instance 字段各一段 `field_idx_diff + access_flags`，方法各一段 `method_idx_diff + access + code_off`），
-再经 `field_ids[].name_idx` 反查字符串。
+`/tmp/verify-uploaddata/classdump.py`：`class_def` → `class_data_off` → 解 `class_data_item` （static/instance 字段各一段 `field_idx_diff + access_flags`，方法各一段 `method_idx_diff + access + code_off`），再经 `field_ids[].name_idx` 反查字符串。
 
 ```sh
 python3 -I /tmp/verify-uploaddata/classdump.py analysis/dump/business-entity.dex \
@@ -148,8 +137,7 @@ class_def#8073  acc=0x11  super=Ljava/lang/Object;  class_data_off=0x8eb565
     ord0 cid:I   ord1 className:String   ord2 mid:I   ord3 teacherName:String
 ```
 
-**字段名、类型（都是 `I`）、DEX 声明序（`cid` 在 `mid` 前）三项都与原报告一致。**
-`field_idx` 59591 < 59592 也说明 `field_ids` 本身按 (class, name) 排序后仍是 cid 在前，不是解码顺序凑出来的。
+**字段名、类型（都是 `I`）、DEX 声明序（`cid` 在 `mid` 前）三项都与原报告一致。** `field_idx` 59591 < 59592 也说明 `field_ids` 本身按 (class, name) 排序后仍是 cid 在前，不是解码顺序凑出来的。
 
 ### 但原报告 §3.2「为什么字段名 = JSON 键名」的论证有多硬？
 
@@ -189,16 +177,11 @@ refs in code: invoke-direct <init> @0x56e75c (ctor 自调)
 - `classes.dex`（71 MB，`dex 035`，壳原始壳 dex，`class_defs=30`）、`netease-sdk.dex`：`ClassReqModel` 字符串 0 命中。
 - 70 个 `analysis/extracts/memdex2/dexdump2/*.dex`：原报告 §7 说 0 命中，我抽验 `grep -a` 有 1 个文件命中 `ClassReqModel` 字面（`loose_dex_v035_7800afe0f040.dex`），但那是壳的 dex 片段，**未包含可解析的类定义**，不影响结论。
 
-**结论**：`ClassReqModel` 是一个**没有任何调用点的 data class**。它的存在只能说明「作者写过这么个类」，
-无法证明「native 里的 `uploadData` 真的 `new` 了它并用 Gson 序列化」。原报告 §1.2 已经发现「没有指令级调用」，
-却在 §3.2 又把它当成「Gson 反射用字段名表 → 键名就是字段名」的论据 —— **这两处互相削弱**。
+**结论**：`ClassReqModel` 是一个**没有任何调用点的 data class**。它的存在只能说明「作者写过这么个类」，无法证明「native 里的 `uploadData` 真的 `new` 了它并用 Gson 序列化」。原报告 §1.2 已经发现「没有指令级调用」，却在 §3.2 又把它当成「Gson 反射用字段名表 → 键名就是字段名」的论据 —— **这两处互相削弱**。
 
 ### 判定
 
-**字段表数据：成立。** 字段名、类型、顺序三项都复核无误。
-**「由字段名推 JSON 键名」这一步：部分成立。** 它是**目前唯一自洽的假设**（否则 native 必须自带一份键名字符串，
-而 54 个 `.so` 里没有任何明文候选，见 §5），但**没有任何一条正向证据把 `ClassReqModel` 和 `uploadData` 连起来**。
-原报告 §0 把它标成 `confirmed（键名）`，等级给高了 —— 它自己 §3.2 末尾也只敢写 `likely`。
+**字段表数据：成立。** 字段名、类型、顺序三项都复核无误。**「由字段名推 JSON 键名」这一步：部分成立。** 它是**目前唯一自洽的假设**（否则 native 必须自带一份键名字符串，而 54 个 `.so` 里没有任何明文候选，见 §5），但**没有任何一条正向证据把 `ClassReqModel` 和 `uploadData` 连起来**。原报告 §0 把它标成 `confirmed（键名）`，等级给高了 —— 它自己 §3.2 末尾也只敢写 `likely`。
 
 ---
 
@@ -217,19 +200,14 @@ type_idx 1694  Lcom/zjwh/android_wh_physicalfitness/entity/request/ClassReqModel
 
 ### 3.2 「没有指令级调用」——自写解码器全量扫
 
-原报告用了「裸字节扫 `70 A1 13`」这种办法。那是**不可靠的**：`invoke-direct` 的格式是
-`[op | A|G] [BBBB → method_idx] [F|E|D|C]`，低 16 位的 method_idx 出现在**第二**个 code unit，
-`70 A1 13` 这个字节序列本身是把 code unit 当字节流读的结果，末字节 `13` 是寄存器打包位，不是 idx 的一部分。
-所以我改用**真正的指令边界解码**（`/tmp/verify-uploaddata/codescan.py`，显式 DEX opcode 长度表，
-含 packed/sparse-switch 与 fill-array-data payload 跳过），并用**解码终点 == `insns_size`** 自校验：
+原报告用了「裸字节扫 `70 A1 13`」这种办法。那是**不可靠的**：`invoke-direct` 的格式是 `[op | A|G] [BBBB → method_idx] [F|E|D|C]`，低 16 位的 method_idx 出现在**第二**个 code unit， `70 A1 13` 这个字节序列本身是把 code unit 当字节流读的结果，末字节 `13` 是寄存器打包位，不是 idx 的一部分。所以我改用**真正的指令边界解码**（`/tmp/verify-uploaddata/codescan.py`，显式 DEX opcode 长度表，含 packed/sparse-switch 与 fill-array-data payload 跳过），并用**解码终点 == `insns_size`** 自校验：
 
 ```text
 business.dex   methods with code: 42731   decoded instructions: 524792
 self-validation: 42624/42731 methods decode to an exact end boundary (99.750%)
 ```
 
-（0.25% 未对齐的方法全是 `R$styleable.<clinit>` 之类超长 `sput` 表，**没有一个落在业务类**；
-这一点在下面「对照实验」里会被证明不影响结论。）
+（0.25% 未对齐的方法全是 `R$styleable.<clinit>` 之类超长 `sput` 表，**没有一个落在业务类**；这一点在下面「对照实验」里会被证明不影响结论。）
 
 扫描结果：
 
@@ -239,16 +217,11 @@ HITS: 0
   *** ZERO ***
 ```
 
-即：`new-instance` / `check-cast` / `instance-of` / `new-array` / `const-class` / `const-method-handle`
-指向 `ClassReqModel` 的指令 **0 条**；`invoke-*` 指向 `method_ids[5025]` 的 **0 条**。
+即：`new-instance` / `check-cast` / `instance-of` / `new-array` / `const-class` / `const-method-handle` 指向 `ClassReqModel` 的指令 **0 条**；`invoke-*` 指向 `method_ids[5025]` 的 **0 条**。
 
 ### 3.3 裸字节扫为什么不可靠（复算原报告的 §1.2 方法）
 
-原报告用「裸字节扫 `invoke-direct + method_idx`（`70 A1 13`）」「裸字节扫 `22 9e 06`」得出 0 命中。
-这两个字节串**本身就不是指令**：`invoke-direct` 的格式是 `AA|op` `BBBB` `F|E|D|C`，
-method_idx(`0x13A1`) 在**第二个 code unit**，`70 A1 13` 是把两个 code unit 当字节流读出来的产物，末字节 `13`
-是寄存器打包位。同理 `22 9e 06` 对应 `new-instance v?, type@0x069e`，字节序是 `22 9e 06` 碰巧成立，
-但 `0x069e` 在**任何** 2-code-unit 指令的第二位都会出现，无论它是不是类型操作码。
+原报告用「裸字节扫 `invoke-direct + method_idx`（`70 A1 13`）」「裸字节扫 `22 9e 06`」得出 0 命中。这两个字节串**本身就不是指令**：`invoke-direct` 的格式是 `AA|op` `BBBB` `F|E|D|C`， method_idx(`0x13A1`) 在**第二个 code unit**，`70 A1 13` 是把两个 code unit 当字节流读出来的产物，末字节 `13` 是寄存器打包位。同理 `22 9e 06` 对应 `new-instance v?, type@0x069e`，字节序是 `22 9e 06` 碰巧成立，但 `0x069e` 在**任何** 2-code-unit 指令的第二位都会出现，无论它是不是类型操作码。
 
 我把「raw code unit == 0x069e / == 0x13a1」的每一处都**按 opcode 解码**，看它到底是什么：
 
@@ -269,23 +242,16 @@ business.dex  raw unit == 0x13a1（3 处）
 
 关键结论：
 
-- `0x069e = 1694` 在这些位置上**是 `field_idx` 或 `method_idx`，不是 `type_idx`**：
-  `field_ids[1694]` = `ActivityExamReadyBinding.clSimulateHistory`（`ConstraintLayout`），
-  `method_ids[1694]` = 某 `invoke-virtual` 目标。**没有一处是 `new-instance`/`check-cast`/`instance-of` 的 `type_idx`。**
-- `0x13a1 = 5025` 这 3 处确实是 `new-instance`/`check-cast`，但 `type_ids[5025]` = `CreditRunViewModel$collectServiceFlows$7`，
-  **不是 `ClassReqModel`（1694）**。也就是说 5025 在这里是 **type_idx**，不是 **method_idx 5025**。
+- `0x069e = 1694` 在这些位置上**是 `field_idx` 或 `method_idx`，不是 `type_idx`**： `field_ids[1694]` = `ActivityExamReadyBinding.clSimulateHistory`（`ConstraintLayout`）， `method_ids[1694]` = 某 `invoke-virtual` 目标。**没有一处是 `new-instance`/`check-cast`/`instance-of` 的 `type_idx`。**
+- `0x13a1 = 5025` 这 3 处确实是 `new-instance`/`check-cast`，但 `type_ids[5025]` = `CreditRunViewModel$collectServiceFlows$7`，**不是 `ClassReqModel`（1694）**。也就是说 5025 在这里是 **type_idx**，不是 **method_idx 5025**。
 
-**同一个数值在两个不同的表里指向完全不同的东西。** 这就是为什么必须按 opcode 语义解码、按表（type/method/field）分别匹配。
-我的解码器正是这么做的，两路（`type_idx==1694`、`method_idx==5025`）都是 **0 命中**，
-而「raw unit 等于该值」的表面命中全部被正确归到别的表、别的类型上。
+**同一个数值在两个不同的表里指向完全不同的东西。** 这就是为什么必须按 opcode 语义解码、按表（type/method/field）分别匹配。我的解码器正是这么做的，两路（`type_idx==1694`、`method_idx==5025`）都是 **0 命中**，而「raw unit 等于该值」的表面命中全部被正确归到别的表、别的类型上。
 
-顺带也说明：原报告「裸字节扫 `70 A1 13` 得 0」虽然**碰巧结论对**，但方法给了它一个假的信心——
-用同样的方法，如果 `ClassReqModel` 出现在 `field_ids[5025]` 或别的指令里，它一样会漏。
+顺带也说明：原报告「裸字节扫 `70 A1 13` 得 0」虽然**碰巧结论对**，但方法给了它一个假的信心—— 用同样的方法，如果 `ClassReqModel` 出现在 `field_ids[5025]` 或别的指令里，它一样会漏。
 
 ### 3.4 原报告在这里的**一处逻辑错误**
 
-原报告 §1.2 用 `method_ids[5025]` 的存在推出「business.dex 里确实有人构造过 `ClassReqModel(int,int)`」，
-任务描述里也提示「如果存在 `(II)V` 构造函数，那顺序假设更有说服力」。我把这个前提**直接证伪**：
+原报告 §1.2 用 `method_ids[5025]` 的存在推出「business.dex 里确实有人构造过 `ClassReqModel(int,int)`」，任务描述里也提示「如果存在 `(II)V` 构造函数，那顺序假设更有说服力」。我把这个前提**直接证伪**：
 
 ```text
 business.dex   method_ids = 54234
@@ -297,14 +263,11 @@ business.dex   method_ids = 54234
                      WindowManager$LayoutParams.<init>, RecyclerView$LayoutParams.<init> ...
 ```
 
-**`method_ids` 里存在一个方法，和「这个 dex 里有人构造过它」没有任何关系。**
-有 40% 的 method_id 没有任何调用（其中 1703 个是 `<init>`，绝大多数是**第三方/系统类的构造器**，
-本 dex 从不调用）。`ClassReqModel.<init>(II)V` 属于这批「残留引用」中的普通一员。
+**`method_ids` 里存在一个方法，和「这个 dex 里有人构造过它」没有任何关系。**有 40% 的 method_id 没有任何调用（其中 1703 个是 `<init>`，绝大多数是**第三方/系统类的构造器**，本 dex 从不调用）。`ClassReqModel.<init>(II)V` 属于这批「残留引用」中的普通一员。
 
 所以：
 
-- 「存在 `(II)V`」**能说明**：`ClassReqModel` 曾经被某个引用方（可能正是 `uploadData` 的原 Java 实现）
-  写过一行 `new ClassReqModel(mid, cid)`，但那行代码已经被抽走 / 或者压根不在这个 dex 里。
+- 「存在 `(II)V`」**能说明**：`ClassReqModel` 曾经被某个引用方（可能正是 `uploadData` 的原 Java 实现）写过一行 `new ClassReqModel(mid, cid)`，但那行代码已经被抽走 / 或者压根不在这个 dex 里。
 - 「存在 `(II)V`」**不能说明**：参数顺序是 `(cid, mid)` 还是 `(mid, cid)`。
 
 而事实上，**DEX 里那个 `(II)V` 构造器的实参顺序，和原报告说的相反**：
@@ -317,22 +280,18 @@ ClassReqModel.<init>(I,I)V  code_off=0x56e77c  regs=3 ins=3
   0007: 0x000e return-void
 ```
 
-源码可读作 `this.mid = p1; this.cid = p2;`（jadx 反编译一致：`ClassReqModel(int i, int i2) { this.mid = i; this.cid = i2; }`），
-即 **`new ClassReqModel(mid, cid)`——`mid` 在前**，与 `{"cid":…,"mid":…}` 的调用形状**正好相反**。
+源码可读作 `this.mid = p1; this.cid = p2;`（jadx 反编译一致：`ClassReqModel(int i, int i2) { this.mid = i; this.cid = i2; }`），即 **`new ClassReqModel(mid, cid)`——`mid` 在前**，与 `{"cid":…,"mid":…}` 的调用形状**正好相反**。
 
 这有两层含义：
 
-1. 如果 native 里是 `new ClassReqModel(a, b)` 然后丢给 Gson，那**传入顺序是 `mid, cid`**；
-   但 Gson 输出用的是**字段名**，键名永远是 `mid`/`cid`，与实参顺序无关 —— 所以这条**不改变键名集合**。
-2. 原报告 §0 结论表里写的「`cid` 顺序 1 · 依据：`ClassReqModel` 实例字段按 DEX 顺序 `cid → mid`」，
-   在**「native 会按构造器参数顺序拼 JSON」**这个替代假设下会直接反掉。原报告没有讨论这个替代假设。
+1. 如果 native 里是 `new ClassReqModel(a, b)` 然后丢给 Gson，那**传入顺序是 `mid, cid`**；但 Gson 输出用的是**字段名**，键名永远是 `mid`/`cid`，与实参顺序无关 —— 所以这条**不改变键名集合**。
+2. 原报告 §0 结论表里写的「`cid` 顺序 1 · 依据：`ClassReqModel` 实例字段按 DEX 顺序 `cid → mid`」，在**「native 会按构造器参数顺序拼 JSON」**这个替代假设下会直接反掉。原报告没有讨论这个替代假设。
 
 ### 判定
 
 - `method_ids[5025] == ClassReqModel.<init>(II)V`：**成立**。
 - 「无任何指令级调用」：**成立**（自写解码器 + 正控 + 99.75% 自校验）。
-- 「因此顺序假设更有说服力」：**不成立**。构造器存在与否不携带顺序信息；
-  且 `(II)V` 的**实参序是 `mid` 先**，与结论表的顺序叙述相反。
+- 「因此顺序假设更有说服力」：**不成立**。构造器存在与否不携带顺序信息；且 `(II)V` 的**实参序是 `mid` 先**，与结论表的顺序叙述相反。
 
 ---
 
@@ -364,9 +323,7 @@ access$uploadData(ChooseCourseActivity, ClassResModel)V
 
 类元数据也对得上：`business.dex` 里 `ChooseCourseActivity` 是 `class_def#1762`，`class_data_off=0x82eadf`。
 
-`0x112` = `ACC_PRIVATE(0x2) | ACC_FINAL(0x10) | ACC_NATIVE(0x100)`，`code_off=0`。
-`access$uploadData` 是 **4 个 code unit、2 条指令**（原报告写「4 条指令」，其实是 4 个 code unit / 2 条真实指令；
-不影响结论，但计数口径要更正）。
+`0x112` = `ACC_PRIVATE(0x2) | ACC_FINAL(0x10) | ACC_NATIVE(0x100)`，`code_off=0`。 `access$uploadData` 是 **4 个 code unit、2 条指令**（原报告写「4 条指令」，其实是 4 个 code unit / 2 条真实指令；不影响结论，但计数口径要更正）。
 
 **全 dex 方法体完整性**（排除「方法体被抽空」这个替代假设）：
 
@@ -378,10 +335,7 @@ business.dex 中含 >=1 个 ACC_NATIVE 方法的类: 317
 
 原报告这四个数字**逐个复算无误**（含 `317`）。所以「Java 侧没有参与构造 body」这条，成立。
 
-补一条原报告没强调的：`ChooseCourseActivity` 本身**几乎整个类是 native**——
-`initRecyclerView` / `initData` / `onDestroy` / `setBottomTime` / `showComplete` / `showEmptyLayout` /
-`getStatusLayout` 全是 `native`。也就是说这个页面被加固器**整体抽空**，不只是一个方法。
-这让「native 里可能手拼 body」的可能性**更大**，而不是更小。
+补一条原报告没强调的：`ChooseCourseActivity` 本身**几乎整个类是 native**—— `initRecyclerView` / `initData` / `onDestroy` / `setBottomTime` / `showComplete` / `showEmptyLayout` / `getStatusLayout` 全是 `native`。也就是说这个页面被加固器**整体抽空**，不只是一个方法。这让「native 里可能手拼 body」的可能性**更大**，而不是更小。
 
 ### 判定
 
@@ -393,8 +347,7 @@ business.dex 中含 >=1 个 ACC_NATIVE 方法的类: 317
 
 ### 5.1 边界感知的字节扫（54 个）
 
-`/tmp/verify-uploaddata/soscan.py` 用 `\x00cid\x00` / `\x00mid\x00` / `"cid"` / `"mid"` / `{"cid` / `{"mid` /
-`"cid":` / `"mid":` / `uploadData` / `ChooseCourse` / `ClassReqModel` / `choose/class` 模式扫全部 54 个：
+`/tmp/verify-uploaddata/soscan.py` 用 `\x00cid\x00` / `\x00mid\x00` / `"cid"` / `"mid"` / `{"cid` / `{"mid` / `"cid":` / `"mid":` / `uploadData` / `ChooseCourse` / `ClassReqModel` / `choose/class` 模式扫全部 54 个：
 
 ```text
 libAMapSDK_NAVI_v10_0_700.so   39019720 B  -- 8 hit(s)
@@ -416,9 +369,7 @@ libsqlcipher.so                 3625392 B  -- 1 hit(s)
     cid\0  total=2  NUL-boundary-start=1   .ance.docid._content | d.("%s".cid.there is
 ```
 
-**所有 `cid\0` 都是 `docid`/`musicid`/`codecid` 的尾段（`NUL-boundary-start=0`），没有一个是独立的 `cid` 池项。**
-唯一边界起始的两条是 `libflutter.so` 的 `mid`（Dart 内联缓存表的类名混排）和 `libsqlcipher.so` 的 `cid`
-（SQLite 错误信息 `"".cid`），都与选课无关。
+**所有 `cid\0` 都是 `docid`/`musicid`/`codecid` 的尾段（`NUL-boundary-start=0`），没有一个是独立的 `cid` 池项。**唯一边界起始的两条是 `libflutter.so` 的 `mid`（Dart 内联缓存表的类名混排）和 `libsqlcipher.so` 的 `cid` （SQLite 错误信息 `"".cid`），都与选课无关。
 
 作者点名的 4 个库（`libswsport.so` / `libnesec.so` / `libnetseckit-4.2.4.so` / `libapp.so`）单独再扫一遍：
 
@@ -457,8 +408,7 @@ Java_com_zjwh_sw_sport_SportJniUtils_md5
 
 ### 5.3 `libnesec.so` 的段表：原报告描述**不成立**
 
-原报告 §2.4 说「4 个 PT_LOAD（另有 2 个非标准段类型 `0x646AB0F0`/`0x646AB0F1`）」。
-直接读 ELF header 与 program headers：
+原报告 §2.4 说「4 个 PT_LOAD（另有 2 个非标准段类型 `0x646AB0F0`/`0x646AB0F1`）」。直接读 ELF header 与 program headers：
 
 ```text
 Number of program headers: 6
@@ -470,8 +420,7 @@ ph4 0x6474e550 (PT_GNU_EH_FRAME)  off=0x8a490  vaddr=0x8a490  filesz=0x1a2c  ali
 ph5 0x6474e551 (PT_GNU_STACK)     off=0x0      vaddr=0x0      filesz=0x0     align=0x10
 ```
 
-真实情况：**3 个 PT_LOAD + PT_DYNAMIC + PT_GNU_EH_FRAME + PT_GNU_STACK**，没有任何「非标准段」。
-`0x6474e550/0x6474e551` 是 glibc 标准段号，不是加固特征。
+真实情况：**3 个 PT_LOAD + PT_DYNAMIC + PT_GNU_EH_FRAME + PT_GNU_STACK**，没有任何「非标准段」。 `0x6474e550/0x6474e551` 是 glibc 标准段号，不是加固特征。
 
 原本要表达的意思（**ph1/ph2 的 `p_offset ≠ p_vaddr`，需按 `0x14000` / `0x18000` 平移**）是对的：
 
@@ -480,9 +429,7 @@ ph1 delta = vaddr - off = 0x14000
 ph2 delta = vaddr - off = 0x18000      <- 原报告写的 0x180000 多了一个零
 ```
 
-`0x180000` 这个数字错了。按 `0x18000` 映射 `DT_STRTAB(0x179d90)` → file `0x161d90`，**这个结果我复核是对的**
-（两侧恰好相减得到 0x18000 和原报告的 0x180000 都能凑出 0x161d90？不是——`0x179d90 - 0x18000 = 0x161d90`，
-而 `0x179d90 - 0x180000` 是负数。所以原报告的平移量写错，映射结论却对，属于笔误）。
+`0x180000` 这个数字错了。按 `0x18000` 映射 `DT_STRTAB(0x179d90)` → file `0x161d90`，**这个结果我复核是对的**（两侧恰好相减得到 0x18000 和原报告的 0x180000 都能凑出 0x161d90？不是——`0x179d90 - 0x18000 = 0x161d90`，而 `0x179d90 - 0x180000` 是负数。所以原报告的平移量写错，映射结论却对，属于笔误）。
 
 ### 5.4 `libnesec.so` 的 `.dynstr`：**只有前 99.843% 是密文**
 
@@ -517,21 +464,15 @@ ph2 delta = vaddr - off = 0x18000      <- 原报告写的 0x180000 多了一个�
   ascii: b'LIBC\x00\x00\x00\x00strcpy\x00popen\x00sysconf\x00memmove\x00pclose\x00...'
 ```
 
-**这里原报告踩了一个坑**：它说「`strcpy` 在 `0x50e18`、`JNI_OnLoad` 在 `0x50e60`，
-这些名字**不在密文区头部** —— 说明加载器在 `dlopen` 之后解密了整段」。
+**这里原报告踩了一个坑**：它说「`strcpy` 在 `0x50e18`、`JNI_OnLoad` 在 `0x50e60`，这些名字**不在密文区头部** —— 说明加载器在 `dlopen` 之后解密了整段」。
 
 我复核到的实际情况是：
 
-- `0x50e18` / `0x50e60` 是**相对 `.dynstr` 起始的段内偏移**。换算成文件偏移：
-  `0x161d90 + 0x50e18 = 0x1b2ba8`（`strcpy`）、`0x161d90 + 0x50e60 = 0x1b2bf0`（`JNI_OnLoad`）。
-- 这两个位置**确实能读到明文** —— 也就是说，**原报告关于「能读到明文」的观察是对的，只是它没意识到
-  这两个名字已经在 `.dynstr` 的尾部 520 字节里，而不是「整段被解密」**。
-- 明文尾巴的长度只有 0x208 = 520 字节，装得下 60 个 C 符号 + 8 个 `DT_NEEDED` 库名（`libc.so`…`libsecexe.so`），
-  **装不下 2909 个符号名**。
+- `0x50e18` / `0x50e60` 是**相对 `.dynstr` 起始的段内偏移**。换算成文件偏移： `0x161d90 + 0x50e18 = 0x1b2ba8`（`strcpy`）、`0x161d90 + 0x50e60 = 0x1b2bf0`（`JNI_OnLoad`）。
+- 这两个位置**确实能读到明文** —— 也就是说，**原报告关于「能读到明文」的观察是对的，只是它没意识到这两个名字已经在 `.dynstr` 的尾部 520 字节里，而不是「整段被解密」**。
+- 明文尾巴的长度只有 0x208 = 520 字节，装得下 60 个 C 符号 + 8 个 `DT_NEEDED` 库名（`libc.so`…`libsecexe.so`），**装不下 2909 个符号名**。
 
-正确的说法应该是：**只有最后 520 字节的 `.dynstr` 是明文**，其余 332048 字节（99.84%）是密文。
-「加载器把整段 `.dynstr` 解密」这个推论**没有证据**——恰恰相反，2909 个符号名里只有 60 个可读，
-说明**绝大多数名字在文件里就是密文，且没被还原成可读串**。
+正确的说法应该是：**只有最后 520 字节的 `.dynstr` 是明文**，其余 332048 字节（99.84%）是密文。「加载器把整段 `.dynstr` 解密」这个推论**没有证据**——恰恰相反，2909 个符号名里只有 60 个可读，说明**绝大多数名字在文件里就是密文，且没被还原成可读串**。
 
 我用自写解析器独立统计 `.dynsym`（.dynsym 段 off=0x14bd18 size=0x11298，2929 项；.dynstr off=0x161d90 size=0x51018）：
 
@@ -543,11 +484,7 @@ sample printable: ['', '">h_p', '$', ';+', '@?)', 'P', '__cxa_finalize', 'abort'
 max st_name: 331700     (而可读的只有最后 60 个)
 ```
 
-**2909 个名字里只有 60 个可读**，`cid`/`mid`/`Class`/`choose`/`upload`/`RegisterNatives` 全部 0 命中。
-（顺带说明：`nm -D --defined-only libnesec.so` 打印 6522 行、绝大多数**符号名是空的**
-——`0000000000121502 T ` 后面什么都没有，这正是 `.dynstr` 加密的直接表现。
-原报告说「6,522 个动态符号名不可读」是**正确的**，只是原因应写成「`.dynstr` 前 99.2% 加密」，
-而不是「整段加密」。）
+**2909 个名字里只有 60 个可读**，`cid`/`mid`/`Class`/`choose`/`upload`/`RegisterNatives` 全部 0 命中。（顺带说明：`nm -D --defined-only libnesec.so` 打印 6522 行、绝大多数**符号名是空的** ——`0000000000121502 T ` 后面什么都没有，这正是 `.dynstr` 加密的直接表现。原报告说「6,522 个动态符号名不可读」是**正确的**，只是原因应写成「`.dynstr` 前 99.2% 加密」，而不是「整段加密」。）
 
 ### 5.5 「这条负结论是结构性」这一层：成立，且更强
 
@@ -561,18 +498,13 @@ libnetseckit-4.2.4.so  uploadData=0  ChooseCourse=0  ClassReqModel=0
 54 个库全量：uploadData / ChooseCourse / ClassReqModel / choose/class -> 全 0
 ```
 
-也就是说：**54 个商业库里连 `uploadData` 这个方法名都没有出现过**（除了 `access$uploadData` 这个 Java 合成桥），
-`RegisterNatives` 也只在 2 个库里有 `JNI_OnLoad` 字符串、`RegisterNatives` 在 `libnesec.so` 里 **0 命中**
-（原报告 §2.3 说 `libnetseckit` 有 14 个 `RegisterNatives`，我的扫法没找到，可能口径不同，但**方向一致**）。
+也就是说：**54 个商业库里连 `uploadData` 这个方法名都没有出现过**（除了 `access$uploadData` 这个 Java 合成桥）， `RegisterNatives` 也只在 2 个库里有 `JNI_OnLoad` 字符串、`RegisterNatives` 在 `libnesec.so` 里 **0 命中**（原报告 §2.3 说 `libnetseckit` 有 14 个 `RegisterNatives`，我的扫法没找到，可能口径不同，但**方向一致**）。
 
-再叠加 §3 的 `codescan` 结果（`ClassReqModel` 在 `business-entity.dex` 里没有任何外部构造点），
-可以下一个比原报告更硬的结论：**这个 body 的键名，在「dex 明文 + .so 明文」两个可静态触达的空间里都不存在。**
+再叠加 §3 的 `codescan` 结果（`ClassReqModel` 在 `business-entity.dex` 里没有任何外部构造点），可以下一个比原报告更硬的结论：**这个 body 的键名，在「dex 明文 + .so 明文」两个可静态触达的空间里都不存在。**
 
 ### 判定
 
-**5.2 / 5.5（`.so` 负结论）：成立，且比原报告更完整。**
-**5.3（PT_LOAD 数量/非标准段）：不成立。**
-**5.4（`.dynstr` 整段密文）：不成立 —— 应改为「前 332048 字节密文，尾部 520 字节明文」。**
+**5.2 / 5.5（`.so` 负结论）：成立，且比原报告更完整。** **5.3（PT_LOAD 数量/非标准段）：不成立。** **5.4（`.dynstr` 整段密文）：不成立 —— 应改为「前 332048 字节密文，尾部 520 字节明文」。**
 
 ---
 
@@ -590,9 +522,7 @@ libnetseckit-4.2.4.so  uploadData=0  ChooseCourse=0  ClassReqModel=0
 | 键名**顺序** `cid` 先 | **无证据（不是 likely，是 unknown）** | DEX 字段序确实是 `cid, mid`，但那是**字段声明顺序**；`(II)V` 构造器的实参序是 `mid, cid`（§3.4）。如果 native 是按构造器参数序拼 JSON，顺序会反过来。原报告 §3.3 已经承认「本报告不主张顺序」，但 §0 结论表又写了「顺序 1 / likely」——**自相矛盾，应以 §3.3 为准**。 |
 | 「只有这两个键」（无 `uid`/`sid`/`type`） | **unconfirmed** | 静态不可判，原报告这点标对了。 |
 
-原报告 §0 把键名标成 `confirmed`、§8 建议 `client/README.md:177` 降级为「键名已确认」——
-**这两处等级给高了，应改回 `likely`**。理由：`confirmed` 的定义是「代码/数据结构直接证明」，
-本报告复核到的全部是**数据结构间接推断**，没有一行代码证明 native 用了 `ClassReqModel`/Gson。
+原报告 §0 把键名标成 `confirmed`、§8 建议 `client/README.md:177` 降级为「键名已确认」—— **这两处等级给高了，应改回 `likely`**。理由：`confirmed` 的定义是「代码/数据结构直接证明」，本报告复核到的全部是**数据结构间接推断**，没有一行代码证明 native 用了 `ClassReqModel`/Gson。
 
 ### 6.2 如果不可信，还差什么
 
@@ -605,8 +535,7 @@ libnetseckit-4.2.4.so  uploadData=0  ChooseCourse=0  ClassReqModel=0
 | 3 | `frida -U -f ... -l hook_RegisterNatives.js` | 确认 2,391 个 native 由壳统一分派 → 拿到 `uploadData` 的实现地址 | 高（需真机/root/壳反调试） |
 | 4 | 真机 dump `/proc/<pid>/maps` + `.dynstr` 段 | 看壳解密后的 `libnesec` 明文表里有没有 JSON 键名 | 高，且**对键名没有增量价值**（键名大概率由 native 从 dex 元数据读字段名，不进 `.so`） |
 
-**一句话**：§5 已经排除「键名藏在 `.so` 明文里」，§3 已排除「dex 字节码构造 body」，
-所以静态路线**到此为止**；剩下的唯一低成本出口是**一次明文抓包**，而且**一次就够**，不需要做 §6.2 的 3/4 项。
+**一句话**：§5 已经排除「键名藏在 `.so` 明文里」，§3 已排除「dex 字节码构造 body」，所以静态路线**到此为止**；剩下的唯一低成本出口是**一次明文抓包**，而且**一次就够**，不需要做 §6.2 的 3/4 项。
 
 ### 6.3 原报告需要改的地方（明确写出「应改为 X」）
 
@@ -633,9 +562,7 @@ libnetseckit-4.2.4.so  uploadData=0  ChooseCourse=0  ClassReqModel=0
 6. 54 个 `.so` 明文里没有键名 —— 用边界感知的字节扫确认，**比原报告更严格**。
 7. `libswsport.so` 只有 6 个 `Java_com_zjwh_sw_sport_SportJniUtils_*`、无 `JNI_OnLoad`/`RegisterNatives` —— 正确。
 8. `getStudentList` 手写 `HashMap("cid", …)`（`const-string` idx 30625 全 dex 唯一 1 处）—— 正确。
-9. §8 对 `docs/26:461-465`「死类型」的纠正（「有构造器引用但无指令级调用」）—— 方向正确；
-   **但应补一句**：`method_ids` 里 40.2% 的方法都没有任何调用，`ClassReqModel.<init>(II)V` 只是这批残留之一，
-   不能当作「有人构造过它」的证据。
+9. §8 对 `docs/26:461-465`「死类型」的纠正（「有构造器引用但无指令级调用」）—— 方向正确；**但应补一句**：`method_ids` 里 40.2% 的方法都没有任何调用，`ClassReqModel.<init>(II)V` 只是这批残留之一，不能当作「有人构造过它」的证据。
 
 ---
 
@@ -683,12 +610,6 @@ strings -n 3 analysis/dump/business-entity.dex | grep -cx mid   # 1
 
 - **没有**碰设备、没有发任何 HTTP 请求、没有改 `client/`、没有改 `docs/`、没有 git commit。
 - **没有**独立反编译 native（`libnesec` 的密文段没解，因为原报告已经证明静态解不动，我的目标是校验不是重做）。
-- **没有**逐条复核原报告 §2.3 里 `libnetseckit`「14 个 `RegisterNatives`」这个数字，但已查明口径：
-  `libnetseckit-4.2.4.so` 的字节里 `RegisterNatives` **0 命中**、`Java_*` **0 命中**、`JNI_OnLoad` **1 命中**，
-  因为它的 `RegisterNatives` 是**运行期通过 `JNIEnv` 槽 `0x6b8` 间接调用**的（`docs/21 §2.3` 给了 `0x28640` 的
-  `ldr x4, [x4, #0x6b8]` / `blr x4`），表在栈上拼好后写入 `.data+0x181120`，**不是字面量符号**。
-  所以原报告 §2.3 说「14 个 `RegisterNatives`」与我的字节扫结果**不矛盾**（一个是运行期行为，一个是静态字面），
-  这条算**口径成立**，但原报告没有写清口径，容易被后来的复算者当成矛盾。
+- **没有**逐条复核原报告 §2.3 里 `libnetseckit`「14 个 `RegisterNatives`」这个数字，但已查明口径： `libnetseckit-4.2.4.so` 的字节里 `RegisterNatives` **0 命中**、`Java_*` **0 命中**、`JNI_OnLoad` **1 命中**，因为它的 `RegisterNatives` 是**运行期通过 `JNIEnv` 槽 `0x6b8` 间接调用**的（`docs/21 §2.3` 给了 `0x28640` 的 `ldr x4, [x4, #0x6b8]` / `blr x4`），表在栈上拼好后写入 `.data+0x181120`，**不是字面量符号**。所以原报告 §2.3 说「14 个 `RegisterNatives`」与我的字节扫结果**不矛盾**（一个是运行期行为，一个是静态字面），这条算**口径成立**，但原报告没有写清口径，容易被后来的复算者当成矛盾。
 - **没有**验证原报告 §2.3 里 `libnesec`「15,422 条可打印串」这个数字（口径不明，未复算）。
-- `analysis/extracts/memdex2/dexdump2/` 70 个 dex 我只抽验了 `grep -a 'ClassReqModel'`，命中 1 个文件
-  `loose_dex_v035_7800afe0f040.dex`（壳片段，不含类定义），**未逐文件解析**。
+- `analysis/extracts/memdex2/dexdump2/` 70 个 dex 我只抽验了 `grep -a 'ClassReqModel'`，命中 1 个文件 `loose_dex_v035_7800afe0f040.dex`（壳片段，不含类定义），**未逐文件解析**。

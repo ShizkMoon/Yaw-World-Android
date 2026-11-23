@@ -1,15 +1,12 @@
 # 跑步「放弃本次」出口 — 2026-10-30
 
-> **边界声明**：只改 `client/app/src/main` 与 `client/app/src/test`；**没有碰设备**（只跑 `./gradlew :app:testDebugUnitTest`）；
-> 未动 `data/api/EndpointProbe.kt`、`data/api/NeteaseCipher.kt`；未改 `docs/`、未 git commit。
+> **边界声明**：只改 `client/app/src/main` 与 `client/app/src/test`；**没有碰设备**（只跑 `./gradlew :app:testDebugUnitTest`）；未动 `data/api/EndpointProbe.kt`、`data/api/NeteaseCipher.kt`；未改 `docs/`、未 git commit。
 
 ---
 
 ## 0. 一句话结论
 
-`RunViewModel.abandonRun()` 上线：**只接受 `PAUSED`**，清零计时/距离/点位、停定位、状态回 `IDLE`，**不触碰 `trackStore`**（不写、不上传）；
-`PAUSED` 面板加低权重文字按钮「放弃本次」（`run_abandon`）+ 二次确认 `AlertDialog`（`confirm_abandon`），结束对话框在 `PAUSED` 下也多一个「放弃本次」（`discard_from_finish`）；
-`RUNNING` 面板不给放弃入口，必须先「暂停」。
+`RunViewModel.abandonRun()` 上线：**只接受 `PAUSED`**，清零计时/距离/点位、停定位、状态回 `IDLE`，**不触碰 `trackStore`**（不写、不上传）； `PAUSED` 面板加低权重文字按钮「放弃本次」（`run_abandon`）+ 二次确认 `AlertDialog`（`confirm_abandon`），结束对话框在 `PAUSED` 下也多一个「放弃本次」（`discard_from_finish`）； `RUNNING` 面板不给放弃入口，必须先「暂停」。
 
 对应 `2026-10-30-run-start-e2e-round3.md` §P1。该轮为了遵守「不落盘」边界只能 `am force-stop`，本改动把这条出口产品化。
 
@@ -84,8 +81,7 @@ BUILD FAILED in 1s
 END 2026-10-30 17:28:39
 ```
 
-汇总：**tests = 313，failures = 3，errors = 0，skipped = 0**。
-3 条失败**全部在并行 worker 的 `data/profile` / `data/teacher` 改动里**，不在本任务范围（本任务只改 `ui/run` 与 `RunViewModel`，未碰这两个包）：
+汇总：**tests = 313，failures = 3，errors = 0，skipped = 0**。 3 条失败**全部在并行 worker 的 `data/profile` / `data/teacher` 改动里**，不在本任务范围（本任务只改 `ui/run` 与 `RunViewModel`，未碰这两个包）：
 
 | 失败类 | 失败测试 | 断言首行 |
 | --- | --- | --- |

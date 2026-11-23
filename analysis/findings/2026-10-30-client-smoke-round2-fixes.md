@@ -1,13 +1,10 @@
 # 2026-10-30 客户端小缺陷修复：R1 / N1 / N2
 
-输入：`analysis/findings/2026-10-30-client-smoke-round2.md` §6。
-范围：只改 `client/`，未碰 `data/api/EndpointProbe.kt`、`docs/`、`analysis/`、任何设备；未 git commit。
-TDD：每条先写失败测试（编译期红 / 断言红），再改实现，最后全量 `:app:testDebugUnitTest`。
+输入：`analysis/findings/2026-10-30-client-smoke-round2.md` §6。范围：只改 `client/`，未碰 `data/api/EndpointProbe.kt`、`docs/`、`analysis/`、任何设备；未 git commit。 TDD：每条先写失败测试（编译期红 / 断言红），再改实现，最后全量 `:app:testDebugUnitTest`。
 
 **结果：`237 tests, failures=0, errors=0, skipped=0`**（`--rerun-tasks` 全量重跑）。
 
-> 动手前先读了并发改动后的现状：`NeteaseCipher.kt` 已是「直接加载 + catch + 一行日志」，
-> 没有恢复任何 `nativeLibraryDir` 预检；`SensitiveLog` 未动（不重复加 key）。
+> 动手前先读了并发改动后的现状：`NeteaseCipher.kt` 已是「直接加载 + catch + 一行日志」，没有恢复任何 `nativeLibraryDir` 预检；`SensitiveLog` 未动（不重复加 key）。
 
 ---
 
@@ -27,20 +24,14 @@ TDD：每条先写失败测试（编译期红 / 断言红），再改实现，�
 
 ### 测试名
 
-- `NeteaseCipherLogTest > headerSignFailureLogsExactlyOneLineWithoutAStackTrace`
-  —— 用实例方法 `ThrowingProbe.boom` 包 `InvocationTargetException(UnsatisfiedLinkError("dlopen failed: library \"libnetseckit-4.2.4.so\" not found"))`（`Method.invoke` 产生的正是这一层包装），断言：恰好 1 条日志、`error == null`、无 `\tat `、无换行、无 `InvocationTargetException` 字面量、含 `libnetseckit` / `not found` / `headerSign disabled`。
-- `NeteaseCipherLogTest > headerSignFailureThatIsNotAMissingLibraryIsStillOneReadableLine`
-  —— 非链接错误的失败也只有一行，且带原始 message（`SDK refused host identity`）。
-- `NeteaseCipherLogTest > headerSignSucceedingLogsNothing`
-  —— 成功路径保持静默（防回归）。
+- `NeteaseCipherLogTest > headerSignFailureLogsExactlyOneLineWithoutAStackTrace` —— 用实例方法 `ThrowingProbe.boom` 包 `InvocationTargetException(UnsatisfiedLinkError("dlopen failed: library \"libnetseckit-4.2.4.so\" not found"))`（`Method.invoke` 产生的正是这一层包装），断言：恰好 1 条日志、`error == null`、无 `\tat `、无换行、无 `InvocationTargetException` 字面量、含 `libnetseckit` / `not found` / `headerSign disabled`。
+- `NeteaseCipherLogTest > headerSignFailureThatIsNotAMissingLibraryIsStillOneReadableLine` —— 非链接错误的失败也只有一行，且带原始 message（`SDK refused host identity`）。
+- `NeteaseCipherLogTest > headerSignSucceedingLogsNothing` —— 成功路径保持静默（防回归）。
 - 测试辅助：`client/app/src/test/java/com/campusrun/client/data/api/LogLine.kt`（新增，记录一次 sink 调用的 priority/tag/message/error）。
 
 ### 验证方式说明
 
-JVM 单测里 `android.util.Log` 是 android.jar 的空壳桩（`System.out` 都被吞），既不能读 logcat 也不能替换类，
-所以「只剩一行」通过 `NeteaseCipher.logger` 这个唯一出口来断言：**一次 sink 调用 = 一行 logcat**，
-而 `error != null` 就等价于 `Log.w(tag,msg,throwable)` 会追加的整段 `getStackTraceString`。
-红相位已验：把 `onFailure` 改回三段式 `Log.w`，上述两条新测试立即失败。
+JVM 单测里 `android.util.Log` 是 android.jar 的空壳桩（`System.out` 都被吞），既不能读 logcat 也不能替换类，所以「只剩一行」通过 `NeteaseCipher.logger` 这个唯一出口来断言：**一次 sink 调用 = 一行 logcat**，而 `error != null` 就等价于 `Log.w(tag,msg,throwable)` 会追加的整段 `getStackTraceString`。红相位已验：把 `onFailure` 改回三段式 `Log.w`，上述两条新测试立即失败。
 
 ---
 
@@ -48,14 +39,7 @@ JVM 单测里 `android.util.Log` 是 android.jar 的空壳桩（`System.out` 都
 
 ### 根因
 
-`DefaultLocationProvider` 是 `AppContainer` 里的单例，状态机自持：`start()` 一旦因为
-`permissions.status()` 不是 granted 而返回，就把状态锁在 `PermissionMissing`；之后再 `start()`
-因为「权限已 granted」反而会往下走——但在原实现里，`RunViewModel.onPermissionResult()` 只是
-`ensureLocationUpdates()`，而 `ensureLocationUpdates()` 有一句
-`if (locationState == PermissionMissing) return`，于是**永远停在 `PermissionMissing`**；
-再叠加 `LocationGate.needsPermission` 又 OR 了 `locationState == PermissionMissing`，
-即使权限回调说 granted，门卡照样渲染成「需要定位权限」。按 Home 再回来之所以恢复，
-是因为 `LocationViewModel.refresh()` / `provider.refresh()` 走了 `stop()+start()` 才把状态翻过来。
+`DefaultLocationProvider` 是 `AppContainer` 里的单例，状态机自持：`start()` 一旦因为 `permissions.status()` 不是 granted 而返回，就把状态锁在 `PermissionMissing`；之后再 `start()` 因为「权限已 granted」反而会往下走——但在原实现里，`RunViewModel.onPermissionResult()` 只是 `ensureLocationUpdates()`，而 `ensureLocationUpdates()` 有一句 `if (locationState == PermissionMissing) return`，于是**永远停在 `PermissionMissing`**；再叠加 `LocationGate.needsPermission` 又 OR 了 `locationState == PermissionMissing`，即使权限回调说 granted，门卡照样渲染成「需要定位权限」。按 Home 再回来之所以恢复，是因为 `LocationViewModel.refresh()` / `provider.refresh()` 走了 `stop()+start()` 才把状态翻过来。
 
 ### 改了什么
 
@@ -66,15 +50,8 @@ JVM 单测里 `android.util.Log` 是 android.jar 的空壳桩（`System.out` 都
 
 ### 测试名
 
-- `RunViewModelTest > grantingLocationPermissionInTheDialogRefreshesTheGateCardImmediately`
-  —— 精确复刻报告链路：`FakePermissionGate(NOT_REQUESTED)` + `FakeLocationSource` →
-  `onPermissionResult(NOT_REQUESTED)` + `ensureLocationUpdates()` → 断言 `locationState == PermissionMissing`
-  且 `locationGateKind == PERMISSION`（门卡在）→ 把 gate 翻成 granted 后 `onPermissionResult(GRANTED)`
-  → 断言 `permission == GRANTED`、provider 只 start 了一次（`source.started == 1`）、
-  `locationState == Acquiring`、`locationGateKind != PERMISSION`（门卡消失）。
-- `RunViewModelTest > theGateDoesNotWaitForAStalePermissionMissingVerdictOnceGranted`
-  —— 纯函数层：`permission=GRANTED + locationState=PermissionMissing` 不再出权限门卡；
-  同时反向确认 `permission=DENIED` 仍然出（跑步中权限被收回的路径不能丢）。
+- `RunViewModelTest > grantingLocationPermissionInTheDialogRefreshesTheGateCardImmediately` —— 精确复刻报告链路：`FakePermissionGate(NOT_REQUESTED)` + `FakeLocationSource` → `onPermissionResult(NOT_REQUESTED)` + `ensureLocationUpdates()` → 断言 `locationState == PermissionMissing` 且 `locationGateKind == PERMISSION`（门卡在）→ 把 gate 翻成 granted 后 `onPermissionResult(GRANTED)` → 断言 `permission == GRANTED`、provider 只 start 了一次（`source.started == 1`）、 `locationState == Acquiring`、`locationGateKind != PERMISSION`（门卡消失）。
+- `RunViewModelTest > theGateDoesNotWaitForAStalePermissionMissingVerdictOnceGranted` —— 纯函数层：`permission=GRANTED + locationState=PermissionMissing` 不再出权限门卡；同时反向确认 `permission=DENIED` 仍然出（跑步中权限被收回的路径不能丢）。
 
 ---
 
@@ -90,11 +67,9 @@ JVM 单测里 `android.util.Log` 是 android.jar 的空壳桩（`System.out` 都
 ### 测试名
 
 - `SnackbarInsetTest > snackbarIsLiftedAboveTheRunPanel` —— 常量被应用的地方（`CampusRunApp`）导出的值就是 96 dp。
-- `SnackbarInsetTest > theInsetClearsTheNavigationBarItFloatsOver` —— 断言 > 80 dp（否则只是把重叠挪个位置）。
-  文件：`client/app/src/test/java/com/campusrun/client/ui/SnackbarInsetTest.kt`（新增）。
+- `SnackbarInsetTest > theInsetClearsTheNavigationBarItFloatsOver` —— 断言 > 80 dp（否则只是把重叠挪个位置）。文件：`client/app/src/test/java/com/campusrun/client/ui/SnackbarInsetTest.kt`（新增）。
 
-> 限制（如实说明）：这是常量/接线级断言，不是像素级验证。真机像素（报告里 x=540 竖线的 `#322f35` 扫描）
-> 需要设备，本轮硬约束禁止碰设备，所以未跑；同一份断言逻辑在报告里的复现命令下可直接复用。
+> 限制（如实说明）：这是常量/接线级断言，不是像素级验证。真机像素（报告里 x=540 竖线的 `#322f35` 扫描）需要设备，本轮硬约束禁止碰设备，所以未跑；同一份断言逻辑在报告里的复现命令下可直接复用。
 
 ---
 
@@ -127,12 +102,10 @@ client/app/src/test/java/com/campusrun/client/ui/run/RunViewModelTest.kt
 client/app/src/test/java/com/campusrun/client/ui/SnackbarInsetTest.kt                  (新增)
 ```
 
-未改：`data/api/EndpointProbe.kt`（禁改）、`docs/`、`analysis/`、`SensitiveLog.kt`、`ProfileRepository.kt`、
-`RemoteAuthRepository.kt`、`Entities.kt`、`WireLogInterceptor.kt`、`ConfirmedEndpoints.kt`、`ProfileScreen.kt`。
+未改：`data/api/EndpointProbe.kt`（禁改）、`docs/`、`analysis/`、`SensitiveLog.kt`、`ProfileRepository.kt`、 `RemoteAuthRepository.kt`、`Entities.kt`、`WireLogInterceptor.kt`、`ConfirmedEndpoints.kt`、`ProfileScreen.kt`。
 
 ## 留给后续
 
-- R1 的真机复验（`logcat -d | grep -c "InvocationTargetException" == 0`、单次冷启动 `NeteaseCipher` 行数 = 1，外加
-  `whitebox ready=` 那行）仍需在模拟器/真机上跑一次，本轮不碰设备。
+- R1 的真机复验（`logcat -d | grep -c "InvocationTargetException" == 0`、单次冷启动 `NeteaseCipher` 行数 = 1，外加 `whitebox ready=` 那行）仍需在模拟器/真机上跑一次，本轮不碰设备。
 - N2 的像素级确认（snackbar 不再出现在 y≈1960–2130）同上。
 - 报告里的 N3（`versionName` 混合串）是产品/构建决策，本轮按要求不动。

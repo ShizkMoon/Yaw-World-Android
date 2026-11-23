@@ -26,15 +26,9 @@
 
 ## 3. 最影响客户端实现的三个未确认项
 
-1. **`GET api/v70390/user/info` 的真实响应**。`UserInfo` 57 个字段全部来自编译产物，
-   `token` 是否在响应里、`nickname`/`bIcon` 走哪个 `@SerializedName` 别名、
-   `enrollmentYear` 是四位数还是偏移量，都没对拍过。这是个人信息页的唯一主数据源。
-2. **`POST api/v41/running/getPersonalSemesterInfo` 的请求体与 `semesterGoal` 单位**。
-   body 现在发 `{"sid":0}` 属猜测；`semesterGoal` 若实为公里而客户端按米算，进度条差 1000 倍
-   （可见错误，不是静默错误）。没有它就没有「学期目标」。
-3. **`GET api/v69/student/get/class` 的 `myTeacher` 语义 + `POST api/v67/student/choose/class` 的 body 字段名**。
-   前者是「当前绑定老师」的推断依据（getter 无调用点），后者 `cid`/`mid` 完全推断自实体字段，
-   写操作发错字段可能被服务端当成空选课。
+1. **`GET api/v70390/user/info` 的真实响应**。`UserInfo` 57 个字段全部来自编译产物， `token` 是否在响应里、`nickname`/`bIcon` 走哪个 `@SerializedName` 别名、 `enrollmentYear` 是四位数还是偏移量，都没对拍过。这是个人信息页的唯一主数据源。
+2. **`POST api/v41/running/getPersonalSemesterInfo` 的请求体与 `semesterGoal` 单位**。 body 现在发 `{"sid":0}` 属猜测；`semesterGoal` 若实为公里而客户端按米算，进度条差 1000 倍（可见错误，不是静默错误）。没有它就没有「学期目标」。
+3. **`GET api/v69/student/get/class` 的 `myTeacher` 语义 + `POST api/v67/student/choose/class` 的 body 字段名**。前者是「当前绑定老师」的推断依据（getter 无调用点），后者 `cid`/`mid` 完全推断自实体字段，写操作发错字段可能被服务端当成空选课。
 
 ## 4. 与既有文档/目录的矛盾（未静默修改，原样记录）
 
@@ -45,9 +39,7 @@
 | 3 | catalog `evidence` 结构 | 原 schema 只有 `symbol/address/asm/string_pool/native_gateway` 五个键，无字段可放 `file:line` | **新增 `evidence.doc_source` 子键**（保留原五键不动），`doc_section` 加在端点顶层。这是本次唯一的结构性扩展，已在本报告声明 |
 | 4 | catalog 缺 27 条 Java 侧端点 | 登录全套、`v70390/user/info`、`v41/getPersonalSemesterInfo`、`save/record`、`originalSign`、goals、OBS 等只有 Java 证据，不在 catalog（catalog 只收 Dart AOT 路径） | 未往 catalog 添加新条目（会与 `confidence` 语义冲突）；在 `docs/24` §3.1–3.6 按 Java 证据逐条写全 |
 
-另记三处**跨层版本号分裂**（不是错误，是两代客户端并存）：`get_one_record` v70320(Java)/v70260(Dart)、
-`homePageBaseUserInfo` v76(Java)/v70300(Dart)、`homePageExtendedInfo` v70370(Java)/v70380(Dart)。
-已写进 `docs/24` §1.2 与 `analysis/api/endpoint-relations.json` 的 `same_resource` 边。
+另记三处**跨层版本号分裂**（不是错误，是两代客户端并存）：`get_one_record` v70320(Java)/v70260(Dart)、 `homePageBaseUserInfo` v76(Java)/v70300(Dart)、`homePageExtendedInfo` v70370(Java)/v70380(Dart)。已写进 `docs/24` §1.2 与 `analysis/api/endpoint-relations.json` 的 `same_resource` 边。
 
 ## 5. 未做的事（明确声明）
 

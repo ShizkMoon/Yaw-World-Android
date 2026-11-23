@@ -1,8 +1,6 @@
 # 跑步起跑验收缺陷修复（P1/P2/P3）— 2026-10-30
 
-> 依据：`analysis/findings/2026-10-30-run-start-e2e.md` §4。
-> 未改 `data/api/EndpointProbe.kt`、`data/api/NeteaseCipher.kt`；未碰任何设备；未 commit。
-> 验证：`cd client && ./gradlew :app:testDebugUnitTest`。
+> 依据：`analysis/findings/2026-10-30-run-start-e2e.md` §4。未改 `data/api/EndpointProbe.kt`、`data/api/NeteaseCipher.kt`；未碰任何设备；未 commit。验证：`cd client && ./gradlew :app:testDebugUnitTest`。
 
 ## 0. 测试结果
 
@@ -15,8 +13,7 @@
 
 ## 1. P1 — `CheckpointParser` 不认 `pointsResModels`（阻断）
 
-**根因**：`listKeys` 只有 `pointList/points/…`，线上键 `pointsResModels` 不在表里 → 5 点解析成 0 点 →
-`zoneError` → `canStart=false`、没有「开始」按钮。
+**根因**：`listKeys` 只有 `pointList/points/…`，线上键 `pointsResModels` 不在表里 → 5 点解析成 0 点 → `zoneError` → `canStart=false`、没有「开始」按钮。
 
 **改动**
 
@@ -28,8 +25,7 @@
 | `…/CampusZone.kt:43-60` | `RunCheckpoint` 构造参数 `point` → **`gcj02`**（GCJ-02 语义命名），并新增 `isFixed: Boolean = false`；保留只读 `val point get() = gcj02`，既有调用点（CheckpointTracker、CampusMap、测试）无需改动 |
 | `…/CampusZoneRepository.kt:196`、`client/app/src/test/.../CheckpointTrackerTest.kt:25` | 具名参数 `point =` 改为 `gcj02 =`（编译必需） |
 
-**测试**（`client/app/src/test/java/com/campusrun/client/data/location/CheckpointParserTest.kt`，
-JSON 键名/类型照抄 `2026-10-30-run-points-probe-authed.md` §E，值自造）
+**测试**（`client/app/src/test/java/com/campusrun/client/data/location/CheckpointParserTest.kt`， JSON 键名/类型照抄 `2026-10-30-run-points-probe-authed.md` §E，值自造）
 
 | 测试名 | 锁定什么 |
 | --- | --- |
@@ -73,8 +69,7 @@ JSON 键名/类型照抄 `2026-10-30-run-points-probe-authed.md` §E，值自造
 | `…/ui/run/RunScreen.kt:159` | 跑步页标题同样改用 `BuildLabels.APP_TITLE`（防两处再次漂移） |
 | `…/ui/run/RunScreen.kt:397` | `policy=2` 提示语由「本服务端的定点跑取点接口已下线……」改为用户可读的「这个校区暂时只开校园跑（随机/顺序），定点跑没有开放。」——不再用「顺序跑」这类内部术语作卖点 |
 
-> 保留未动：`RunViewModel.modeLabel` 里的 `RunMode.DESTINATION -> "定点跑"`（服务端若仍下发 policy=2，需要如实显示跑法）、
-> `CheckpointRepository` 里 policy=2 的失败文案（服务端 `message` 优先）。
+> 保留未动：`RunViewModel.modeLabel` 里的 `RunMode.DESTINATION -> "定点跑"`（服务端若仍下发 policy=2，需要如实显示跑法）、 `CheckpointRepository` 里 policy=2 的失败文案（服务端 `message` 优先）。
 
 **测试**（`client/app/src/test/java/com/campusrun/client/util/BuildLabelsTest.kt`）
 

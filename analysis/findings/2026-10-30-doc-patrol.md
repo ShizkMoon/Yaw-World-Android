@@ -1,10 +1,8 @@
 # 文档一致性巡逻（第二轮）：全局旧结论扫描与修正
 
-日期：2026-10-30。范围：`docs/**/*.md`、`README.md`、`client/README.md` 里**陈述事实**的地方。
-不改 findings（证据原文）、不改 `client/` 源码、不改 `docs/18`/`docs/21`、不 git commit、不碰设备。
+日期：2026-10-30。范围：`docs/**/*.md`、`README.md`、`client/README.md` 里**陈述事实**的地方。不改 findings（证据原文）、不改 `client/` 源码、不改 `docs/18`/`docs/21`、不 git commit、不碰设备。
 
-**一句话：** 上一轮遗留的两处（`docs/27` §0 #4 + §6 #1/#2、`docs/16:110`）已改成定论；全局扫描 9 组旧说法，
-在 8 个文件里修掉 23 处；另有 5 项按「只改事实陈述 / 不动 §1–§4 分析」的约束列成 `TODO(待确认)` 交编排者定。
+**一句话：** 上一轮遗留的两处（`docs/27` §0 #4 + §6 #1/#2、`docs/16:110`）已改成定论；全局扫描 9 组旧说法，在 8 个文件里修掉 23 处；另有 5 项按「只改事实陈述 / 不动 §1–§4 分析」的约束列成 `TODO(待确认)` 交编排者定。
 
 ---
 
@@ -58,13 +56,10 @@
 | 9 | `v70390/user/info` / `v41/getPersonalSemesterInfo` / `recordssummary` 「字段或请求体未确认」 | `docs/22:248`、`client/README:140` | 2 | **2** | 均已在真实会话下 200/10000 |
 | 10 | （补充扫描）`runModePolicy` / `policy` / `runAreaModels` 「待实测」 | `docs/27:226-227` | 2 | **2** | 已是定论（本账号口径） |
 
-**合计：扫了 10 组模式，覆盖 13 个文件**（`README` + `client/README` + `docs/00/06/13/16/17/22/24/25/26/27`，
-排除 `docs/18`/`docs/21`）。原始 `grep` 命中以行计：模式 1 = 27、2 = 13、3 = 31、4 = 12、5 = 38、6 = 4、7 = 6；
-逐条读过正文后**真正过时的只有 23 处**，其余是「已经写对」的表述（噪声命中）。
+**合计：扫了 10 组模式，覆盖 13 个文件**（`README` + `client/README` + `docs/00/06/13/16/17/22/24/25/26/27`，排除 `docs/18`/`docs/21`）。原始 `grep` 命中以行计：模式 1 = 27、2 = 13、3 = 31、4 = 12、5 = 38、6 = 4、7 = 6；逐条读过正文后**真正过时的只有 23 处**，其余是「已经写对」的表述（噪声命中）。
 
 
-**改了 23 处**：`docs/27` 5 处、`docs/16` 2 处、`docs/17` 1 处、`docs/22` 1 处、`docs/24` 5 处、
-`docs/06` 4 处、`docs/13` 1 处、`client/README` 4 处。逐行对照见 §1（23 行表；`docs/16:327-329` 那一行覆盖 3 行原文）。
+**改了 23 处**：`docs/27` 5 处、`docs/16` 2 处、`docs/17` 1 处、`docs/22` 1 处、`docs/24` 5 处、 `docs/06` 4 处、`docs/13` 1 处、`client/README` 4 处。逐行对照见 §1（23 行表；`docs/16:327-329` 那一行覆盖 3 行原文）。
 
 files modified（仅这些）：
 
@@ -91,9 +86,6 @@ docs/27-run-mode-availability.md
 | TODO-4 | `docs/27` §0 表 #4 的「证据」列原本引 `2026-10-30-run-points-probe-authed.md` 之外的 `probe-out` 路径 | 本轮已在原路径后**追加**带鉴权复现的 `probe-out/20261030-093041/05-k1` 与 findings 指路；**没有删**任何原有证据路径。若编排者要求证据列只保留一个权威源，需要再收一次。 | 是否统一成「findings §B.2/§C.2 为唯一权威，probe-out 路径只留 1 条」 |
 | TODO-5 | 全仓 `runModePolicy` 的 `policy` 取值语义（`0 随机 / 1 顺序 / 2 定点`） | 已实测只观测到 `{0,1}`；`policy=2` 的语义**仍只有静态证据**（`RunCreditFragment` 分发）。若换账号/换时间观测到 2，`docs/27` §0 #9 的「本服务端不下发」需要重写。 | 是否需要一条「如何验证 policy=2 存在」的 runbook（换学校账号 / 白名单窗口） |
 
-**没有做的事（本轮边界）：** 未改 findings 原文、未改 `client/` 源码、未改 `docs/18`/`docs/21`（mtime 仍是 05:46/05:49，本轮未触碰）、
-未碰设备、未发网络请求、未 git commit。
+**没有做的事（本轮边界）：** 未改 findings 原文、未改 `client/` 源码、未改 `docs/18`/`docs/21`（mtime 仍是 05:46/05:49，本轮未触碰）、未碰设备、未发网络请求、未 git commit。
 
-**验证方式：** 所有「新说法」均可回溯到 `analysis/findings/2026-10-30-run-points-probe-authed.md`
-（§B.2/§C.1/§C.2/§D/§E）或 `analysis/findings/2026-10-30-live-probe.md` / `2026-10-30-client-live-e2e.md` §3；
-分级数字用 `python3 -c` 直接数 catalog 复核过（`confirmed 10 / static 72 / routed 3 / absent 2 / business-error 2`，共 89）。
+**验证方式：** 所有「新说法」均可回溯到 `analysis/findings/2026-10-30-run-points-probe-authed.md` （§B.2/§C.1/§C.2/§D/§E）或 `analysis/findings/2026-10-30-live-probe.md` / `2026-10-30-client-live-e2e.md` §3；分级数字用 `python3 -c` 直接数 catalog 复核过（`confirmed 10 / static 72 / routed 3 / absent 2 / business-error 2`，共 89）。

@@ -1,12 +1,8 @@
 # 「个人信息」与「老师信息」读取链补完（客户端，2026-10-30）
 
-**一句话：** 本轮把 10-30 真机验收列出的三处「我的」页缺陷（本学期里程取不到、姓名/uid 无处展示、学号位）从
-**代码**层面补齐并加了 24 条单测；老师页的写接口按裁定在**仓库层**锁死（任何调用在构造请求之前就返回「未开放」），
-读侧保留 36 张卡片；所有改动只经过 `./gradlew` 与单测验收，**没有接触真机**。
+**一句话：** 本轮把 10-30 真机验收列出的三处「我的」页缺陷（本学期里程取不到、姓名/uid 无处展示、学号位）从**代码**层面补齐并加了 24 条单测；老师页的写接口按裁定在**仓库层**锁死（任何调用在构造请求之前就返回「未开放」），读侧保留 36 张卡片；所有改动只经过 `./gradlew` 与单测验收，**没有接触真机**。
 
-> 说明：本轮未新增 live 探针。文中的端点事实全部来自既有的真机证据
-> `analysis/findings/2026-10-30-live-probe.md` 与 `2026-10-30-client-live-e2e.md`；
-> 凡是「按线上响应形状推断、尚未在真机上重放」的结论，都在下文标了 **静态推断**。
+> 说明：本轮未新增 live 探针。文中的端点事实全部来自既有的真机证据 `analysis/findings/2026-10-30-live-probe.md` 与 `2026-10-30-client-live-e2e.md`；凡是「按线上响应形状推断、尚未在真机上重放」的结论，都在下文标了 **静态推断**。
 
 ---
 
@@ -26,11 +22,7 @@
 
 ### 1.1 复现结论：当前 `ProfileRepository` 已不是 e2e 报告描述的那一版
 
-`2026-10-30-client-live-e2e.md` §7 问题 2/3 指向的是 `ProfileRepository.kt:213`「仍在发 `{"sid":0}`」与
-`:243-264 fetchGoal()`。本轮读实际文件确认（`client/` 整个目录在 `HEAD` 里是未跟踪的，所以只能以工作区为准）：
-**那两处已经不存在**——现版本已经是
-「home/page 取 sid → v41 兜底 → 用真 sid 发 recordssummary」，并且目标值只从 `home/page.semesterInfoModel`
-（米）读。`ProfileSemesterRepositoryTest` 的 8 条测试就是钉这一套的。
+`2026-10-30-client-live-e2e.md` §7 问题 2/3 指向的是 `ProfileRepository.kt:213`「仍在发 `{"sid":0}`」与 `:243-264 fetchGoal()`。本轮读实际文件确认（`client/` 整个目录在 `HEAD` 里是未跟踪的，所以只能以工作区为准）：**那两处已经不存在**——现版本已经是「home/page 取 sid → v41 兜底 → 用真 sid 发 recordssummary」，并且目标值只从 `home/page.semesterInfoModel` （米）读。`ProfileSemesterRepositoryTest` 的 8 条测试就是钉这一套的。
 
 因此本轮**不是**再修一次同一个 bug，而是找出「三级 fallback 仍会让卡片刻空白」的剩余路径：
 
@@ -50,8 +42,7 @@
 | `ProfileRepository.kt:405-473` | `fetchHomeSemester` / `fetchPersonalSemester` 接受 `MutableList<String> notes`，把「没有这一层、为什么没有」逐条记下（仍然逐层降级，不因一层失败就整体报错） |
 | `ProfileRepository.kt:348-378` | `fetchRunSummary()` 单独 try/catch：`recordssummary` 失败 → `summaryFailed(...)`（含 `v55/runnings/recordssummary/semester ← HTTP 502` 与「点「刷新」重试」） |
 
-**不伪造数字的约束如何保证：** `ProfileSnapshot.semester` 只在 `ProfileMapping.semester(info, …)` 成功时非空；
-`fetchRunSummary` 对全零对象返回 `null` 并转成 `noRecords(...)`，而不是 `0.0 km`。
+**不伪造数字的约束如何保证：** `ProfileSnapshot.semester` 只在 `ProfileMapping.semester(info, …)` 成功时非空； `fetchRunSummary` 对全零对象返回 `null` 并转成 `noRecords(...)`，而不是 `0.0 km`。
 
 ### 1.3 端点的证据等级
 
@@ -107,15 +98,11 @@
 | `TeacherScreen.kt:284-336` | 已绑定卡的「解绑」按钮：`enabled = writesEnabled && !isUnbinding`，文字变成「未开放」 |
 | `TeacherScreen.kt:420-478` | 底部 BindBar：按钮禁用、标签「未开放」、副行换成 `bind_disabled_reason`（完整原因） |
 
-卡片数据本身**未改**：36 张卡片仍由 `TeacherMapping.teachers()` 从 `teacherResModels`（`mid`/`teacherName`/`classResModels[]`）生成，
-`campusId` 不当名字、职称固定「教师」、评分/次数保持 0（不编造）。
+卡片数据本身**未改**：36 张卡片仍由 `TeacherMapping.teachers()` 从 `teacherResModels`（`mid`/`teacherName`/`classResModels[]`）生成， `campusId` 不当名字、职称固定「教师」、评分/次数保持 0（不编造）。
 
 ### 3.2 写接口零调用的保证方式
 
-`TeacherReadOnlyTest` 用一个计数 API：
-`bind()` / `unbind()` 返回失败且 `chooseCalls == 0 && cancelCalls == 0`；
-`chooseClassBody()` 只断言字段集合 `{cid, mid, className, teacherName}` 与取值，不发送。
-这不是「注释说别调」，而是**调用计数断言**。
+`TeacherReadOnlyTest` 用一个计数 API： `bind()` / `unbind()` 返回失败且 `chooseCalls == 0 && cancelCalls == 0`； `chooseClassBody()` 只断言字段集合 `{cid, mid, className, teacherName}` 与取值，不发送。这不是「注释说别调」，而是**调用计数断言**。
 
 ### 3.3 证据等级
 
@@ -144,12 +131,7 @@
 
 ## 5. 测试
 
-`cd client && ./gradlew :app:testDebugUnitTest --console=plain --tests "com.campusrun.client.data.profile.*"
---tests "com.campusrun.client.data.teacher.*" --tests "com.campusrun.client.ui.profile.*"
---tests "com.campusrun.client.ui.teacher.*"` → **BUILD SUCCESSFUL**，
-`2026-10-30 17:55:36 CST`：**10 classes / 66 tests / 0 failures / 0 errors / 0 skipped**。
-早先一次全量跑（`17:33:20 CST`）是 43 classes / 320 tests / 0 failures；那次之后 `ui/run/` 还在被改，全量跑不再稳定，
-所以本报告以 66 条为准（`ui/run` 不在本任务范围）。
+`cd client && ./gradlew :app:testDebugUnitTest --console=plain --tests "com.campusrun.client.data.profile.*" --tests "com.campusrun.client.data.teacher.*" --tests "com.campusrun.client.ui.profile.*" --tests "com.campusrun.client.ui.teacher.*"` → **BUILD SUCCESSFUL**， `2026-10-30 17:55:36 CST`：**10 classes / 66 tests / 0 failures / 0 errors / 0 skipped**。早先一次全量跑（`17:33:20 CST`）是 43 classes / 320 tests / 0 failures；那次之后 `ui/run/` 还在被改，全量跑不再稳定，所以本报告以 66 条为准（`ui/run` 不在本任务范围）。
 
 ### 5.1 本轮新增（24 条）
 
@@ -163,31 +145,20 @@
 
 合计 **+24**（7 + 9 + 4 + 3 + 1）。
 
-> 新增测试里的 live 形状（`{"sid":9617,…}`、`semesterDis=6168`、`semesterGoal=100000.0`、36 条 `teacherResModels`、
-> `uid` 为 string）全部取自 10-30 的探针产物，测试里已脱敏。
+> 新增测试里的 live 形状（`{"sid":9617,…}`、`semesterDis=6168`、`semesterGoal=100000.0`、36 条 `teacherResModels`、 `uid` 为 string）全部取自 10-30 的探针产物，测试里已脱敏。
 
 ### 5.2 关于并发跑测试的说明（按协调者的提醒）
 
-同一 worktree 里还有另一个 worker 在跑 `./gradlew`（验「放弃本次跑步」）。本轮实测到两次
-`Process 'Gradle Test Executor' finished with non-zero exit value 137/143`——发生在对方正在改
-`ui/run/RunScreen.kt`（`No parameter with name 'sequential'`、`Unresolved reference 'SEQUENCE_HINT'`）
-与 `ui/run/CampusMap.kt` 的中间态；等对方编译恢复后重跑即 `BUILD SUCCESSFUL`。
-本轮**没有**删 `.gradle` 锁、没有反复起 `--no-daemon`。上面两个数是两次独立跑的结果，
-`ui/run/*` 的条数属于对方的改动，仅作全量参考。
+同一 worktree 里还有另一个 worker 在跑 `./gradlew`（验「放弃本次跑步」）。本轮实测到两次 `Process 'Gradle Test Executor' finished with non-zero exit value 137/143`——发生在对方正在改 `ui/run/RunScreen.kt`（`No parameter with name 'sequential'`、`Unresolved reference 'SEQUENCE_HINT'`）与 `ui/run/CampusMap.kt` 的中间态；等对方编译恢复后重跑即 `BUILD SUCCESSFUL`。本轮**没有**删 `.gradle` 锁、没有反复起 `--no-daemon`。上面两个数是两次独立跑的结果， `ui/run/*` 的条数属于对方的改动，仅作全量参考。
 
 ---
 
 ## 6. 没做的事 / 已知限制
 
-- **没有真机验收**（硬约束）：Compose 层的视觉变化（`profile_identity`、`profile_details`、`writes_disabled_notice`、
-  `bind_disabled_reason` 等 testTag）只经编译与纯函数单测覆盖，没有截图。
-- **没碰** `client/README.md` 与任何 `docs/`（协调者的提醒；`analysis/findings/2026-10-30-deliverable-audit.md`
-  的 P0/P1/P2 由各自的 owner 处理）。本轮唯一新写的非代码文件就是这份报告。
+- **没有真机验收**（硬约束）：Compose 层的视觉变化（`profile_identity`、`profile_details`、`writes_disabled_notice`、 `bind_disabled_reason` 等 testTag）只经编译与纯函数单测覆盖，没有截图。
+- **没碰** `client/README.md` 与任何 `docs/`（协调者的提醒；`analysis/findings/2026-10-30-deliverable-audit.md` 的 P0/P1/P2 由各自的 owner 处理）。本轮唯一新写的非代码文件就是这份报告。
 - **`ui/run/` 与 `data/run/`、`data/location/` 未触碰**（另一位 worker 正在改）。
 - **`EndpointProbe.kt` / `NeteaseCipher.kt` 未改**（硬约束 6）。
-- `profileRepository()` 现在把 `TeacherRepository` 的读接进来：**首次进入「我的」页会顺带触发一次 `get/class`**
-  （与老师页共用缓存，之后不再重发）。如果希望「我的」页完全不依赖教师接口，把 `AppContainer.kt:170-181`
-  的 `teacherCount` 参数去掉即可，页面会整行省略。
-- 老师页的「未开放」状态是**仓库层**的：等写接口抓包确认后，删掉 `RemoteTeacherRepository.bind/unbind` 的早退、
-  把 `writesEnabled` 改回 `true` 即可恢复按钮，UI 不用动。
+- `profileRepository()` 现在把 `TeacherRepository` 的读接进来：**首次进入「我的」页会顺带触发一次 `get/class`** （与老师页共用缓存，之后不再重发）。如果希望「我的」页完全不依赖教师接口，把 `AppContainer.kt:170-181` 的 `teacherCount` 参数去掉即可，页面会整行省略。
+- 老师页的「未开放」状态是**仓库层**的：等写接口抓包确认后，删掉 `RemoteTeacherRepository.bind/unbind` 的早退、把 `writesEnabled` 改回 `true` 即可恢复按钮，UI 不用动。
 - `2026-10-30-client-live-e2e.md` 里问题 5（uid 实体 Int）已在此之前修好（`Entities.kt` 的 `uid: String?`），本轮未再改。

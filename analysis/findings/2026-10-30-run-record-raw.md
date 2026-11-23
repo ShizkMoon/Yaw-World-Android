@@ -1,8 +1,6 @@
 # `POST api/v70260/runnings/save/record` 跑步记录上传契约
 
-日期：2026-10-30。目标：只读逆向，重建校园跑「记录上传」的请求模型、签名方式、
-服务端校验约束与逐点轨迹编码。本轮**没有生成或模拟任何跑步数据**，也没有改动
-仓库、没有执行 git。
+日期：2026-10-30。目标：只读逆向，重建校园跑「记录上传」的请求模型、签名方式、服务端校验约束与逐点轨迹编码。本轮**没有生成或模拟任何跑步数据**，也没有改动仓库、没有执行 git。
 
 证据等级（沿用 `docs/14-login-contract.md` 的约定）：
 
@@ -12,11 +10,9 @@
 
 证据基线（行号均指下列反编译目录内的文件）：
 
-- `analysis/jadx-business/sources/` — 业务 dex（8.96 MB，class body 已剥离，实体类只剩
-  `type_ids`/`method_ids`/`field_ids` 引用）。
+- `analysis/jadx-business/sources/` — 业务 dex（8.96 MB，class body 已剥离，实体类只剩 `type_ids`/`method_ids`/`field_ids` 引用）。
 - `analysis/dump/business.dex` — 原始业务 dex，用于读 `method_ids`/`proto_ids`。
-- `analysis/dump/classes.dex` — 全量 dex 的头部（`strings/types` 只有 1061/133 条，数据
-  段只是字符串池），用于核对字段名（如 `allLocJson`、`selDistance`、`uncomplete` 系列）。
+- `analysis/dump/classes.dex` — 全量 dex 的头部（`strings/types` 只有 1061/133 条，数据段只是字符串池），用于核对字段名（如 `allLocJson`、`selDistance`、`uncomplete` 系列）。
 - `analysis/strings/classes.strings.txt` — 字符串池，用于核对 `toString` 片段。
 - `analysis/apktool/res/values/strings.xml` — 用户可见文案（错误提示）。
 
@@ -75,29 +71,21 @@ else { obj = commonServer.getSaveSportRecord(requestBody2, this); }
 
 ### 1.1 body 中不出现的字段
 
-`setAllLocJson("")` 是唯一写死空串的地方（`RunUploadHelper.java:242`）；
-真正的逐点轨迹走 OBS 侧文件，key 见 §4.6。
+`setAllLocJson("")` 是唯一写死空串的地方（`RunUploadHelper.java:242`）；真正的逐点轨迹走 OBS 侧文件，key 见 §4.6。
 
 ---
 
 ## 2. 请求实体 `UploadFormatEntity`
 
-包名：`com.zjwh.android_wh_physicalfitness.entity`。
-类体被剥（`analysis/dump/business.dex` 的 `class_defs` 无该类定义），
-因此**只有方法签名与调用点证据**，字段的 JSON 键名一律 **未确认**
-（Gson 默认用字段名，但字段名没拿到；`@SerializedName` 也无从确认）。
+包名：`com.zjwh.android_wh_physicalfitness.entity`。类体被剥（`analysis/dump/business.dex` 的 `class_defs` 无该类定义），因此**只有方法签名与调用点证据**，字段的 JSON 键名一律 **未确认**（Gson 默认用字段名，但字段名没拿到；`@SerializedName` 也无从确认）。
 
 方法区间 `method_ids 4033–4094`：1 个构造器 + 16 个 getter + 45 个 setter。
 
 ### 2.1 Getter（16 个，证明"可用于签名/回读"的属性）
 
-`getComplete:Z`、`getFaceCheck:I`、`getFivePointJson:String`、`getMinSteps:I`、
-`getPolicy:I`、`getRoomId:I`、`getSelRunTime:I`、`getSpeed:J`、`getSportType:I`、
-`getStartTime:J`、`getStatus:I`、`getTotalDis:I`、`getTotalSteps:I`、
-`getTotalTime:J`、`getUid:I`、`getUuid:String`。
+`getComplete:Z`、`getFaceCheck:I`、`getFivePointJson:String`、`getMinSteps:I`、 `getPolicy:I`、`getRoomId:I`、`getSelRunTime:I`、`getSpeed:J`、`getSportType:I`、 `getStartTime:J`、`getStatus:I`、`getTotalDis:I`、`getTotalSteps:I`、 `getTotalTime:J`、`getUid:I`、`getUuid:String`。
 
-注意 `getSpeed` 的返回类型是 **`long`**，但 `setSpeed` 的参数是 **`double`**
-（`setSpeed V (D)`）——Gson 反序列化/回读会截断，属于实体的既有缺陷，记录在案。
+注意 `getSpeed` 的返回类型是 **`long`**，但 `setSpeed` 的参数是 **`double`** （`setSpeed V (D)`）——Gson 反序列化/回读会截断，属于实体的既有缺陷，记录在案。
 
 ### 2.2 Setter 与字段语义
 
@@ -149,9 +137,7 @@ else { obj = commonServer.getSaveSportRecord(requestBody2, this); }
 | 44 | `setMinSteps` | int | — | 仅室内/重传使用 | likely |
 | 45 | `setMaxRunTime` | int | — | 仅室内/重传使用 | likely |
 
-> 第 38–45 项的依据：全 dex 的 `invoke-*` 扫描只命中 `RunHistoryPImpl`、
-> `RunHistoryDetailPImpl`、`ExerciseRunPImpl`、`mvi/indoor/o0OoOo0.java`，
-> 实时上传路径（`RunUploadHelper`/`CreditRunPIml`）从不调用这 8 个 setter。
+> 第 38–45 项的依据：全 dex 的 `invoke-*` 扫描只命中 `RunHistoryPImpl`、 `RunHistoryDetailPImpl`、`ExerciseRunPImpl`、`mvi/indoor/o0OoOo0.java`，实时上传路径（`RunUploadHelper`/`CreditRunPIml`）从不调用这 8 个 setter。
 
 ### 2.3 `sportType` 取值（客户端可证部分）
 
@@ -192,15 +178,9 @@ else { obj = commonServer.getSaveSportRecord(requestBody2, this); }
 
 **关键点**
 
-1. `signature` 与 `originalSign` **是写回实体后整体序列化成 body 的**，
-   也就是说服务端拿到的 body 里同时有这两个字段（**confirmed**）。
-2. `signRunRecord2` 只返回/写回 `signature`，**不写 `originalSign`**，
-   用于服务端回 `"验证签名失败"` 后的补救通道（见 §3.4）。
-3. 传入的 `z` 在调用点都是 `sportType == 3`：
-   `BaseRunPImpl.java:377`、`BaseDueRunPImpl.java:351`。
-   但 `RunUploadHelper.java:503` 传的是**常量 `false`** —— 即自动补传路径
-   **不会**把 `roomId` 放进签名，而实时路径会。这是两条路径的签名输入不一致，
-   已记录为风险点。
+1. `signature` 与 `originalSign` **是写回实体后整体序列化成 body 的**，也就是说服务端拿到的 body 里同时有这两个字段（**confirmed**）。
+2. `signRunRecord2` 只返回/写回 `signature`，**不写 `originalSign`**，用于服务端回 `"验证签名失败"` 后的补救通道（见 §3.4）。
+3. 传入的 `z` 在调用点都是 `sportType == 3`： `BaseRunPImpl.java:377`、`BaseDueRunPImpl.java:351`。但 `RunUploadHelper.java:503` 传的是**常量 `false`** —— 即自动补传路径**不会**把 `roomId` 放进签名，而实时路径会。这是两条路径的签名输入不一致，已记录为风险点。
 
 ### 3.2 原语（`core/o00O00O.java`，全文 133 行已读）
 
@@ -221,9 +201,7 @@ sortedKeysByIgnoreCase: key1=val1&key2=val2&...&keyN=valN  +  SALT
 MD5( UTF-8( above ) ) -> lowercase hex (32 chars)
 ```
 
-排序用的是 `compareToIgnoreCase`（`OooO0O0`），不是纯字典序；
-也就是说签名里的键序是**大小写不敏感**比较，和 `originalSign` 用的
-`Collections.sort`（自然序）在混合大小写键上可能不同序 —— 两个串**不一定**同序。
+排序用的是 `compareToIgnoreCase`（`OooO0O0`），不是纯字典序；也就是说签名里的键序是**大小写不敏感**比较，和 `originalSign` 用的 `Collections.sort`（自然序）在混合大小写键上可能不同序 —— 两个串**不一定**同序。
 
 ### 3.3 salt
 
@@ -234,9 +212,7 @@ MD5( UTF-8( above ) ) -> lowercase hex (32 chars)
 | 来源 | `libswsport.so` `.data@0xab180`，`.init_array` 运行时原地解码 | 同上 |
 | Java 侧声明 | `com.zjwh.sw.sport.SportJniUtils`，`System.loadLibrary("swsport")` | `com/zjwh/sw/sport/SportJniUtils.java:7-17` |
 
-结论：签名是**纯 Java MD5**，唯一的原生成分是一个常量 salt；
-`messageDigest` 前的 `toCharArray()` 循环是死代码（结果未使用），
-只对 `str.getBytes("UTF-8")` 做摘要。
+结论：签名是**纯 Java MD5**，唯一的原生成分是一个常量 salt； `messageDigest` 前的 `toCharArray()` 循环是死代码（结果未使用），只对 `str.getBytes("UTF-8")` 做摘要。
 
 ### 3.4 `"验证签名失败"` 兜底链路（`BaseRunPImpl.java:375-381`）
 
@@ -247,18 +223,14 @@ if (o00Ooo.OooO0O0("验证签名失败", str)) {
 }
 ```
 
-`api/runnings/upload/originalSign`（`CommonServer.java:720`）的 body 只有两个字段
-（`CommonApiManager$getUploadSing$1`）：
+`api/runnings/upload/originalSign`（`CommonServer.java:720`）的 body 只有两个字段（`CommonApiManager$getUploadSing$1`）：
 
 ```java
 HashMap map = o0000O00.OooO0O0(OooOOOO.OooO00o("uuid", uuid),
                               OooOOOO.OooO00o("originalSign", originalSign));
 ```
 
-即：先用 `signature` 试；被判"验证签名失败"后，把**本地重算的 `signature`**当
-`originalSign` 上报，让服务端用它的私有算法重算并绑定到 `uuid`。服务端响应
-`BasicBean<String>`，客户端 `OooO0OO.onSuccess` 里直接 `uploadFailed()` 并把
-`RunDataEntity.OooOooO(true)` 落库（标记已失败）。
+即：先用 `signature` 试；被判"验证签名失败"后，把**本地重算的 `signature`**当 `originalSign` 上报，让服务端用它的私有算法重算并绑定到 `uuid`。服务端响应 `BasicBean<String>`，客户端 `OooO0OO.onSuccess` 里直接 `uploadFailed()` 并把 `RunDataEntity.OooOooO(true)` 落库（标记已失败）。
 
 ### 3.5 其他签名辅助
 
@@ -313,8 +285,7 @@ new PointJsonEntity(false,
                     sportRecord.getFreedomElectronicFence() == 1)
 ```
 
-`CreditRunPIml.java:529` 的另一处只给 4 个参数（无第 5 个 `Z`）。
-因此 4 个字段的语义是：
+`CreditRunPIml.java:529` 的另一处只给 4 个参数（无第 5 个 `Z`）。因此 4 个字段的语义是：
 
 | 位序 | 类型 | 语义 | 状态 |
 | --- | --- | --- | --- |
@@ -357,13 +328,11 @@ new PointJsonEntity(false,
 | `mp` | String | mock 定位策略/概率串 | likely |
 | `dtr` | double | `disToRealLocation`（到"真实位置"的距离） | likely |
 
-`MyLocation{id=` 之后紧接着是 `MyStudentBean{viewType=`，说明这个类的
-`toString` 在发布构建里被裁成前缀了 —— **属性的完整 JSON 键名不可从字符串池恢复**（未确认）。
+`MyLocation{id=` 之后紧接着是 `MyStudentBean{viewType=`，说明这个类的 `toString` 在发布构建里被裁成前缀了 —— **属性的完整 JSON 键名不可从字符串池恢复**（未确认）。
 
 ### 4.4 `MyLocation.type` —— 逐点状态机
 
-判定点在 `core/sport/OooOOO0.java:566` 的 `Oooo(double d, double d2, SWLatLng sWLatLng)`
-（`d` = 本段距离，`d2` = 本段配速，单位"秒/1000 m"）：
+判定点在 `core/sport/OooOOO0.java:566` 的 `Oooo(double d, double d2, SWLatLng sWLatLng)` （`d` = 本段距离，`d2` = 本段配速，单位"秒/1000 m"）：
 
 | type | 触发条件（按代码分支顺序） | 含义 | 状态 |
 | --- | --- | --- | --- |
@@ -376,8 +345,7 @@ new PointJsonEntity(false,
 | `6` | `BaseRunPImpl:2372`、`BaseDueRunPImpl:1912`、`helper/OooO0O0:68` | 暂停/结束时的收尾点 | confirmed |
 | `0` | `OooOooo(SWLatLng)` 直接 `return 0` | 正常有效点 | confirmed |
 
-轨迹重建时只跳过 `type == -1`（`BaseRunPImpl.java:1199`：`if (myLocation2.getType() != -1)`），
-`type == 5` 额外画成起点图标。
+轨迹重建时只跳过 `type == -1`（`BaseRunPImpl.java:1199`：`if (myLocation2.getType() != -1)`）， `type == 5` 额外画成起点图标。
 
 ### 4.5 其余嵌套模型
 
@@ -388,17 +356,13 @@ new PointJsonEntity(false,
 | `entity/database/FivePoint` | `id:I`、`lat/lon:D`、`glat/glon:D`、`pointName:String`、`isFixed:I`、`isPass:Z`、`position:I`、`flag:J` | 只读 `get*` + 3 个 `set*`（`setIsPass`/`setPosition`/`setFlag`）；`flag` 用来和 `OooOo.OooO().OooOoo0()` 对表 |
 | `core/rundata/RunDataEntity` | 18 参构造器 `(String,String,String,String,String,String,String,String,String,String,Z,J,String,String,I,String,I,Lkotlin/jvm/internal/o000oOoO;)` | Kotlin 默认参数类，最后一个是 `o000oOoO`（DefaultConstructorMarker） |
 
-`StepsPerTenSec`/`SpeedPerTenSec` 的上传在实时路径里是**空列表**
-（`setStepsPerTenSec(o00Oo0.OooOO0O())` = `kotlin.collections.o00Oo0.OooOO0O()`，
-已核对返回 `EmptyList.INSTANCE`），真实数据只在 OBS 侧文件的
-`step_freq_json` / `speed_json` 里。
+`StepsPerTenSec`/`SpeedPerTenSec` 的上传在实时路径里是**空列表**（`setStepsPerTenSec(o00Oo0.OooOO0O())` = `kotlin.collections.o00Oo0.OooOO0O()`，已核对返回 `EmptyList.INSTANCE`），真实数据只在 OBS 侧文件的 `step_freq_json` / `speed_json` 里。
 
 ### 4.6 OBS 侧文件（轨迹真正落地的地方）
 
 打包器 `core/o0OO00O.java`：
 
-- `OooO00o(byte[])`：`GZIPOutputStream` 压缩 → `Base64.encodeToString(bytes, 2)`
-  （`2` = `NO_WRAP`），返回字符串。
+- `OooO00o(byte[])`：`GZIPOutputStream` 压缩 → `Base64.encodeToString(bytes, 2)` （`2` = `NO_WRAP`），返回字符串。
 - `OooO0O0(RunDataEntity)`：fastjson 组装 10 个键，每个值都是 gzip+Base64：
 
 | 键 | 来源 | 状态 |
@@ -428,8 +392,7 @@ ObsTemporary t = gson.fromJson(result, ObsTemporary.class);
 obsClient.OooOOOO(t.OooO00o() /*headers*/, t.OooO0O0() /*signedUrl*/, body, "text/plain", ...);
 ```
 
-`ObsClient.OooOO0o()` = `"run_data"`（室外），`OooOO0O()` = `"indoor_json"`（室内）。
-签名 URL 由 `api/obs/temporary/url`（`CommonServer.java:473`）返回。
+`ObsClient.OooOO0o()` = `"run_data"`（室外），`OooOO0O()` = `"indoor_json"`（室内）。签名 URL 由 `api/obs/temporary/url`（`CommonServer.java:473`）返回。
 
 ---
 
@@ -487,8 +450,7 @@ j.put("selectUnid", unid);
 j.put("operateType", operateType);
 ```
 
-响应 `RandomConfigBean` → `RunRuleModel` + `GeoFenceBean` + 人脸配置，缓存到
-`sp_run_rule` / `sp_run_rule_exercise` / `sp_geo_fence`。
+响应 `RandomConfigBean` → `RunRuleModel` + `GeoFenceBean` + 人脸配置，缓存到 `sp_run_rule` / `sp_run_rule_exercise` / `sp_geo_fence`。
 
 `RunRuleModel` 被客户端消费的字段（`OooOo.java:411-432`）：
 
@@ -536,11 +498,9 @@ jSONObject.put("sign", Utils.OooO0Oo(url));
 // 其它     -> getFileEndPoint(body)
 ```
 
-`utl` 传进来的 `url` 就是 `/api/v560/…` 的路径本身，`Utils.OooO0Oo(str)` 里
-拼 `http://run.gxapp.iydsj.com` 前缀再算 `sign`（§3.5）。
+`utl` 传进来的 `url` 就是 `/api/v560/…` 的路径本身，`Utils.OooO0Oo(str)` 里拼 `http://run.gxapp.iydsj.com` 前缀再算 `sign`（§3.5）。
 
-`runec`、`runAreaId` 的来源见 `BaseRunPImpl` 的 `mRunec` 字段与
-`OooOo.OooOOO()`；`runec` 为服务端下发的跑区加密串（语义 **未确认**）。
+`runec`、`runAreaId` 的来源见 `BaseRunPImpl` 的 `mRunec` 字段与 `OooOo.OooOOO()`；`runec` 为服务端下发的跑区加密串（语义 **未确认**）。
 
 ### 5.5 `api/v70380*`
 
@@ -550,8 +510,7 @@ jSONObject.put("sign", Utils.OooO0Oo(url));
 https://datapoint.gxapp.iydsj.com/api/v70380/run/alipay/auth
 ```
 
-调用点 `net/CommonApiManager$getAliPayAuthPv$1.java:43`（`@Url` 动态地址），
-同时在 `CommonServerManager.java:51` 的免签名白名单里。**与跑步记录上传无关**。
+调用点 `net/CommonApiManager$getAliPayAuthPv$1.java:43`（`@Url` 动态地址），同时在 `CommonServerManager.java:51` 的免签名白名单里。**与跑步记录上传无关**。
 
 ---
 
@@ -576,9 +535,4 @@ https://datapoint.gxapp.iydsj.com/api/v70380/run/alipay/auth
 
 ## 7. 一句话总结
 
-跑步上传 = **一个 45 个 setter 的扁平实体**（`UploadFormatEntity`）+
-**两个签名**（无 salt 的 `originalSign`、带 `salt(5)` 的 MD5 `signature`）+
-**一份 OBS 侧文件**（gzip+Base64 的 10 键 JSON，`run_data/<startTime>/<uuid>.json`）；
-轨迹逐点模型是 30 字段的 `MyLocation`，客户端在本地就用
-`validDis / selDistance / selMinRunTime / 配速带 / 步频带 / 五点 / 25 m 终点 / 3 天时效`
-把这套数据筛过一轮，服务端阈值本地无法取得。
+跑步上传 = **一个 45 个 setter 的扁平实体**（`UploadFormatEntity`）+ **两个签名**（无 salt 的 `originalSign`、带 `salt(5)` 的 MD5 `signature`）+ **一份 OBS 侧文件**（gzip+Base64 的 10 键 JSON，`run_data/<startTime>/<uuid>.json`）；轨迹逐点模型是 30 字段的 `MyLocation`，客户端在本地就用 `validDis / selDistance / selMinRunTime / 配速带 / 步频带 / 五点 / 25 m 终点 / 3 天时效`把这套数据筛过一轮，服务端阈值本地无法取得。

@@ -1,7 +1,6 @@
 # libnetseckit 通道验证（2026-11-17）
 
-目标：把 `libnetseckit-4.2.4.so` 的加密通道从「产出同形态信封」推进到「喂官方真实输入、产出官方真实输出」。
-本轮三件事的结论：
+目标：把 `libnetseckit-4.2.4.so` 的加密通道从「产出同形态信封」推进到「喂官方真实输入、产出官方真实输出」。本轮三件事的结论：
 
 1. **长度回归**：模拟器 `44 B → 544`，与 `docs/21 §2.5` 的真机值逐字段吻合（`d` 300 / `h` 32 / `k` 172）。0 到 400 字节的 10 个点全中；600 与 1000 两个点稳定偏短 24 / 40 字符，差值全在 `d` 上。
 2. **解密通道**：上一轮「构造函数 `init()` 把输入判掉」的判断**不成立**，本轮「`[obj+8]==1` 是某个内部状态位」的判断也不成立。`[obj+8]` 是 JSON 节点的**类型标签**（1 = 整数），`0xe49c54` 按名字取节点，worker 要的是 `v` 字段且必须是整数；拿到之后再和 `101` 比。真实响应 `{"r","s","v":101}` 这一关是**过的**，worker 一路跑到 base64 解码 `r`、AES 分块解密，最后卡在 AES 密钥上（见 §2.6）。所以真实输入格式是 `r/s/v`，不是请求方向的 `d/h/k/p/t`。
@@ -18,8 +17,7 @@ export JAVA_HOME=/c/Users/Administrator/agent-src/tools/jdk21
 ./run.sh netsec-bypass                # 同一批输入，强制状态位返回 1
 ```
 
-日志（均在 `tools/unidbg/logs/`）：`netsec-sweep.txt`、`netsec-sweep-envelopes.log`（完整信封，60 KB）、`netsec-trace.log`、
-`netsec-probe.log`、`netsec-bypass.log`、`netsec-jni-calls.txt`、`netsec-headerjson.raw`。
+日志（均在 `tools/unidbg/logs/`）：`netsec-sweep.txt`、`netsec-sweep-envelopes.log`（完整信封，60 KB）、`netsec-trace.log`、 `netsec-probe.log`、`netsec-bypass.log`、`netsec-jni-calls.txt`、`netsec-headerjson.raw`。
 
 本文件引用的 `.so` 偏移都是文件偏移，与 vaddr 相同（该段未做单独映射）。
 
@@ -62,14 +60,11 @@ export JAVA_HOME=/c/Users/Administrator/agent-src/tools/jdk21
 | `vtable+0x50` | `0xe43fc` | 解密 worker | 194 条指令后空手返回 |
 | `vtable+0x70` | `0x96b44` | 格式校验，返回 bool | 对完整信封返回 `1` |
 
-校验器的出口在 `0x97280..0x972b8`：`ldr x16,[x29,#0x98]` 取存好的判定值，`mov w0,w16`，然后栈保护检查、`ret`。
-`logs/netsec-trace.log:2534`（加密那次）、`:5647`（完整信封解密）、`:8296`（裸 `d` 解密）三处 `0972b8 ret` 的 `x0` 都是 `1`。
-也就是说：**解密入口的输入格式判定是过的**，空结果来自 worker，不来自校验器。
+校验器的出口在 `0x97280..0x972b8`：`ldr x16,[x29,#0x98]` 取存好的判定值，`mov w0,w16`，然后栈保护检查、`ret`。 `logs/netsec-trace.log:2534`（加密那次）、`:5647`（完整信封解密）、`:8296`（裸 `d` 解密）三处 `0972b8 ret` 的 `x0` 都是 `1`。也就是说：**解密入口的输入格式判定是过的**，空结果来自 worker，不来自校验器。
 
 ### 2.2 worker 的退出点：`[obj+8]` 是 JSON 节点的类型标签
 
-`logs/netsec-trace.log` 里完整信封那次解密的 trace 段是 `:5648`（`d 0e43fc sub sp, sp, #0x310`，worker 进入）到 `:5842`（结果长度 2）。
-关键几行：
+`logs/netsec-trace.log` 里完整信封那次解密的 trace 段是 `:5648`（`d 0e43fc sub sp, sp, #0x310`，worker 进入）到 `:5842`（结果长度 2）。关键几行：
 
 ```text
 5737  d 0e4560  bl #0x12048768   x0=309523200
@@ -94,8 +89,7 @@ export JAVA_HOME=/c/Users/Administrator/agent-src/tools/jdk21
 [probe] v node    pc=0e4560 | x0 bytes 65 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00
 ```
 
-节点 16 字节：`+0` 是值（`0x65` = 101），`+8` 是标签（`1` = 整数）。键名是就地解出来的：`0x2e8` 初值 `0xEA`，
-`0xe4534..0xe4550` 做 `(b ^ 0xA0) + 0x2C` 得 `0x76`，即 `'v'`；`0x2f0`、`0x2f8`、`0x300` 三个字节用同样的套路解出 `v`、`s`、`r`。
+节点 16 字节：`+0` 是值（`0x65` = 101），`+8` 是标签（`1` = 整数）。键名是就地解出来的：`0x2e8` 初值 `0xEA`， `0xe4534..0xe4550` 做 `(b ^ 0xA0) + 0x2C` 得 `0x76`，即 `'v'`；`0x2f0`、`0x2f8`、`0x300` 三个字节用同样的套路解出 `v`、`s`、`r`。
 
 放行之后 worker 还有第二道比较，`0xe46a8..0xe46d0`：
 
@@ -106,8 +100,7 @@ export JAVA_HOME=/c/Users/Administrator/agent-src/tools/jdk21
 0e46d0  b.ne #0x120e4570    ; 不等就返回空串
 ```
 
-所以闸门的完整条件是：**输入里必须有 `v`，它是 JSON 整数，且等于 101**。
-不需要先调任何东西让它变 1——这个「状态位」根本不在 native 侧，是输入 JSON 里的类型。
+所以闸门的完整条件是：**输入里必须有 `v`，它是 JSON 整数，且等于 101**。不需要先调任何东西让它变 1——这个「状态位」根本不在 native 侧，是输入 JSON 里的类型。
 
 三种输入形态的实测（同一个入口、同一个 worker）：
 
@@ -117,17 +110,13 @@ export JAVA_HOME=/c/Users/Administrator/agent-src/tools/jdk21
 | `{"r":…,"s":…,"v":"101"}` | 标签不是 1 | 停在 `0xe456c`，返回 `""` |
 | `{"r":…,"s":…}` | 取不到节点，标签 0 | 停在 `0xe456c`，返回 `""` |
 
-这也解释了 §2.3 那张表：`"v":1` 那一行指令数 205（闸门过、101 比较失败），`"v":"101"` 与 `"v":"2"` 都是 194（类型就不过）。
-上一轮那些 `d/h/k/p/t` 信封全都没有整数 `v`，所以一律停在 194。
+这也解释了 §2.3 那张表：`"v":1` 那一行指令数 205（闸门过、101 比较失败），`"v":"101"` 与 `"v":"2"` 都是 194（类型就不过）。上一轮那些 `d/h/k/p/t` 信封全都没有整数 `v`，所以一律停在 194。
 
-退出时把结果写回 `x29+0xa8` 的空串，最终 JNI 返回 `""`（2 字符，带引号的空 JSON 字符串）。
-加密返回的是裸信封（`logs/netsec-sweep-envelopes.log` 里 `ch0 {"d":...}` 没有外层引号，长度 460 就是信封本身），
-解密返回的却是带一层 JSON 字符串引号的 `""`；成功时这层引号由 `0xe4a38..0xe4b60` 那段拼串产生，会带进返回值（§4 仍挂着）。
+退出时把结果写回 `x29+0xa8` 的空串，最终 JNI 返回 `""`（2 字符，带引号的空 JSON 字符串）。加密返回的是裸信封（`logs/netsec-sweep-envelopes.log` 里 `ch0 {"d":...}` 没有外层引号，长度 460 就是信封本身），解密返回的却是带一层 JSON 字符串引号的 `""`；成功时这层引号由 `0xe4a38..0xe4b60` 那段拼串产生，会带进返回值（§4 仍挂着）。
 
 ### 2.3 18 种信封写法对照
 
-`logs/netsec-probe.log` 逐行是 `candidate <名字> len=<输入长度> decInsn=<worker 执行指令数> outLen=<返回长度> out=<返回内容>`。
-用「worker 执行指令数」当探针：被拒的输入停在 ~194 条，被接受的输入会跑到几千条。
+`logs/netsec-probe.log` 逐行是 `candidate <名字> len=<输入长度> decInsn=<worker 执行指令数> outLen=<返回长度> out=<返回内容>`。用「worker 执行指令数」当探针：被拒的输入停在 ~194 条，被接受的输入会跑到几千条。
 
 | 写法 | 长度 | worker 指令 | 返回 | 日志行 |
 | --- | --- | --- | --- | --- |
@@ -152,11 +141,7 @@ export JAVA_HOME=/c/Users/Administrator/agent-src/tools/jdk21
 
 非 JSON 那三行的指令数跨进程会变：裸 `d` 在 trace 那次跑到 373 条并返回 `""`（`logs/netsec-trace.log:5843`、`:8476`），在 probe 这次 89 条就读到未映射内存。JSON 信封那一行（194）在两次运行里完全一致，这也是选它当探针的原因。
 
-结论（按 §2.2 的闸门语义重读）：15 种 JSON 信封里 14 种停在 194，是因为它们都没有整数 `v`，第一个 `0x49c54` 取不到节点、标签为 0，直接走空串出口。
-唯一到 205 的是 `"v":1`：类型过了，第二个比较 `cmp w0,#0x65` 不过（1 ≠ 101），同样返回空串，多出来的 11 条就是取节点、转 int、比较的代价。
-`"v":"101"` 与 `"v":"2"` 都是 194，因为字符串节点的标签不是 1，连 101 都没机会比。
-另 3 种非 JSON 输入走别的路径（裸 `d` 89、外层引号 89、外层 base64 179），裸 `d` 与外层引号两种会让 worker 读未映射内存。
-字段顺序、编码方式、多余键都不影响闸门，但 `v` 的**类型和值**决定一切。
+结论（按 §2.2 的闸门语义重读）：15 种 JSON 信封里 14 种停在 194，是因为它们都没有整数 `v`，第一个 `0x49c54` 取不到节点、标签为 0，直接走空串出口。唯一到 205 的是 `"v":1`：类型过了，第二个比较 `cmp w0,#0x65` 不过（1 ≠ 101），同样返回空串，多出来的 11 条就是取节点、转 int、比较的代价。 `"v":"101"` 与 `"v":"2"` 都是 194，因为字符串节点的标签不是 1，连 101 都没机会比。另 3 种非 JSON 输入走别的路径（裸 `d` 89、外层引号 89、外层 base64 179），裸 `d` 与外层引号两种会让 worker 读未映射内存。字段顺序、编码方式、多余键都不影响闸门，但 `v` 的**类型和值**决定一切。
 
 ### 2.4 强制放行实验
 
@@ -168,10 +153,7 @@ export JAVA_HOME=/c/Users/Administrator/agent-src/tools/jdk21
 | 换行 / 空格 / 换序 / 去 `p` 等 | 205 | `""` | `:13688` 起各行 |
 | 追加 `"v":"1"` | 101（崩溃，读未映射） | null | `:34830` |
 
-放行后 `logs/netsec-bypass.log:5740` 的 `cbnz` 拿到 `x0=1`，走 `0xe46a8` 那一侧，最后仍从 `0xe4670..0xe46a4` 的正常出口返回空串（`:5852` 的 `d 0e46a4 ret`，`x0` 指向 `x29+0xa8` 的空 `std::string`）。
-`"v"` 那几行反而在 101 条指令处崩溃，因为 `0x48768` 同时被 JSON 解析器其它路径调用，全局改成 1 会破坏解析器的类型判断。
-这反过来证明：**194 处的判定是「解析出来的值不是期望的形态」，不是「输入文本格式不对」**，而这个「形态」就是 §2.2 说的节点类型标签。
-强制放行只是把闸门焊死成 1，它不改变后面 `cmp w0,#0x65` 的结果，所以仍然返回空串；真实响应不需要这个 hook，它本来就过闸门。
+放行后 `logs/netsec-bypass.log:5740` 的 `cbnz` 拿到 `x0=1`，走 `0xe46a8` 那一侧，最后仍从 `0xe4670..0xe46a4` 的正常出口返回空串（`:5852` 的 `d 0e46a4 ret`，`x0` 指向 `x29+0xa8` 的空 `std::string`）。 `"v"` 那几行反而在 101 条指令处崩溃，因为 `0x48768` 同时被 JSON 解析器其它路径调用，全局改成 1 会破坏解析器的类型判断。这反过来证明：**194 处的判定是「解析出来的值不是期望的形态」，不是「输入文本格式不对」**，而这个「形态」就是 §2.2 说的节点类型标签。强制放行只是把闸门焊死成 1，它不改变后面 `cmp w0,#0x65` 的结果，所以仍然返回空串；真实响应不需要这个 hook，它本来就过闸门。
 
 ### 2.5 JNI 面
 
@@ -209,8 +191,7 @@ export JAVA_HOME=/c/Users/Administrator/agent-src/tools/jdk21
 | `s` | 172 | 128 B | 读出后转成 `std::string` 放在 `x29+0xb0`，通道 0 的 worker 之后再没碰过它 |
 | `v` | 3 | 101 | 协议版本，闸门（§2.2） |
 
-请求方向是 `d/h/k/p/t`（`d` 密文、`h` 32 位十六进制、`k` 172 字符 RSA 块、`p` `"101"`、`t` 通道号），响应方向是 `r/s/v`，两套字段名不通用。
-`SecruityInfo.decryptStringFromServer(str, 0)` → `factory/a.b(str)` → `w1228bcedf6204eeb`，传的就是整个响应体，不是其中的 `s`。
+请求方向是 `d/h/k/p/t`（`d` 密文、`h` 32 位十六进制、`k` 172 字符 RSA 块、`p` `"101"`、`t` 通道号），响应方向是 `r/s/v`，两套字段名不通用。 `SecruityInfo.decryptStringFromServer(str, 0)` → `factory/a.b(str)` → `w1228bcedf6204eeb`，传的就是整个响应体，不是其中的 `s`。
 
 worker `0xe43fc` 过闸门后的调用序列（`logs/netsec-decrypt-trace.log`，tag `d0`）：
 
@@ -220,9 +201,7 @@ worker `0xe43fc` 过闸门后的调用序列（`logs/netsec-decrypt-trace.log`�
 | `0xe48c8` | `0x346c4`（base64 解码） | `r` 的 152 字符，输出 112 字节 | `1` |
 | `0xe4924` | `0x33fd8`（分块解密 + PKCS#5 去填充） | `(self, iv=&x29+0x328, 16, data=r_raw, 112, &out, &outlen)` | 填充校验失败时 `0` |
 
-`0x33fd8` 的骨架（`0x340c0..0x34294`）：`alloc(112)` → `memset(ctx,0,0x21c8)` → 用名字 `"aes"` 查表（`0xf51f4`）→
-`0xf6084(idx, key, iv, 16, 0, ctx)` → 循环 `EVP_DecryptUpdate(ctx, out+i, &n, in+i, 16)`（16 字节一块）→
-最后一块的末字节当填充长度，`cmp w0,#0x10; b.hi` 不过就返回 0（`0x34260`）。
+`0x33fd8` 的骨架（`0x340c0..0x34294`）：`alloc(112)` → `memset(ctx,0,0x21c8)` → 用名字 `"aes"` 查表（`0xf51f4`）→ `0xf6084(idx, key, iv, 16, 0, ctx)` → 循环 `EVP_DecryptUpdate(ctx, out+i, &n, in+i, 16)`（16 字节一块）→ 最后一块的末字节当填充长度，`cmp w0,#0x10; b.hi` 不过就返回 0（`0x34260`）。
 
 ### 2.7 剩余障碍：AES 密钥来自未初始化的栈槽
 
@@ -236,28 +215,19 @@ worker `0xe43fc` 过闸门后的调用序列（`logs/netsec-decrypt-trace.log`�
 0x34200  mov x2, x28          ; iv  = 调用方给的那个 16 字节缓冲
 ```
 
-`x29+0x2248` 在 `0x33fd8` 自己的帧里，而这一帧从头到尾**没有写过它**：
-唯一的大块清零是 `0x3410c..0x34114` 的 `memset(x29+0x78, 0, 0x21c8)`，覆盖 `[x29+0x78, x29+0x2240)`，
-`+0x2240` 起是就地解出来的 `"aes\0"` 名字，密钥槽 `+0x2248` 正好落在清零范围之外、名字之后。
-`0x33fd8` 的帧顶就是调用方的 `x29`，所以这个槽等于 `worker_x29 - 0x18`，`NETSEC_PROBE=1` 能直接读到它：
+`x29+0x2248` 在 `0x33fd8` 自己的帧里，而这一帧从头到尾**没有写过它**：唯一的大块清零是 `0x3410c..0x34114` 的 `memset(x29+0x78, 0, 0x21c8)`，覆盖 `[x29+0x78, x29+0x2240)`， `+0x2240` 起是就地解出来的 `"aes\0"` 名字，密钥槽 `+0x2248` 正好落在清零范围之外、名字之后。 `0x33fd8` 的帧顶就是调用方的 `x29`，所以这个槽等于 `worker_x29 - 0x18`，`NETSEC_PROBE=1` 能直接读到它：
 
 ```text
 [probe] aes decrypt key@0xe4fff2e8 = a0 f3 ff e4 00 00 00 00 00 f3 ff e4 70 00 00 00
 ```
 
-内容是更早的模拟帧留下的栈指针（`0xe4fff3a0`、`0xe4fff300`），不是密钥。拿它去解 `r` 的 112 字节，
-末块填充长度越界，`0x34260` 的 `cmp w0,#0x10; b.hi` 判失败，`0x33fd8` 返回 0，worker 返回 `""`（模拟器实测）。
+内容是更早的模拟帧留下的栈指针（`0xe4fff3a0`、`0xe4fff300`），不是密钥。拿它去解 `r` 的 112 字节，末块填充长度越界，`0x34260` 的 `cmp w0,#0x10; b.hi` 判失败，`0x33fd8` 返回 0，worker 返回 `""`（模拟器实测）。
 
-IV 那边倒是初始化的：`worker_x29+0x328` 在 `0xe474c..0xe4754` 被 `stp xzr,xzr,[x1]` 清零，
-但 `0xe4768` 又把同一个指针当第 4 个参数交给完整性检查 `0x3b4b8`，返回时里面是 16 字节的值，每次运行都不同
-（probe 里 `x1="............NyF."`）。所以 IV 是「用 4 个运行期值算出来的 16 字节」，不是常数。
+IV 那边倒是初始化的：`worker_x29+0x328` 在 `0xe474c..0xe4754` 被 `stp xzr,xzr,[x1]` 清零，但 `0xe4768` 又把同一个指针当第 4 个参数交给完整性检查 `0x3b4b8`，返回时里面是 16 字节的值，每次运行都不同（probe 里 `x1="............NyF."`）。所以 IV 是「用 4 个运行期值算出来的 16 字节」，不是常数。
 
-「密钥其实是那个 16 字节缓冲」也不成立：零密钥下 AES-128-ECB 与 AES-128-CBC（零 IV）解 `r_raw` 的末字节分别是
-173 和 215，都不是合法填充。`s` 经服务端公钥 RSA 解出的 16 字节（ASCII `72b8d81b9cc8302b5b977e024d5e1fe6`）当密钥同样不合法。
+「密钥其实是那个 16 字节缓冲」也不成立：零密钥下 AES-128-ECB 与 AES-128-CBC（零 IV）解 `r_raw` 的末字节分别是 173 和 215，都不是合法填充。`s` 经服务端公钥 RSA 解出的 16 字节（ASCII `72b8d81b9cc8302b5b977e024d5e1fe6`）当密钥同样不合法。
 
-结论：通道 0 的响应解密**没有打通**，卡点不在输入格式、不在 JNI、不在校验器，而在 `0x33fd8` 把密钥读成了一个未初始化的栈槽。
-`0x33fd8` 自己不写这个槽，所以它不是自洽的初始化；要么真机上该槽由同线程更早的一次调用留下，
-要么 `0x33fd8` 还有别的调用点传了不同的 self 让它走别的分支。下一步最省事的是在真机上对 `0xf6084` 下 Frida hook，直接读 `args[1]` 的 16 字节。
+结论：通道 0 的响应解密**没有打通**，卡点不在输入格式、不在 JNI、不在校验器，而在 `0x33fd8` 把密钥读成了一个未初始化的栈槽。 `0x33fd8` 自己不写这个槽，所以它不是自洽的初始化；要么真机上该槽由同线程更早的一次调用留下，要么 `0x33fd8` 还有别的调用点传了不同的 self 让它走别的分支。下一步最省事的是在真机上对 `0xf6084` 下 Frida hook，直接读 `args[1]` 的 16 字节。
 
 ### 2.8 本节结论
 
@@ -281,11 +251,9 @@ IV 那边倒是初始化的：`worker_x29+0x328` 在 `0xe474c..0xe4754` 被 `stp
 * `secruity/SecretInfoFactory.java:12-19`：`"ajm"` 走 `AJMManager`，其余（含 `"netease"`）走 `NeteaseManager`。
 * `secruity/NeteaseManager.java:16-18`：`encryptStringToServer(str)` → `secruityInfo.encryptStringToServer(str, 0)`；`:21-23` 的 `init(Context)` 建 `new SecruityInfo(context)`。
 
-`NeteaseManager.init` 的调用方在 `business.dex` 里没有直接符号（`grep ISecretManager` 除 `secruity/` 目录外无命中），
-所以真机上初始化时机未定；模拟器直接调 JNI 符号，不经过这一层。
+`NeteaseManager.init` 的调用方在 `business.dex` 里没有直接符号（`grep ISecretManager` 除 `secruity/` 目录外无命中），所以真机上初始化时机未定；模拟器直接调 JNI 符号，不经过这一层。
 
-响应方向的入口是同一个对象：`net/CommonEncryptionInterceptor.java:283`（`OooO0Oo(str)` → `decryptStringFromServer`）
-与 `core/OooO0O0.java:8`，传进去的是 HTTP 响应体原文，取回后必须能解析成 JSON，否则抛 `ApiException("数据解密失败")`（`CommonEncryptionInterceptor.java:271-280`）。
+响应方向的入口是同一个对象：`net/CommonEncryptionInterceptor.java:283`（`OooO0Oo(str)` → `decryptStringFromServer`）与 `core/OooO0O0.java:8`，传进去的是 HTTP 响应体原文，取回后必须能解析成 JSON，否则抛 `ApiException("数据解密失败")`（`CommonEncryptionInterceptor.java:271-280`）。
 
 ### 3.2 明文 JSON 的字段清单
 
@@ -314,9 +282,7 @@ IV 那边倒是初始化的：`worker_x29+0x328` 在 `0xe474c..0xe4754` 被 `stp
 | 19 | `token` | 登录 token | 124 |
 | 20 | `tokenSign` | 阿里签名，签的是 `{timeStamp, token, uid}`（`:93-98`） | 125 |
 
-`IMEI` / `androidId` / `blMac` / `wifiMac` / `CustomDeviceId` 五个字段常量置空，与 §2.5 那批「native 前置校验读 Context」的字段不是同一组：
-native 读的是 `ApplicationInfo.publicSourceDir` 与 `processName`（见 §2.5 的 JNI 清单），
-而 headerSign 明文里的设备信息全部来自 `CacheDataUtils` 缓存，`nonce` 与 `timeStamp` 每次请求都变。
+`IMEI` / `androidId` / `blMac` / `wifiMac` / `CustomDeviceId` 五个字段常量置空，与 §2.5 那批「native 前置校验读 Context」的字段不是同一组： native 读的是 `ApplicationInfo.publicSourceDir` 与 `processName`（见 §2.5 的 JNI 清单），而 headerSign 明文里的设备信息全部来自 `CacheDataUtils` 缓存，`nonce` 与 `timeStamp` 每次请求都变。
 
 ### 3.3 与 1568 字符观测的长度自洽
 
@@ -326,8 +292,7 @@ native 读的是 `ApplicationInfo.publicSourceDir` 与 `processName`（见 §2.5
 * 模拟器实测：453 字节的 20 字段 JSON，`plain_b64` 604，`d` b64 1024，即 `d` raw 766 到 768，比 `plain_b64` 多 162 到 164 字节，与 `docs/21 §2.5` 的常数 162 同一量级（`logs/netsec-headerjson.raw`，信封总长 1268）。
 * 反推 `plain_b64 ≈ 992 - 162 = 830`，即明文约 **618 到 623 字节**。
 
-20 字段骨架用合成值只有 453 字节，与 620 差 170 字节左右，正好是 `deviceName`、`DeviceId`、`token`、`nonce`、`tokenSign` 这些真实值比占位值长的部分。
-也就是说：**1568 这个长度可以用这 20 个字段解释，不需要额外字段**。这条是长度层面的自洽，不是逐字节复现。
+20 字段骨架用合成值只有 453 字节，与 620 差 170 字节左右，正好是 `deviceName`、`DeviceId`、`token`、`nonce`、`tokenSign` 这些真实值比占位值长的部分。也就是说：**1568 这个长度可以用这 20 个字段解释，不需要额外字段**。这条是长度层面的自洽，不是逐字节复现。
 
 ## 4. 未决问题
 

@@ -11,13 +11,10 @@
 
 根因不是谁算错，而是两份产物用了**两条不同的轴**却共用 `confirmed` 这个词：
 
-- **旧 catalog 轴**：「路径字符串在 Dart AOT 里确认存在」——`libapp.so` 的 AOT 快照里有这次调用。
-  79 条里 69 条属于这一类（`asm` 指向 `sportworld_flutter/api/**`）。
+- **旧 catalog 轴**：「路径字符串在 Dart AOT 里确认存在」——`libapp.so` 的 AOT 快照里有这次调用。 79 条里 69 条属于这一类（`asm` 指向 `sportworld_flutter/api/**`）。
 - **服务端轴**（`docs/24`、`docs/16` 用的）：「真发过请求并拿到 HTTP 200 + `error=10000`」，只有 10 条。
 
-同一个词指两件事，读者没法判断某个 `confirmed` 能不能照着写 parser。修法是让 catalog 全面改到
-服务端轴，并把轴定义写进文件本身——新增顶层字段 `confidence_axis`（一段中文说明，人与机器都能读），
-与 `docs/24` §0 的表逐字一致：
+同一个词指两件事，读者没法判断某个 `confirmed` 能不能照着写 parser。修法是让 catalog 全面改到服务端轴，并把轴定义写进文件本身——新增顶层字段 `confidence_axis`（一段中文说明，人与机器都能读），与 `docs/24` §0 的表逐字一致：
 
 - `confirmed` = 有真实请求/响应证据（该条 `evidence.live_probe` 必须存在）；
 - `static` = 只有反编译/字符串池/AOT 证据（细分见 `evidence.static_basis`：`dart_aot` / `dex` / `dart_aot+dex`）；
@@ -64,9 +61,7 @@
 | `POST /api/v560/running/campusZoneList` | `absent` | `absent`（不动） | 404 + 与伪造路径逐字节同构 |
 | `POST /api/v560/get/{key}/distance/{distance}` | `business-error` | 不动 | 200 + 10137 |
 
-B 表前 6 行是**为了让 catalog 与 `docs/24` 正文逐条一致**而做的：修前这 6 条两边分歧
-（catalog 全写 `unconfirmed`，正文写 `routed`/`static`），只改统计数字会把矛盾留在正文里。
-改判依据全部是已有的终端证据，没有新推测。
+B 表前 6 行是**为了让 catalog 与 `docs/24` 正文逐条一致**而做的：修前这 6 条两边分歧（catalog 全写 `unconfirmed`，正文写 `routed`/`static`），只改统计数字会把矛盾留在正文里。改判依据全部是已有的终端证据，没有新推测。
 
 ## 3. 断言结果（全部通过，`/tmp/assert_axis.py` exit 0）
 
@@ -86,15 +81,10 @@ ALL ASSERTIONS PASS
 
 逐条对应任务要求：
 
-1. **「`confirmed` 的每一条都有 `evidence.live_probe`」成立**——违规 id 列表为空；
-   脚本在违规时会打印 id 并 `exit 1`，本次未触发（断言项 1）。
+1. **「`confirmed` 的每一条都有 `evidence.live_probe`」成立**——违规 id 列表为空；脚本在违规时会打印 id 并 `exit 1`，本次未触发（断言项 1）。
 2. **总数仍是 89**（断言项 2+3）。
-3. **`path` / `method` / `params` / `response_model` 与改前 byte-identical**：改前备份
-   `/tmp/catalog.before.json`，改后逐条按 `json.dumps(..., sort_keys=True)` 对比，差异 0。
-   实际 diff 只有三类行：`confidence` 的值、新增 `static_basis` / `route_probe`、新增顶层 `confidence_axis`。
-4. `id` / `category` / `domain` / `doc_section` / `notes`、`evidence` 里原有字段
-   （`symbol`/`address`/`asm`/`string_pool`/`native_gateway`/`doc_source`/`doc_section`/`live_probe`）
-   全部未变；顶层除新增 `confidence_axis` 外其余键未变。
+3. **`path` / `method` / `params` / `response_model` 与改前 byte-identical**：改前备份 `/tmp/catalog.before.json`，改后逐条按 `json.dumps(..., sort_keys=True)` 对比，差异 0。实际 diff 只有三类行：`confidence` 的值、新增 `static_basis` / `route_probe`、新增顶层 `confidence_axis`。
+4. `id` / `category` / `domain` / `doc_section` / `notes`、`evidence` 里原有字段（`symbol`/`address`/`asm`/`string_pool`/`native_gateway`/`doc_source`/`doc_section`/`live_probe`）全部未变；顶层除新增 `confidence_axis` 外其余键未变。
 
 ## 4. 同步的三处
 
@@ -108,16 +98,12 @@ ALL ASSERTIONS PASS
 
 ## 5. 判断不了的条目
 
-**没有一条在「`static` 还是 `routed`」上判断不了**：69 条降级条目的 `asm` 全部是 Dart AOT 源映射，
-`unconfirmed` 那 8 条按「上轮有没有 401 实测」逐条可判，判定是机械的、可复跑脚本。
+**没有一条在「`static` 还是 `routed`」上判断不了**：69 条降级条目的 `asm` 全部是 Dart AOT 源映射， `unconfirmed` 那 8 条按「上轮有没有 401 实测」逐条可判，判定是机械的、可复跑脚本。
 
 需要人拿主意的只有一类**语义重叠**（已在 `docs/24` 里写清，未影响本次数字）：
 
-- `v560/get/destinationRun/points`：上一轮 404，但本轮**没有重测**。判 `absent`（「路由不存在」）
-  和 `unconfirmed`（「不知道」）都有道理。catalog 与正文统一取 `unconfirmed`，
-  因为「没重测」这件事本身是信息，比直接判死更诚实。
-- `v70100/run/calendar/add`：路由从未探测，但代码证据完整（`CommonServer.java:149`）。
-  `static`（「只有反编译证据」）与 `unconfirmed`（「未测」）描述的是同一件事的两个侧面，取 `static`。
+- `v560/get/destinationRun/points`：上一轮 404，但本轮**没有重测**。判 `absent`（「路由不存在」）和 `unconfirmed`（「不知道」）都有道理。catalog 与正文统一取 `unconfirmed`，因为「没重测」这件事本身是信息，比直接判死更诚实。
+- `v70100/run/calendar/add`：路由从未探测，但代码证据完整（`CommonServer.java:149`）。 `static`（「只有反编译证据」）与 `unconfirmed`（「未测」）描述的是同一件事的两个侧面，取 `static`。
 
 ## 6. 边界
 

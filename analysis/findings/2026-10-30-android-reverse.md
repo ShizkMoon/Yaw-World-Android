@@ -1,11 +1,8 @@
 # 2026-10-30 业务 dex 分层逆向（检索命令与关键命中）
 
-配套文档：[`docs/20-android-layer-reverse.md`](../../docs/20-android-layer-reverse.md)。
-本文件只记「跑了什么命令、命中什么」，结论与判读在文档里，此处不重复。
+配套文档：[`docs/20-android-layer-reverse.md`](../../docs/20-android-layer-reverse.md)。本文件只记「跑了什么命令、命中什么」，结论与判读在文档里，此处不重复。
 
-工作目录：`/home/shizuku/Repo/sports-world-campus-analysis`。
-工具：`python3 -I` + 手写 dex 解析器 `/tmp/dexlib.py`、`jadx 1.5.6`、
-`baksmali`（`/tmp/baksmali-fat.jar`，输出 `/tmp/bs`）、`grep`。
+工作目录：`/home/shizuku/Repo/sports-world-campus-analysis`。工具：`python3 -I` + 手写 dex 解析器 `/tmp/dexlib.py`、`jadx 1.5.6`、 `baksmali`（`/tmp/baksmali-fat.jar`，输出 `/tmp/bs`）、`grep`。
 
 **注**：所有 python 一律 `python3 -I`（隔离模式），避免工作目录里的同名模块被 import。
 
@@ -31,9 +28,7 @@ for p in ['analysis/dump/business.dex','analysis/dump/netease-sdk.dex']:
 EOF
 ```
 
-命中：两个 dex 的 header `file_size` 与实际长度一致，`adler32` 与
-`zlib.adler32(d[12:])` 相同（business `0x8a3aed87`、netease `0xe3603e72`），
-sha1 亦一致 → **结构完好，无损坏**。
+命中：两个 dex 的 header `file_size` 与实际长度一致，`adler32` 与 `zlib.adler32(d[12:])` 相同（business `0x8a3aed87`、netease `0xe3603e72`）， sha1 亦一致 → **结构完好，无损坏**。
 
 ---
 
@@ -99,11 +94,7 @@ d=Dex('analysis/dump/business.dex')
 print([d.type(i) for i in range(d.tdsz) if '/advertise/' in d.type(i)])"
 ```
 
-命中：`AdConstant`、`AdManager`、`AdMatchStrategyResolver`、`AdPosition`、`AdPvTrackIds`、
-`IAdCallback`、`IAdCallback$DefaultImpls`、`adgain/AdGainAdProvider`、`banner/BannerSlide`、
-`banner/BannerSlide$Image`、`banner/BannerSlide$SdkNative`、`banner/BannerSlideComposer`、
-`banner/SdkNativeAdPayload`、`guandian/GuandianAdProvider`、`tianmu/TianMuAdProvider`、
-`xyz/XyzAdProvider`、`[L…AdPosition;`。
+命中：`AdConstant`、`AdManager`、`AdMatchStrategyResolver`、`AdPosition`、`AdPvTrackIds`、 `IAdCallback`、`IAdCallback$DefaultImpls`、`adgain/AdGainAdProvider`、`banner/BannerSlide`、 `banner/BannerSlide$Image`、`banner/BannerSlide$SdkNative`、`banner/BannerSlideComposer`、 `banner/SdkNativeAdPayload`、`guandian/GuandianAdProvider`、`tianmu/TianMuAdProvider`、 `xyz/XyzAdProvider`、`[L…AdPosition;`。
 
 ---
 
@@ -141,9 +132,7 @@ EOF
  28 mvi/home/HomeActivity
 ```
 
-> **踩坑记录**：第一版脚本对 `cdo==0` 的类也读了 `class_data(0)`，把第一个
-> class_data 的 130 个成员重复计入 216 次，得到 75,191 / 13.8% 的假数字。
-> 用 baksmali 交叉验证才定位：
+> **踩坑记录**：第一版脚本对 `cdo==0` 的类也读了 `class_data(0)`，把第一个 class_data 的 130 个成员重复计入 216 次，得到 75,191 / 13.8% 的假数字。用 baksmali 交叉验证才定位：
 
 ```bash
 grep -rh '^\.method' /tmp/bs --include=*.smali | wc -l          # 47111
@@ -197,8 +186,7 @@ grep -n 'mvi/me/AttendanceActivity' analysis/jadx-business/sources/com/zjwh/andr
 grep -rh 'renamed from' analysis/jadx-business/sources --include=*.java | wc -l   # 711
 ```
 
-另试过 `--rename-flags none|valid|case|printable` 四档，均不影响 `core/` 这一层，
-说明改名发生在「包名猜测」阶段而不是名字合法化阶段。
+另试过 `--rename-flags none|valid|case|printable` 四档，均不影响 `core/` 这一层，说明改名发生在「包名猜测」阶段而不是名字合法化阶段。
 
 ---
 
@@ -211,9 +199,7 @@ S=analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness
 grep -rn 'Retrofit.Builder\|OkHttpClient.Builder' $S --include=*.java | grep -v ObsClient
 ```
 
-命中：`httpmanager/net/OooO00o.java:32`（Retrofit 唯一构造点）、`:54`（OkHttpClient 唯一构造点）、
-`net/OooO0o.java:18`（拦截器装配的抽象钩子实现）。其余 `OkHttpClient.Builder` 都在
-`manager/ObsClient*`（OBS 上传，独立客户端）与 `net/glide/GlideConfig.java:64`。
+命中：`httpmanager/net/OooO00o.java:32`（Retrofit 唯一构造点）、`:54`（OkHttpClient 唯一构造点）、 `net/OooO0o.java:18`（拦截器装配的抽象钩子实现）。其余 `OkHttpClient.Builder` 都在 `manager/ObsClient*`（OBS 上传，独立客户端）与 `net/glide/GlideConfig.java:64`。
 
 拦截器顺序：
 
@@ -221,8 +207,7 @@ grep -rn 'Retrofit.Builder\|OkHttpClient.Builder' $S --include=*.java | grep -v 
 sed -n '17,29p' $S/net/OooO0o.java
 ```
 
-命中：`:21 OooO0O0`（超时）、`:22 OooOOOO`（错误）、`:23 OooO0OO`（头部）、
-`:25 CommonEncryptionInterceptor`（受 `NativeNetworkEncipherPolicy` 控制）。
+命中：`:21 OooO0O0`（超时）、`:22 OooOOOO`（错误）、`:23 OooO0OO`（头部）、 `:25 CommonEncryptionInterceptor`（受 `NativeNetworkEncipherPolicy` 控制）。
 
 ### 4.2 错误码映射
 
@@ -231,9 +216,7 @@ grep -n 'setErrorCode\|ApiException(new BasicBean\|ApiException(basicBean)' \
   analysis/jadx-business/sources/o00OoOO/OooOOOO.java
 ```
 
-命中：`401/402/404/-999("GSON解析错误")`、`400("网络请求超时")`、`400("请检查您的网络设置")`
-（两处：ConnectException/UnknownHost 与 EOFException）、`500("连接异常")`、
-`666("数据解析异常")`、`-999("未知错误")`。
+命中：`401/402/404/-999("GSON解析错误")`、`400("网络请求超时")`、`400("请检查您的网络设置")` （两处：ConnectException/UnknownHost 与 EOFException）、`500("连接异常")`、 `666("数据解析异常")`、`-999("未知错误")`。
 
 ### 4.3 ApiCryptoPolicy 死逻辑
 
@@ -241,8 +224,7 @@ grep -n 'setErrorCode\|ApiException(new BasicBean\|ApiException(basicBean)' \
 sed -n '45,61p' $S/net/OooO00o.java
 ```
 
-命中：`for` 循环里 `z = true` 之后没有 `break`/`return`，循环结束后 `:56 z = false;`
-无条件覆盖，`:60` 返回 `new OooO00o(!z, !z, true, …)` 恒为 `(true,true,true,…)`。
+命中：`for` 循环里 `z = true` 之后没有 `break`/`return`，循环结束后 `:56 z = false;` 无条件覆盖，`:60` 返回 `new OooO00o(!z, !z, true, …)` 恒为 `(true,true,true,…)`。
 
 smali 复核：
 
@@ -250,8 +232,7 @@ smali 复核：
 grep -n 'xor-int' /tmp/bs/com/zjwh/android_wh_physicalfitness/net/OooO00o\$OooO00o.smali
 ```
 
-命中：`xor-int/lit8 v6, v0, 0x1`（`!z` → encryptBody）、`xor-int/2addr v0, v3`（`!z` → decryptResponse）、
-`invoke-direct {v5, v6, v0, v3, p1}` —— 与 Java 版一致，确认不是反编译失真。
+命中：`xor-int/lit8 v6, v0, 0x1`（`!z` → encryptBody）、`xor-int/2addr v0, v3`（`!z` → decryptResponse）、 `invoke-direct {v5, v6, v0, v3, p1}` —— 与 Java 版一致，确认不是反编译失真。
 
 注解用量：
 
@@ -260,9 +241,7 @@ grep -rn '@ApiCrypto' $S --include=*.java | wc -l     # 17（含 2 条日志/定
 grep -rn '@ApiCrypto' $S --include=*.java
 ```
 
-命中：`CommonServer:414,589`、`DiscoveryServer:197,326,351,378,383,388`、
-`PartnerServer:21`、`SystemServer:24,29,34,43,52,57,62` → 实际注解 16 条，
-全部是 `@ApiCrypto(decryptResponse = false, encryptBody = false)`。
+命中：`CommonServer:414,589`、`DiscoveryServer:197,326,351,378,383,388`、 `PartnerServer:21`、`SystemServer:24,29,34,43,52,57,62` → 实际注解 16 条，全部是 `@ApiCrypto(decryptResponse = false, encryptBody = false)`。
 
 NORMAL_URL：
 
@@ -270,9 +249,7 @@ NORMAL_URL：
 sed -n '31,53p' $S/net/CommonServerManager.java
 ```
 
-命中：19 条 `arrayList.add(...)`（`:33-51`），`:52 NORMAL_URL = arrayList;`。
-消费方：`net/OooO00o.java:48`（原生，但被 §4.3 的死逻辑抵消）与
-`hybrid/channel_runtime/net/NativeNetworkPlainBodyPaths.java:67`（Flutter bootstrap，有效）。
+命中：19 条 `arrayList.add(...)`（`:33-51`），`:52 NORMAL_URL = arrayList;`。消费方：`net/OooO00o.java:48`（原生，但被 §4.3 的死逻辑抵消）与 `hybrid/channel_runtime/net/NativeNetworkPlainBodyPaths.java:67`（Flutter bootstrap，有效）。
 
 ### 4.4 加密拦截器
 
@@ -281,9 +258,7 @@ sed -n '243,262p;264,323p;403,448p' $S/net/CommonEncryptionInterceptor.java
 grep -n 'FormUrlEncoded' $S --include=*.java | wc -l
 ```
 
-命中：响应解密 try/catch 回退（`:249-255`）、空串回退（`:255`）、
-headerSign 组装（`:409-418`）、FormBody 分支产出空 body（`:289`）、
-`FormUrlEncoded` 全项目 **0** 处 → FormBody 分支现状不会被触发。
+命中：响应解密 try/catch 回退（`:249-255`）、空串回退（`:255`）、 headerSign 组装（`:409-418`）、FormBody 分支产出空 body（`:289`）、 `FormUrlEncoded` 全项目 **0** 处 → FormBody 分支现状不会被触发。
 
 ### 4.5 Whitebox 链
 
@@ -292,8 +267,7 @@ grep -n 'SECRET_TYPE' analysis/apktool/AndroidManifest.xml          # :329 value
 sed -n '5,18p' $S/secruity/SecretInfoFactory.java
 ```
 
-命中：`str.equals(SECRET_TYPE_NETEASE)` 的返回值未使用（`:12`），因此非 `"ajm"` 一律
-`new NeteaseManager()`（`:17`）。
+命中：`str.equals(SECRET_TYPE_NETEASE)` 的返回值未使用（`:12`），因此非 `"ajm"` 一律 `new NeteaseManager()`（`:17`）。
 
 ### 4.6 Flutter 通道
 
@@ -303,8 +277,7 @@ sed -n '32,60p;96,110p;142,150p' $S/hybrid/channels/NativeNetworkChannel.java
 sed -n '29,55p' $S/hybrid/channel_runtime/net/NativeNetworkBootstrap.java
 ```
 
-命中：11 个 op 常量、`MethodChannel(binaryMessenger, "native_network_channel")`（`:144`）、
-bootstrap 的 `environment/domains/auth/device/flags` 五段配置（`:38-54`）。
+命中：11 个 op 常量、`MethodChannel(binaryMessenger, "native_network_channel")`（`:144`）、 bootstrap 的 `environment/domains/auth/device/flags` 五段配置（`:38-54`）。
 
 ---
 
@@ -318,8 +291,7 @@ sed -n '70,95p;206,208p' $S/core/o00oO0o.java       # 6 项 root 判定 + 合并
 sed -n '170,244p' $S/core/OAidHelper.java           # OAID / customDeviceId 兜底
 ```
 
-命中：`isRoot` 写于 `CacheDataUtils:127`，DeviceId 由 `OooO0o0()`（`:142-152`）→
-`AppExtendKt.Oooo`（`:440-452`）产大写 MD5；`OooOo()`（`:206-208`）为 6 项或。
+命中：`isRoot` 写于 `CacheDataUtils:127`，DeviceId 由 `OooO0o0()`（`:142-152`）→ `AppExtendKt.Oooo`（`:440-452`）产大写 MD5；`OooOo()`（`:206-208`）为 6 项或。
 
 GeeTest：
 
@@ -330,11 +302,7 @@ grep -rn 'deviceVerify' $S --include=*.java                    # 2 处
 grep -rn 'GTCaptcha4Client\|GeeGuard\|DPAPI' $S --include=*.java
 ```
 
-命中：`getKeepReceipt$1.java:64`（partner 域 deviceVerify）、
-`GeeGuard`（`core/DeepKnowUtils$emitSenseData$1.java:50`）、
-`DPAPI`（`core/OooO0O0.java:57`）。
-GeeTest SDK 类定义：`business.dex` 21 个 geetest 类型中仅 10 个（全是自有
-`utils/geetst/GeeTestHelper*`）有实现，`netease-sdk.dex` 0 个。
+命中：`getKeepReceipt$1.java:64`（partner 域 deviceVerify）、 `GeeGuard`（`core/DeepKnowUtils$emitSenseData$1.java:50`）、 `DPAPI`（`core/OooO0O0.java:57`）。 GeeTest SDK 类定义：`business.dex` 21 个 geetest 类型中仅 10 个（全是自有 `utils/geetst/GeeTestHelper*`）有实现，`netease-sdk.dex` 0 个。
 
 DeepKnow 调用点：
 
@@ -342,8 +310,7 @@ DeepKnow 调用点：
 grep -rn 'DeepKnowUtils' $S --include=*.java | grep -v '\$'
 ```
 
-命中：`RunEndPImpl:65`、`RunFreePImpl:298`、`RunSequencePImpl:163`、`BaseDueRunPImpl:522`、
-`BaseRunPImpl:803`（scene 6/7 与 receipt 两条路）。
+命中：`RunEndPImpl:65`、`RunFreePImpl:298`、`RunSequencePImpl:163`、`BaseDueRunPImpl:522`、 `BaseRunPImpl:803`（scene 6/7 与 receipt 两条路）。
 
 跑单上传闸门：
 
@@ -352,8 +319,7 @@ sed -n '1646,1664p' $S/mvi/sport/BaseDueRunPImpl.java
 sed -n '476,478p' $S/core/sport/OooOo.java
 ```
 
-命中：`if (Oooo00O()) getCodeDialog(); else uploadFailed();`，
-`Oooo00O()` = `(OooOOo()==null || OooOOo().isUpload()) ? false : true`。
+命中：`if (Oooo00O()) getCodeDialog(); else uploadFailed();`， `Oooo00O()` = `(OooOOo()==null || OooOOo().isUpload()) ? false : true`。
 
 ---
 
@@ -369,9 +335,7 @@ sed -n '9,24p' $S/core/o0000OO0.java                    # SP("share_date")
 sed -n '32,47p' $S/net/OooO0OO.java                     # token 回填
 ```
 
-命中：`LOGINT_TYPE_AUTO=0`、六个 18xxx/10504 常量、`loginSuccess` 在 `:492-494` 写
-`http_token`/`http_uid` 并回写 UserInfo；401 时 `net/OooO0OO.java:38-47` 与
-`core/o00O0O0O.java:100-114` 双向补写。
+命中：`LOGINT_TYPE_AUTO=0`、六个 18xxx/10504 常量、`loginSuccess` 在 `:492-494` 写 `http_token`/`http_uid` 并回写 UserInfo；401 时 `net/OooO0OO.java:38-47` 与 `core/o00O0O0O.java:100-114` 双向补写。
 
 ---
 
@@ -391,9 +355,7 @@ print('com total', sum(c.values()))
 EOF
 ```
 
-命中：`huawei 3233 / jd 1261 / tencent 1014 / miui 917 / igexin 597 / obs 510 / kwad 496 /
-luck 204 / mob 199 / qq 165 / sina 100 / meizu 97 / tianmu 92 / nineoldandroids 73 /
-scwang 56 / shuyu 55 / netease 40 / zjwh 30`，`com total 9270`。
+命中：`huawei 3233 / jd 1261 / tencent 1014 / miui 917 / igexin 597 / obs 510 / kwad 496 / luck 204 / mob 199 / qq 165 / sina 100 / meizu 97 / tianmu 92 / nineoldandroids 73 / scwang 56 / shuyu 55 / netease 40 / zjwh 30`，`com total 9270`。
 
 provider 清单：
 
@@ -402,11 +364,7 @@ grep -c '<provider' analysis/apktool/AndroidManifest.xml          # 31
 grep -o 'android:name="[^"]*Provider[^"]*"' analysis/apktool/AndroidManifest.xml | sort -u
 ```
 
-命中 24 个不同 provider 名（含 `com.bytedance.sdk.openadsdk.TTFileProvider`、
-`com.kwad.sdk.api.proxy.app.AdSdkFileProvider`、`com.jd.ad.sdk.dl.cache.multiprocess.JADMultiProvider`、
-`com.tianmu.provider.AdFileProvider`、`com.qq.e.comm.GDTFileProvider`、
-`com.baidu.mobads.sdk.api.BdFileProvider`、`com.huawei.openalliance.ad.provider.PPSECProvider`、
-`com.getui.gtc.base.GtcProvider`、`com.sina.weibo.sdk.content.FileProvider` 等）。
+命中 24 个不同 provider 名（含 `com.bytedance.sdk.openadsdk.TTFileProvider`、 `com.kwad.sdk.api.proxy.app.AdSdkFileProvider`、`com.jd.ad.sdk.dl.cache.multiprocess.JADMultiProvider`、 `com.tianmu.provider.AdFileProvider`、`com.qq.e.comm.GDTFileProvider`、 `com.baidu.mobads.sdk.api.BdFileProvider`、`com.huawei.openalliance.ad.provider.PPSECProvider`、 `com.getui.gtc.base.GtcProvider`、`com.sina.weibo.sdk.content.FileProvider` 等）。
 
 初始化点检索：
 
@@ -414,9 +372,7 @@ grep -o 'android:name="[^"]*Provider[^"]*"' analysis/apktool/AndroidManifest.xml
 grep -rn 'UMConfigure.init\|PushManager.getInstance().initialize\|Bugly.init\|MobileAds.initialize' $S --include=*.java
 ```
 
-命中：仅 2 条 —— `manager/OooO.java:114`（UMeng init，带 `"6cdf9ade0febd9f828472453f5e5060a"`）、
-`p017o00o0Oo/o000oOoO.java:72`（个推 initialize）。Bugly / 广告 SDK 的 Java 初始化
-**未出现**，判为「在缺失分片或纯 provider 自启」。
+命中：仅 2 条 —— `manager/OooO.java:114`（UMeng init，带 `"6cdf9ade0febd9f828472453f5e5060a"`）、 `p017o00o0Oo/o000oOoO.java:72`（个推 initialize）。Bugly / 广告 SDK 的 Java 初始化**未出现**，判为「在缺失分片或纯 provider 自启」。
 
 原生库体量（arm64-v8a）：
 
@@ -424,10 +380,7 @@ grep -rn 'UMConfigure.init\|PushManager.getInstance().initialize\|Bugly.init\|Mo
 ls -l analysis/apktool/lib/arm64-v8a | awk '{print $5, $9}' | sort -rn | head -12
 ```
 
-命中：`libAMapSDK_NAVI 39.0 MB`、`libflutter 10.8 MB`、`librxffmpeg-core 10.3 MB`、
-`libapp.so 9.6 MB`、`libsqlcipher 3.6 MB`、`libtensorflowlite_jni 3.5 MB`、
-`libnesec-x86 2.0 MB`、`libnesec 1.8 MB`、`libnetseckit-4.2.4 1.5 MB`、
-`libgtcore 1.2 MB`、`libgtc4core 1.2 MB`。
+命中：`libAMapSDK_NAVI 39.0 MB`、`libflutter 10.8 MB`、`librxffmpeg-core 10.3 MB`、 `libapp.so 9.6 MB`、`libsqlcipher 3.6 MB`、`libtensorflowlite_jni 3.5 MB`、 `libnesec-x86 2.0 MB`、`libnesec 1.8 MB`、`libnetseckit-4.2.4 1.5 MB`、 `libgtcore 1.2 MB`、`libgtc4core 1.2 MB`。
 
 ---
 
@@ -460,12 +413,7 @@ for s in ['LQoZSw8WESsEBwBPHQw9SwMXAAMVKxdaKBgyFT4JHQYABwwhCw==','ORcVFREWFw==']
 EOF
 ```
 
-命中：`b'com\x0eneteasE.nis.wRapper.myAppliCation'`、`b'wraPper'`。
-用数组里的 `0x45` 变体解码会出现 `wraPper` / `wRapper` 这类大小写噪声，
-干净解码要用 `NetEase`（`0x4e,0x65,0x74,0x65,0x61,0x73,0x65`）。
-`strAppName` 赋值在 `MyApplication.smali:54-59`，反射使用在 `:124-192`
-（`loadClass :162`、`newInstance :168`），`attachBaseContext` 内调用点 `:1179`，
-`MyJni.ra` 在 `:1187`。
+命中：`b'com\x0eneteasE.nis.wRapper.myAppliCation'`、`b'wraPper'`。用数组里的 `0x45` 变体解码会出现 `wraPper` / `wRapper` 这类大小写噪声，干净解码要用 `NetEase`（`0x4e,0x65,0x74,0x65,0x61,0x73,0x65`）。 `strAppName` 赋值在 `MyApplication.smali:54-59`，反射使用在 `:124-192` （`loadClass :162`、`newInstance :168`），`attachBaseContext` 内调用点 `:1179`， `MyJni.ra` 在 `:1187`。
 
 爱加密桩：
 

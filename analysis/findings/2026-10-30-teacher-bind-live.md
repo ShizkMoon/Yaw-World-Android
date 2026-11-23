@@ -1,7 +1,6 @@
 # 老师绑定：`choose/class` 实测（2026-10-30）
 
-结论先行：`POST api/v67/student/choose/class` 的 body 是 **`{"cid":<班级 id>,"mid":<老师 id>}`**，
-本轮在真实账号上提交并回读验证成功。`docs/26` 里那个 `likely` 评级可以撤了。
+结论先行：`POST api/v67/student/choose/class` 的 body 是 **`{"cid":<班级 id>,"mid":<老师 id>}`**，本轮在真实账号上提交并回读验证成功。`docs/26` 里那个 `likely` 评级可以撤了。
 
 | 项 | 实测值 |
 | --- | --- |
@@ -14,17 +13,11 @@
 
 ## 1. 关键发现
 
-1. **键名确认。** `{cid, mid}` 一次即成功，说明 `ClassReqModel` 的字段名就是线上键名；
-   `ChooseCourseActivity.uploadData` 虽是 native 空桩，但它序列化的就是这两个字段。
-2. **键序无关。** `{"mid":…,"cid":…}` 同样被接受（第二次请求成功），服务端不依赖 JSON 键序——
-   这也解释了为什么静态阶段无法从签名反推键序：本来就没有意义。
-3. **成功响应不代表绑定成功。** 必须在写后重读 `student/get/class`。
-   本轮把「200 + `error:10000`」与「`myTeacher:true`」分开记录，客户端也按后者判定。
-4. **写后回读的形状变了。** 绑定后该老师的 `classResModels` 只返回 `myClass:true` 的那一个班，
-   `maxStudent`/`studentCount` 变成 `null`。客户端解析对 null 必须容错（已容错：`Int?` 缺省 0）。
-5. **`quitClass:1` 不挡绑定。** 回读里 `quitClass` 一直是 `1`（2026-2027-1 显示「已退出」），
-   `choose/class` 仍然成功。所以退出班级标记与「能否重新选课」不是同一个门禁——
-   客户端也不得把它当作禁用绑定的理由。
+1. **键名确认。** `{cid, mid}` 一次即成功，说明 `ClassReqModel` 的字段名就是线上键名； `ChooseCourseActivity.uploadData` 虽是 native 空桩，但它序列化的就是这两个字段。
+2. **键序无关。** `{"mid":…,"cid":…}` 同样被接受（第二次请求成功），服务端不依赖 JSON 键序—— 这也解释了为什么静态阶段无法从签名反推键序：本来就没有意义。
+3. **成功响应不代表绑定成功。** 必须在写后重读 `student/get/class`。本轮把「200 + `error:10000`」与「`myTeacher:true`」分开记录，客户端也按后者判定。
+4. **写后回读的形状变了。** 绑定后该老师的 `classResModels` 只返回 `myClass:true` 的那一个班， `maxStudent`/`studentCount` 变成 `null`。客户端解析对 null 必须容错（已容错：`Int?` 缺省 0）。
+5. **`quitClass:1` 不挡绑定。** 回读里 `quitClass` 一直是 `1`（2026-2027-1 显示「已退出」）， `choose/class` 仍然成功。所以退出班级标记与「能否重新选课」不是同一个门禁—— 客户端也不得把它当作禁用绑定的理由。
 
 ## 2. 请求/响应原文（已脱敏）
 
@@ -52,22 +45,15 @@ http=200 OK elapsedMs=267
  "quitClass":1}}
 ```
 
-> 这份回读暴露了一个隐私问题：`campusId` 在绑定前是 `10860`，绑定后**变成了 `10860`**（同一位老师，
-> 未变），但绑定前全部 36 位老师都有 `campusId` 与 `className`。`EndpointProbe` 的脱敏集原本只遮
-> `"name"`，`teacherName` / `className` 不在其中——**这次探测差点把 36 位老师的真名与班级写进产物**。
-> 已修：`teacherName`、`studentName` 进 `sensitiveKeys`；需要保留真名时用 case 级
-> `"excludeFromMask": ["teacherName","className"]` 显式放开，其余仍打码。
+> 这份回读暴露了一个隐私问题：`campusId` 在绑定前是 `10860`，绑定后**变成了 `10860`**（同一位老师，未变），但绑定前全部 36 位老师都有 `campusId` 与 `className`。`EndpointProbe` 的脱敏集原本只遮 `"name"`，`teacherName` / `className` 不在其中——**这次探测差点把 36 位老师的真名与班级写进产物**。已修：`teacherName`、`studentName` 进 `sensitiveKeys`；需要保留真名时用 case 级 `"excludeFromMask": ["teacherName","className"]` 显式放开，其余仍打码。
 
 ## 3. 客户端对应改动
 
-- `RemoteTeacherRepository.bind()`：按 `ChooseClassContract.variants()` 依次提交，**每次写后重读**
-  `student/get/class`，只有 `myTeacher` 且 `teacherMid` 相同才返回成功；绑定到别人、服务端拒绝、
-  传输失败各自有不同的失败文案，且都停止继续试探。
+- `RemoteTeacherRepository.bind()`：按 `ChooseClassContract.variants()` 依次提交，**每次写后重读** `student/get/class`，只有 `myTeacher` 且 `teacherMid` 相同才返回成功；绑定到别人、服务端拒绝、传输失败各自有不同的失败文案，且都停止继续试探。
 - `ChooseClassContract`：候选从 4 个收缩到 2 个（`{cid,mid}` 已确认，`{mid,cid}` 留作回归探针）。
 - `TeacherViewModel`：老师名下多于一个班时**必须先选班**再提交；`bindSelected()` 提交的是被选中的 `cid`。
 - `TeacherScreen`：底栏加一行横向滚动的班级 chip，未选班时按钮禁用并提示「先选一个班级」。
-- 测试：`TeacherBindingTest`（11 例）覆盖「200 但不生效不算成功」「绑定到别人不重试」「服务端拒绝即停」
-  「无 id 不发请求」「回读失败不当成半绑定」「解绑回读仍有绑定算失败」。全量 337 例通过。
+- 测试：`TeacherBindingTest`（11 例）覆盖「200 但不生效不算成功」「绑定到别人不重试」「服务端拒绝即停」「无 id 不发请求」「回读失败不当成半绑定」「解绑回读仍有绑定算失败」。全量 337 例通过。
 
 ## 4. 仍未确认
 

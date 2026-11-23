@@ -211,8 +211,7 @@
 1. `RunReportBuilder.kt:568` `count` 改为样本的 `satellites`（需先把 `satellites` 带进 `TrackSample`）。
 2. `RunReportBuilder.kt:565` `bdG` **不能再按精度猜**。两个可接受写法：
    - if `Range 0..2` 未知 → 写 **`-1`**（高德 `GPS_ACCURACY_UNKNOWN`，`AMapLocation.java:90` 的公开常量，语义就是"未知"）；
-   - 或者保留 0/1/2 三值里最诚实的那个约定，并在文件注释里写明"本客户端无 `getGpsAccuracyStatus()` 等价物，此值不参与本机判定"。
-   **不允许**继续用 `accuracy<=30` 派生。
+   - 或者保留 0/1/2 三值里最诚实的那个约定，并在文件注释里写明"本客户端无 `getGpsAccuracyStatus()` 等价物，此值不参与本机判定"。**不允许**继续用 `accuracy<=30` 派生。
 3. `bdS` 顺手修正分母（`:496` 改成"距上一个**有效**点"的时间，与 `:474-485` 的基线一致），否则这个字段本身不可信。
 4. `radius` 的 NaN 不要再写 `0f`（`:590`）—— 写 `-1` 或省略，避免"精度 0 米"的假精确。**（这条会动到 `RunReportBuilderTest` 的键序断言 `:424` 之外的期望值，需评估）**
 5. `locType`（`:582`）若要"像官方"，GPS 点写 `1`。属可选项，与打分无关。

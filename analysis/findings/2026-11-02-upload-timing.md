@@ -1,8 +1,6 @@
 # 上传时序：OBS PUT 成功之后、`save/record` 之前，官方客户端到底做了什么
 
-日期：2026-11-02
-范围：只读排查。证据全部来自仓库内的 jadx 反编译产物与设备日志；未运行 gradle，未做任何 git 写操作。
-结论标注规则：**确认** = 反编译代码可直接读出；**推测（强/中/弱）** = 代码给出线索但没有直接证据；**未找到** = 仓库内不存在。
+日期：2026-11-02 范围：只读排查。证据全部来自仓库内的 jadx 反编译产物与设备日志；未运行 gradle，未做任何 git 写操作。结论标注规则：**确认** = 反编译代码可直接读出；**推测（强/中/弱）** = 代码给出线索但没有直接证据；**未找到** = 仓库内不存在。
 
 ---
 
@@ -58,7 +56,7 @@ public final void uploadRecord() {
          return null;
      }
      ```
-     （`BaseRunPImpl.java:558-566`）
+（`BaseRunPImpl.java:558-566`）
   3. `OooO0o0(Object)` → `OooO(RequestBody)`（`core/o000.java:160-162`）→ 子类覆写：`BaseRunPImpl.java:550-556`
      ```java
      public void OooO(RequestBody requestBody) {
@@ -83,7 +81,7 @@ public final void uploadRecord() {
   uploadFormatEntity.setGeeToken(oooO0OO.OooO0OO());   // :1469
   uploadFormatEntity.setErrorCode(oooO0OO.OooO00o());  // :1470
   ```
-  读的是静态 `o00OoO0o.OooO0OO` 的当前值（`analysis/jadx-entity/sources/o00OoO0o/OooO0OO.java:22-23`，`OooOOo=""` / `OooOOoo=-999`）。
+读的是静态 `o00OoO0o.OooO0OO` 的当前值（`analysis/jadx-entity/sources/o00OoO0o/OooO0OO.java:22-23`，`OooOOo=""` / `OooOOoo=-999`）。
 - 这意味着：`save/record` 的 `geeToken` 是否为空，取决于 GeeGuard 回调有没有在 `uploadRecord()` 之前把值写进静态量。**这是第 6 节推测的关键前提。**
 
 **结论（确认）**：`uploadRecord()` 是一层很薄的壳——刷目标缓存 + 起一个 `FutureTask`；真正的工作在 `getSportRecord()`（建包 + 签名）和 `getSaveSportRecord()`（`getFaceRecord()` + POST）里。引用：`BaseRunPImpl.java:2578-2586`、`:518-567`、`:550-556`、`:870-873`；`core/o000.java:175-227`。
@@ -158,8 +156,7 @@ public final void getEmitSenseData() {
 - getter：`BaseRunPImpl.java:1808-1811`；setter：`BaseRunPImpl.java:2095-2096`。
 - 在 BaseRunPImpl 这条链上，**只有两个写者**：
   1. `getEmitSenseData()` 的 GeeGuard 回调：`BaseRunPImpl.java:822`；
-  2. 轮询循环自己的兜底超时：`BaseRunPImpl.java:2504`（`countTime == 100` 时强制 `false`）。
-  （全仓 grep `setSessionIdPause|isSessionIdPause` 确认，业务类之外无其他写入。）
+  2. 轮询循环自己的兜底超时：`BaseRunPImpl.java:2504`（`countTime == 100` 时强制 `false`）。（全仓 grep `setSessionIdPause|isSessionIdPause` 确认，业务类之外无其他写入。）
 
 ### 3.2 轮询循环（jadx 字节码块，`BaseRunPImpl.java:2450-2519`）
 
@@ -289,8 +286,7 @@ OBS 成功回调的完整内容就是这两步，没有第三个调用：`BaseRu
 2. 那次失败包（289 m / 27 s / 过点 0/5）官方客户端**根本不会上传**：
    - `OutdoorRunViewModel.finishRun` 的门限是 `mTotalTime <= 30 || mTotalDis < 100.0`（`OutdoorRunViewModel.java:1880`，`isSportComplete()` 同式见 `:1928-1930`）；
    - `CreditRunViewModel.finishRun` 只卡时间 `mTotalTime <= 30`（`CreditRunViewModel.java:1368`），距离门限在提示文案分支 `:1072`；
-   - Presenter 版只卡时间 `mTotalTime > 30`（`RunEndPImpl.java:93`）。
-   我们的客户端现在也拒绝它：`RunSessionController.kt:187`、`RunUploadQueue.kt:184`、`RunCompletion.kt:64`。因此 `-10000` 不能再用这个包复现——**必须用合规包（>30 s 且 ≥100 m）实测**，才能判断 `geeToken`/时序是否真的是根因。
+   - Presenter 版只卡时间 `mTotalTime > 30`（`RunEndPImpl.java:93`）。我们的客户端现在也拒绝它：`RunSessionController.kt:187`、`RunUploadQueue.kt:184`、`RunCompletion.kt:64`。因此 `-10000` 不能再用这个包复现——**必须用合规包（>30 s 且 ≥100 m）实测**，才能判断 `geeToken`/时序是否真的是根因。
 
 ---
 

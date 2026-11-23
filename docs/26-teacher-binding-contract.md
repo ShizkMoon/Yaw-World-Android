@@ -1,20 +1,6 @@
 # 26 · 选老师 / 绑班级 两条写接口的完整契约
 
-> 对象：`com.zjwh.android_wh_physicalfitness` 7.3.93（versionCode 407）。
-> 范围：`POST api/v67/student/choose/class`（选课）、`POST api/v43/student/cancel/class`（退课），
-> 以及它们读的 `GET api/v69/student/get/class`、UI 流程、本地状态、与后续请求的关系。
-> 方法：**纯静态**（`analysis/jadx-business/`、`analysis/jadx-entity/`、`analysis/apktool/`、
-> `analysis/dump/business.dex` 的 DEX 结构与字符串池）。
-> 证据：`analysis/findings/2026-10-30-teacher-binding.md`（文件:行、代码片段、负证据）。
->
-> 本轮**未碰设备、未发任何请求、未做写操作、未 git commit**；
-> 未改动 `client/`、`docs/16`、`docs/21`、`docs/24`、`docs/25`。
->
-> **2026-10-30 晚补（实测，推翻上面的 `likely`）**：`POST {"cid":1256965,"mid":6117}` 在真实账号上返回
-> `{"error":10000,"message":"成功","data":null}`，随后 `student/get/class` 回读该老师 `myTeacher: true`、
-> 该班 `myClass: true`。**键名 `{cid, mid}` 已从 `likely` 升为 confirmed**，键序不影响服务端解析
-> （`{"mid":…,"cid":…}` 也成功；两种顺序见 `ChooseClassContract`）。证据与复现见
-> `analysis/findings/2026-10-30-teacher-bind-live.md`。下一节的 `likely` 评级保留为当时的静态结论。
+> 对象：`com.zjwh.android_wh_physicalfitness` 7.3.93（versionCode 407）。范围：`POST api/v67/student/choose/class`（选课）、`POST api/v43/student/cancel/class`（退课），以及它们读的 `GET api/v69/student/get/class`、UI 流程、本地状态、与后续请求的关系。方法：**纯静态**（`analysis/jadx-business/`、`analysis/jadx-entity/`、`analysis/apktool/`、 `analysis/dump/business.dex` 的 DEX 结构与字符串池）。证据：`analysis/findings/2026-10-30-teacher-binding.md`（文件:行、代码片段、负证据）。  本轮**未碰设备、未发任何请求、未做写操作、未 git commit**；未改动 `client/`、`docs/16`、`docs/21`、`docs/24`、`docs/25`。  **2026-10-30 晚补（实测，推翻上面的 `likely`）**：`POST {"cid":1256965,"mid":6117}` 在真实账号上返回 `{"error":10000,"message":"成功","data":null}`，随后 `student/get/class` 回读该老师 `myTeacher: true`、该班 `myClass: true`。**键名 `{cid, mid}` 已从 `likely` 升为 confirmed**，键序不影响服务端解析（`{"mid":…,"cid":…}` 也成功；两种顺序见 `ChooseClassContract`）。证据与复现见 `analysis/findings/2026-10-30-teacher-bind-live.md`。下一节的 `likely` 评级保留为当时的静态结论。
 
 ---
 
@@ -38,26 +24,17 @@
 | `UserInfo.username` 语义 | 登录账号；本账号上是 5 位学号，但契约上是「账号名」，可为手机号 | **confirmed**（`user/info` 实测） |
 | `studentNo` / 学号在哪个接口 | 没有独立字段；学号语义由 `user/info.campusId` 承载（注册时叫 `campusid`） | **confirmed**（实测 + 注册请求体） |
 
-**一句话：** 两条接口的**调用形态**已经钉死，`choose/class` 的**键名**被加固器抽成 native 后静态只能推成
-`{cid, mid}`（`likely`），**不能当契约用**；任何写 `{"cid":…,"mid":…}` 的实现都必须先动态验证。
+**一句话：** 两条接口的**调用形态**已经钉死，`choose/class` 的**键名**被加固器抽成 native 后静态只能推成 `{cid, mid}`（`likely`），**不能当契约用**；任何写 `{"cid":…,"mid":…}` 的实现都必须先动态验证。
 
 ### 0.1 为什么静态到此为止
 
-1. **native 抽空**：拼 body 的 `ChooseCourseActivity.uploadData` 是 `ACC_NATIVE`（`code_off=0`），
-   整个类是"部分 native"；`business.dex` 47,111 个方法里 2,391 个 native，无方法体且非 native/abstract 的为 0。
-2. **无外部构造点**：`ClassReqModel` 在 `business-entity.dex` 里只有自引用（`<init>`/`equals` 内部），
-   `business.dex` 里只残留一个 `method_ids[5025]`，**没有任何指令级调用**（`method_ids` 里 40.2% 的方法都无人调用）。
-   所以"native 里 `new ClassReqModel(...)` 再交给 Gson"只是自洽假设，**没有正向证据**。
-3. **键序不可证**：构造器实参序（`mid, cid`）与字段声明序（`cid, mid`）相反，Gson 输出键序依赖反射实现；
-   静态无法区分，且对实现无影响（签名不在 body）。
+1. **native 抽空**：拼 body 的 `ChooseCourseActivity.uploadData` 是 `ACC_NATIVE`（`code_off=0`），整个类是"部分 native"；`business.dex` 47,111 个方法里 2,391 个 native，无方法体且非 native/abstract 的为 0。
+2. **无外部构造点**：`ClassReqModel` 在 `business-entity.dex` 里只有自引用（`<init>`/`equals` 内部）， `business.dex` 里只残留一个 `method_ids[5025]`，**没有任何指令级调用**（`method_ids` 里 40.2% 的方法都无人调用）。所以"native 里 `new ClassReqModel(...)` 再交给 Gson"只是自洽假设，**没有正向证据**。
+3. **键序不可证**：构造器实参序（`mid, cid`）与字段声明序（`cid, mid`）相反，Gson 输出键序依赖反射实现；静态无法区分，且对实现无影响（签名不在 body）。
 
-**唯一低成本出口**：一次明文抓包。App 自带 `CommonEncryptionInterceptor` 里的
-`Log.d("----->>>加密前body " + raw)`，**不需要 root**，`adb logcat -s` 挂在一次真实选课前后的日志上即可一次
-同时解决「键名集合 + 键序 + 是否带额外字段」。
+**唯一低成本出口**：一次明文抓包。App 自带 `CommonEncryptionInterceptor` 里的 `Log.d("----->>>加密前body " + raw)`，**不需要 root**，`adb logcat -s` 挂在一次真实选课前后的日志上即可一次同时解决「键名集合 + 键序 + 是否带额外字段」。
 
-> 校验依据：`analysis/findings/2026-10-30-uploaddata-native.md`（原稿，§0 标 `confirmed` 偏高）
-> 与 `analysis/findings/2026-10-30-uploaddata-native-verify.md`（独立校验，**以此为准**：5 条论据成立，
-> 但整体降为 `likely`；构造器实参序实为 `this.mid=p1; this.cid=p2`；§6.3 列出原稿需改之处）。
+> 校验依据：`analysis/findings/2026-10-30-uploaddata-native.md`（原稿，§0 标 `confirmed` 偏高）与 `analysis/findings/2026-10-30-uploaddata-native-verify.md`（独立校验，**以此为准**：5 条论据成立，但整体降为 `likely`；构造器实参序实为 `this.mid=p1; this.cid=p2`；§6.3 列出原稿需改之处）。
 
 ---
 
@@ -126,10 +103,7 @@ obj = commonServer.cancelChooseTeacher(this);   // 没有 body 参数可传
 2. 若 body 的 `Content-Type` 是 `application/json`，把**整个 body 字符串**再加密一次（`OooO0o(str, policy)`，`policy.OooO0O0()`=`encryptBody` 为真时调 `encryptStringToServer`）；
 3. 响应按 `decryptResponse` 解密。
 
-策略来自 `@ApiCrypto`，没有注解时走 URL 兜底（`net/OooO00o.java` 的 `OooO0O0(String url)`）：
-遍历 `NORMAL_URL` 白名单时 `z` 被循环重置，**循环结束后恒为 `false`**，
-所以未注解的 URL（包括这两条）实际拿到 `encryptBody=true, decryptResponse=true, encryptHeaderSign=true`。
-`choose/class`、`cancel/class` 都不在 `NORMAL_URL` 里（`CommonServerManager.NORMAL_URL` 只有 datacollection / geetest / ocr / 支付宝等）。
+策略来自 `@ApiCrypto`，没有注解时走 URL 兜底（`net/OooO00o.java` 的 `OooO0O0(String url)`）：遍历 `NORMAL_URL` 白名单时 `z` 被循环重置，**循环结束后恒为 `false`**，所以未注解的 URL（包括这两条）实际拿到 `encryptBody=true, decryptResponse=true, encryptHeaderSign=true`。 `choose/class`、`cancel/class` 都不在 `NORMAL_URL` 里（`CommonServerManager.NORMAL_URL` 只有 datacollection / geetest / ocr / 支付宝等）。
 
 **因此：**
 
@@ -207,9 +181,7 @@ public static final class OooO0o implements o0000 {
 }
 ```
 
-`ChooseTeacherActivity.cancelClass()` 的触发点（点空行？点"取消"？）完全在 native 里，
-只能确定它和 `onSuccess(String)` 监听器配套存在。**是否真的发 `cancel/class` 属 likely，非 confirmed。**
-**能否从"有绑定"直接退、还是必须先进入某个页面，静态不可见。**
+`ChooseTeacherActivity.cancelClass()` 的触发点（点空行？点"取消"？）完全在 native 里，只能确定它和 `onSuccess(String)` 监听器配套存在。**是否真的发 `cancel/class` 属 likely，非 confirmed。****能否从"有绑定"直接退、还是必须先进入某个页面，静态不可见。**
 
 ---
 
@@ -227,8 +199,7 @@ public static final class OooO0o implements o0000 {
 
 布局 `activity_course.xml`：
 
-- `clTeacherCourse` 卡片：`tvTeacher`（授课老师）、`tvCourse`（课程班级）、
-  `ff_exit` 里两个控件：`ivArrow`（文本"去选课"，默认 visible）与 `iv_exit_class`（退出图标，默认 gone）；
+- `clTeacherCourse` 卡片：`tvTeacher`（授课老师）、`tvCourse`（课程班级）、 `ff_exit` 里两个控件：`ivArrow`（文本"去选课"，默认 visible）与 `iv_exit_class`（退出图标，默认 gone）；
 - 卡片下方红字硬编码：`"注：选择后不可更改，请谨慎选择"`；
 - 底部 `tvSelectCourseTimeRange1`（选课时间窗提示）。
 
@@ -256,8 +227,7 @@ public static final class OooO0o implements o0000 {
        + 结束 ChooseTeacherActivity/ChooseCourseActivity 两层
 ```
 
-（`MyCourseActivity.initView(TeaClassResModel)` / `getCourseList()` 是 native，谁在什么条件下切
-`ivArrow` / `iv_exit_class` 的可见性，静态不可见；`docs/24` 推论「`quitClass` 与退课相关」仍属推断。）
+（`MyCourseActivity.initView(TeaClassResModel)` / `getCourseList()` 是 native，谁在什么条件下切 `ivArrow` / `iv_exit_class` 的可见性，静态不可见；`docs/24` 推论「`quitClass` 与退课相关」仍属推断。）
 
 ### 3.3 选老师页（`activity_choose_teacher.xml` / `ChooseTeacherActivity`）
 
@@ -267,10 +237,7 @@ public static final class OooO0o implements o0000 {
   - 第二行 = `"教职工号 " + campusId`；
   - 右侧 `iv_choose` 的可见性 = `myTeacher`（`ChooseTeacherAdapter.java:50`）；
   - `mid < 0` 的行是**特殊空行**：字色变 hint 色、上下各多 8dp 边距（`:34-42`），搜索框为空时插到列表首（`ChooseTeacherActivity.java:115-117`，bean 由 native `addEmptyTeacherBean()` 造）。它的语义（"不选老师"还是"取消绑定"）见 §10 的 unconfirmed 第 9 条。
-- 数据来源：`@Subscribe(sticky=true) getTeaClass(ChooseTeaClassEvent)`（`:160-161`，native 消费者），
-  事件体是 `List<TeacherResModel> + hasChooseTeacher`（`ChooseTeaClassEvent.java`）。
-  **全树没有找到 post 该事件的地方**（native），最可能是 `MyCourseActivity.initView(TeaClassResModel)` 里顺手 post
-  （它拿到的正是 v69 响应）—— 属 **likely**，非 confirmed。
+- 数据来源：`@Subscribe(sticky=true) getTeaClass(ChooseTeaClassEvent)`（`:160-161`，native 消费者），事件体是 `List<TeacherResModel> + hasChooseTeacher`（`ChooseTeaClassEvent.java`）。**全树没有找到 post 该事件的地方**（native），最可能是 `MyCourseActivity.initView(TeaClassResModel)` 里顺手 post （它拿到的正是 v69 响应）—— 属 **likely**，非 confirmed。
 
 ### 3.4 选班页（`activity_choose_course.xml` / `ChooseCourseActivity`）
 
@@ -279,10 +246,8 @@ public static final class OooO0o implements o0000 {
   - 文本 = `className + "(" + studentCount + (isMax ? ")" : "/" + maxStudent + ")")`；
   - 右侧 `tvChoose` 状态机：
     - `time == null` 时：`studentCount == maxStudent` → "已选满"（不可点），否则 "选择"；
-    - `time != null` 时：`systemTime <= startTime` → "未开始"；`systemTime >= endTime` → "已结束"；
-      容量满 → "已选满"；否则 "选择"。`maxStudent == -1` 单独一条分支（不限容量）。
-- 实测 `maxStudent` 全为 `-1`、`start/end/systemTime` 全为 `null` → 真实环境下走
-  「`time==null` + `isMax()`」这一路：**显示"名称(人数)"、按钮恒为可点"选择"**。
+    - `time != null` 时：`systemTime <= startTime` → "未开始"；`systemTime >= endTime` → "已结束"；容量满 → "已选满"；否则 "选择"。`maxStudent == -1` 单独一条分支（不限容量）。
+- 实测 `maxStudent` 全为 `-1`、`start/end/systemTime` 全为 `null` → 真实环境下走「`time==null` + `isMax()`」这一路：**显示"名称(人数)"、按钮恒为可点"选择"**。
 - 点「选择」→ 确认弹窗（`OooO00o.onConfirm`，`ChooseCourseActivity.java:72-78`）→ `uploadData(item)`。
 
 ### 3.5 二次确认（confirmed，两处）
@@ -292,8 +257,7 @@ public static final class OooO0o implements o0000 {
 | 选课 | `OooO00o.onConfirm` → `if (classResModel != null) uploadData(classResModel)` | `ChooseCourseActivity.java:57-78` |
 | 退课 | `OooO0o.onConfirm` → `cancelClass()` + `dismiss()` | `MyCourseActivity.java:159-170` |
 
-弹窗文案在 native（`showDialog()` / 点击装饰逻辑），文本未取到；布局里唯一的硬编码提示是
-`"注：选择后不可更改，请谨慎选择"`。
+弹窗文案在 native（`showDialog()` / 点击装饰逻辑），文本未取到；布局里唯一的硬编码提示是 `"注：选择后不可更改，请谨慎选择"`。
 
 ---
 
@@ -349,11 +313,9 @@ int maxStudent;                // -1 = 不限
 
 **关键点：**
 
-1. **`mid` 与 `cid` 不是同一个命名空间**：实测 `cid`（≈1.25M–1.30M）远大于 `mid`（≈4k–45k）；
-   `user/info.classId = 377853` **既不在 `cid` 集合也不在 `mid` 集合**（见 §5.2）。
+1. **`mid` 与 `cid` 不是同一个命名空间**：实测 `cid`（≈1.25M–1.30M）远大于 `mid`（≈4k–45k）； `user/info.classId = 377853` **既不在 `cid` 集合也不在 `mid` 集合**（见 §5.2）。
 2. **班级列表挂在老师下面**：同一个 `cid` 不会跨老师出现，`TeacherResModel.classResModels` 是唯一的班列表。
-3. 「可选的班」= 该老师 `classResModels[]` 里所有项（容量/时间允许的那些）；
-   「我的班」= `myTeacher==true` 且其中 `myClass==true` 的那一项。实测两者全 false → 该账号**当前没有绑定**。
+3. 「可选的班」= 该老师 `classResModels[]` 里所有项（容量/时间允许的那些）；「我的班」= `myTeacher==true` 且其中 `myClass==true` 的那一项。实测两者全 false → 该账号**当前没有绑定**。
 4. `myTeacher` 与 `myClass` 是**冗余标记**，客户端不要用 `cid`/`mid` 本地缓存去比对来推断绑定态——直接读这两个布尔。
 
 ---
@@ -375,14 +337,9 @@ int maxStudent;                // -1 = 不限
 
 ### 5.2 这个 `classId` **不是**选课绑定
 
-- 写入点只有资料/注册流程：`PersonalInfoViewModel.onClassChanged(classId, className)`（`:272-280`）
-  → `userInfo.setClassId(...)` / `setGradeClass(...)` / `setShowClassEnum(true)`，触发者是
-  `processIntent(OnClassChanged)`（`:658`，来源是被 native 化的 `OooO0OO` intent）；
-  `ChangeMyDepartActivity.java:129` 还会在换院系时 `setClassId(-1)`。
-- 数值域对不上：`377853` 不属于 v69 的 `cid` 集合，也不属于 `mid` 集合。
-  即 `classId` 是**行政班级 id**（院系-年级-班级），与「体育课选课班级（cid）」是两套编号。
-- 选课成功后 `ChooseCourseActivity` 只发了 `ChooseCourseEvt` 与一个 `MutableLiveData<Boolean>`，
-  **没有任何 `UserInfo.setXxx` 调用**（`:118-137`）。
+- 写入点只有资料/注册流程：`PersonalInfoViewModel.onClassChanged(classId, className)`（`:272-280`） → `userInfo.setClassId(...)` / `setGradeClass(...)` / `setShowClassEnum(true)`，触发者是 `processIntent(OnClassChanged)`（`:658`，来源是被 native 化的 `OooO0OO` intent）； `ChangeMyDepartActivity.java:129` 还会在换院系时 `setClassId(-1)`。
+- 数值域对不上：`377853` 不属于 v69 的 `cid` 集合，也不属于 `mid` 集合。即 `classId` 是**行政班级 id**（院系-年级-班级），与「体育课选课班级（cid）」是两套编号。
+- 选课成功后 `ChooseCourseActivity` 只发了 `ChooseCourseEvt` 与一个 `MutableLiveData<Boolean>`，**没有任何 `UserInfo.setXxx` 调用**（`:118-137`）。
 
 ### 5.3 结论
 
@@ -393,8 +350,7 @@ int maxStudent;                // -1 = 不限
 | 绑定态的唯一可靠来源 | `GET v69/student/get/class` 的 `myTeacher` / `myClass` | confirmed |
 | 内存态如何刷新 | `ChooseCourseEvt(cid, className, mid, teacherName)`（EventBus）+ `MutableLiveData` 置 true | confirmed |
 
-`ChooseCourseEvt(-1, "", -1, "")` 是"取消/未选"的哨兵值（`ChooseTeacherActivity.java:73`），
-`MyCourseActivity` 的 sticky 订阅者 `updateCourse` 会收到它（`:239-240`，native 实现）。
+`ChooseCourseEvt(-1, "", -1, "")` 是"取消/未选"的哨兵值（`ChooseTeacherActivity.java:73`）， `MyCourseActivity` 的 sticky 订阅者 `updateCourse` 会收到它（`:239-240`，native 实现）。
 
 ---
 
@@ -425,8 +381,7 @@ int maxStudent;                // -1 = 不限
 | 老师工号是什么字段？ | `TeacherResModel.campusId`（string），UI 显示为"教职工号" | `ChooseTeacherAdapter.java:43-49` |
 | 登录表单提示 | `hint_user_name = "学号/手机号"` | `strings.xml` |
 
-即：`username` 在这个账号上**恰好**是学号，但**不能**把它当学号契约用；
-`campusId` 才是"学号"这个语义的承载字段（同时它也是老师工号的字段名，看所在实体）。
+即：`username` 在这个账号上**恰好**是学号，但**不能**把它当学号契约用； `campusId` 才是"学号"这个语义的承载字段（同时它也是老师工号的字段名，看所在实体）。
 
 ---
 
@@ -436,20 +391,15 @@ int maxStudent;                // -1 = 不限
 
 ### Phase A —— 只读，随时可做（0 风险）
 
-1. 打通 `headerSign`（`docs/15`）与 body 加解密（`docs/13` 白盒 native），能成功调
-   `GET v69/student/get/class`。
-2. 从响应里取一个 `myTeacher==false`、`myClass==false` 的候选 `(mid, cid)`，记录
-   `semesterName`、`startTime/endTime/systemTime`、`maxStudent`。
-3. 用 `GET v70390/user/info` 记录 `classId/campusId/username`，**作为对照值**——
-   这一步是为了证明"客户端的 `classId` ≠ 选课 `cid`"，不要拿它去提交。
+1. 打通 `headerSign`（`docs/15`）与 body 加解密（`docs/13` 白盒 native），能成功调 `GET v69/student/get/class`。
+2. 从响应里取一个 `myTeacher==false`、`myClass==false` 的候选 `(mid, cid)`，记录 `semesterName`、`startTime/endTime/systemTime`、`maxStudent`。
+3. 用 `GET v70390/user/info` 记录 `classId/campusId/username`，**作为对照值**—— 这一步是为了证明"客户端的 `classId` ≠ 选课 `cid`"，不要拿它去提交。
 
 ### Phase B —— 拿到字段名的唯一静态替代：动态观测
 
 静态证据已用尽（见 §9）。要拿到真实 body，只能：
 
-- **Frida hook** `okhttp3.RequestBody` 的构造，或 hook `com.zjwh.android_wh_physicalfitness.net.CommonApiManager.o000o0O0(String, …)`，
-  在**真实 app、真实账号、用户自己点一次选课**时打印那个 `String body`（明文 JSON，加密前的）；
-  或
+- **Frida hook** `okhttp3.RequestBody` 的构造，或 hook `com.zjwh.android_wh_physicalfitness.net.CommonApiManager.o000o0O0(String, …)`，在**真实 app、真实账号、用户自己点一次选课**时打印那个 `String body`（明文 JSON，加密前的）；或
 - 在 `CommonEncryptionInterceptor` 里抓 `"----->>>加密前body "` 这条日志（代码里就有这条 log，`OooOO0O` / `OooO0O0`）。
 
 这两条都要求**碰设备**，与本轮约束冲突，故列为"M1 之后可做的验证"。
@@ -471,23 +421,10 @@ int maxStudent;                // -1 = 不限
 
 ## 9. 为什么 body 字段名静态拿不到（可复现的负证据）
 
-1. **改写点被 native 化。** `ChooseCourseActivity` 21 个方法里 15 个是 `ACC_NATIVE`（`uploadData`、`initData`、
-   `initRecyclerView`、`setBottomTime` 等），DEX 里没有 code item；`ChooseTeacherActivity` 25 个里 16 个；
-   `MyCourseActivity` 30 个里 20 个。整个 `business.dex`：8,838 个 class_def、47,111 个方法、
-   **2,391 个 native**、313 个"部分 native"类。
-2. **所有 dump 的字节码都一样。** 遍历 211 个 dex：`ChooseCourseActivity` 只出现在
-   `analysis/dump/business.dex` 与它的两份逐字节相同的内存副本（`class_data_off=0x82eadf` 完全一致）；
-   `analysis/dump/classes.dex` / `emu-dex` / `memdex*` 里该类的 method 体全是 native 桩。
-3. **字符串池里没有键名。** `business.dex` 的 56,313 条字符串中：
-   `cid`/`classId`/`className`/`sid`/`uid` 存在（都是**别处**的字段名或 URL 片段），
-   **`"mid"`、`"teacherId"`、`"studentClass"` 不存在**；也没有任何 `{"..."` 形式的 JSON 模板
-   （全池只有 3 条 `{` 开头字符串，都是 captcha/短信/`targetPage`）。
-   即：即使那段 Java 代码被抽走，字符串常量池里也没留下"要拼 `mid`"的痕迹。
-4. **`ClassReqModel` 在 `business.dex` 里是死类型。** `business.dex` 的 type_ids 有
-   `L…entity/request/ClassReqModel;`，但**没有任何 proto / method_ids 引用它**——
-   没有任何方法以它为参数或返回值。真正的引用（`ClassReqModel(mid=, cid=)` 的 `toString`）在
-   `business-entity.dex`，而 entity dex 里没有 `ChooseCourseActivity`。
-   所以"`uploadData` 里 `new ClassReqModel(mid,cid)` 再转 JSON"是**合理但不可证实**的猜测。
+1. **改写点被 native 化。** `ChooseCourseActivity` 21 个方法里 15 个是 `ACC_NATIVE`（`uploadData`、`initData`、 `initRecyclerView`、`setBottomTime` 等），DEX 里没有 code item；`ChooseTeacherActivity` 25 个里 16 个； `MyCourseActivity` 30 个里 20 个。整个 `business.dex`：8,838 个 class_def、47,111 个方法、 **2,391 个 native**、313 个"部分 native"类。
+2. **所有 dump 的字节码都一样。** 遍历 211 个 dex：`ChooseCourseActivity` 只出现在 `analysis/dump/business.dex` 与它的两份逐字节相同的内存副本（`class_data_off=0x82eadf` 完全一致）； `analysis/dump/classes.dex` / `emu-dex` / `memdex*` 里该类的 method 体全是 native 桩。
+3. **字符串池里没有键名。** `business.dex` 的 56,313 条字符串中： `cid`/`classId`/`className`/`sid`/`uid` 存在（都是**别处**的字段名或 URL 片段）， **`"mid"`、`"teacherId"`、`"studentClass"` 不存在**；也没有任何 `{"..."` 形式的 JSON 模板（全池只有 3 条 `{` 开头字符串，都是 captcha/短信/`targetPage`）。即：即使那段 Java 代码被抽走，字符串常量池里也没留下"要拼 `mid`"的痕迹。
+4. **`ClassReqModel` 在 `business.dex` 里是死类型。** `business.dex` 的 type_ids 有 `L…entity/request/ClassReqModel;`，但**没有任何 proto / method_ids 引用它**—— 没有任何方法以它为参数或返回值。真正的引用（`ClassReqModel(mid=, cid=)` 的 `toString`）在 `business-entity.dex`，而 entity dex 里没有 `ChooseCourseActivity`。所以"`uploadData` 里 `new ClassReqModel(mid,cid)` 再转 JSON"是**合理但不可证实**的猜测。
 
 ---
 

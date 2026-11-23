@@ -1,9 +1,6 @@
 # 跑法可用性判定：本账号能否定点跑，客户端该走哪条链
 
-对象：`com.zjwh.android_wh_physicalfitness` 7.3.93 (build 407)
-方法：**纯离线**——jadx 反编译 + 已落盘的 `analysis/api/probe-out/**` 响应 + 本地 sign 复算；**本轮没有发任何请求，没有碰设备**
-证据文件：[`analysis/findings/2026-10-30-run-mode.md`](../analysis/findings/2026-10-30-run-mode.md)（下文"证据 §N"均指该文件）
-证据等级沿用 `docs/16`：**confirmed** / **likely** / **unconfirmed**
+对象：`com.zjwh.android_wh_physicalfitness` 7.3.93 (build 407) 方法：**纯离线**——jadx 反编译 + 已落盘的 `analysis/api/probe-out/**` 响应 + 本地 sign 复算；**本轮没有发任何请求，没有碰设备**证据文件：[`analysis/findings/2026-10-30-run-mode.md`](../analysis/findings/2026-10-30-run-mode.md)（下文"证据 §N"均指该文件）证据等级沿用 `docs/16`：**confirmed** / **likely** / **unconfirmed**
 
 ---
 
@@ -22,9 +19,7 @@
 | 9 | 定点跑不可是"服务端整体下线"还是"本跑区没开"？ | **本服务端当前不下发 `policy=2`**；即便下发，路由也不存在（第 4 条），两条路都堵死 | **confirmed** | 同上 + `probe-out/20261030-093041/05-k1`（带真 token + 真 `sign` 仍 404） |
 | 10 | `api/v560/running/campusZoneList` | **线上不存在**（404），已被 `v61101/campus/zonelist` 取代 | **confirmed** | `CommonServer.java:269` vs `:457`；`live-probe.md` §7 |
 
-**一句话：定点跑已实测定论——服务端不下发 `policy=2`（`runMode 0–9` 全扫只回 0/1），且
-`destinationRun/points` 带真鉴权仍 404、客户端无回退。能跑的是随机/顺序跑：客户端改用
-`POST api/v560/get/1/distance/{minDistance}` 取点（真 `sign` 下 200/10000，返回 5 个点）。**
+**一句话：定点跑已实测定论——服务端不下发 `policy=2`（`runMode 0–9` 全扫只回 0/1），且 `destinationRun/points` 带真鉴权仍 404、客户端无回退。能跑的是随机/顺序跑：客户端改用 `POST api/v560/get/1/distance/{minDistance}` 取点（真 `sign` 下 200/10000，返回 5 个点）。**
 
 ---
 
@@ -56,12 +51,9 @@ RunCreditFragment（计分跑/校园跑）
 | 2 | `RunEndStartViewModel` | `v560/get/destinationRun/points`（**404**） |
 | 其它（含 `-1` 初值） | `RunRandomStartViewModel` | `v560/get/1/distance/{d}` |
 
-**没有本地常量、没有"校园跑强制 =2"之类分支。** 失败路径只有一个：`onPolicyFailed` →
-`runPolicySuccess=false` + 开始按钮置灰 + 弹 `message`（`RunCreditFragment.java:2057`）。
+**没有本地常量、没有"校园跑强制 =2"之类分支。** 失败路径只有一个：`onPolicyFailed` → `runPolicySuccess=false` + 开始按钮置灰 + 弹 `message`（`RunCreditFragment.java:2057`）。
 
-`HomeViewModel.java:683-690` 的 `isSequence()` 在 `policy == -1` 时用"第一个点 `position < 5`"
-本地推断顺序/随机，并写回本地——这是**显示层兜底**，不是策略来源，也不影响取点路由（取点走哪个路由
-由 `syncRunPolicy()` 拿到的 `mPolicy` 决定，而 `mPolicy` 只有 `runModePolicy` 能写）。
+`HomeViewModel.java:683-690` 的 `isSequence()` 在 `policy == -1` 时用"第一个点 `position < 5`" 本地推断顺序/随机，并写回本地——这是**显示层兜底**，不是策略来源，也不影响取点路由（取点走哪个路由由 `syncRunPolicy()` 拿到的 `mPolicy` 决定，而 `mPolicy` 只有 `runModePolicy` 能写）。
 
 ---
 
@@ -74,11 +66,9 @@ if (i2 != 2) { obj = commonServer2.getFileEndPoint(body, this); }   // type 3 �
 obj = commonServer3.requestFivePoint(1, this.$mDistance, body, this); // type 2 → distance/{d}
 ```
 
-三个分支全部 `CommonServerManager.getCommonServer()`（= `https://run.gxapp.iydsj.com`），
-没有跨域名、没有备用路径。`type=3` 一旦 404 → `RunEndStartViewModel.onError` → `showFivePointError("获取终点失败")`。
+三个分支全部 `CommonServerManager.getCommonServer()`（= `https://run.gxapp.iydsj.com`），没有跨域名、没有备用路径。`type=3` 一旦 404 → `RunEndStartViewModel.onError` → `showFivePointError("获取终点失败")`。
 
-`docs/25` §2 写"定点跑唯一取点路由 = `destinationRun/points`"是**对的（代码层面）**；
-`docs/25` 留的"线上是否 404"这一 open 项，本轮已可关闭：**是 404，且是路由不存在**。
+`docs/25` §2 写"定点跑唯一取点路由 = `destinationRun/points`"是**对的（代码层面）**； `docs/25` 留的"线上是否 404"这一 open 项，本轮已可关闭：**是 404，且是路由不存在**。
 
 ### 2.1 "本跑区没开"还是"服务端整体下线"——离线答不了
 
@@ -91,9 +81,7 @@ obj = commonServer3.requestFivePoint(1, this.$mDistance, body, this); // type 2 
 
 两条假设对客户端的结论**不同**：A 意味着"定点跑永久不可做"，B 意味着"换个跑区/等开关打开就能做"。
 
-**注意**：客户端没有"跑区类型"字段能用来筛。"定点跑区"这个概念在代码里只体现为
-`policy=2` 这一条由服务端算出来的结果，`runAreaModels` 本身不带"这是定点区"的标记
-（`RunAreaModels.java` 只有 `id/valid/name/fenceIds/select`）。
+**注意**：客户端没有"跑区类型"字段能用来筛。"定点跑区"这个概念在代码里只体现为 `policy=2` 这一条由服务端算出来的结果，`runAreaModels` 本身不带"这是定点区"的标记（`RunAreaModels.java` 只有 `id/valid/name/fenceIds/select`）。
 
 > 注（2026-10-30 补）：本节写于带鉴权实测之前。实测结果见 §0 #8/#9 与 analysis/findings/2026-10-30-run-points-probe-authed.md §D —— `runMode 0–9` 全扫只回 `policy ∈ {0,1}`、`runAreaModels` 恒 `null`、四个校区 id 结果相同，本表 A/B 两行的「`policy` 值 unconfirmed」「无响应体，unconfirmed」均已被取代；但「本账号/本校未开通」与「服务端整体不下发」在这一个账号上仍不可区分，区分方法见 §7 runbook。
 
@@ -109,19 +97,10 @@ body: {"longitude":…, "latitude":…, "selectedUnid":int, "uuid":"36位", "run
 sign = MD5(("https://run.gxapp.iydsj.com/api/v560/get/1/distance/{d}").replace("https","http") + salt5)
 ```
 
-- `{d}` = `RunRuleModel.minDistance`（米）。**必须来自 `runModePolicy` 的真实响应**，不能猜。
-  本地复算样例：`/api/v560/get/1/distance/2000` → `45732c140c185c94e096316a297a6065`（与实测一致），
-  `/api/v560/get/1/distance/1500` → `aaea477fee58402c79f9f4d1bbcff3c5`（未实测）。
-  **注意**：`RunStartViewModel.java:69` 的 `mDistance` 无初值（=0），`:165` 只在
-  `CacheDataUtils.OooOOO0() != null` 时才赋值（且三元里的 `: 2` 是死分支）。
-  也就是说**没拿到过 `runModePolicy` 就发请求，路径会是 `distance/0`** ——
-  这既解释了为什么必须在跑之前先调策略接口，也说明"先拿策略"不是优化而是前置条件。
+- `{d}` = `RunRuleModel.minDistance`（米）。**必须来自 `runModePolicy` 的真实响应**，不能猜。本地复算样例：`/api/v560/get/1/distance/2000` → `45732c140c185c94e096316a297a6065`（与实测一致）， `/api/v560/get/1/distance/1500` → `aaea477fee58402c79f9f4d1bbcff3c5`（未实测）。**注意**：`RunStartViewModel.java:69` 的 `mDistance` 无初值（=0），`:165` 只在 `CacheDataUtils.OooOOO0() != null` 时才赋值（且三元里的 `: 2` 是死分支）。也就是说**没拿到过 `runModePolicy` 就发请求，路径会是 `distance/0`** —— 这既解释了为什么必须在跑之前先调策略接口，也说明"先拿策略"不是优化而是前置条件。
 - `runAreaId` = `RunAreaModels.id`（选中区的那一项）。**没有区时是 `-1`，不是 `0`。**
-- `uuid` = 每次取点**现场生成**的 36 位 UUID：`Utils.Oooo0o()` = `UUID.randomUUID().toString()`
-  （`Utils.java:653`；调用点 `RunRandomStartViewModel.java:53`、`RunSequenceStartViewModel.java:232`、
-  `RunEndStartViewModel.java:51`），不是持久化字段。
-- `selectedUnid` = `Utils.Oooo000()`（`Utils.java:591-595`）= `sp_key_run_unid`，未设置时退到
-  `UserInfo.getUnid()`，**int，不是字符串**。
+- `uuid` = 每次取点**现场生成**的 36 位 UUID：`Utils.Oooo0o()` = `UUID.randomUUID().toString()` （`Utils.java:653`；调用点 `RunRandomStartViewModel.java:53`、`RunSequenceStartViewModel.java:232`、 `RunEndStartViewModel.java:51`），不是持久化字段。
+- `selectedUnid` = `Utils.Oooo000()`（`Utils.java:591-595`）= `sp_key_run_unid`，未设置时退到 `UserInfo.getUnid()`，**int，不是字符串**。
 - 坐标必须是 GCJ-02 且落在 `v1/getGeoFenceForRun` 的围栏内（`docs/17` §2.2 已确认该接口真实返回 37 点围栏）。
 
 ### 3.2 唯一一条真 10137 的对照
@@ -133,17 +112,13 @@ sign = MD5(("https://run.gxapp.iydsj.com/api/v560/get/1/distance/{d}").replace("
 → 200 {"error":10137,"message":"请求不合法","data":null}
 ```
 
-对照 §3.1 的七项要求，这条请求**同时**在 4 处不合格：`sign=""`、`uuid=""`、`runAreaId=0`（应为 `-1` 或真实区 id）、
-`selectedUnid` 是字符串。所以 10137 不能归因到任何单一字段——**修正后的七字段组合从未被实测过**，
-因为当时缺会话。这就是 `docs/25` §6 里"三疑"的真实状态。
+对照 §3.1 的七项要求，这条请求**同时**在 4 处不合格：`sign=""`、`uuid=""`、`runAreaId=0`（应为 `-1` 或真实区 id）、 `selectedUnid` 是字符串。所以 10137 不能归因到任何单一字段——**修正后的七字段组合从未被实测过**，因为当时缺会话。这就是 `docs/25` §6 里"三疑"的真实状态。
 
 > 注（2026-10-30 补）：本节写于带鉴权实测之前。实测结果见 §0 #4/#8/#9 与 analysis/findings/2026-10-30-run-points-probe-authed.md §B/§C —— 10137 的唯一变量是 sign（且与 path 绑定），runAreaId/uuid 已排除；destinationRun/points 带鉴权仍 404。
 
 ### 3.3 结论
 
-**随机/顺序跑在协议层是可做的**，且工作量集中在"拿到一次 `runModePolicy` 响应"上：
-`minDistance` / `runAreaModels[].id` / `selectedUnid` 三个值都由它给。拿到之后，请求可**完全离线构造**
-（sign 已能离线算），只需要一次实测确认服务端接受。
+**随机/顺序跑在协议层是可做的**，且工作量集中在"拿到一次 `runModePolicy` 响应"上： `minDistance` / `runAreaModels[].id` / `selectedUnid` 三个值都由它给。拿到之后，请求可**完全离线构造**（sign 已能离线算），只需要一次实测确认服务端接受。
 
 ---
 
@@ -161,57 +136,40 @@ sign = MD5(("https://run.gxapp.iydsj.com/api/v560/get/1/distance/{d}").replace("
 
 > 注（2026-10-30 补）：本表「风险」列（及「依赖缺口」列第 ① 项）写于带鉴权实测之前。实测后 B 路线的「10137 修正组合未实测」已关闭（真 sign 下 200/10000，`runAreaId`/`uuid` 均不参与校验），「一次带会话的 `runModePolicy` 实测」也已完成；见 §0 #8/#9 与 analysis/findings/2026-10-30-run-points-probe-authed.md §B.2/§C.2。
 
-> **B 路线可以先把第 3 项（上传）拆出去**：取点 + 跑是独立的一步，`save/record` 的签名链是另一步。
-> 10137 与上传签名是**两个不同的 sign**（`Utils.OooO0Oo` vs `signRunRecord2`），互不阻塞。
+> **B 路线可以先把第 3 项（上传）拆出去**：取点 + 跑是独立的一步，`save/record` 的签名链是另一步。 10137 与上传签名是**两个不同的 sign**（`Utils.OooO0Oo` vs `signRunRecord2`），互不阻塞。
 
 ### 4.2 三条路线的硬事实
 
-- **A 路线现在是"假跑"**。`RemoteCheckpointRepository.load()` 在 404/异常/空结果时回退到 bundled asset
-  （`CheckpointRepository.kt:75/77/83`），App 看起来能用，但点位是内置的、与账号跑区无关。
-  这是本次分析里**唯一会直接误导用户**的点。
-- **B 路线的两个接口客户端一个都没有**：`ConfirmedEndpoints.kt` 只有 `DESTINATION_RUN_POINTS` 和
-  `CAMPUS_ZONE_LIST`（且 `:29` 的注释已记录旧值 `v560/running/campusZoneList` 是 404）。
+- **A 路线现在是"假跑"**。`RemoteCheckpointRepository.load()` 在 404/异常/空结果时回退到 bundled asset （`CheckpointRepository.kt:75/77/83`），App 看起来能用，但点位是内置的、与账号跑区无关。这是本次分析里**唯一会直接误导用户**的点。
+- **B 路线的两个接口客户端一个都没有**：`ConfirmedEndpoints.kt` 只有 `DESTINATION_RUN_POINTS` 和 `CAMPUS_ZONE_LIST`（且 `:29` 的注释已记录旧值 `v560/running/campusZoneList` 是 404）。
 - **C 路线是唯一现在就能验证着上线的**：`RemoteRunRepository` 的读取路径和教师绑定不依赖任何被下线的接口。
-- **A/B 之前还有一个更靠前的坑**：客户端现在**连跑区列表都拿不到**。`RemoteCampusZoneRepository.loadZones()`
-  在失败时返回空列表（`CampusZoneRepository.kt:61-72`），而 `zonelist` 的响应本就不含多边形，
-  `parseZone` 要求 `boundary.size >= 3`（`:133`）→ 真实 `zonelist` 会被解析成 **0 个区**。
-  所以无论 A 还是 B，第一步都得先解决"跑区从哪来"：官方的跑区几何来自 `v1/getGeoFenceForRun`
-  （`docs/17` §2.2 已实测为 `{updateTime, geoFences:[{id,name,points[37]}]}`），而不是 `zonelist`。
+- **A/B 之前还有一个更靠前的坑**：客户端现在**连跑区列表都拿不到**。`RemoteCampusZoneRepository.loadZones()` 在失败时返回空列表（`CampusZoneRepository.kt:61-72`），而 `zonelist` 的响应本就不含多边形， `parseZone` 要求 `boundary.size >= 3`（`:133`）→ 真实 `zonelist` 会被解析成 **0 个区**。所以无论 A 还是 B，第一步都得先解决"跑区从哪来"：官方的跑区几何来自 `v1/getGeoFenceForRun` （`docs/17` §2.2 已实测为 `{updateTime, geoFences:[{id,name,points[37]}]}`），而不是 `zonelist`。
 
 ### 4.3 结论（1-3-1）
 
-**问题：** 定点跑在本服务端已断（路由 404 + 客户端无回退），本账号当前 `policy` 又无法离线确定；
-客户端要么继续押注一条已下线的路由，要么切到通的链，要么先交付能用的部分。
+**问题：** 定点跑在本服务端已断（路由 404 + 客户端无回退），本账号当前 `policy` 又无法离线确定；客户端要么继续押注一条已下线的路由，要么切到通的链，要么先交付能用的部分。
 
 > 注（2026-10-30 补）：本节写于带鉴权实测之前。实测结果见 §0 #4/#8/#9 与 analysis/findings/2026-10-30-run-points-probe-authed.md §B/§C —— 10137 的唯一变量是 sign（且与 path 绑定），runAreaId/uuid 已排除；destinationRun/points 带鉴权仍 404。
 
 **三个选项：**
 
-1. **A｜继续定点跑，等会话窗口验证** —— 成本不可估、收益是"如果服务端其实没下线，就不用改客户端"。
-   但 8 个变体全 404 已经排除了"路径写错/需要鉴权"两种解释，等待的期望收益很低。
-2. **B｜改走随机/顺序跑链** —— 用 `v70103/runModePolicy` 拿 `policy`/`minDistance`/`runAreas`，
-   按 `policy` 分发到"随机（0）/顺序（1）"，取点统一走 `v560/get/1/distance/{d}`。
-   协议层证据充分（路由 401 = 存在、sign 可离线算、实体类全可读），缺的只是**一次带会话的 `runModePolicy` 实测**。
+1. **A｜继续定点跑，等会话窗口验证** —— 成本不可估、收益是"如果服务端其实没下线，就不用改客户端"。但 8 个变体全 404 已经排除了"路径写错/需要鉴权"两种解释，等待的期望收益很低。
+2. **B｜改走随机/顺序跑链** —— 用 `v70103/runModePolicy` 拿 `policy`/`minDistance`/`runAreas`，按 `policy` 分发到"随机（0）/顺序（1）"，取点统一走 `v560/get/1/distance/{d}`。协议层证据充分（路由 401 = 存在、sign 可离线算、实体类全可读），缺的只是**一次带会话的 `runModePolicy` 实测**。
 3. **C｜只做记录 + 教师绑定，跑标注"不可用"** —— 现在就能交付，不误导用户，但放弃跑的功能。
 
 **推荐：B 为主，A 降级为 B 的一个验证步骤，C 作为会话恢复前的临时状态。**
 
 理由：
 - 定点跑断掉是**服务端事实**，不是客户端能修的；继续押 A 只会持续产出"假跑"。
-- B 与 A **不冲突**：`runModePolicy` 的响应里如果 `policy=2`，说明服务端认为定点跑该开——
-  那就说明客户端与服务端不同步，此时 A 的价值才成立；如果 `policy ∈ {0,1}`，B 就是唯一正确解。
-  **所以 B 的第一步（一次 `runModePolicy` 实测）同时是 A 的判别实验**，没有沉没成本。
+- B 与 A **不冲突**：`runModePolicy` 的响应里如果 `policy=2`，说明服务端认为定点跑该开—— 那就说明客户端与服务端不同步，此时 A 的价值才成立；如果 `policy ∈ {0,1}`，B 就是唯一正确解。**所以 B 的第一步（一次 `runModePolicy` 实测）同时是 A 的判别实验**，没有沉没成本。
 - C 不应作为目标状态：`v560/get/1/distance/{d}` 的路由是通的，把跑砍掉是过度收缩。
 
 **B 的最小执行序列（会话恢复后）：**
 
-1. `POST v70103/runModePolicy`（body 见 `docs/25` 与证据 §1.2）→ 记录 `policy`、`runRuleModel.minDistance`、
-   `runAreaModels[*]`、`message`。**这一步同时判定 A/B 的分叉**，并且是第 2 步的前提（否则 `{d}=0`）。
-2. 若 `policy ∈ {0,1}`：`POST v560/get/1/distance/{minDistance}`（`runAreaId` = 选中区 id 或 `-1`，
-   `uuid` = 36 位，`sign` 离线算）→ 确认不再是 10137。
+1. `POST v70103/runModePolicy`（body 见 `docs/25` 与证据 §1.2）→ 记录 `policy`、`runRuleModel.minDistance`、 `runAreaModels[*]`、`message`。**这一步同时判定 A/B 的分叉**，并且是第 2 步的前提（否则 `{d}=0`）。
+2. 若 `policy ∈ {0,1}`：`POST v560/get/1/distance/{minDistance}`（`runAreaId` = 选中区 id 或 `-1`， `uuid` = 36 位，`sign` 离线算）→ 确认不再是 10137。
 3. 若 `policy == 2`：这就是服务端与路由不同步的**直接证据**，应作为缺陷上报给服务端侧，而不是继续改客户端。
-4. 跑区几何走 `v1/getGeoFenceForRun`（`docs/17` §2.2），不要指望 `zonelist`（它不含多边形，
-   客户端现在就是因此拿到 0 个区）。
+4. 跑区几何走 `v1/getGeoFenceForRun`（`docs/17` §2.2），不要指望 `zonelist`（它不含多边形，客户端现在就是因此拿到 0 个区）。
 5. 上传链（`UploadFormatEntity` + `signRunRecord2`）单独排期，`docs/25` §6 已确认可离线复算。
 
 ---
@@ -241,9 +199,7 @@ sign = MD5(("https://run.gxapp.iydsj.com/api/v560/get/1/distance/{d}").replace("
 
 ## 7. runbook：如何验证 policy=2 是否真实存在
 
-§0 #8/#9 的结论是「**本账号**观测不到 `policy=2`」，不是「这个值在服务端不存在」。
-`2` 这个取值的语义目前**只有静态证据**（`RunCreditFragment.java:1798-1806` 把 `policy=2` 分发给 `RunEndStartViewModel`），
-线上从未见过。本节是把这个开放点变成可执行实验的步骤清单。
+§0 #8/#9 的结论是「**本账号**观测不到 `policy=2`」，不是「这个值在服务端不存在」。 `2` 这个取值的语义目前**只有静态证据**（`RunCreditFragment.java:1798-1806` 把 `policy=2` 分发给 `RunEndStartViewModel`），线上从未见过。本节是把这个开放点变成可执行实验的步骤清单。
 
 **现象（已实测，2026-10-30 09:30 会话）：**
 
