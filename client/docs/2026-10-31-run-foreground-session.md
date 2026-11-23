@@ -16,8 +16,7 @@
 | `RunSessionService.kt` | `RunSessionService` + 通知命令执行 + `startForegroundService` 封装 |
 | `RunSessions.kt` | 进程级单例装配（`MainActivity` 里 install） |
 
-`RunViewModel` 退化成薄客户端：保留原有公开 API，内部只把 `uiState` 与控制器状态合并、把会话事件翻成提示；
-`RunScreen.kt` 未改动，只多读了 `RunUiState.serviceActive`。
+`RunViewModel` 退化成薄客户端：保留原有公开 API，内部只把 `uiState` 与控制器状态合并、把会话事件翻成提示； `RunScreen.kt` 未改动，只多读了 `RunUiState.serviceActive`。
 
 ## 2. Manifest 差异
 
@@ -51,9 +50,7 @@
 - 点击通知本体打开 `MainActivity`（设备上已实测：点击后回到进行中的跑步页，计时未中断）。
 - `dumpsys notification` 实测：`flags=ONGOING_EVENT|NO_CLEAR|FOREGROUND_SERVICE|SILENT`，`actions=2`。
 
-**未能做的设备验证**：这台 HyperOS（Android 17）的通知栏不接受 `adb input` 的下拉展开手势，多次滑动均保持折叠（截图即折叠态），
-因此两个动作按钮没能真机点按。动作到控制器的那一段由 `RunSessionControllerTest`（结束 / 暂停 / 继续三条用例）覆盖，
-服务端的 `onStartCommand → RunSessionCommands.execute` 在真机上被 `ACTION_START` 走过同一条路径。
+**未能做的设备验证**：这台 HyperOS（Android 17）的通知栏不接受 `adb input` 的下拉展开手势，多次滑动均保持折叠（截图即折叠态），因此两个动作按钮没能真机点按。动作到控制器的那一段由 `RunSessionControllerTest`（结束 / 暂停 / 继续三条用例）覆盖，服务端的 `onStartCommand → RunSessionCommands.execute` 在真机上被 `ACTION_START` 走过同一条路径。
 
 ## 5. 恢复行为
 
@@ -74,19 +71,13 @@
 
 ## 7. POST_NOTIFICATIONS 被拒时的前台服务（API 37）
 
-实现上：通知权限只由 `MainActivity` 在第一次出现 live 会话时请求一次，结果被忽略（`{}` 回调）；
-跑步和服务的启动代码不看该权限，`startForeground()` 无条件调用。
+实现上：通知权限只由 `MainActivity` 在第一次出现 live 会话时请求一次，结果被忽略（`{}` 回调）；跑步和服务的启动代码不看该权限，`startForeground()` 无条件调用。
 
-平台规则（Android 13 起）：拒绝 `POST_NOTIFICATIONS` **不会**阻止 `startForegroundService` / `startForeground`，
-前台服务照常运行；该服务的通知不出现在通知栏，只在「任务管理器」的「正在运行的应用」里可见。
-所谓「notification-less FGS」指的是不调用 `startForeground()`，本实现并不属于这种情形，因此不触发 Android 14+ 的
-`ForegroundServiceDidNotStartInTimeException` 或通知缺失导致的崩溃。
+平台规则（Android 13 起）：拒绝 `POST_NOTIFICATIONS` **不会**阻止 `startForegroundService` / `startForeground`，前台服务照常运行；该服务的通知不出现在通知栏，只在「任务管理器」的「正在运行的应用」里可见。所谓「notification-less FGS」指的是不调用 `startForeground()`，本实现并不属于这种情形，因此不触发 Android 14+ 的 `ForegroundServiceDidNotStartInTimeException` 或通知缺失导致的崩溃。
 
-**未在本机实测**：任务在设备上收尾时没有再跑「撤销权限 → 起跑」这一组（应用当时被 HyperOS 留在小窗模式），
-所以这条结论来自平台规则与实现代码，不是设备证据；需要真机确认时应补一次 `pm revoke ... POST_NOTIFICATIONS` 后起跑。
+**未在本机实测**：任务在设备上收尾时没有再跑「撤销权限 → 起跑」这一组（应用当时被 HyperOS 留在小窗模式），所以这条结论来自平台规则与实现代码，不是设备证据；需要真机确认时应补一次 `pm revoke ... POST_NOTIFICATIONS` 后起跑。
 
 ## 8. 测试
 
 - `./gradlew :app:assembleDebug :app:testDebugUnitTest` → BUILD SUCCESSFUL，449 个用例 0 失败。
-- 新增 `RunSessionControllerTest`（10 个用例）：暂停/继续累加、通知「结束」动作、通知暂停/继续动作、进程死亡恢复（RUNNING 与 PAUSED）、
-  放弃不写盘、放弃在 RUNNING 下被拒、结束写入 `SavedRun` 并带上上传载荷、`onDestroy` 冻结计时、状态编解码往返。
+- 新增 `RunSessionControllerTest`（10 个用例）：暂停/继续累加、通知「结束」动作、通知暂停/继续动作、进程死亡恢复（RUNNING 与 PAUSED）、放弃不写盘、放弃在 RUNNING 下被拒、结束写入 `SavedRun` 并带上上传载荷、`onDestroy` 冻结计时、状态编解码往返。

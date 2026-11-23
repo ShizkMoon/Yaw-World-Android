@@ -1,14 +1,11 @@
 # AGENTS.md · sports-world-campus-analysis
 
 本仓库是**运动世界校园**（`com.zjwh.android_wh_physicalfitness`）的逆向分析 + 第三方 Android 客户端
-+ Rust 协议核心 + Java runner。本文件是给在此仓库工作的 agent 看的操作手册，**只写会改变行为的
-东西**：协作方式、硬性约束、验证命令、踩过的坑。
++ Rust 协议核心 + Java runner。本文件是给在此仓库工作的 agent 看的操作手册，**只写会改变行为的东西**：协作方式、硬性约束、验证命令、踩过的坑。
 
 仓库结构与文档索引以 [`README.md`](README.md) 为准，不在这里重复。
 
-> 长期记忆（跨会话复用的事实、决策、被否掉的方案）在 [`.agents/memory/`](.agents/memory/)，
-> 索引见 [`.agents/memory/README.md`](.agents/memory/README.md)。**新事实先写进 memory，再把
-> 会改变行为的结论提炼到本文件。**
+> 长期记忆（跨会话复用的事实、决策、被否掉的方案）在 [`.agents/memory/`](.agents/memory/)，索引见 [`.agents/memory/README.md`](.agents/memory/README.md)。**新事实先写进 memory，再把会改变行为的结论提炼到本文件。**
 
 ---
 
@@ -19,8 +16,7 @@
 本仓库的 owner、collaborators 可直接 push 到 `ShizkMoon/sports-world-campus-analysis`。
 
 - 小改动直接 push `main`；需要留评审记录时才开 PR（同仓库分支不写 `owner:` 前缀）。
-- 仓库**没有分支保护**、**没有 push 触发的 CI**：`.github/workflows/release.yml` 只在打 `v*`
-  tag 或手动 `workflow_dispatch` 时跑。所以「绿了」只能靠本地自己跑，**不能等 CI 兜底**。
+- 仓库**没有分支保护**、**没有 push 触发的 CI**：`.github/workflows/release.yml` 只在打 `v*` tag 或手动 `workflow_dispatch` 时跑。所以「绿了」只能靠本地自己跑，**不能等 CI 兜底**。
 
 ### 0.2 push 之前必须检查落后情况（硬性要求）
 
@@ -93,8 +89,7 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 - 清单里只留**摘要**：`SchoolKey.digestOf()` 是 SHA-256，单向不可逆，写下来不泄露校名。
 - 测试用**合成校名**（如 `Demo University Main Campus`）钉归一化规则，不用真实校名。
 - fixture 文件名也不要用拼音，用 `published-campus.map.json` 这类中性名。
-- **入库的底图资产（`assets/campus-roads.json`）里的 OSM 名称要清空**：几何是公共数据派生物，
-  名称才是「这是哪所学校」的信息。`CampusRoadsTest.theBundledAssetNamesNoRealPlace` 盯着这条。
+- **入库的底图资产（`assets/campus-roads.json`）里的 OSM 名称要清空**：几何是公共数据派生物，名称才是「这是哪所学校」的信息。`CampusRoadsTest.theBundledAssetNamesNoRealPlace` 盯着这条。
 - **本文件自身也不能写真实校名**，所以自查命令不把校名抄成模式，而是列出相关文件人工确认：
 
   ```bash
@@ -114,32 +109,26 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 
 ### 1.3 提交粒度与信息
 
-- **每完成一块改动立刻提交**，不要攒着。
-  **例外见 §1.3.1**：只动 `AGENTS.md` / `.agents/` 的会话不提交。
+- **每完成一块改动立刻提交**，不要攒着。**例外见 §1.3.1**：只动 `AGENTS.md` / `.agents/` 的会话不提交。
 - 标题用 Conventional Commits：`feat(scope): …` / `fix: …` / `docs: …` / `refactor: …` / `chore: …`。
 - 本仓库历史以**中文正文**为主，保持一致；标题可英文可中文，两种都被接受过。
 - 正文写「为什么」，不要只写「改了什么」——尤其是取舍与被否掉的方案。
-- 一切 Markdown 内容避免折行，尤其是中文文档。
+- 一切 Markdown 内容避免折行，尤其是中文文档。**改完用技能自查**：`.agents/skills/markdown-reflow/`（`scripts/scan.py` 复扫必须是 `files_with_wrap=0`；改写与验收都别手写正则，脚本已经处理了代码块、表格、嵌套列表、frontmatter 与 CRLF）。
 
 #### 1.3.1 只动 AI 工作流的改动：不提交，攒着
 
-**如果一次会话只改了 AI 工作流相关的东西——`AGENTS.md`、`.agents/`（含 `memory/`）——那就
-不提交、也不推送**，把改动留在工作区，等后面有真实代码改动时一并提交推送。
+**如果一次会话只改了 AI 工作流相关的东西——`AGENTS.md`、`.agents/`（含 `memory/`）——那就不提交、也不推送**，把改动留在工作区，等后面有真实代码改动时一并提交推送。
 
 - **`docs/` 不在豁免范围内**：它是交付物，面向读者，照常提交。
 - 判断标准是「有没有改到会被人运行的东西」：代码、测试、构建脚本、资产、`docs/` 都算。
 - 攒着的时候**不要 `git add`**，让它们保持未暂存，避免下一个人接手时误以为已提交。
 - 一并提交时，正文里要写清这一笔除了代码还带了哪些记忆更新。
 
-**为什么**：`AGENTS.md` 与 `.agents/memory/` 是给 agent 看的工作底稿，不是交付物。它们单独
-成一次提交会把历史切碎，也会让「这一笔改了什么功能」变得难查；而它们本身又必须紧跟实际改动，
-所以最自然的落点是和引发它们的那次代码改动放在一起。
+**为什么**：`AGENTS.md` 与 `.agents/memory/` 是给 agent 看的工作底稿，不是交付物。它们单独成一次提交会把历史切碎，也会让「这一笔改了什么功能」变得难查；而它们本身又必须紧跟实际改动，所以最自然的落点是和引发它们的那次代码改动放在一起。
 
 ### 1.4 不要擅自扩范围
 
-owner 明确交代过的边界要守住。例：记录页/跑步页那次只要求「在跑圈上叠加线路网」，
-**明确禁止**顺手加「路线规划」（沿路网寻路）功能，连预留入口都不行。接到这类任务时，
-先在计划里写清楚边界，做完汇报时也点明「没有做什么」。
+owner 明确交代过的边界要守住。例：记录页/跑步页那次只要求「在跑圈上叠加线路网」，**明确禁止**顺手加「路线规划」（沿路网寻路）功能，连预留入口都不行。接到这类任务时，先在计划里写清楚边界，做完汇报时也点明「没有做什么」。
 
 ---
 
@@ -160,12 +149,9 @@ runner/     无头 Java CLI，e2e harness
 
 ### 2.2 网络层在 Rust，但第三方 HTTP 是例外
 
-官方协议网络层已整体搬进 Rust core（`CoreGateway`），Kotlin 侧不再有 Retrofit / 签名 / 信封。
-但**第三方 HTTP 仍走 OkHttp**（OSM 底图、高德逆地理、jsDelivr 清单/几何）——这是上游文档
-明确保留的例外，不要试图把它们塞进行名模型。
+官方协议网络层已整体搬进 Rust core（`CoreGateway`），Kotlin 侧不再有 Retrofit / 签名 / 信封。但**第三方 HTTP 仍走 OkHttp**（OSM 底图、高德逆地理、jsDelivr 清单/几何）——这是上游文档明确保留的例外，不要试图把它们塞进行名模型。
 
-三处第三方客户端共用连接池，超时各自声明，理由写在
-`data/location/ThirdPartyHttp.kt` 的表里（Overpass 90 s / CDN 45 s / 逆地理 4 s）。
+三处第三方客户端共用连接池，超时各自声明，理由写在 `data/location/ThirdPartyHttp.kt` 的表里（Overpass 90 s / CDN 45 s / 逆地理 4 s）。
 
 ### 2.3 地理坐标有三套基准
 
@@ -173,16 +159,13 @@ runner/     无头 Java CLI，e2e harness
 - 轨迹：`gLat/gLng` = **GCJ-02**
 - GeoJSON 文件是 `[lon, lat]` 顺序，而 app 的 `GeoPoint` 是**纬度在前**
 
-换轴错误不会报错，只会把整个校园画到别的半球。转换只在**一个地方**做
-（`data/map/GeoJsonFeatures.kt`），并留测试。
+换轴错误不会报错，只会把整个校园画到别的半球。转换只在**一个地方**做（`data/map/GeoJsonFeatures.kt`），并留测试。
 
 ### 2.4 校内路网的清单只有一份
 
-`campus-nav` 仓库发布 `assets/school-roads.json`（走 jsDelivr），本仓库的客户端**读取**它。
-**不要在两处各存一份清单**，也不要往 APK 里打副本——那是第二个真相源，有人加学校的那一刻就过期。
+`campus-nav` 仓库发布 `assets/school-roads.json`（走 jsDelivr），本仓库的客户端**读取**它。**不要在两处各存一份清单**，也不要往 APK 里打副本——那是第二个真相源，有人加学校的那一刻就过期。
 
-键是归一化校名的 SHA-256：NFKC → 去空白与 `·-—–_/\()（）[]【】<>《》,，.。:：;；'"` →
-lowercase。归一化是**契约**，改它等于让清单里所有条目失效。
+键是归一化校名的 SHA-256：NFKC → 去空白与 `·-—–_/\()（）[]【】<>《》,，.。:：;；'"` → lowercase。归一化是**契约**，改它等于让清单里所有条目失效。
 
 ### 2.5 服务器限流
 
@@ -190,26 +173,15 @@ lowercase。归一化是**契约**，改它等于让清单里所有条目失效�
 
 ### 2.6 core 与 Kotlin 的边界：线上字节归 core，字段语义归 Kotlin
 
-owner 交代的目标形态是**前后端分离**：Rust core 是「后端」——**一个专门模拟《运动世界》的
-服务端实现，不涉及任何前端**；Kotlin 是「前端」。并且 **core 后续可能单独挪到别的仓库开发**。
-所以这条边界要当成契约维护，不是代码风格偏好。
+owner 交代的目标形态是**前后端分离**：Rust core 是「后端」——**一个专门模拟《运动世界》的服务端实现，不涉及任何前端**；Kotlin 是「前端」。并且 **core 后续可能单独挪到别的仓库开发**。所以这条边界要当成契约维护，不是代码风格偏好。
 
-> ⚠️ **今天的 core 方向和这个目标相反。** 它是个「客户端协议替身」：只会**发**请求，
-> 不会**接**请求。零 `TcpListener`、零 server 框架，`ureq` 是纯客户端库；`tokenSign` /
-> `headerSign` 只会造不会验；`envelope.rs` 只有 `parse_response`（读 `{r,s,v}`），没有构造；
-> `session.rs` 是个 JSON 结构体，不存任何业务状态。所以 §2.6 以下写的是**现状**，
-> 「模拟后端」是**目标**，两者不能混为一谈。目标形态要补的四块见 §2.7。
+> ⚠️ **今天的 core 方向和这个目标相反。** 它是个「客户端协议替身」：只会**发**请求，不会**接**请求。零 `TcpListener`、零 server 框架，`ureq` 是纯客户端库；`tokenSign` / `headerSign` 只会造不会验；`envelope.rs` 只有 `parse_response`（读 `{r,s,v}`），没有构造； `session.rs` 是个 JSON 结构体，不存任何业务状态。所以 §2.6 以下写的是**现状**，「模拟后端」是**目标**，两者不能混为一谈。目标形态要补的四块见 §2.7。
 
-**归 core 的**：端点表（路径/方法/`@ApiCrypto` 四标志）、23 个公共头、`tokenSign`、`headerSign`、
-包体信封、发送、响应三分支（`{r,s,v}` 白盒 / Base64 JSON / 明文）、轨迹生成、判定引擎、
-上传包体与签名。`CoreGateway` 的方法体只有行名。
+**归 core 的**：端点表（路径/方法/`@ApiCrypto` 四标志）、23 个公共头、`tokenSign`、`headerSign`、包体信封、发送、响应三分支（`{r,s,v}` 白盒 / Base64 JSON / 明文）、轨迹生成、判定引擎、上传包体与签名。`CoreGateway` 的方法体只有行名。
 
-**归 Kotlin 的**：把 core 交回的正文解成实体（`ApiEnvelopes` / `EntityCodec` / Gson 模型）、
-UI、编排、持久化。core 算出的 `dataJson` 客户端**不读**——`ApiReply` 只取 `status` + 一段文本。
+**归 Kotlin 的**：把 core 交回的正文解成实体（`ApiEnvelopes` / `EntityCodec` / Gson 模型）、 UI、编排、持久化。core 算出的 `dataJson` 客户端**不读**——`ApiReply` 只取 `status` + 一段文本。
 
-**第三方 HTTP 永远不进 core**（OSM 底图、逆地理、jsDelivr、校内路网）。它们不是官方协议，
-没有信封、没有签名、没有 `{d,h,k,p,t}`，行名模型装不下。校内路网从清单到渲染是**整条 Kotlin**，
-也不参与轨迹生成（只有渲染用）。
+**第三方 HTTP 永远不进 core**（OSM 底图、逆地理、jsDelivr、校内路网）。它们不是官方协议，没有信封、没有签名、没有 `{d,h,k,p,t}`，行名模型装不下。校内路网从清单到渲染是**整条 Kotlin**，也不参与轨迹生成（只有渲染用）。
 
 **「跑圈数据下载」不是一个动作，分开看**：
 
@@ -220,32 +192,21 @@ UI、编排、持久化。core 算出的 `dataJson` 客户端**不读**——`Ap
 | 跑区围栏 / 打卡点 | core（`geofence` / `fivePoint`，`sign` 走 `campus_path_sign`） | Kotlin |
 | 上传 | core 全链（含包体与签名） | — |
 
-**客户端今天没有历史记录页**：`RunRepository` / `RemoteRunRepository` / `RunRecordPrefs` /
-`RunHistoryMapping` 全部零构造点，没有任何路由或 UI 调 `loadRecords()`。要读历史只能用 runner
-的 `list-records` / `get-record` / `fetch-body`。**不要把「仓库里有这个类」读成「这个功能能跑」。**
+**客户端今天没有历史记录页**：`RunRepository` / `RemoteRunRepository` / `RunRecordPrefs` / `RunHistoryMapping` 全部零构造点，没有任何路由或 UI 调 `loadRecords()`。要读历史只能用 runner 的 `list-records` / `get-record` / `fetch-body`。**不要把「仓库里有这个类」读成「这个功能能跑」。**
 
 **core 独立成仓库时会挡路的五件事**（动它们之前先想清楚产物契约）：
 
-1. **JNI 符号名把 Kotlin 包名钉进了 ABI**（`Java_com_campusrun_client_data_api_NativeCore_*`，
-   21 个）。改包名不会编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
-2. **`.so` 是手工 `cargo ndk` 编好入库的**（`jniLibs/<abi>/`），gradle 里没有构建 task，
-   `SHA256SUMS` 也不覆盖它。跨仓库需要一个产物契约：ABI 清单 + sha256 + core 版本。
-3. **Kotlin 单测按相对路径读 core 的语料**（`File("core/fixtures/run_report_corpus.json")`）。
-   拆了就断，而复制一份又制造第二个真相源——正确做法是语料跟着 core 走，客户端只消费。
-4. **Kotlin 侧仍是包体链的参考实现**（`RunReportBuilder.buildInKotlin` 既是设备上的生产回落
-   路径，也是 JVM 测试的执行路径）。跨仓库后，契约载体必须是**语料 + `gen_corpus`**，
-   不能是另一边的 Kotlin 代码。
-5. **`CoreGateway` 手写了一份 core 的会话模型**（`CoreDevice` / `CoreSession` 逐字段镜像
-   `session.rs` 的 `DeviceProfile` / `Session`）。这是「core 独占线上格式」唯一被违反的地方，
-   靠 JSON 形状维持，两边各改一处就静默漂移。
+1. **JNI 符号名把 Kotlin 包名钉进了 ABI**（`Java_com_campusrun_client_data_api_NativeCore_*`， 21 个）。改包名不会编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
+2. **`.so` 是手工 `cargo ndk` 编好入库的**（`jniLibs/<abi>/`），gradle 里没有构建 task， `SHA256SUMS` 也不覆盖它。跨仓库需要一个产物契约：ABI 清单 + sha256 + core 版本。
+3. **Kotlin 单测按相对路径读 core 的语料**（`File("core/fixtures/run_report_corpus.json")`）。拆了就断，而复制一份又制造第二个真相源——正确做法是语料跟着 core 走，客户端只消费。
+4. **Kotlin 侧仍是包体链的参考实现**（`RunReportBuilder.buildInKotlin` 既是设备上的生产回落路径，也是 JVM 测试的执行路径）。跨仓库后，契约载体必须是**语料 + `gen_corpus`**，不能是另一边的 Kotlin 代码。
+5. **`CoreGateway` 手写了一份 core 的会话模型**（`CoreDevice` / `CoreSession` 逐字段镜像 `session.rs` 的 `DeviceProfile` / `Session`）。这是「core 独占线上格式」唯一被违反的地方，靠 JSON 形状维持，两边各改一处就静默漂移。
 
-**runner 是第二个消费者**：它只把 29 行里的 10 行路由给 core（`CoreApiClient.ENDPOINTS`），
-其余走自己那份 `ApiClient.prepare` + `TokenSigner`。core 独立后 runner 也要吃同一份产物契约。
+**runner 是第二个消费者**：它只把 29 行里的 10 行路由给 core（`CoreApiClient.ENDPOINTS`），其余走自己那份 `ApiClient.prepare` + `TokenSigner`。core 独立后 runner 也要吃同一份产物契约。
 
 ### 2.7 跑圈 GeoJSON 的来源，以及收归 core 要补的四块
 
-**地图上没有 `.geojson` 文件被读出来画。** `OfflineMapStyle.sourceFeatures()` 每次把坐标现拼成
-一段 JSON 字符串塞给 MapLibre。四份字符串、四个来源：
+**地图上没有 `.geojson` 文件被读出来画。** `OfflineMapStyle.sourceFeatures()` 每次把坐标现拼成一段 JSON 字符串塞给 MapLibre。四份字符串、四个来源：
 
 | 图层 | 画什么 | 现在从哪来 |
 | --- | --- | --- |
@@ -254,38 +215,24 @@ UI、编排、持久化。core 算出的 `dataJson` 客户端**不读**——`Ap
 | 校内路网 | 能寻路的细道路网 | jsDelivr 上的 `campus-nav` 清单 |
 | 演示兜底 | 虚构校区围栏 + 打卡点 | APK 里的 `assets/campus-zones.json` |
 
-**两个页面走同一个仓库**（`CheckpointRepository.load`）：`runModePolicy` → `getGeoFenceForRun` →
-`pickFence(anchor)` → `v560/get/1/distance/{d}`。围栏每个顶点双写 `glat/glon`（GCJ-02，只读这套）
-与 `lat/lng`（BD-09，读错偏 600–700 m）。
+**两个页面走同一个仓库**（`CheckpointRepository.load`）：`runModePolicy` → `getGeoFenceForRun` → `pickFence(anchor)` → `v560/get/1/distance/{d}`。围栏每个顶点双写 `glat/glon`（GCJ-02，只读这套）与 `lat/lng`（BD-09，读错偏 600–700 m）。
 
-围栏不只画图，还管两件事：**底图要不要画**（`basemapFor` 比对包围盒，不是同校区就整块不画）、
-**轨迹生成的范围**（`RecordGenViewModel` 把围栏内缩 8 m 交给 `genRunTrack`，core 保证每个点不出圈）。
+围栏不只画图，还管两件事：**底图要不要画**（`basemapFor` 比对包围盒，不是同校区就整块不画）、**轨迹生成的范围**（`RecordGenViewModel` 把围栏内缩 8 m 交给 `genRunTrack`，core 保证每个点不出圈）。
 
 **收归 core 要补的四块**：
 
-1. **一个真的 HTTP 服务端**。现在零。配套要处理：`AndroidManifest.xml` 是
-   `usesCleartextTraffic="false"`，指向 `http://` 会被系统掐断，需要 `network-security-config`
-   放行模拟器地址（或自签证书）。`Session.server` 已支持换 base URL，这层不用改。
-2. **响应侧 `{r,s,v}` 构造**——或者干脆不构造。**仓库里没有任何 RSA 私钥**
-   （`git grep 'BEGIN RSA PRIVATE\|privateExponent'` 零命中，也推不出来），所以第一阶段应让模拟
-   后端回**明文 JSON**：客户端 `interpret` 本来就有这条分支（`call.rs:472`），只需给 `prepare()`
-   加一个「别封」的开关。
+1. **一个真的 HTTP 服务端**。现在零。配套要处理：`AndroidManifest.xml` 是 `usesCleartextTraffic="false"`，指向 `http://` 会被系统掐断，需要 `network-security-config` 放行模拟器地址（或自签证书）。`Session.server` 已支持换 base URL，这层不用改。
+2. **响应侧 `{r,s,v}` 构造**——或者干脆不构造。**仓库里没有任何 RSA 私钥**（`git grep 'BEGIN RSA PRIVATE\|privateExponent'` 零命中，也推不出来），所以第一阶段应让模拟后端回**明文 JSON**：客户端 `interpret` 本来就有这条分支（`call.rs:472`），只需给 `prepare()` 加一个「别封」的开关。
 3. **请求侧「别封」的开关**。现在只有 `NORMAL_URL` 那 19 条明文白名单，其余一律封。
-4. **状态与种子数据**。账号 → 学期 → 跑区 → 围栏 → 打卡点 → 记录，core 现在一份都没有。
-   围栏该搬到这里，而不是留在客户端资产里。
+4. **状态与种子数据**。账号 → 学期 → 跑区 → 围栏 → 打卡点 → 记录，core 现在一份都没有。围栏该搬到这里，而不是留在客户端资产里。
 
 **三条红线**：
 
-- **种子数据必须虚构**。`campus-nav` 的 `fence_gcj02.geojson` 是真实校区（37 顶点、id 1421），
-  不能搬进 core；照现在 `campus-zones.json` 的做法用虚构坐标（东经 120.12 / 北纬 30.25）。
-- **`assets/campus-zones.json` 的「演示兜底」语义要删**。core 成为唯一后端后，它就是第二个
-  真相源——和 `school-roads.json` 当年被删掉的理由完全一样。
+- **种子数据必须虚构**。`campus-nav` 的 `fence_gcj02.geojson` 是真实校区（37 顶点、id 1421），不能搬进 core；照现在 `campus-zones.json` 的做法用虚构坐标（东经 120.12 / 北纬 30.25）。
+- **`assets/campus-zones.json` 的「演示兜底」语义要删**。core 成为唯一后端后，它就是第二个真相源——和 `school-roads.json` 当年被删掉的理由完全一样。
 - **本机没 cargo**，Rust 服务端只能写不能验。要么先装工具链，要么如实说明未验证。
 
-**推进顺序**：0 定边界（core 是「库 + 服务端」双角色还是纯服务端，决定 JNI 21 个符号去留）→
-1 最小模拟后端（明文 + 内存态 + 6 条端点）→ 2 围栏收归 → 3 dev 密钥对 → 4 把 `genRunTrack` /
-`buildRunPacket` / `collector*` 改成接口。**先做 0 和 1**：现在的演示模式是「假客户端」，
-只能证明自己自洽；「假服务器」才能验证客户端的协议实现对不对。
+**推进顺序**：0 定边界（core 是「库 + 服务端」双角色还是纯服务端，决定 JNI 21 个符号去留）→ 1 最小模拟后端（明文 + 内存态 + 6 条端点）→ 2 围栏收归 → 3 dev 密钥对 → 4 把 `genRunTrack` / `buildRunPacket` / `collector*` 改成接口。**先做 0 和 1**：现在的演示模式是「假客户端」，只能证明自己自洽；「假服务器」才能验证客户端的协议实现对不对。
 
 ---
 
@@ -301,8 +248,7 @@ UI、编排、持久化。core 算出的 `dataJson` 客户端**不读**——`Ap
 | adb | `<SDK>\platform-tools\adb.exe`（裸 `adb` 在本机解析不到，用绝对路径） |
 | AVD | `campusrun_test`（Pixel 7 / API 36 / x86_64） |
 
-`client/gradle/wrapper/gradle-wrapper.properties` 在本机被改成了腾讯镜像
-（`mirrors.cloud.tencent.com`）。这是**本地改动，不要提交**。
+`client/gradle/wrapper/gradle-wrapper.properties` 在本机被改成了腾讯镜像（`mirrors.cloud.tencent.com`）。这是**本地改动，不要提交**。
 
 ### 3.2 客户端
 
@@ -313,34 +259,27 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
 'D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat' :app:assembleDebug --offline
 ```
 
-- **首次**拉依赖需要代理：`-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897`（https 同理）。
-  依赖进缓存后 `--offline` 可用。
+- **首次**拉依赖需要代理：`-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897`（https 同理）。依赖进缓存后 `--offline` 可用。
 - Live 渠道要带参数（**不要用演示模式联调**）：
 
   ```bash
   ... assembleDebug -PSPORTS_WORLD_API_BASE_URL=https://run.gxapp.iydsj.com
   ```
 
-  不带该参数就是演示渠道；`BuildConfig.SPORTS_WORLD_API_BASE_URL` 有值即实连。
-- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉 README
-  里过期的数字。2026-11-23 基线：**859 项 / 92 个类，0 失败，2 跳过**。
+不带该参数就是演示渠道；`BuildConfig.SPORTS_WORLD_API_BASE_URL` 有值即实连。
+- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉 README 里过期的数字。2026-11-23 基线：**859 项 / 92 个类，0 失败，2 跳过**。
 
 ### 3.3 Rust core
 
-`core/` 是 `campusrun-core`，`rust-version = "1.88"`。构建 `.so` 用
-`cargo ndk -t … -o ../client/app/src/main/jniLibs build --release --features jni-bridge`
-（`--release` 必须写在 `build` 之后）。
+`core/` 是 `campusrun-core`，`rust-version = "1.88"`。构建 `.so` 用 `cargo ndk -t … -o ../client/app/src/main/jniLibs build --release --features jni-bridge` （`--release` 必须写在 `build` 之后）。
 
-> **本机未装 cargo**（不在 PATH 也找不到 `~/.cargo`），所以 core 的测试在本机跑不了。
-> 不要声称「core 测试通过」——要么先装工具链，要么如实说明未验证。
+> **本机未装 cargo**（不在 PATH 也找不到 `~/.cargo`），所以 core 的测试在本机跑不了。不要声称「core 测试通过」——要么先装工具链，要么如实说明未验证。
 
 ### 3.4 模拟器联调
 
-- **一律 Live 模式**，不要演示模式。演示账号的校名是虚构的，不在任何清单里，
-  按学校加载路网这类功能在演示模式下验证不了。
+- **一律 Live 模式**，不要演示模式。演示账号的校名是虚构的，不在任何清单里，按学校加载路网这类功能在演示模式下验证不了。
 - 装完 debug 包后**停在登录页等用户手动登录**（含 GeeTest 滑块）。**不要替用户输入凭据。**
-- `adb push` 到 `/sdcard/...` 时必须加 `MSYS_NO_PATHCONV=1`，否则 Git Bash 会把路径改写成
-  `C:/Program Files/Git/sdcard/...`。
+- `adb push` 到 `/sdcard/...` 时必须加 `MSYS_NO_PATHCONV=1`，否则 Git Bash 会把路径改写成 `C:/Program Files/Git/sdcard/...`。
 
 ### 3.5 runner
 
@@ -366,14 +305,11 @@ client/app/src/main/jniLibs/*/libnetseckit-4.2.4.so          # release 已摘掉
 eviltransform-0.1.1.tar.gz
 ```
 
-2026-11-23 起这些已写进 `.gitignore`，但**仍要看 `git status`**：规则是防「顺手 add」，不是
-防「有意 add」。正确做法是**按路径 add**。
+2026-11-23 起这些已写进 `.gitignore`，但**仍要看 `git status`**：规则是防「顺手 add」，不是防「有意 add」。正确做法是**按路径 add**。
 
 ### 4.2 `core.autocrlf = true`，但有例外
 
-本机 `core.autocrlf=true`。`core/fixtures/**` 在 `.gitattributes` 里被钉成 `-text`（原样字节），
-因为那里是逐字节比对的语料 fixture——**不要把这条规则删掉**，否则 autocrlf 的克隆会把它们
-换成 CRLF 打炸测试。
+本机 `core.autocrlf=true`。`core/fixtures/**` 在 `.gitattributes` 里被钉成 `-text`（原样字节），因为那里是逐字节比对的语料 fixture——**不要把这条规则删掉**，否则 autocrlf 的克隆会把它们换成 CRLF 打炸测试。
 
 ### 4.3 文档编号会撞车
 
@@ -383,23 +319,17 @@ eviltransform-0.1.1.tar.gz
 ls docs/*.md | xargs -n1 basename
 ```
 
-当前已用到 `33`（`33-record-school-roads.md` 是从 31 改过来的，因为上游先占了
-`31-device-sample-distribution.md`）。**下一篇从 34 起**，并同步改 `README.md` 的文档索引
-（包括「`docs/` 下 N 篇现行文档」那个计数——2026-11-23 修正为 24 篇）。
+当前已用到 `33`（`33-record-school-roads.md` 是从 31 改过来的，因为上游先占了 `31-device-sample-distribution.md`）。**下一篇从 34 起**，并同步改 `README.md` 的文档索引（包括「`docs/` 下 N 篇现行文档」那个计数——2026-11-23 修正为 24 篇）。
 
 ### 4.4 别把工作区文件提交进仓库
 
-工作区根目录（`D:\Projects\sport-world-auto-rec\`）**不是 git 仓库**，它自己的 `AGENTS.md` 是
-纯本地文件。2026-11-23 曾误把它提交进本仓库并推送，随后用 `--force-with-lease` 回撤（备份分支
-`backup/agents-md-mistake`）。
+工作区根目录（`D:\Projects\sport-world-auto-rec\`）**不是 git 仓库**，它自己的 `AGENTS.md` 是纯本地文件。2026-11-23 曾误把它提交进本仓库并推送，随后用 `--force-with-lease` 回撤（备份分支 `backup/agents-md-mistake`）。
 
 本仓库自己的 `AGENTS.md` 和 `.agents/` 是**属于本仓库**的，正常提交。
 
 ### 4.5 已删除但文档里还提到的东西
 
-`CampusMap`（手绘 Canvas 地图）在 `0d936e1` 被 MapLibre 取代，支撑它的 `MapProjection.kt`、
-`CampusRoads.bounds()/roadBounds/areaBounds/forFence/namedAreas/greenAreas/allPoints` 已于
-2026-11-23 删除。看到旧文档提到它们，那是历史记录，不要照着恢复。
+`CampusMap`（手绘 Canvas 地图）在 `0d936e1` 被 MapLibre 取代，支撑它的 `MapProjection.kt`、 `CampusRoads.bounds()/roadBounds/areaBounds/forFence/namedAreas/greenAreas/allPoints` 已于 2026-11-23 删除。看到旧文档提到它们，那是历史记录，不要照着恢复。
 
 ---
 
@@ -411,12 +341,9 @@ ls docs/*.md | xargs -n1 basename
 
 `45e0051`。删联调现场与凭据文件、清掉资产里的真实地名、删死代码、修文档数字。
 
-- 删了 `.w/`（29 个文件，含真实围栏坐标 + 真实打卡点名）、`tools/.pair.json`、
-  `tools/.fp*.out|err`（含真实 `token` / `tokenSign` / `sessionKey`）。
-- `assets/campus-roads.json` 的 107 个 OSM 名称全部清空，`name` / `campus.n` 改成虚构演示校名；
-  几何、frame、围栏环逐字段比对确认未变。
-- 删死代码约 500 行：`MapProjection.kt` 整份 + 它的测试、`CampusRoads` 七个零调用成员、
-  `OfflineMapStyle.basemapFor` 里一段恒为 false 的分支、`core/test_encrypt.rs`。
+- 删了 `.w/`（29 个文件，含真实围栏坐标 + 真实打卡点名）、`tools/.pair.json`、 `tools/.fp*.out|err`（含真实 `token` / `tokenSign` / `sessionKey`）。
+- `assets/campus-roads.json` 的 107 个 OSM 名称全部清空，`name` / `campus.n` 改成虚构演示校名；几何、frame、围栏环逐字段比对确认未变。
+- 删死代码约 500 行：`MapProjection.kt` 整份 + 它的测试、`CampusRoads` 七个零调用成员、 `OfflineMapStyle.basemapFor` 里一段恒为 false 的分支、`core/test_encrypt.rs`。
 
 ### 5.2 第二轮（2026-11-23）：拆分
 
@@ -432,13 +359,9 @@ ls docs/*.md | xargs -n1 basename
 
 **三条被否掉的方案**（不要重新提）：
 
-1. **把 `buildInKotlin` 移到 test**。JVM 单测没有 `.so`，`build()` 必然回落到它，十几个测试
-   经 `build()` 走这条路——而它同时是设备上的**生产回落路径**，不是 oracle 专用代码。
-2. **把 `RunZoneCache` 并进 `KeyedFileCache`**。它的条目存在同一账号文件里、整体读成列表而
-   不是按键查，硬塞要两边改形。
-3. **把三个 OkHttp 的超时合成一个**。Overpass 一次校区查询天然慢（90 s）、CDN 上 12 KB 文档
-   45 s、逆地理跑在上传路径上必须让路（4 s）。合成一个数不是掐死 Overpass，就是让逆地理卡住
-   上传一分半。
+1. **把 `buildInKotlin` 移到 test**。JVM 单测没有 `.so`，`build()` 必然回落到它，十几个测试经 `build()` 走这条路——而它同时是设备上的**生产回落路径**，不是 oracle 专用代码。
+2. **把 `RunZoneCache` 并进 `KeyedFileCache`**。它的条目存在同一账号文件里、整体读成列表而不是按键查，硬塞要两边改形。
+3. **把三个 OkHttp 的超时合成一个**。Overpass 一次校区查询天然慢（90 s）、CDN 上 12 KB 文档 45 s、逆地理跑在上传路径上必须让路（4 s）。合成一个数不是掐死 Overpass，就是让逆地理卡住上传一分半。
 
 ---
 

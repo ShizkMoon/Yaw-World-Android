@@ -1,9 +1,6 @@
 # 易盾 NIS 脱壳环境验证记录（2026-10-29）
 
-> **后续更新（同日 05:00Z）**：x86_64 AVD（`CampusRun_API36`）+
-> `libndk_translation` + `adb root` 路线已经成功取到业务 dex 与易盾 SDK dex。
-> 本文的“未取得”结论只适用于 ARM64 AVD / qemu 路线；成功路径、内存地址、
-> 补头方法与校验结果见 `docs/12-dex-extraction-and-auth.md`。
+> **后续更新（同日 05:00Z）**：x86_64 AVD（`CampusRun_API36`）+ `libndk_translation` + `adb root` 路线已经成功取到业务 dex 与易盾 SDK dex。本文的“未取得”结论只适用于 ARM64 AVD / qemu 路线；成功路径、内存地址、补头方法与校验结果见 `docs/12-dex-extraction-and-auth.md`。
 
 ## 结论
 
@@ -11,21 +8,11 @@
 
 三条已排除或已定界的路线：
 
-1. **qemu-system-aarch64 直接启动 API 33 arm64 镜像**：内核和 init first stage
-   能在约 1 秒内起来，但 init 在 `switch_root` 之后、读 fstab 的同一位置必定
-   重启；把 fstab 换成空文件也一样。失败点与 fstab 内容无关，卡在
-   `-M virt` 设备模型与 ranchu 镜像的 first-stage 挂载路径之间。
-2. **emulator-30.9.5（二进制自报 30.4.5）自带的 ranchu qemu**：这台机器上的 ranchu 没有 PCI 总线，
-   emulator 固定追加的 `-soundhw hda`、`virtio-serial-pci`、
-   `virtio_input_multi_touch_pci_*`、`virtio-wifi-pci` 全部创建失败。
-3. **emulator 37.1.11**：启动器在进入 qemu 之前就拒绝 arm64 AVD
-   （`Avd's CPU Architecture 'arm64' is not supported ... on x86_64 host`），
-   这是编译期架构判断，`LD_PRELOAD` 伪造 `uname` 无效。
+1. **qemu-system-aarch64 直接启动 API 33 arm64 镜像**：内核和 init first stage 能在约 1 秒内起来，但 init 在 `switch_root` 之后、读 fstab 的同一位置必定重启；把 fstab 换成空文件也一样。失败点与 fstab 内容无关，卡在 `-M virt` 设备模型与 ranchu 镜像的 first-stage 挂载路径之间。
+2. **emulator-30.9.5（二进制自报 30.4.5）自带的 ranchu qemu**：这台机器上的 ranchu 没有 PCI 总线， emulator 固定追加的 `-soundhw hda`、`virtio-serial-pci`、 `virtio_input_multi_touch_pci_*`、`virtio-wifi-pci` 全部创建失败。
+3. **emulator 37.1.11**：启动器在进入 qemu 之前就拒绝 arm64 AVD （`Avd's CPU Architecture 'arm64' is not supported ... on x86_64 host`），这是编译期架构判断，`LD_PRELOAD` 伪造 `uname` 无效。
 
-静态侧确认了 `classes.dex` 的真实结构：**前 66,316 字节是完整的壳 dex，后面
-70,994,916 字节是一个自定义容器**。容器里 string_ids/type_ids 表和大量类名、
-字符串是明文（能直接搜到 `AdvertiseControl`），但 header 与容器前缀被加密，
-不是可以直接交给 jadx 的 dex。
+静态侧确认了 `classes.dex` 的真实结构：**前 66,316 字节是完整的壳 dex，后面 70,994,916 字节是一个自定义容器**。容器里 string_ids/type_ids 表和大量类名、字符串是明文（能直接搜到 `AdvertiseControl`），但 header 与容器前缀被加密，不是可以直接交给 jadx 的 dex。
 
 ## 环境与约束
 
@@ -65,8 +52,7 @@ product      0 .. 4313751   linear super 1996800
 vendor       0 .. 200983    linear super 6311936
 ```
 
-这解释了为什么直接 `-M virt` 启动走不通：镜像的 first-stage fstab 期望 ranchu
-固定地址上的设备，例如：
+这解释了为什么直接 `-M virt` 启动走不通：镜像的 first-stage fstab 期望 ranchu 固定地址上的设备，例如：
 
 ```text
 /dev/block/platform/a003c00.virtio_mmio/by-name/metadata  /metadata ...
@@ -74,20 +60,13 @@ vendor       0 .. 200983    linear super 6311936
 system /system ext4 ro wait,logical,first_stage_mount
 ```
 
-`metadata` 分区并不缺：它在 `encryptionkey.img` 这块 GPT 磁盘里
-（`metadata`，LBA 2048..34815，16 MiB）；`vendor.img` 同样是一块带
-`vendor` 分区的 GPT 磁盘。`a003c00.virtio_mmio` 是 ranchu 上加密盘对应的固定
-槽位。`-M virt` 的 virtio-mmio 地址从 `a000000` 开始，没有 `a003c00` 这一路。
-分区本身能被子内核识别（日志里 `vde: vde1 vde2`），所以问题在 init 的
-fstab/挂载路径，而不是块设备枚举。
+`metadata` 分区并不缺：它在 `encryptionkey.img` 这块 GPT 磁盘里（`metadata`，LBA 2048..34815，16 MiB）；`vendor.img` 同样是一块带 `vendor` 分区的 GPT 磁盘。`a003c00.virtio_mmio` 是 ranchu 上加密盘对应的固定槽位。`-M virt` 的 virtio-mmio 地址从 `a000000` 开始，没有 `a003c00` 这一路。分区本身能被子内核识别（日志里 `vde: vde1 vde2`），所以问题在 init 的 fstab/挂载路径，而不是块设备枚举。
 
-`ramdisk.img` 是 **LZ4 legacy**（magic `02 21 4c 18`），解压后是两个拼接的
-cpio；第二个包含 `first_stage_ramdisk/fstab.ranchu` 和 `/lib/modules`。
+`ramdisk.img` 是 **LZ4 legacy**（magic `02 21 4c 18`），解压后是两个拼接的 cpio；第二个包含 `first_stage_ramdisk/fstab.ranchu` 和 `/lib/modules`。
 
 ## QEMU 启动试验
 
-复现脚本：`tools/qemu-boot-attempt.sh`（mainline qemu，拷贝 AVD 磁盘到
-`analysis/dump/qemu-2026-10-29/boot-virt/`，不碰原 AVD）。
+复现脚本：`tools/qemu-boot-attempt.sh`（mainline qemu，拷贝 AVD 磁盘到 `analysis/dump/qemu-2026-10-29/boot-virt/`，不碰原 AVD）。
 
 实际命令（脚本展开后）：
 
@@ -127,8 +106,7 @@ panic=0 loglevel=8"
 [    0.83] reboot: Restarting system with command 'bootloader'
 ```
 
-**判定**：`-M virt` 能启动内核和 first stage，但无法完成 first-stage 挂载。
-继续调参的收益低于换环境；30 分钟 timebox 到此为止。
+**判定**：`-M virt` 能启动内核和 first stage，但无法完成 first-stage 挂载。继续调参的收益低于换环境；30 分钟 timebox 到此为止。
 
 ### 两条被排除的 emulator 路线
 
@@ -143,8 +121,7 @@ emulator-37.1.11：
   -> 编译期判断；LD_PRELOAD 覆盖 uname 仍报同样错误
 ```
 
-日志：`analysis/dump/qemu-2026-10-29/logs/emulator30-run1.log`、
-`.../emulator37-real-verbose.log`、`.../emulator37-fakeuname.log`。
+日志：`analysis/dump/qemu-2026-10-29/logs/emulator30-run1.log`、 `.../emulator37-real-verbose.log`、`.../emulator37-fakeuname.log`。
 
 ## 静态分析：classes.dex 的真实布局
 
@@ -162,8 +139,7 @@ class_defs_size  30     off 0x3b08
 data_size        50244  off 0x3ec8
 ```
 
-按 dex 结构算，这个"合法 dex"在 **0x1030c（66,316 字节）** 就结束了。文件剩下
-的 **70,994,916 字节** 是一个附加容器：
+按 dex 结构算，这个"合法 dex"在 **0x1030c（66,316 字节）** 就结束了。文件剩下的 **70,994,916 字节** 是一个附加容器：
 
 ```text
 0x000000..0x02c000   高熵区（约 7.9–8.0 bits/byte），header/索引
@@ -181,22 +157,16 @@ Lcom/zjwh/android_wh_physicalfitness/advertise/AdvertiseControl;
 Lcom/zjwh/android_wh_physicalfitness/DataBinderMapperImpl;
 ```
 
-但容器第一个 string 指针（0x52b13e）指向的是高熵数据，不是合法 UTF-8
-string_data；说明**字符串表是部分明文、部分加密**，不是简单地把 header 补回去
-就能得到可解析 dex。jadx 对原 APK 仍然只输出 30 个壳类，没有
-`AdvertiseControl` 的类定义。
+但容器第一个 string 指针（0x52b13e）指向的是高熵数据，不是合法 UTF-8 string_data；说明**字符串表是部分明文、部分加密**，不是简单地把 header 补回去就能得到可解析 dex。jadx 对原 APK 仍然只输出 30 个壳类，没有 `AdvertiseControl` 的类定义。
 
-**判定**：这不是"header 被改坏、其余全明文"的省事样本；没有运行时 key 或
-libnesec 的解密实现，静态还原 class_defs 和 code_item 不可行。
+**判定**：这不是"header 被改坏、其余全明文"的省事样本；没有运行时 key 或 libnesec 的解密实现，静态还原 class_defs 和 code_item 不可行。
 
 ## 静态分析：libnesec 的装载/解密路径
 
 Java 侧（`analysis/jadx/sources`）：
 
 1. `MyApplication.attachBaseContext` 调 `o.a(context, "nesec")` 加载 native 库。
-2. `o.a` 先 `System.loadLibrary("nesec")`；失败才从 assets 解出
-   `context.getDir("lib")/libnesec.so` 再 `System.load`，并反射修改
-   `BaseDexClassLoader.pathList.nativeLibraryDirectories`。
+2. `o.a` 先 `System.loadLibrary("nesec")`；失败才从 assets 解出 `context.getDir("lib")/libnesec.so` 再 `System.load`，并反射修改 `BaseDexClassLoader.pathList.nativeLibraryDirectories`。
 3. `MyJni.load(this, pkg)` 走初始化；Java 侧还有大量 `n01...` native 桥接方法。
 
 `a.auu.a.c()` 的解码规则已复现（Base64 + 循环 XOR `Netease`），关键明文：
@@ -209,10 +179,7 @@ x86 / x86_64 / arm64-v8a     ABI 分支
 extract_switch_0 / provider_switch_1 / shell_limit_0
 ```
 
-`MyJni` 的 asset 解包路径会**把前 4 个字节 XOR 0x37（55）**，且只对
-`libnesec` / `libnesec64` 生效。但本 APK 的 `assets/` 里并没有这两个文件
-（`unzip -l` 确认），所以这个 fallback 在当前版本是死路径；真正加载的是
-`lib/arm64-v8a/libnesec.so`。
+`MyJni` 的 asset 解包路径会**把前 4 个字节 XOR 0x37（55）**，且只对 `libnesec` / `libnesec64` 生效。但本 APK 的 `assets/` 里并没有这两个文件（`unzip -l` 确认），所以这个 fallback 在当前版本是死路径；真正加载的是 `lib/arm64-v8a/libnesec.so`。
 
 Native 侧：
 
@@ -222,9 +189,7 @@ Native 侧：
 | `lib/arm64-v8a/libnesec-x86.so` | x86-64 | 2,034,576 | 同一套改名 section，是给 libndk/宿主用的变体 |
 | `lib/arm64-v8a/libnetseckit-4.2.4.so` | AArch64 | 1,516,424 | 独立的 netsec kit |
 
-`readelf -Ws libnesec.so` 只能看到 `strcpy/popen/mmap/dlopen` 等导入；导出符号名
-同样是乱码，`Java_*` 和 `JNI_OnLoad` 都不可见，说明 JNI 注册和字符串都在运行时
-解密。仅靠静态 `strings` 拿不到解密算法。
+`readelf -Ws libnesec.so` 只能看到 `strcpy/popen/mmap/dlopen` 等导入；导出符号名同样是乱码，`Java_*` 和 `JNI_OnLoad` 都不可见，说明 JNI 注册和字符串都在运行时解密。仅靠静态 `strings` 拿不到解密算法。
 
 ## 验收判定
 
@@ -237,8 +202,7 @@ Native 侧：
 
 ## 下一条最有把握的路线
 
-优先级 1：**ARM64 真机（root）+ frida-server**。这是唯一能绕开 libndk 翻译层、
-又能直接读 ART 内存的环境。
+优先级 1：**ARM64 真机（root）+ frida-server**。这是唯一能绕开 libndk 翻译层、又能直接读 ART 内存的环境。
 
 ```bash
 adb root
@@ -270,13 +234,9 @@ jadx -d analysis/jadx-device analysis/dump/device/classes.dex
 rg -l 'class AdvertiseControl' analysis/jadx-device
 ```
 
-优先级 2：**ARM64 云主机原生跑同一个 AVD**（GCE T2A / AWS Graviton + KVM）。
-宿主是 aarch64 时 emulator 37.1.11 不会再触发架构检查，可以直接用
-`emulator -avd arm64-api33`，再按上面的 Frida 流程走。
+优先级 2：**ARM64 云主机原生跑同一个 AVD**（GCE T2A / AWS Graviton + KVM）。宿主是 aarch64 时 emulator 37.1.11 不会再触发架构检查，可以直接用 `emulator -avd arm64-api33`，再按上面的 Frida 流程走。
 
-优先级 3：**BlackDex 补丁包**（`~/agent-src/tools/BlackDex/release/BlackDex64-patched.apk`）
-在 ARM64 真机上再试；Android 13 的 Java 兼容问题已修通，剩下的只是 native hook
-需要真实 ARM64 执行环境。
+优先级 3：**BlackDex 补丁包**（`~/agent-src/tools/BlackDex/release/BlackDex64-patched.apk`）在 ARM64 真机上再试；Android 13 的 Java 兼容问题已修通，剩下的只是 native hook 需要真实 ARM64 执行环境。
 
 ## 复现与产物
 

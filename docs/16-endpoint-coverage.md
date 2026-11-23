@@ -1,18 +1,12 @@
 # 极简第三方客户端 · 只读端点手册（P0）
 
-日期：2026-10-30。目标：让一个只有「校园跑」和「老师绑定」两个功能的第三方客户端，
-照着本文就能把请求写对。**本文严格区分「静态已确认」与「实测未确认」，不混用。**
+日期：2026-10-30。目标：让一个只有「校园跑」和「老师绑定」两个功能的第三方客户端，照着本文就能把请求写对。**本文严格区分「静态已确认」与「实测未确认」，不混用。**
 
 - 静态来源：`analysis/jadx-business/sources/`（业务 dex 反编译），行号均指该目录下的文件。
 - 实测来源（第一轮，未登录）：`analysis/findings/2026-10-30-endpoint-probe.md`，设备 `0586D49041A00540`。
-- 实测来源（第二轮，**真实账号**）：`analysis/findings/2026-10-30-live-probe.md`，
-  证据原文 `analysis/api/probe-out/**/*.http.txt`，机器可读 `analysis/api/live-probe-results.json`。
-- 实测来源（第三轮，**带真 token + 真 `sign` 的跑步链**）：`analysis/findings/2026-10-30-run-points-probe-authed.md`，
-  证据原文 `analysis/api/probe-out/20261030-093041/`、`…-093534/`、`…-094106/`、`…-094135/`。
-  这一轮改了三条结论：`destinationRun/points` 带鉴权仍 404、`{roomId}/get/five/points` 业务拒绝、
-  `distance/{d}` 真 `sign` 下 200/10000。
-- 结构化条目：`analysis/api/endpoint-catalog.json`（89 条；`confidence` 一律是**服务端轴**，
-  与本文同一套定义，见下方统计与 `confidence_axis` 字段）。
+- 实测来源（第二轮，**真实账号**）：`analysis/findings/2026-10-30-live-probe.md`，证据原文 `analysis/api/probe-out/**/*.http.txt`，机器可读 `analysis/api/live-probe-results.json`。
+- 实测来源（第三轮，**带真 token + 真 `sign` 的跑步链**）：`analysis/findings/2026-10-30-run-points-probe-authed.md`，证据原文 `analysis/api/probe-out/20261030-093041/`、`…-093534/`、`…-094106/`、`…-094135/`。这一轮改了三条结论：`destinationRun/points` 带鉴权仍 404、`{roomId}/get/five/points` 业务拒绝、 `distance/{d}` 真 `sign` 下 200/10000。
+- 结构化条目：`analysis/api/endpoint-catalog.json`（89 条；`confidence` 一律是**服务端轴**，与本文同一套定义，见下方统计与 `confidence_axis` 字段）。
 
 证据等级（catalog 与 `docs/24` 使用完全相同的六个取值）：
 
@@ -43,9 +37,7 @@
 
 ### 0.1 本轮状态
 
-> **2026-10-30 更新**：会话恢复（真实本人账号冷启动自动登录成功，`whiteboxReady=true`），
-> `EndpointProbe` 用生产拦截器栈（易盾 `headerSign` + `CryptoBody` 白盒加解密）打了 16 个 case。
-> 下面这张表已被下面「实测结果」表取代；旧数字保留在本文是一段历史，**不要再引用旧数字**。
+> **2026-10-30 更新**：会话恢复（真实本人账号冷启动自动登录成功，`whiteboxReady=true`）， `EndpointProbe` 用生产拦截器栈（易盾 `headerSign` + `CryptoBody` 白盒加解密）打了 16 个 case。下面这张表已被下面「实测结果」表取代；旧数字保留在本文是一段历史，**不要再引用旧数字**。
 
 | 项 | 旧值（第一轮，仅作历史） | 2026-10-30 实测后 |
 | --- | --- | --- |
@@ -55,8 +47,7 @@
 | 路由不存在（404，与伪造路径同构） | 2 | **2**（`campusZoneList`、`destinationRun/points`） |
 | 响应体字段名有真实依据 | 0 | **10 条端点的完整字段集**（含类型与单位） |
 
-**实测结果（真实账号，2026-10-30）**——证据原文在 `analysis/api/probe-out/`，
-完整分析在 `analysis/findings/2026-10-30-live-probe.md`：
+**实测结果（真实账号，2026-10-30）**——证据原文在 `analysis/api/probe-out/`，完整分析在 `analysis/findings/2026-10-30-live-probe.md`：
 
 | 端点 | HTTP | 业务码 | 证据小节 | 证据文件 |
 | --- | --- | --- | --- | --- |
@@ -80,20 +71,12 @@
 
 四类没测的东西，原因写死在这里，避免下次重复怀疑：
 
-1. **跨域**：`EndpointProbe` 的 base URL 固定为 run 域，`message/allUnreadNum` 的 discovery 路径测不了。
-   run 域上同路径返回 `200/10000/data:1` 只能证明「run 侧有镜像路由」，**不算 discovery 的确认**。
-2. ~~**业务拒绝**：`v560/get/{key}/distance/{distance}` 拿到 10137，缺的是跑步会话里的
-   `runAreaId`/`runec`/`sign`，离线拿不到。~~ **已解**：`sign` 离线可算，带真 `sign` 实测 **200/10000 返回 5 个点**，
-   10137 的唯一变量就是 `sign`（`runAreaId`/`uuid` 已排除）。见 `analysis/findings/2026-10-30-run-points-probe-authed.md` §B.2/§C.1。
-3. **写操作**：`choose/class`、`cancel/class`、`calendar/add`、`university/campusid` 四条一律跳过，
-   没有发过一个会改真实账号状态的请求。
-4. ~~**未在必测清单**：`destinationRun/points`、`{roomId}/get/five/points`、`teacher/get/student` 本轮没重测。~~
-   前两条已在 2026-10-30 09:30 的带鉴权一轮补齐：`destinationRun/points` 仍 **404**（`absent`）、
-   `{roomId}/get/five/points` **200 + 10601/-10000**（`business-error`）。`teacher/get/student` 仍未探测。
+1. **跨域**：`EndpointProbe` 的 base URL 固定为 run 域，`message/allUnreadNum` 的 discovery 路径测不了。 run 域上同路径返回 `200/10000/data:1` 只能证明「run 侧有镜像路由」，**不算 discovery 的确认**。
+2. ~~**业务拒绝**：`v560/get/{key}/distance/{distance}` 拿到 10137，缺的是跑步会话里的 `runAreaId`/`runec`/`sign`，离线拿不到。~~ **已解**：`sign` 离线可算，带真 `sign` 实测 **200/10000 返回 5 个点**， 10137 的唯一变量就是 `sign`（`runAreaId`/`uuid` 已排除）。见 `analysis/findings/2026-10-30-run-points-probe-authed.md` §B.2/§C.1。
+3. **写操作**：`choose/class`、`cancel/class`、`calendar/add`、`university/campusid` 四条一律跳过，没有发过一个会改真实账号状态的请求。
+4. ~~**未在必测清单**：`destinationRun/points`、`{roomId}/get/five/points`、`teacher/get/student` 本轮没重测。~~ 前两条已在 2026-10-30 09:30 的带鉴权一轮补齐：`destinationRun/points` 仍 **404**（`absent`）、 `{roomId}/get/five/points` **200 + 10601/-10000**（`business-error`）。`teacher/get/student` 仍未探测。
 
-> 旧阻塞（历史记录）：上一轮设备上的 debug 包会话 token 已被服务端判定失效
-> （`token有误或缓存中token不存在`），自动重登在 GeeTest 环节被拦下。本轮已通过
-> 恢复真实凭据冷启动解决，见 findings §卡点 5。
+> 旧阻塞（历史记录）：上一轮设备上的 debug 包会话 token 已被服务端判定失效（`token有误或缓存中token不存在`），自动重登在 GeeTest 环节被拦下。本轮已通过恢复真实凭据冷启动解决，见 findings §卡点 5。
 
 ### 0.2 P0 端点一览
 
@@ -112,14 +95,9 @@
 | 11 | `api/v560/get/{key}/distance/{distance}` | POST | ✅ 401 | ✗ | ⚠️ **200 / 10137**；真 `sign` → **200/10000** | `business-error`；10137 唯一变量是 `sign` |
 | 12 | `api/v560/{roomId}/get/five/points` | POST | ✅ 401 | ✗ | ⚠️ **200 / 10601、-10000** | `business-error`；要真实房间 id；**App 里是死代码** |
 
-另有**三条**不在原 P0 清单里、但本轮确认可用的：`GET api/v70390/user/info`（52 字段）、
-`POST api/v41/running/getPersonalSemesterInfo`（body 被服务端忽略），以及
-`POST api/v77/home/page`（首页聚合，body 必须显式给 `{}`）。
+另有**三条**不在原 P0 清单里、但本轮确认可用的：`GET api/v70390/user/info`（52 字段）、 `POST api/v41/running/getPersonalSemesterInfo`（body 被服务端忽略），以及 `POST api/v77/home/page`（首页聚合，body 必须显式给 `{}`）。
 
-> 「路由 confirmed」= 服务端返回 **401**（`ClientParameterException`）并且响应体里回显了该路径，
-> 说明 Spring 路由表里有这个 handler，只是 token 没过。
-> **404**（`No message available`）与故意伪造的 `/api/v99999/does/not/exist` 响应**逐字节同构**，
-> 说明该路径在网关里根本不存在。
+> 「路由 confirmed」= 服务端返回 **401**（`ClientParameterException`）并且响应体里回显了该路径，说明 Spring 路由表里有这个 handler，只是 token 没过。 **404**（`No message available`）与故意伪造的 `/api/v99999/does/not/exist` 响应**逐字节同构**，说明该路径在网关里根本不存在。
 
 ### 0.3 任务书与 dex 冲突的地方（以 dex 为准）
 
@@ -130,14 +108,9 @@
 
 ### 0.4 为什么响应体字段名一个都确认不了（**已被本轮实测推翻，仅作历史**）
 
-> 2026-10-30 之后：本节的前提不再成立。`entity` 包已从第二个 dex 恢复（`docs/23`），
-> 更重要的是本轮拿到了 **10 条端点的真实成功响应**，字段名有服务端真值可对拍
-> （见 §0.1 的实测结果表与 §9.0 的差集）。本节保留是为了说明**旧文档为什么不能信**。
+> 2026-10-30 之后：本节的前提不再成立。`entity` 包已从第二个 dex 恢复（`docs/23`），更重要的是本轮拿到了 **10 条端点的真实成功响应**，字段名有服务端真值可对拍（见 §0.1 的实测结果表与 §9.0 的差集）。本节保留是为了说明**旧文档为什么不能信**。
 
-`com.zjwh.android_wh_physicalfitness.entity.*` 整个包**没有被提取出来**
-（`analysis/jadx-business/sources/.../android_wh_physicalfitness/entity/` 不存在），
-`BaseUserInfoEntity` / `RunHistoryBean` / `RunHistoryDetailBean` / `UserInfo` /
-`TeaClassResModel` / `PointAndPrize` / `SingleSemesterRunInfo` 这些类在反编译树里**都不存在**。
+`com.zjwh.android_wh_physicalfitness.entity.*` 整个包**没有被提取出来**（`analysis/jadx-business/sources/.../android_wh_physicalfitness/entity/` 不存在）， `BaseUserInfoEntity` / `RunHistoryBean` / `RunHistoryDetailBean` / `UserInfo` / `TeaClassResModel` / `PointAndPrize` / `SingleSemesterRunInfo` 这些类在反编译树里**都不存在**。
 
 所以本文里出现的所有响应字段名，只有两个来源，且都不是服务端真值：
 
@@ -168,8 +141,7 @@ datapoint  https://datapoint.gxapp.iydsj.com ← 埋点 pv，与客户端功能�
 
 来源：`net/CommonServerManager.java:63`（run）、`:75`（discovery）。
 
-Retrofit 相对路径没有前导 `/`，最终 URL = `https://run.gxapp.iydsj.com/` + `api/...`。
-`v560/get/{key}/distance/{distance}` 带前导 `/`，解析成 host 根路径，结果相同。
+Retrofit 相对路径没有前导 `/`，最终 URL = `https://run.gxapp.iydsj.com/` + `api/...`。 `v560/get/{key}/distance/{distance}` 带前导 `/`，解析成 host 根路径，结果相同。
 
 ### 1.2 响应信封（`BasicBean`）
 
@@ -179,8 +151,7 @@ Retrofit 相对路径没有前导 `/`，最终 URL = `https://run.gxapp.iydsj.co
 
 - 成功码 **10000**；`ApiEnvelope.kt:31` 同时接受 `0` 和 `10000`。
 - 容错键：`error/status/code/resultCode` + `message/msg/desc` + `data`。
-- 受保护路径上响应体是**密文**，先过易盾 `decryptStringFromServer`，失败才回退原文
-  （`docs/14-login-contract.md` §0）。
+- 受保护路径上响应体是**密文**，先过易盾 `decryptStringFromServer`，失败才回退原文（`docs/14-login-contract.md` §0）。
 
 ### 1.3 请求头（受保护接口必带）
 
@@ -214,22 +185,14 @@ tokenSign       md5(...)，见下
 
 三个反直觉点：
 
-1. **`IMEI` / `androidId` / `blMac` / `wifiMac` / `CustomDeviceId` 在 `getHeaderMap` 里是硬编码空串**，
-   真正填值的只有另一条路径（`NativeNetworkCommonHeaders.java:94-127`）。两条路径并存，
-   说明服务端对这几个字段不敏感——这也是本轮「换 DeviceId 仍然 401」的原因。
-2. **`tokenSign`**：`core/HttpUtil.java:90-104` 组 map（只有 `timeStamp`、`token`、`uid` 三项），
-   交给 `core/o00O00O.java:109-118`：`OooO0oO(map)` → `OooO0oo(map, SportJniUtils.getSecretKey(5))`
-   → `OooO0O0(sortedKvString, salt)` → md5 小写 hex。
-   当 `token` 为空或 `uid < 0` 时直接置 `""`（`core/HttpUtil.java:90-91`）。
-3. **`headerSign`**：由 `net/CommonEncryptionInterceptor.java:418` 单独 `addHeader`，
-   值 = `encryptStringToServer(new JSONObject(headerMap).toString())`，即易盾白盒对**整个 header map** 加密。
-   这就是 curl 无法复现鉴权的根本原因——没有白盒 SDK 就生成不了这个头。
+1. **`IMEI` / `androidId` / `blMac` / `wifiMac` / `CustomDeviceId` 在 `getHeaderMap` 里是硬编码空串**，真正填值的只有另一条路径（`NativeNetworkCommonHeaders.java:94-127`）。两条路径并存，说明服务端对这几个字段不敏感——这也是本轮「换 DeviceId 仍然 401」的原因。
+2. **`tokenSign`**：`core/HttpUtil.java:90-104` 组 map（只有 `timeStamp`、`token`、`uid` 三项），交给 `core/o00O00O.java:109-118`：`OooO0oO(map)` → `OooO0oo(map, SportJniUtils.getSecretKey(5))` → `OooO0O0(sortedKvString, salt)` → md5 小写 hex。当 `token` 为空或 `uid < 0` 时直接置 `""`（`core/HttpUtil.java:90-91`）。
+3. **`headerSign`**：由 `net/CommonEncryptionInterceptor.java:418` 单独 `addHeader`，值 = `encryptStringToServer(new JSONObject(headerMap).toString())`，即易盾白盒对**整个 header map** 加密。这就是 curl 无法复现鉴权的根本原因——没有白盒 SDK 就生成不了这个头。
 
 ### 1.4 请求体
 
 - 所有 POST body 线上是**易盾密文**（`CryptoBodyInterceptor`）。
-- 明文例外仅限 `CommonServerManager.NORMAL_URL`（`net/CommonServerManager.java:31-52`），
-  **P0 一条都不在里面**。
+- 明文例外仅限 `CommonServerManager.NORMAL_URL`（`net/CommonServerManager.java:31-52`）， **P0 一条都不在里面**。
 
 ### 1.5 curl 能做的只有路由探测
 
@@ -272,9 +235,7 @@ adb shell ls /sdcard/Android/data/com.campusrun.client.debug/files/probe-out/
 }
 ```
 
-单条 case 可带 `"overrides": {"tokenSalt": "native"}`，探针跑该 case 前写入 `overrides.json`、
-跑完恢复。产物落在 `probe-out/<时间戳>/<序号>-<id>.http.txt`，token/uid/DeviceId/nonce/uuid
-等已打码、字段名保留；`probe.json` 跑完自动删除，避免每次启动都重放。
+单条 case 可带 `"overrides": {"tokenSalt": "native"}`，探针跑该 case 前写入 `overrides.json`、跑完恢复。产物落在 `probe-out/<时间戳>/<序号>-<id>.http.txt`，token/uid/DeviceId/nonce/uuid 等已打码、字段名保留；`probe.json` 跑完自动删除，避免每次启动都重放。
 
 ---
 
@@ -299,16 +260,10 @@ adb shell ls /sdcard/Android/data/com.campusrun.client.debug/files/probe-out/
 
 **「它属于哪个 host / 哪条通道」的判定依据**（按证据强度排序）：
 
-1. **不是整个 v560 没部署**。同命名空间另外两条 `/api/v560/...` 返回 401（handler 存在），
-   而这两条返回 404。所以是**具体路径**没发布，不是版本段整体缺席。
-2. **不是 host 写错**。401 响应里的 `path` 字段与请求路径逐字符一致，说明请求确实到达了
-   服务端并进了鉴权过滤器；404 则来自路由层，`error/message` 与伪造路径完全同构。
-   同一时刻、同一 header 集，只有路径不同 → 差异只能来自路由表。
-3. **不是走 discovery/datapoint 通道**。`CommonApiManager$getCampusZoneList$1` 调用的是
-   `CommonServerManager.INSTANCE.getCommonServer()`，即 run host，没有第二条通道。
-4. **Flutter 侧没有替代实现**。业务 dex 里 `getCampusZoneList` 的 manager 方法
-   （`CommonApiManager.java:176`）在 manager 之外零调用点；entity 包里 `NearBySchoolBean`
-   也不存在。也就是说这条接口在本版本里**既没有后端路由、也没有前端调用**，是一段遗留代码。
+1. **不是整个 v560 没部署**。同命名空间另外两条 `/api/v560/...` 返回 401（handler 存在），而这两条返回 404。所以是**具体路径**没发布，不是版本段整体缺席。
+2. **不是 host 写错**。401 响应里的 `path` 字段与请求路径逐字符一致，说明请求确实到达了服务端并进了鉴权过滤器；404 则来自路由层，`error/message` 与伪造路径完全同构。同一时刻、同一 header 集，只有路径不同 → 差异只能来自路由表。
+3. **不是走 discovery/datapoint 通道**。`CommonApiManager$getCampusZoneList$1` 调用的是 `CommonServerManager.INSTANCE.getCommonServer()`，即 run host，没有第二条通道。
+4. **Flutter 侧没有替代实现**。业务 dex 里 `getCampusZoneList` 的 manager 方法（`CommonApiManager.java:176`）在 manager 之外零调用点；entity 包里 `NearBySchoolBean` 也不存在。也就是说这条接口在本版本里**既没有后端路由、也没有前端调用**，是一段遗留代码。
 
 本轮实际请求过的 host 与状态码（完整表见 findings 文档）：
 
@@ -324,10 +279,7 @@ adb shell ls /sdcard/Android/data/com.campusrun.client.debug/files/probe-out/
 | run.gxapp.iydsj.com | `/api/v99999/does/not/exist`（对照） | POST | 404 |
 | discovery.gxapp.iydsj.com | `/api/v70300/message/allUnreadNum` | GET | 未测 |
 
-**替代入口（均已实测）**：校区列表用 `GET api/v61101/campus/zonelist?unid=`（**200/10000，4 条**，见 §2.5——
-但只有 `name/unid/allowChange`，**没有多边形**）；跑区多边形用 `POST api/v1/getGeoFenceForRun`
-（**200/10000，`geoFences[].points[]` 37 点**，见 §2.6）。`campusZoneList` 的用途被这两条完全覆盖，
-它自己仍是 `absent`。
+**替代入口（均已实测）**：校区列表用 `GET api/v61101/campus/zonelist?unid=`（**200/10000，4 条**，见 §2.5—— 但只有 `name/unid/allowChange`，**没有多边形**）；跑区多边形用 `POST api/v1/getGeoFenceForRun` （**200/10000，`geoFences[].points[]` 37 点**，见 §2.6）。`campusZoneList` 的用途被这两条完全覆盖，它自己仍是 `absent`。
 
 ### 2.2 `POST /api/v560/get/destinationRun/points` —— 路由不存在（`absent`，定点跑必失败）
 
@@ -363,16 +315,9 @@ body 全字段（`CommonApiManager$requestFivePoint$1.java:77-84`，顺序即代
 | 静态响应模型 | `BasicBean<PointAndPrize>`（`CommonServer.java:752-753`） |
 | 实测 | ①**200 + 10137「请求不合法」，`data:null`**（2026-10-30 05:55，`sign` 空串）；②**200 / 10000，返回 5 个点**（2026-10-30 09:30，真 `sign`） |
 
-> **两轮实测对照**：①`key=1`、`distance=2000`、`sign=""`、`runAreaId=0`、`uuid=""` → 200 + **10137**；
-> ②同一路径换成真 `sign` → **200 / 10000**，`data.pointsResModels` 5 个点。
-> 中间只改 `sign` 一个字段，所以 **10137 的唯一变量是 `sign`**；`runAreaId` 取 `-1`/`0`、`uuid=""`
-> 在真 `sign` 下均 200，**都不是原因**。`sign=""` 与"拿别条 path 的 `sign`"都复现 10137 → `sign` 与 path 绑定。
-> **结论：这个接口不需要"活的跑步会话"，只要 `sign` 按 path 算对就能取点**（5 分钟内限 3 次，第 4 次回 `10603`）。
-> 详见 `analysis/findings/2026-10-30-run-points-probe-authed.md` §B.2/§C.1/§E。
+> **两轮实测对照**：①`key=1`、`distance=2000`、`sign=""`、`runAreaId=0`、`uuid=""` → 200 + **10137**； ②同一路径换成真 `sign` → **200 / 10000**，`data.pointsResModels` 5 个点。中间只改 `sign` 一个字段，所以 **10137 的唯一变量是 `sign`**；`runAreaId` 取 `-1`/`0`、`uuid=""` 在真 `sign` 下均 200，**都不是原因**。`sign=""` 与"拿别条 path 的 `sign`"都复现 10137 → `sign` 与 path 绑定。**结论：这个接口不需要"活的跑步会话"，只要 `sign` 按 path 算对就能取点**（5 分钟内限 3 次，第 4 次回 `10603`）。详见 `analysis/findings/2026-10-30-run-points-probe-authed.md` §B.2/§C.1/§E。
 
-`distance` 的单位是**米**（confirmed）：
-`RunStartViewModel.java:165` → `mDistance = runRuleModel.OooO0o()`，`RunRuleModel` 为 null 时取 `2`；本账号真实下发 `minDistance=1500`，
-`RunStartViewModel.java:419` 把它 `/1000.0` 后拼成「最少要跑 X 公里」。
+`distance` 的单位是**米**（confirmed）： `RunStartViewModel.java:165` → `mDistance = runRuleModel.OooO0o()`，`RunRuleModel` 为 null 时取 `2`；本账号真实下发 `minDistance=1500`， `RunStartViewModel.java:419` 把它 `/1000.0` 后拼成「最少要跑 X 公里」。
 
 `sign`（`core/Utils.java:248-258`）：
 
@@ -380,8 +325,7 @@ body 全字段（`CommonApiManager$requestFivePoint$1.java:77-84`，顺序即代
 md5( ("https://run.gxapp.iydsj.com" + url).replace("https","http") + getSecretKey(5) )
 ```
 
-注意三点：**https 换成 http 再算**；salt 是 native salt（index 5）；**小写 hex**，
-没有 `k=v&` 前缀。`url` 是完整路径 `/api/v560/get/1/distance/<distance>`。
+注意三点：**https 换成 http 再算**；salt 是 native salt（index 5）；**小写 hex**，没有 `k=v&` 前缀。`url` 是完整路径 `/api/v560/get/1/distance/<distance>`。
 
 curl 等价（只能看路由/鉴权层级）：
 
@@ -394,14 +338,9 @@ curl -s -X POST 'https://run.gxapp.iydsj.com/api/v560/get/1/distance/2000' \
 # 有效 token、sign = md5(("https://run.gxapp.iydsj.com"+path).replace("https","http")+salt5) => 200/10000
 ```
 
-**触发条件**（`RunSequenceStartViewModel.java:215-245`）：必须先有 `mValidLatLng`
-（为空则直接 return，不发请求）。
-另外 `RunStartViewModel.requestFivePoint`（`:534`）是**空实现**，只置 `mIsValid = true`；
-真正发请求的是 `RunSequenceStartViewModel` / `RunFreeStartViewModel` / `RunRandomStartViewModel`。
+**触发条件**（`RunSequenceStartViewModel.java:215-245`）：必须先有 `mValidLatLng` （为空则直接 return，不发请求）。另外 `RunStartViewModel.requestFivePoint`（`:534`）是**空实现**，只置 `mIsValid = true`；真正发请求的是 `RunSequenceStartViewModel` / `RunFreeStartViewModel` / `RunRandomStartViewModel`。
 
-> 第二轮实测环境：`distance=2000`、`runAreaId=-1`、`runec=""`、真 `sign` → **200/10000，5 个点**。
-> 所以"必须在活的跑步会话里"这个旧结论**不成立**：`runAreaId` 取 `-1`/`0` 都行、`uuid` 空也行，只有 `sign` 必须对。
-> 服务端 limit：5 分钟内第 4 次取点回 `10603`。
+> 第二轮实测环境：`distance=2000`、`runAreaId=-1`、`runec=""`、真 `sign` → **200/10000，5 个点**。所以"必须在活的跑步会话里"这个旧结论**不成立**：`runAreaId` 取 `-1`/`0` 都行、`uuid` 空也行，只有 `sign` 必须对。服务端 limit：5 分钟内第 4 次取点回 `10603`。
 
 | 项 | 值 |
 | --- | --- |
@@ -412,9 +351,7 @@ curl -s -X POST 'https://run.gxapp.iydsj.com/api/v560/get/1/distance/2000' \
 | 实测 | **401**（第一轮）；2026-10-30 09:30 带鉴权 **200** + 业务码拒绝：`roomId=18402` → **10601**、`roomId=1` → **-10000**（服务端 NPE） |
 | 结论 | 路由与鉴权都通（`business-error`），但要的是**真实房间赛房间 id**，校区 id 永远不行；客户端**从不调用** |
 
-证据：`CommonApiManager$getDueRunFivePoint$1` 只被自己的 `create()` 引用，没有任何
-`new CommonApiManager$getDueRunFivePoint$1(...)` 出现在 manager 里；顺序跑传 `type=2`，
-而 `type==2` 走的是 §2.3 的路径。所以这个端点要么是老版本遗留，要么是给别的入口预留的。
+证据：`CommonApiManager$getDueRunFivePoint$1` 只被自己的 `create()` 引用，没有任何 `new CommonApiManager$getDueRunFivePoint$1(...)` 出现在 manager 里；顺序跑传 `type=2`，而 `type==2` 走的是 §2.3 的路径。所以这个端点要么是老版本遗留，要么是给别的入口预留的。
 
 如果要做「房间式跑步」，只能靠实测确认它是否等价于 §2.3。
 
@@ -427,11 +364,7 @@ curl -s -X POST 'https://run.gxapp.iydsj.com/api/v560/get/1/distance/2000' \
 | 静态响应模型 | `BasicBean<List<MyCampusBean>>`（`CommonServer.java:457-458`） |
 | 实测 | **200/10000**，4 条（2026-10-30，真实账号），见 findings §8 |
 
-线上每项**只有 3 个 key**：`name`(string)、`unid`(int)、`allowChange`(bool)；
-`MyCampusBean.isSelected` 实体里有、线上**不返回**。**没有多边形/点位字段**——
-所以它**替代不了** `campusZoneList` 的「跑区多边形」用途；跑区多边形要用
-§2.6 `getGeoFenceForRun`（本轮确认 200/10000，`geoFences[].points[]` 37 个点，
-键为 `lon/lat/glon/glat/pointsNumber`）。
+线上每项**只有 3 个 key**：`name`(string)、`unid`(int)、`allowChange`(bool)； `MyCampusBean.isSelected` 实体里有、线上**不返回**。**没有多边形/点位字段**—— 所以它**替代不了** `campusZoneList` 的「跑区多边形」用途；跑区多边形要用 §2.6 `getGeoFenceForRun`（本轮确认 200/10000，`geoFences[].points[]` 37 个点，键为 `lon/lat/glon/glat/pointsNumber`）。
 
 ### 2.6 `POST /api/v1/getGeoFenceForRun` —— 电子围栏
 
@@ -442,14 +375,9 @@ curl -s -X POST 'https://run.gxapp.iydsj.com/api/v560/get/1/distance/2000' \
 | 静态响应模型 | `BasicBean<GeoFenceBean2>`（`CommonServer.java:354-355`） |
 | 实测 | **200/10000**（2026-10-30，真实账号），见 findings §9 |
 
-线上结构：`{updateTime: int(epoch ms), geoFences: [ {id:int, name:string,
-points: [37 × {lon,lat,glon,glat (float), pointsNumber:int 1..37}] } ]}`。
-首个顶点不在末尾重复。字段名与客户端 `GeoFenceBean2`/`GeoFence`/`Point` **完全一致**
-（**不是** `GeoFencesPointBean` 的 `lat/lng/glat/glng`）。
+线上结构：`{updateTime: int(epoch ms), geoFences: [ {id:int, name:string, points: [37 × {lon,lat,glon,glat (float), pointsNumber:int 1..37}] } ]}`。首个顶点不在末尾重复。字段名与客户端 `GeoFenceBean2`/`GeoFence`/`Point` **完全一致**（**不是** `GeoFencesPointBean` 的 `lat/lng/glat/glng`）。
 
-`RunStartViewModel.requestGeoFence(context, gLat, gLon, selectedPoint)`（`:307`，参数名见 `:348` 的调用）用它判断
-「当前点是否在允许跑步的围栏内」。**本轮之后它可以直接替代 `campusZoneList`**：
-拿跑区多边形用它，拿校区列表用 §2.5。
+`RunStartViewModel.requestGeoFence(context, gLat, gLon, selectedPoint)`（`:307`，参数名见 `:348` 的调用）用它判断「当前点是否在允许跑步的围栏内」。**本轮之后它可以直接替代 `campusZoneList`**：拿跑区多边形用它，拿校区列表用 §2.5。
 
 ---
 
@@ -480,8 +408,7 @@ points: [37 × {lon,lat,glon,glat (float), pointsNumber:int 1..37}] } ]}`。
 | `uid` | **string** | 8 位数字字符串 |
 | `bicon` | string | `""` |
 
-`authorType`（实体里有）这次**没返回**。`uid` 线上是 **string**，实体是 `int`——
-拼 query 时直接 `toString()` 恰好正确，但不要拿它做算术。
+`authorType`（实体里有）这次**没返回**。`uid` 线上是 **string**，实体是 `int`—— 拼 query 时直接 `toString()` 恰好正确，但不要拿它做算术。
 
 以下 Flutter mock 的 key 是**客户端自己编的兜底数据**，与线上无关，不要当契约：
 
@@ -494,9 +421,7 @@ totalRunCalories, totalRunMeters, totalRunSeconds,
 sameSchool, status, ip, backgroundUrl, bgUrl, bIcon, bicon
 ```
 
-同一语义三套 key（`runCountLength` / `run_count_length` / `totalRunMeters`），
-说明客户端自己在兼容多版本；解析时必须按优先级回退。单位推断（**未验证**）：
-`*Meters` 米、`*Seconds` 秒、`*Calories` 千卡。
+同一语义三套 key（`runCountLength` / `run_count_length` / `totalRunMeters`），说明客户端自己在兼容多版本；解析时必须按优先级回退。单位推断（**未验证**）： `*Meters` 米、`*Seconds` 秒、`*Calories` 千卡。
 
 curl 等价：
 
@@ -523,13 +448,7 @@ GET 也要带完整鉴权头，**不是公开接口**。
 jSONObject.put("sid", if (isAllSemester()) 0 else mSid)
 ```
 
-> ⚠️ **实测修正**：`sid=0` **不是**「全部学期/全校视图」，而是返回一个**全零空对象**
-> `{"semesterDis":0,"semesterValidDis":0,"sname":"","semesterCount":0,"semesterValidCount":0}`
-> ——业务码仍是 10000，**不是错误**。要拿数据必须传**当前** `sid`
-> （值来自 `get/class` 的学期或 `home/page` 的 `semesterInfoModel.sid`）。
-> 传当前 sid 时返回 `semesterDis:6168, semesterValidDis:6168, sname:"2026-2027-1"`。
-> 另：即使本学期有 1 条有效跑步，`semesterCount`/`semesterValidCount` 仍是 0——
-> 这两个计数口径和 `records` 的条数**不一致**，不要拿来判「跑了几次」。
+> ⚠️ **实测修正**：`sid=0` **不是**「全部学期/全校视图」，而是返回一个**全零空对象** `{"semesterDis":0,"semesterValidDis":0,"sname":"","semesterCount":0,"semesterValidCount":0}` ——业务码仍是 10000，**不是错误**。要拿数据必须传**当前** `sid` （值来自 `get/class` 的学期或 `home/page` 的 `semesterInfoModel.sid`）。传当前 sid 时返回 `semesterDis:6168, semesterValidDis:6168, sname:"2026-2027-1"`。另：即使本学期有 1 条有效跑步，`semesterCount`/`semesterValidCount` 仍是 0—— 这两个计数口径和 `records` 的条数**不一致**，不要拿来判「跑了几次」。
 
 `SingleSemesterRunInfo` 线上 5 个字段**全部实测**：
 
@@ -560,13 +479,9 @@ curl -s -X POST 'https://run.gxapp.iydsj.com/api/v55/runnings/recordssummary/sem
 | 静态响应模型 | `BasicBean<UserInfo>`（`CommonServer.java:273-274`） |
 | 实测 | **401**（空 body 也是 401 → 鉴权早于参数校验） |
 
-body 来源（**confirmed**，`mvi/register/BindAccountActivity.java:290-296`）：
-四个键 `unid` / `campusid` / `name` / `nickname`，其中 `unid` 装箱成 int，
-其余三个是 string。
+body 来源（**confirmed**，`mvi/register/BindAccountActivity.java:290-296`）：四个键 `unid` / `campusid` / `name` / `nickname`，其中 `unid` 装箱成 int，其余三个是 string。
 
-方法名 `getCheckInterface` 有误导性：它不是「查 id」，而是**绑定校区**并返回完整 `UserInfo`。
-只读客户端只在「首次绑定学校」时需要；只想读自己校区，用已有 token 调
-`student/get/class` 更快。
+方法名 `getCheckInterface` 有误导性：它不是「查 id」，而是**绑定校区**并返回完整 `UserInfo`。只读客户端只在「首次绑定学校」时需要；只想读自己校区，用已有 token 调 `student/get/class` 更快。
 
 curl 等价：
 
@@ -599,17 +514,11 @@ curl -s -X POST 'https://run.gxapp.iydsj.com/api/v55/university/campusid' \
 | `teacherResModels` | array[36] of object | 5 字段：`mid`(int)、`teacherName`(string)、`campusId`(**string**)、`myTeacher`(bool)、`classResModels`(array) |
 | `classResModels[]` | array | `cid`(int)、`className`(string)、`myClass`(bool)、`maxStudent`(int，-1=不限)、`studentCount`(int) |
 
-> ⚠️ **这是全校教师-班级目录，不是本人班级**：36 个老师全部 `myTeacher=false`，
-> 所有班级 `myClass=false`。客户端**不要**把它当「我的课」渲染。
-> `startTime`/`endTime`/`systemTime` 这次是 `null`，实体是 `Long`——用 `Long?` 接，
-> 用 `long` 基本类型会拿到 0 或 NPE。
+> ⚠️ **这是全校教师-班级目录，不是本人班级**：36 个老师全部 `myTeacher=false`，所有班级 `myClass=false`。客户端**不要**把它当「我的课」渲染。 `startTime`/`endTime`/`systemTime` 这次是 `null`，实体是 `Long`——用 `Long?` 接，用 `long` 基本类型会拿到 0 或 NPE。
 
-`mid` = 老师 id、`cid` = 班级 id。getter 使用点：
-`mvi/mine/ChooseTeacherActivity.java:121`（`getTeacherName`）、
-`mvi/mine/ChooseCourseActivity.java:128-131`（`getMid` / `getCid` / `getClassName`）。
+`mid` = 老师 id、`cid` = 班级 id。getter 使用点： `mvi/mine/ChooseTeacherActivity.java:121`（`getTeacherName`）、 `mvi/mine/ChooseCourseActivity.java:128-131`（`getMid` / `getCid` / `getClassName`）。
 
-这是「绑老师」唯一可用的**读**接口，没有独立的「搜索老师」接口。
-`ChooseCourseEvt` / `TeacherResModel` / `ClassResModel` 的类体同样不在提取出的 dex 里。
+这是「绑老师」唯一可用的**读**接口，没有独立的「搜索老师」接口。 `ChooseCourseEvt` / `TeacherResModel` / `ClassResModel` 的类体同样不在提取出的 dex 里。
 
 ```text
 { teacherResModels: [ { mid, teacherName, campusId, myTeacher, classResModels: [ { cid, className, myClass, maxStudent, studentCount } ] } ],
@@ -631,17 +540,11 @@ curl -s 'https://run.gxapp.iydsj.com/api/v69/student/get/class'
 | 静态响应模型 | `BasicBean<String>`（`CommonServer.java:801-802`） |
 | 实测 | **401** |
 
-为什么字段名确认不了：`uploadStudentClass` 在 dex 里是 `RequestBody` 透传
-（`CommonApiManager.java:671-673` → `CommonApiManager$uploadStudentClass$1`，只持 `String body`），
-而拼 body 的那段代码（`ChooseCourseActivity` 里的选课点击）**不在提取出的 dex 里**。
-全树搜 `put("cid"` / `put("mid"`，只命中 `CommonApiManager$getStudentList$1.java:45` 的
-`{"cid": ...}`（那是老师端名单接口），**没有任何一处拼 `mid`**。
+为什么字段名确认不了：`uploadStudentClass` 在 dex 里是 `RequestBody` 透传（`CommonApiManager.java:671-673` → `CommonApiManager$uploadStudentClass$1`，只持 `String body`），而拼 body 的那段代码（`ChooseCourseActivity` 里的选课点击）**不在提取出的 dex 里**。全树搜 `put("cid"` / `put("mid"`，只命中 `CommonApiManager$getStudentList$1.java:45` 的 `{"cid": ...}`（那是老师端名单接口），**没有任何一处拼 `mid`**。
 
-所以「`{"cid":…,"mid":…}`」是**从实体字段名推断的猜测**，不是编译产物里的字符串。
-需要实测确认。
+所以「`{"cid":…,"mid":…}`」是**从实体字段名推断的猜测**，不是编译产物里的字符串。需要实测确认。
 
-对只读客户端的建议：**不要实现这条**。老师绑定只需要读 §4.1 展示老师；
-真正「选课」是教务侧行为，第三方替用户点选课会改真实教务状态。
+对只读客户端的建议：**不要实现这条**。老师绑定只需要读 §4.1 展示老师；真正「选课」是教务侧行为，第三方替用户点选课会改真实教务状态。
 
 curl 等价（**仅用于确认字段名，不要在未核实前对真实账号执行**）：
 
@@ -659,9 +562,7 @@ curl -s -X POST 'https://run.gxapp.iydsj.com/api/v67/student/choose/class' \
 | 静态响应模型 | `BasicBean<String>`（`CommonServer.java:185-186`） |
 | 实测 | **401** |
 
-语义是「取消 token 对应学生的选课」，不需要 body。调用点在
-`MyCourseActivity` / `ChooseTeacherActivity`（jadx 里是 native 桩，方法体不可见）。
-只读客户端**不得调用**。
+语义是「取消 token 对应学生的选课」，不需要 body。调用点在 `MyCourseActivity` / `ChooseTeacherActivity`（jadx 里是 native 桩，方法体不可见）。只读客户端**不得调用**。
 
 ### 4.4 附带：`POST /api/v43/teacher/get/student`（老师端名单，非 P0）
 
@@ -703,8 +604,7 @@ jSONObject.put("type", mRequestType)
 | `sid` | int | 0 = 全部学期；否则学期 id |
 | `type` | int | **1 = 全部、2 = 按月、3 = 按周**（`RunHistoryFragment.java:226-228`：`tvTypeAll/tvTypeMonth/tvTypeWeek` 分别对应 `requestType == 1/2/3`） |
 
-**真实响应**（findings §4）：`data` 是**数组**，本次 9 条，每条 **19 个 key**
-（不是 `RunHistoryBean` 的 21 个）：
+**真实响应**（findings §4）：`data` 是**数组**，本次 9 条，每条 **19 个 key** （不是 `RunHistoryBean` 的 21 个）：
 
 | 字段 | 线上类型 | 说明 |
 | --- | --- | --- |
@@ -723,9 +623,7 @@ jSONObject.put("type", mRequestType)
 | `validTime` | **int** | 2609 |
 | `recordUrl` / `prizeName` / `themeImg` / `type` / `prize` | null | 本次为 null |
 
-线上有、实体没有：`avgStepFreq`、`stepFreqStatus`。这次响应里没出现（实体有）：
-`flag`、`isUpload`、`recordId`、`speed`。`totalDis`/`validDis` 是 **float** 不是 int，
-用 int 字段接会丢精度或抛异常。`totalTime` 在列表里是 **int 秒**，在详情里是 **float**。
+线上有、实体没有：`avgStepFreq`、`stepFreqStatus`。这次响应里没出现（实体有）： `flag`、`isUpload`、`recordId`、`speed`。`totalDis`/`validDis` 是 **float** 不是 int，用 int 字段接会丢精度或抛异常。`totalTime` 在列表里是 **int 秒**，在详情里是 **float**。
 
 curl 等价：
 
@@ -752,9 +650,7 @@ jSONObject.put("rrid", mRrId)
 jSONObject.put("calculateBadge", mNeedShowRunCompleteDialog)
 ```
 
-另一处 `requestRunCompleteDialogInfo()`（`:3122-3129`，`put` 在 `:3124`）只发 `{"rrid": …}`，
-走的是**另一个** manager 方法（`getRunCompleteInfo`，`CommonApiManager.java:391-394`）。
-两者目标不同，别混：详情用 §5.2 的三字段版。
+另一处 `requestRunCompleteDialogInfo()`（`:3122-3129`，`put` 在 `:3124`）只发 `{"rrid": …}`，走的是**另一个** manager 方法（`getRunCompleteInfo`，`CommonApiManager.java:391-394`）。两者目标不同，别混：详情用 §5.2 的三字段版。
 
 `RunHistoryDetailBean` 线上 **53 个 key**（含继承 `RunHistoryBean` 的 19 个），本轮实测：
 
@@ -764,8 +660,7 @@ jSONObject.put("calculateBadge", mNeedShowRunCompleteDialog)
 - `fivePointJson` 是 **string**（这次 `""`），不是对象
 - `reasonList` = array of `{complete:bool, reason:string, iconUrl:string, completeStatus:int, type:int}`
 - `prizeList` / `photoList` = 空数组
-- 实体里没有的标量：`avgHeartRate`、`groundContactTime`、`maxHeartRate`、`restHeartRate`、
-  `totalDescent`、`verticalOscillation`、`vo2max`（以及 §9 原有但没列进实体表的 `speedTop`/`speedBottom` float、`stepTop`/`stepBottom` int）
+- 实体里没有的标量：`avgHeartRate`、`groundContactTime`、`maxHeartRate`、`restHeartRate`、 `totalDescent`、`verticalOscillation`、`vo2max`（以及 §9 原有但没列进实体表的 `speedTop`/`speedBottom` float、`stepTop`/`stepBottom` int）
 
 完整轨迹点**不在**这个响应里（`run-record-raw.md`：轨迹走 OBS 侧文件），详情接口只给汇总。
 
@@ -788,36 +683,20 @@ curl -s -X POST 'https://run.gxapp.iydsj.com/api/v70320/runnings/get_one_record'
 | `api/v70300/message/allUnreadNum` | GET | **discovery** | 无 | `BasicBean<Integer>`（`DiscoveryServer.java:290`） | **未测**（探针只能打 run 域） |
 | `api/v740…` | — | — | — | — | **不存在**（全仓库 0 命中） |
 
-`v77/home/page` 实测后价值变了：它是**唯一**给出正确学期目标的地方
-（`semesterInfoModel.semesterGoal` = 100000.0 float 米、`goalMethod`=0），
-同时给出 `runModel`（**公里 float**）与 `semesterInfo[20]` 学期列表。
-要注意 body 必须显式 `{}`，否则 OkHttp 直接抛 `method POST must have a request body`。
-`allUnreadNum` 是本轮唯一**跨域测不了**的端点：run 域同路径返回 200/10000/data:1，
-但生产路径在 discovery 域，**不能拿来当确认证据**。
+`v77/home/page` 实测后价值变了：它是**唯一**给出正确学期目标的地方（`semesterInfoModel.semesterGoal` = 100000.0 float 米、`goalMethod`=0），同时给出 `runModel`（**公里 float**）与 `semesterInfo[20]` 学期列表。要注意 body 必须显式 `{}`，否则 OkHttp 直接抛 `method POST must have a request body`。 `allUnreadNum` 是本轮唯一**跨域测不了**的端点：run 域同路径返回 200/10000/data:1，但生产路径在 discovery 域，**不能拿来当确认证据**。
 
 ---
 
 ## 7. 下次实测升级的步骤（token 恢复后）
 
-> **2026-10-30：本节 1–4 步已执行完毕。** 真实账号会话已恢复，10 条端点拿到 200/10000，
-> 字段表已回填 §3/§4/§5 与 §9.0。剩余未完成的是第 5 步（跑步会话内的五分点）与
-> `message/allUnreadNum` 的跨域测量——后者需要给 `EndpointProbe` 加 host 覆盖字段，
-> 本轮按「不改产品代码」的规则没有做。下面是原始步骤，留作下次迭代参考。
+> **2026-10-30：本节 1–4 步已执行完毕。** 真实账号会话已恢复，10 条端点拿到 200/10000，字段表已回填 §3/§4/§5 与 §9.0。剩余未完成的是第 5 步（跑步会话内的五分点）与 `message/allUnreadNum` 的跨域测量——后者需要给 `EndpointProbe` 加 host 覆盖字段，本轮按「不改产品代码」的规则没有做。下面是原始步骤，留作下次迭代参考。
 
 1. 拿到新 token（重新登录后 `shared_prefs/session_store.xml` 会更新，**不要把 token 写进仓库**）。
-2. 用 §1.6 的 `probe.json` 一次跑这 10 条（路由已确认存在）：
-   `homePageBaseUserInfo` / `recordssummary/semester` / `university/campusid` /
-   `student/get/class` / `runnings/records` / `get_one_record` /
-   `v61101/campus/zonelist` / `v1/getGeoFenceForRun` /
-   `v560/get/1/distance/{d}` / `v560/{roomId}/get/five/points`。
-3. 拿到 `runnings/records` 的原始 JSON 后，把真实 key 写进
-   `RunRecordListItem.observed_json_keys`，核对 `totalDis`/`totalTime` 单位。
-4. `campusZoneList` / `destinationRun/points` 继续 404 → 转查 `v61101/campus/zonelist` 与
-   `v1/getGeoFenceForRun` 的返回，判断能否替代（§2.5、§2.6）。
-5. `get/{key}/distance/{distance}` 需要跑步会话（`runAreaId` + `runec`），单靠 token 不够，
-   见 §2.3 触发条件；`{roomId}/get/five/points` 先确认 `roomId` 与 `runAreaId` 是否同值。
-6. 每条拿到真实响应后把 catalog 里对应条目 `confidence` 改成 `confirmed` 并补
-   `models.observed_json_keys`。
+2. 用 §1.6 的 `probe.json` 一次跑这 10 条（路由已确认存在）： `homePageBaseUserInfo` / `recordssummary/semester` / `university/campusid` / `student/get/class` / `runnings/records` / `get_one_record` / `v61101/campus/zonelist` / `v1/getGeoFenceForRun` / `v560/get/1/distance/{d}` / `v560/{roomId}/get/five/points`。
+3. 拿到 `runnings/records` 的原始 JSON 后，把真实 key 写进 `RunRecordListItem.observed_json_keys`，核对 `totalDis`/`totalTime` 单位。
+4. `campusZoneList` / `destinationRun/points` 继续 404 → 转查 `v61101/campus/zonelist` 与 `v1/getGeoFenceForRun` 的返回，判断能否替代（§2.5、§2.6）。
+5. `get/{key}/distance/{distance}` 需要跑步会话（`runAreaId` + `runec`），单靠 token 不够，见 §2.3 触发条件；`{roomId}/get/five/points` 先确认 `roomId` 与 `runAreaId` 是否同值。
+6. 每条拿到真实响应后把 catalog 里对应条目 `confidence` 改成 `confirmed` 并补 `models.observed_json_keys`。
 
 ---
 
@@ -840,19 +719,13 @@ curl -s -X POST 'https://run.gxapp.iydsj.com/api/v70320/runnings/get_one_record'
 
 ## 9. 实体字段表（反编译确认，2026-10-30）
 
-本节字段全部来自 **decompile**（`analysis/dump/business-entity.dex` 经 jadx 输出到
-`analysis/jadx-entity/`；`BasicBean` 来自 `analysis/dump/business.dex` → `analysis/jadx-business/`），
-不是猜测。`JSON key` 列只在源码里写了 `@SerializedName` 时才有值；`—` 表示字段名即 key（Gson 默认）。
+本节字段全部来自 **decompile**（`analysis/dump/business-entity.dex` 经 jadx 输出到 `analysis/jadx-entity/`；`BasicBean` 来自 `analysis/dump/business.dex` → `analysis/jadx-business/`），不是猜测。`JSON key` 列只在源码里写了 `@SerializedName` 时才有值；`—` 表示字段名即 key（Gson 默认）。
 
-> 取证：`business-entity.dex` 9,370,148 B、version 038、`class_defs_size=8388`，
-> 其中 `com.zjwh.android_wh_physicalfitness.entity.**` 定义 502 个类（`business.dex` 里 entity 只有 16 个）。
-> 恢复过程见 `docs/23-entity-recovery.md`。
+> 取证：`business-entity.dex` 9,370,148 B、version 038、`class_defs_size=8388`，其中 `com.zjwh.android_wh_physicalfitness.entity.**` 定义 502 个类（`business.dex` 里 entity 只有 16 个）。恢复过程见 `docs/23-entity-recovery.md`。
 
 ### 9.0 live 实测差集（2026-10-30）
 
-本节所有表都是**反编译**结果，不是服务端真值。真实账号 live probe 之后，
-以下实体与线上响应**不完全一致**（完整表见
-`analysis/findings/2026-10-30-live-probe.md` §「字段名与 `docs/16` §9 实体字段表不一致的地方」）：
+本节所有表都是**反编译**结果，不是服务端真值。真实账号 live probe 之后，以下实体与线上响应**不完全一致**（完整表见 `analysis/findings/2026-10-30-live-probe.md` §「字段名与 `docs/16` §9 实体字段表不一致的地方」）：
 
 | 实体 | live-only（线上有、实体没有） | dex-only（这次响应里没出现） |
 | --- | --- | --- |
@@ -865,18 +738,12 @@ curl -s -X POST 'https://run.gxapp.iydsj.com/api/v70320/runnings/get_one_record'
 | `SemesterInfo`（home `semesterInfo[]`） | — | `viewType` |
 | `GeoFencesBean`（仅作对照，线上走 `GeoFenceBean2`） | — | `distance` |
 
-「dex-only」只代表**这次响应里没出现**（可能只是数据为空），不代表字段一定错；
-但客户端如果是严格反序列化，必须容忍它缺失。另有 8 处**类型级**不一致
-（`uid` 是 string、`campusId` 是 string、`totalDis`/`validDis` 是 float、
-`canAppeal` 是 int、围栏点位键是 `lon/lat/glon/glat`、`startTime` 可能为 null、
-`runModel.totalDis` 是公里而 `semesterDis` 是米、`semesterGoal` 两处不一致），
-详见 findings 同节第 1–8 条。
+「dex-only」只代表**这次响应里没出现**（可能只是数据为空），不代表字段一定错；但客户端如果是严格反序列化，必须容忍它缺失。另有 8 处**类型级**不一致（`uid` 是 string、`campusId` 是 string、`totalDis`/`validDis` 是 float、 `canAppeal` 是 int、围栏点位键是 `lon/lat/glon/glat`、`startTime` 可能为 null、 `runModel.totalDis` 是公里而 `semesterDis` 是米、`semesterGoal` 两处不一致），详见 findings 同节第 1–8 条。
 
 
 ### UserInfo
 
-> live 实测差集：见 §9.0（线上多 `bicon`/`bindingApple`/`bindingHuaWei`/`telephone`；
-> 线上 `uid` 是 string）。
+> live 实测差集：见 §9.0（线上多 `bicon`/`bindingApple`/`bindingHuaWei`/`telephone`；线上 `uid` 是 string）。
 
 | 字段 | 类型 | JSON key | 来源 |
 | --- | --- | --- | --- |
@@ -957,8 +824,7 @@ curl -s -X POST 'https://run.gxapp.iydsj.com/api/v70320/runnings/get_one_record'
 
 ### HomePageInfo
 
-> live 实测差集：见 §9.0（`schoolInfoModel` 线上多 `members`/`adPositionPlatform`；
-> `semesterInfo[]` 线上没有 `viewType`；`runModel.totalDis` 等是**公里 float**）。
+> live 实测差集：见 §9.0（`schoolInfoModel` 线上多 `members`/`adPositionPlatform`； `semesterInfo[]` 线上没有 `viewType`；`runModel.totalDis` 等是**公里 float**）。
 
 | 字段 | 类型 | JSON key | 来源 |
 | --- | --- | --- | --- |
@@ -1127,8 +993,7 @@ curl -s -X POST 'https://run.gxapp.iydsj.com/api/v70320/runnings/get_one_record'
 
 ### RunHistoryBean
 
-> live 实测差集：见 §9.0（线上多 `avgStepFreq`/`stepFreqStatus`；
-> `totalDis`/`validDis` 线上是 **float**，`totalTime`/`validTime` 是 **int**）。
+> live 实测差集：见 §9.0（线上多 `avgStepFreq`/`stepFreqStatus`； `totalDis`/`validDis` 线上是 **float**，`totalTime`/`validTime` 是 **int**）。
 
 | 字段 | 类型 | JSON key | 来源 |
 | --- | --- | --- | --- |
@@ -1156,9 +1021,7 @@ curl -s -X POST 'https://run.gxapp.iydsj.com/api/v70320/runnings/get_one_record'
 
 ### RunHistoryDetailBean
 
-> live 实测差集：见 §9.0（线上多 `avgHeartRate`/`groundContactTime`/`maxHeartRate`/
-> `restHeartRate`/`totalDescent`/`verticalOscillation`/`vo2max`；`totalTime`/`selDistance`
-> 线上是 float，`canAppeal` 是 int）。
+> live 实测差集：见 §9.0（线上多 `avgHeartRate`/`groundContactTime`/`maxHeartRate`/ `restHeartRate`/`totalDescent`/`verticalOscillation`/`vo2max`；`totalTime`/`selDistance` 线上是 float，`canAppeal` 是 int）。
 
 | 字段 | 类型 | JSON key | 来源 |
 | --- | --- | --- | --- |

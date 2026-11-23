@@ -1,7 +1,6 @@
 # Windows 开发环境路线：脱壳重取、签名模拟、上传链对齐（2026-11-17）
 
-> 运行环境：Android 手机（一期）→ Android/Wear 手表 → RTOS 手表。
-> 开发环境：Windows 11 x86_64。运动核心跨平台，Android 是第一个宿主。
+> 运行环境：Android 手机（一期）→ Android/Wear 手表 → RTOS 手表。开发环境：Windows 11 x86_64。运动核心跨平台，Android 是第一个宿主。
 
 ## 0. 背景与约束
 

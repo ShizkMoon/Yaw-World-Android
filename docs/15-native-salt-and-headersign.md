@@ -1,7 +1,6 @@
 # 原生 salt 与 headerSign 输入格式
 
-日期：2026-10-29。目标：`libswsport.so` / `libapp.so` / 易盾 SDK。
-本文只回答三个问题：
+日期：2026-10-29。目标：`libswsport.so` / `libapp.so` / 易盾 SDK。本文只回答三个问题：
 
 1. `SportJniUtils.getSecretKey(5)` 到底返回什么，来自哪里；
 2. `headerSign` 的真实输入（字段集、顺序、编码）与输出格式；
@@ -19,13 +18,11 @@
 | 网关是否校验 tokenSign、是否同时接受两个 salt | 静态不可判 | **unknown** |
 | 当前登录阻塞是否由 salt 引起 | 不是（动态已推进到 10003 GeeTest） | 动态证据 |
 
-一句话：**client 的 header 集合和官方主路径一致，唯一差异是 tokenSign 的 salt；
-登录请求（token 为空）不受影响，登录之后的鉴权请求建议切成 native salt。**
+一句话：**client 的 header 集合和官方主路径一致，唯一差异是 tokenSign 的 salt；登录请求（token 为空）不受影响，登录之后的鉴权请求建议切成 native salt。**
 
 ## 1. JNI 注册与实现
 
-`libswsport.so` 没有 `RegisterNatives`，五个 JNI 函数都是**静态导出**，符号名即
-`Java_<包名>_<类名>_<方法名>`。`com.zjwh.sw.sport.SportJniUtils` 的声明：
+`libswsport.so` 没有 `RegisterNatives`，五个 JNI 函数都是**静态导出**，符号名即 `Java_<包名>_<类名>_<方法名>`。`com.zjwh.sw.sport.SportJniUtils` 的声明：
 
 ```java
 public static native String getSecretKey(int i);   // analysis/jadx-business/.../sw/sport/SportJniUtils.java:15
@@ -38,8 +35,7 @@ public static native String getSecretKey(int i);   // analysis/jadx-business/...
 0x00011de8  1216 FUNC  Java_com_zjwh_sw_sport_SportJniUtils_getBluetoothInfo   (下一个函数)
 ```
 
-所以 `getSecretKey` 的范围是 vaddr `0x1198c`–`0x11de8`（`lib/arm64-v8a/libswsport.so`）。
-调用约定是 `(JNIEnv*, jclass, jint index)`，`w2` 就是 index。
+所以 `getSecretKey` 的范围是 vaddr `0x1198c`–`0x11de8`（`lib/arm64-v8a/libswsport.so`）。调用约定是 `(JNIEnv*, jclass, jint index)`，`w2` 就是 index。
 
 函数开头是一个越界检查 + 跳转表：
 
@@ -85,8 +81,7 @@ index 5 的代码路径（0x11b8c）只有一条追加：
 0x11bac  ...                    ; NewStringUTF(env, str)
 ```
 
-汇编里大量 `ldr w8, [x23, 0x848]` / `[x24, 0x84c]` 是不透明谓词，读的是 `.bss`
-（vaddr `0xbf848` / `0xbf84c`，加载时全 0），只影响永假分支，不参与取值。
+汇编里大量 `ldr w8, [x23, 0x848]` / `[x24, 0x84c]` 是不透明谓词，读的是 `.bss` （vaddr `0xbf848` / `0xbf84c`，加载时全 0），只影响永假分支，不参与取值。
 
 Java 侧调用点（全部来自 `analysis/jadx-business`）：
 
@@ -105,8 +100,7 @@ Java 侧调用点（全部来自 `analysis/jadx-business`）：
 
 ### 2.1 `.data` 是混淆过的
 
-`libswsport.so` 的 `.data`：vaddr `0xab000`，文件偏移 `0x9b000`（file = vaddr - 0x1000）。
-salt 块在 vaddr `0xab180` / file `0x9b180`，33 字节 + 1 字节 NUL：
+`libswsport.so` 的 `.data`：vaddr `0xab000`，文件偏移 `0x9b000`（file = vaddr - 0x1000）。 salt 块在 vaddr `0xab180` / file `0x9b180`，33 字节 + 1 字节 NUL：
 
 ```console
 $ od -A x -t x1z -j 0x9b180 -N 34 lib/arm64-v8a/libswsport.so
@@ -115,9 +109,7 @@ $ od -A x -t x1z -j 0x9b180 -N 34 lib/arm64-v8a/libswsport.so
 09b1a0 12 00
 ```
 
-原始字节不是可打印串，必须解码后才可用。**解码发生在库加载阶段**，不是
-`getSecretKey` 里：`.init_array`（vaddr `0xa5ec8`）的前两项是绝对地址重定位，
-指向两个带混淆名字的导出函数：
+原始字节不是可打印串，必须解码后才可用。**解码发生在库加载阶段**，不是 `getSecretKey` 里：`.init_array`（vaddr `0xa5ec8`）的前两项是绝对地址重定位，指向两个带混淆名字的导出函数：
 
 ```console
 $ readelf -rW lib/arm64-v8a/libswsport.so | grep -E "0a5ec8|0a5ed0"
@@ -125,15 +117,11 @@ $ readelf -rW lib/arm64-v8a/libswsport.so | grep -E "0a5ec8|0a5ed0"
 00000000000a5ed0  0000012400000101 R_AARCH64_ABS64  0000000000013114 .cd14542015180467461159 + 0
 ```
 
-即 `init_array[0] = 0x126dc`、`init_array[1] = 0x13114`。前者原地重写整个 `.data`
-（字符串逐块做 `((b+A)&M) | ((K-b)&~M)` 形式的位选择，块间常量不同）。这就是符号名
-看起来像".cd…"的原因：混淆器把函数名换成了随机串，但保留了导出，好让链接器能把它
-放进初始化数组。
+即 `init_array[0] = 0x126dc`、`init_array[1] = 0x13114`。前者原地重写整个 `.data` （字符串逐块做 `((b+A)&M) | ((K-b)&~M)` 形式的位选择，块间常量不同）。这就是符号名看起来像".cd…"的原因：混淆器把函数名换成了随机串，但保留了导出，好让链接器能把它放进初始化数组。
 
 ### 2.2 模拟初始化后读回
 
-用 Unicorn 映射 PT_LOAD、应用 `R_AARCH64_RELATIVE` 重定位、执行
-`0x126dc` → `0x13114`（493 + 156 条指令）即可读回明文。核心代码：
+用 Unicorn 映射 PT_LOAD、应用 `R_AARCH64_RELATIVE` 重定位、执行 `0x126dc` → `0x13114`（493 + 156 条指令）即可读回明文。核心代码：
 
 ```python
 import struct
@@ -179,8 +167,7 @@ for fn in (0x126dc, 0x13114):                 # 两个构造函数，顺序同 i
 print(bytes(mu.mem_read(0xab180, 33)))        # b'2slhe02lsfiwowlcixisla_sls-_slaor'
 ```
 
-结果（`getSecretKey(0..8)`，用同一份内存直接走 `0x1198c`、把 `NewStringUTF`
-换成桩函数抓 `x1` 得到）：
+结果（`getSecretKey(0..8)`，用同一份内存直接走 `0x1198c`、把 `NewStringUTF` 换成桩函数抓 `x1` 得到）：
 
 ```text
 0  06cd0220-2b46-482d-9d51-58bab113d9cb
@@ -196,16 +183,13 @@ print(bytes(mu.mem_read(0xab180, 33)))        # b'2slhe02lsfiwowlcixisla_sls-_sl
 
 ### 2.3 32 位 ABI 交叉验证
 
-APK 里还有 `lib/armeabi-v7a/libswsport.so`（不同构建、不同混淆常量）。它的 `.data`
-vaddr `0x58000` / file `0x57000`，同一位置是 vaddr `0x58180`（file `0x57180`），
-34 字节（含 NUL）：
+APK 里还有 `lib/armeabi-v7a/libswsport.so`（不同构建、不同混淆常量）。它的 `.data` vaddr `0x58000` / file `0x57000`，同一位置是 vaddr `0x58180`（file `0x57180`）， 34 字节（含 NUL）：
 
 ```text
 0ecdece8e3100eeccde2e7d1e9d1ecdde7d8e7cdecdfb9cdeccd2bb9cdecdfe9ce00
 ```
 
-该构建的解码函数在 `0x9f34`（`init_array` vaddr `0x564e0` → `0x9f35`、`0xa609`），
-对这块用的变换直接写在 0xa262–0xa284：
+该构建的解码函数在 `0x9f34`（`init_array` vaddr `0x564e0` → `0x9f35`、`0xa609`），对这块用的变换直接写在 0xa262–0xa284：
 
 ```text
 rsb.w r3, r1, 0x2c      ; 0x2c - b
@@ -216,28 +200,23 @@ orrs  r1, r3
 eor   r1, 0x20
 ```
 
-即 `out = (((b + 0x53) & 0x8c) | ((0x2c - b) & 0x73)) ^ 0x20`。代入后逐字节得到
-**与 arm64 完全相同的 33 字符**：
+即 `out = (((b + 0x53) & 0x8c) | ((0x2c - b) & 0x73)) ^ 0x20`。代入后逐字节得到**与 arm64 完全相同的 33 字符**：
 
 ```text
 arm32 dec: b'2slhe02lsfiwowlcixisla_sls-_slaor\x00'
 MATCH: True
 ```
 
-两套 ABI 用了不同的密文和不同的变换常量，却解出同一明文——这是"值不是巧合"的
-强证据。
+两套 ABI 用了不同的密文和不同的变换常量，却解出同一明文——这是"值不是巧合"的强证据。
 
 ### 2.4 为什么不是资源派生，也不是运行时派生
 
-- `getSecretKey` 只做 `strlen` + `std::string::append` + `NewStringUTF`，没有任何
-  JNI 回调（`FindClass` / `GetStaticFieldID` / `CallObjectMethod`）或文件、属性读取；
+- `getSecretKey` 只做 `strlen` + `std::string::append` + `NewStringUTF`，没有任何 JNI 回调（`FindClass` / `GetStaticFieldID` / `CallObjectMethod`）或文件、属性读取；
 - 两个构造函数只读写 `.data`，输入是链接期常量；
 - salt 的值在 `.so` 里已有对应密文，且 arm32/arm64 两份构建解出一致；
-- 官方 `NativeNetworkGatewaySign.salt()` 只在 native 调用**抛异常**时才回退到
-  `R.string.md5_sign_salt`——正常路径用的是 native 值。
+- 官方 `NativeNetworkGatewaySign.salt()` 只在 native 调用**抛异常**时才回退到 `R.string.md5_sign_salt`——正常路径用的是 native 值。
 
-结论：**salt 是编译期常量**（随 `.so` 版本走），不是从 `strings.xml` 派生，也不是
-按设备/账号/时间派生。换 APK 版本时值可能变，需要重新跑一次本文的解码。
+结论：**salt 是编译期常量**（随 `.so` 版本走），不是从 `strings.xml` 派生，也不是按设备/账号/时间派生。换 APK 版本时值可能变，需要重新跑一次本文的解码。
 
 ## 3. 官方客户端里两个 salt 的分工
 
@@ -264,21 +243,13 @@ strOooO0oO = o00O00O.OooO0oO(arrayMap);   // = OooO0oo(map, SportJniUtils.getSec
 
 **所以主路径的 tokenSign 用的是 native salt。**
 
-**B. lite / verify 路径**：`net/OooO0OO.OooO00o()` 第 59 行直接用
-`R.string.md5_sign_salt`（`&wh2016_swcampus`）。Flutter 侧的
-`NativeNetworkFlutterParamHeaders.verifyLiteHeaders()` 同样用资源 salt。
-Flutter 全量头（`fullCommonParamHeaders` → `HttpUtil.getHeaderMap`）和
-`NativeNetworkCommonHeaders.build()` 则回到 native salt。
+**B. lite / verify 路径**：`net/OooO0OO.OooO00o()` 第 59 行直接用 `R.string.md5_sign_salt`（`&wh2016_swcampus`）。Flutter 侧的 `NativeNetworkFlutterParamHeaders.verifyLiteHeaders()` 同样用资源 salt。 Flutter 全量头（`fullCommonParamHeaders` → `HttpUtil.getHeaderMap`）和 `NativeNetworkCommonHeaders.build()` 则回到 native salt。
 
-**C. 异常 fallback**：`NativeNetworkGatewaySign.salt()` / `NativeNetworkCommonHeaders`
-在 `getSecretKey(5)` 抛异常时才读 `R.string.md5_sign_salt`。
+**C. 异常 fallback**：`NativeNetworkGatewaySign.salt()` / `NativeNetworkCommonHeaders` 在 `getSecretKey(5)` 抛异常时才读 `R.string.md5_sign_salt`。
 
 ### 对 client 的判定
 
-client 的 `SecureHeadersInterceptor` 发的 23 个字段与官方主路径
-（`HttpUtil.getHeaderMap` + Accept/Content-Type/appVersion）**逐一对得上**，
-HashMap 容量也一样（23 个 key，默认容量 16 在插入第 13 个时扩到 32，阈值 24），
-所以 `headerSign` 的 JSON key 顺序也应当一致。真正的差异只有 `tokenSign`：
+client 的 `SecureHeadersInterceptor` 发的 23 个字段与官方主路径（`HttpUtil.getHeaderMap` + Accept/Content-Type/appVersion）**逐一对得上**， HashMap 容量也一样（23 个 key，默认容量 16 在插入第 13 个时扩到 32，阈值 24），所以 `headerSign` 的 JSON key 顺序也应当一致。真正的差异只有 `tokenSign`：
 
 | 场景 | 官方 | client 现状 | 影响 |
 | --- | --- | --- | --- |
@@ -286,11 +257,7 @@ HashMap 容量也一样（23 个 key，默认容量 16 在插入第 13 个时扩
 | 登录后鉴权请求 | native salt | `&wh2016_swcampus` | tokenSign 不同；若网关校验则判错 |
 | verify 类 lite 接口 | `&wh2016_swcampus` | `&wh2016_swcampus` | 一致 |
 
-结论：**`&wh2016_swcampus` 对 verify/明文接口是对的，对登录后的主接口是错的（静态
-确定）**。动态侧补入非空 `uuid` 后错误码从 11307 推进到 10003（GeeTest），说明登录
-body 已被成功解密、`headerSign` 被接受（见
-`analysis/findings/2026-10-29-login-probe.md`）；salt 不是本轮登录阻塞，它只在拿到
-token 之后才会显形。
+结论：**`&wh2016_swcampus` 对 verify/明文接口是对的，对登录后的主接口是错的（静态确定）**。动态侧补入非空 `uuid` 后错误码从 11307 推进到 10003（GeeTest），说明登录 body 已被成功解密、`headerSign` 被接受（见 `analysis/findings/2026-10-29-login-probe.md`）；salt 不是本轮登录阻塞，它只在拿到 token 之后才会显形。
 
 ## 4. headerSign 的真实输入
 
@@ -312,22 +279,12 @@ request = ... .addHeader("headerSign", sign).build();
 要点：
 
 1. **输入是 JSON 文本本身**，不是 `k=v&` 拼接；`k=v&…+salt` 是 tokenSign 的算法。
-2. 字段集 = 此刻请求上的**全部** header：Accept、Content-Type、appVersion、osType、
-   DeviceId、osVersion、deviceName、IMEI、logicPixel、physicPixel、androidId、
-   blMac、wifiMac、cpuModel、isRoot、appUpdateTime、appInstallTime、nonce、
-   timeStamp、CustomDeviceId、uid、token、tokenSign，外加 Retrofit 的
-   `@Header("Authorization")`（登录接口有）。
-3. **不包含** `headerSign` 自己（还没加），也不包含 OkHttp 网络层后加的
-   Host / Content-Length / Accept-Encoding / Connection。
-4. 顺序 = `java.util.HashMap` 的桶遍历顺序（`(n-1) & (h ^ (h>>>16))`，容量按
-   0.75 负载因子扩容），与代码里 put 的先后无关。同 key 重复只保留最后一个值。
-5. `new Gson()` 默认 HTML 转义：`< > & = '` 会被写成 `\u003c \u003e \u0026
-   \u003d \u0027`；默认不输出 null。
-6. `StringsKt__StringsKt.o0000OO` 是 Kotlin stdlib 被 R8 改名后的方法（签名
-   `CharSequence -> CharSequence`，调用点紧接 `.toString()`），行为与 `trim()`
-   一致；作用在 Gson 输出上，而 Gson 不产生首尾空白，所以实际是 no-op。
-7. `policy.OooO0OO()` 由 `@ApiCrypto.encryptHeaderSign()` 或 URL 兜底决定；未注解、
-   且不在 `NORMAL_URL` 里时恒为 `true`。
+2. 字段集 = 此刻请求上的**全部** header：Accept、Content-Type、appVersion、osType、 DeviceId、osVersion、deviceName、IMEI、logicPixel、physicPixel、androidId、 blMac、wifiMac、cpuModel、isRoot、appUpdateTime、appInstallTime、nonce、 timeStamp、CustomDeviceId、uid、token、tokenSign，外加 Retrofit 的 `@Header("Authorization")`（登录接口有）。
+3. **不包含** `headerSign` 自己（还没加），也不包含 OkHttp 网络层后加的 Host / Content-Length / Accept-Encoding / Connection。
+4. 顺序 = `java.util.HashMap` 的桶遍历顺序（`(n-1) & (h ^ (h>>>16))`，容量按 0.75 负载因子扩容），与代码里 put 的先后无关。同 key 重复只保留最后一个值。
+5. `new Gson()` 默认 HTML 转义：`< > & = '` 会被写成 `\u003c \u003e \u0026 \u003d \u0027`；默认不输出 null。
+6. `StringsKt__StringsKt.o0000OO` 是 Kotlin stdlib 被 R8 改名后的方法（签名 `CharSequence -> CharSequence`，调用点紧接 `.toString()`），行为与 `trim()` 一致；作用在 Gson 输出上，而 Gson 不产生首尾空白，所以实际是 no-op。
+7. `policy.OooO0OO()` 由 `@ApiCrypto.encryptHeaderSign()` 或 URL 兜底决定；未注解、且不在 `NORMAL_URL` 里时恒为 `true`。
 
 输入形状（值仅示意，不含真实 token）：
 
@@ -340,17 +297,12 @@ request = ... .addHeader("headerSign", sign).build();
 `NativeNetworkRequestSecurityComposer.compose`：
 
 1. `LinkedHashMap` 按 Flutter 传来的 headerEntries 顺序放入；
-2. 追加 `NativeNetworkFlutterParamHeaders.build(url)`（顺序：Accept、Content-Type、
-   appVersion、osType、DeviceId、osVersion、deviceName、IMEI、logicPixel、
-   physicPixel、androidId、blMac、wifiMac、cpuModel、isRoot、appUpdateTime、
-   appInstallTime、nonce、timeStamp、CustomDeviceId、uid、token、tokenSign）；
+2. 追加 `NativeNetworkFlutterParamHeaders.build(url)`（顺序：Accept、Content-Type、 appVersion、osType、DeviceId、osVersion、deviceName、IMEI、logicPixel、 physicPixel、androidId、blMac、wifiMac、cpuModel、isRoot、appUpdateTime、 appInstallTime、nonce、timeStamp、CustomDeviceId、uid、token、tokenSign）；
 3. POST 且有 body 时再 `put("Content-Length", len)`；
-4. 把当前 entries 快照成 `List<{key,value}>` → `headerSignFromOrderedEntries` 重建
-   `LinkedHashMap` → `gson.toJson` → 加密；
+4. 把当前 entries 快照成 `List<{key,value}>` → `headerSignFromOrderedEntries` 重建 `LinkedHashMap` → `gson.toJson` → 加密；
 5. **签名后** 从最终请求里 `remove("Content-Length")`。
 
-所以 hybrid 路径是**插入顺序**、且签了 `Content-Length` 但请求里不发送它。两条路径
-的 JSON 字段集和顺序都不同，不能混用。
+所以 hybrid 路径是**插入顺序**、且签了 `Content-Length` 但请求里不发送它。两条路径的 JSON 字段集和顺序都不同，不能混用。
 
 ### 4.3 输出格式
 
@@ -366,10 +318,8 @@ plain JSON --Base64.encode(..., 0)--> text --JNIFactory.w3270a03dafee4a0a--> env
 {"d":"<密文>","h":"<32 hex>","k":"<key wrap>","p":"101","t":"0"}
 ```
 
-- `d` 同一明文两次相同（确定性），`k` 每次不同（key wrap 带随机数），所以
-  **headerSign 不能做固定期望值断言**，只能看服务端是否接受；
-- 输入是 Base64 文本，不是原始 JSON 字节；`t=0` 对应 `encryptStringToServer` 的
-  0 号通道（响应解密用同一通道）；
+- `d` 同一明文两次相同（确定性），`k` 每次不同（key wrap 带随机数），所以 **headerSign 不能做固定期望值断言**，只能看服务端是否接受；
+- 输入是 Base64 文本，不是原始 JSON 字节；`t=0` 对应 `encryptStringToServer` 的 0 号通道（响应解密用同一通道）；
 - 信封由 `libnetseckit-4.2.4.so` 生成（Java 层没有拼 JSON 的代码）。
 
 ## 5. 证据强度
@@ -391,8 +341,7 @@ plain JSON --Base64.encode(..., 0)--> text --JNIFactory.w3270a03dafee4a0a--> env
 
 不 root、不 Frida。做一个最小 APK：
 
-1. 把 `lib/arm64-v8a/{libswsport.so,libcrypto.so,libssl.so,libstdc++.so}` 放进
-   `src/main/jniLibs/arm64-v8a/`（后三个从官方 APK 同目录取）；
+1. 把 `lib/arm64-v8a/{libswsport.so,libcrypto.so,libssl.so,libstdc++.so}` 放进 `src/main/jniLibs/arm64-v8a/`（后三个从官方 APK 同目录取）；
 2. 声明与官方同名的类并调用：
 
 ```java
@@ -407,9 +356,7 @@ for (int i = 0; i <= 8; i++) Log.i("SALTPROBE", i + "=" + SportJniUtils.getSecre
 
 3. `adb install` → `adb logcat -s SALTPROBE`。
 
-**判据**：`5=2slhe02lsfiwowlcixisla_sls-_slaor` → 静态结论 confirmed。
-若不同（例如带乱码/空串），说明运行时还有一层未发现的处理，把 logcat 原文记下来，
-再回到 `.init_array` 查是否被 packer 改写。
+**判据**：`5=2slhe02lsfiwowlcixisla_sls-_slaor` → 静态结论 confirmed。若不同（例如带乱码/空串），说明运行时还有一层未发现的处理，把 logcat 原文记下来，再回到 `.init_array` 查是否被 packer 改写。
 
 ### E2（约 5 分钟）tokenSign 双盐对照 —— 判定网关是否校验 salt
 
@@ -426,12 +373,9 @@ for (int i = 0; i <= 8; i++) Log.i("SALTPROBE", i + "=" + SportJniUtils.getSecre
 
 ### E3（约 5 分钟）headerSign 字段集敏感性
 
-保持 `headerSign` 的输入与 client 的 23 头一致，只把 map 换成官方 lite 的 12 头
-（`hash` / `lite` / `noauth` 三种 `signMode` 已由动态 worker 验证过对结果无影响），
-观察业务码是否变化。
+保持 `headerSign` 的输入与 client 的 23 头一致，只把 map 换成官方 lite 的 12 头（`hash` / `lite` / `noauth` 三种 `signMode` 已由动态 worker 验证过对结果无影响），观察业务码是否变化。
 
-**判据**：业务码变化 → 服务端对字段集敏感，必须逐字段对齐；不变 → 只校验
-密文有效性，字段集不敏感，可保持现状。
+**判据**：业务码变化 → 服务端对字段集敏感，必须逐字段对齐；不变 → 只校验密文有效性，字段集不敏感，可保持现状。
 
 ## 7. 复现命令
 
@@ -461,12 +405,10 @@ od -A x -t x1z -j 0x57180 -N 34 /tmp/arm32/lib/armeabi-v7a/libswsport.so
 r2 -q -a arm -b 16 -c 's 0x9f34; pd 700' /tmp/arm32/lib/armeabi-v7a/libswsport.so | sed -n '250,300p'
 ```
 
-模拟脚本见 §2.2；解码只在 `lib/arm64-v8a` 上跑过一次，arm32 用 §2.3 的公式手算
-校验。
+模拟脚本见 §2.2；解码只在 `lib/arm64-v8a` 上跑过一次，arm32 用 §2.3 的公式手算校验。
 
 ## 8. 未决
 
 - 网关对 `tokenSign` 的具体校验方式（是否存在、是否双 salt 兼容）——需要 E2；
 - `headerSign` 解密后服务端是逐字段比对还是只验密文——需要 E3；
-- `libapp.so`（Flutter AOT）里是否还有第三条签名路径——本轮未展开，现有 Java 层
-  证据已能解释登录/跑步链路。
+- `libapp.so`（Flutter AOT）里是否还有第三条签名路径——本轮未展开，现有 Java 层证据已能解释登录/跑步链路。

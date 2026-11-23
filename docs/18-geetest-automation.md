@@ -1,9 +1,6 @@
 # GeeTest v4 滑块自动完成：客户端实现与复现
 
-日期：2026-10-30。对象：客户端 `client/`（Kotlin + Compose，自建 WebView 承载 GeeTest 页面）。
-契约本身见 [`docs/14-login-contract.md`](14-login-contract.md)（`checkGeeUse → GeeTest → geevalidate →
-login` 共用同一 UUID），本文不重复。实验数据见
-[`analysis/findings/2026-10-30-geetest.md`](../analysis/findings/2026-10-30-geetest.md)。
+日期：2026-10-30。对象：客户端 `client/`（Kotlin + Compose，自建 WebView 承载 GeeTest 页面）。契约本身见 [`docs/14-login-contract.md`](14-login-contract.md)（`checkGeeUse → GeeTest → geevalidate → login` 共用同一 UUID），本文不重复。实验数据见 [`analysis/findings/2026-10-30-geetest.md`](../analysis/findings/2026-10-30-geetest.md)。
 
 ---
 
@@ -38,11 +35,9 @@ LoginScreen ──signIn──▶ RemoteAuthRepository
         └─ GeeTestTouchInjector.dispatchTouchEvent  (原生拖动)
 ```
 
-页面本身是官方 `gt4-index.html`（未改动），参数经 `?x=<urlencoded json>` 传入；
-`product=bind`、`captchaId=3b02ad39bd099fd3a8336d9347a189ab`（见 `GeeTestConfig`）。
+页面本身是官方 `gt4-index.html`（未改动），参数经 `?x=<urlencoded json>` 传入； `product=bind`、`captchaId=3b02ad39bd099fd3a8336d9347a189ab`（见 `GeeTestConfig`）。
 
-**为什么分三层**：图片解析只有页面拿得到（跨域图片 + 画布尺寸），输入只有原生能给可信事件，
-两者的连接点就是「页面回报 slice 实际位置」这一条通道。
+**为什么分三层**：图片解析只有页面拿得到（跨域图片 + 画布尺寸），输入只有原生能给可信事件，两者的连接点就是「页面回报 slice 实际位置」这一条通道。
 
 ---
 
@@ -72,12 +67,9 @@ host                                page
 
 ## 3. 缺口定位（`gt4-autosolve.js`）
 
-1. `geetest_bg` / `geetest_slice_bg` 的 `background-image` URL → `new Image()`（`crossOrigin='anonymous'`）→
-   canvas → `getImageData`。图片来自 `static.geetest.com` 且带 CORS 头，**不污染画布**；
-   若被污染，`measure()` 回报 `canvas-tainted`，宿主转走截图路径（§6）。
+1. `geetest_bg` / `geetest_slice_bg` 的 `background-image` URL → `new Image()`（`crossOrigin='anonymous'`）→ canvas → `getImageData`。图片来自 `static.geetest.com` 且带 CORS 头，**不污染画布**；若被污染，`measure()` 回报 `canvas-tainted`，宿主转走截图路径（§6）。
 2. 背景图转暗度 `dark = 255 - luma`；slice 图取 alpha ≥128 为掩码。
-3. 对每个候选位置计算 `掩码内平均暗度 - 掩码外平均暗度`，取最大值，再在其 ±2 px 内做一次精修。
-   刻意**不用** slice 的 RGB（同一张图里几乎恒定）与背景亮度做 NCC——那会把平坦的亮区当缺口。
+3. 对每个候选位置计算 `掩码内平均暗度 - 掩码外平均暗度`，取最大值，再在其 ±2 px 内做一次精修。刻意**不用** slice 的 RGB（同一张图里几乎恒定）与背景亮度做 NCC——那会把平坦的亮区当缺口。
 4. 输出（页面 CSS px）：
 
 | 字段 | 含义 |
@@ -89,41 +81,32 @@ host                                page
 | `btnX/btnY/btnW/btnH` | 手柄按钮矩形（CSS），`btnX` 已是中心 |
 | `score` | 相关得分；<18 视为弱匹配，不拖 |
 
-> 早期版本把 `slice 图内 glyph 的左偏移` 从 `dx` 里减掉，但那一步算错了坐标参考系，
-> 导致每次偏 9–15 px。现在**完全不看 glyph 内部偏移**：直接比较「slice 元素左边缘」与「缺口
-> 绝对位置」，闭掉这一整类错误。
+> 早期版本把 `slice 图内 glyph 的左偏移` 从 `dx` 里减掉，但那一步算错了坐标参考系，导致每次偏 9–15 px。现在**完全不看 glyph 内部偏移**：直接比较「slice 元素左边缘」与「缺口绝对位置」，闭掉这一整类错误。
 
 ---
 
 ## 4. 拖动（`GeeTestTouchInjector`）
 
-每步：读回 slice 的 x → 剩余 = `notchLeft - sliceX`（CSS）→ 步长 = `剩余 × 0.55`，夹在
-`[2 px, 55 CSS px]`；发一条 `ACTION_MOVE`；剩余 ≤ `TOLERANCE_CSS (2.5)` 时 `ACTION_UP`。
+每步：读回 slice 的 x → 剩余 = `notchLeft - sliceX`（CSS）→ 步长 = `剩余 × 0.55`，夹在 `[2 px, 55 CSS px]`；发一条 `ACTION_MOVE`；剩余 ≤ `TOLERANCE_CSS (2.5)` 时 `ACTION_UP`。
 
-- **只许向右**：实测往回拉 slice 不动（`need=-111` 时连发 4 次全部无效），所以步长上限
-  保证收敛不过冲；万一过冲，注入器立即 `ACTION_UP` 而不是继续拉。
-- **时间戳**：`MotionEvent.obtain(now, now, ...)`，`eventTime` 取发送时刻。早期用
-  计划时间戳，被调度延迟污染后轨迹不单调，SDK 会丢。
+- **只许向右**：实测往回拉 slice 不动（`need=-111` 时连发 4 次全部无效），所以步长上限保证收敛不过冲；万一过冲，注入器立即 `ACTION_UP` 而不是继续拉。
+- **时间戳**：`MotionEvent.obtain(now, now, ...)`，`eventTime` 取发送时刻。早期用计划时间戳，被调度延迟污染后轨迹不单调，SDK 会丢。
 - **按下未命中**：连续 6 步 slice 完全没动且指针仍在起点 40 px 内 → 抬手重按一次。
 - **垂直抖动**：亚像素正弦，随行程衰减，避免「水平直线」这种机器特征。
 - **取消**：`remainingCss()` 返回的页面已重载/已解出时发 `ACTION_CANCEL`。
 
-坐标：`view_px = css × (webView.width / innerWidth)`。实测 945/420 = 2.25 = `devicePixelRatio`，
-但代码不硬编码 dpr，`pageWidthCss` 来自页面回报（`settled`/`measure` 都带 `innerWidth`）。
+坐标：`view_px = css × (webView.width / innerWidth)`。实测 945/420 = 2.25 = `devicePixelRatio`，但代码不硬编码 dpr，`pageWidthCss` 来自页面回报（`settled`/`measure` 都带 `innerWidth`）。
 
 ---
 
 ## 5. 判据与重试（`GeeTestRetryState` / `GeeTestRetryMachine`）
 
 - 成功判据只有一个：页面 `onSuccess` → `captchaObj.getValidate()` → bridge `result`。
-- 失败（无缺口、弱匹配、拖动后 8 s 无结果、`onError/onFail`）→ `recordFailure()` →
-  `reloadChallenge()` 重载页面，计数 +1。
+- 失败（无缺口、弱匹配、拖动后 8 s 无结果、`onError/onFail`）→ `recordFailure()` → `reloadChallenge()` 重载页面，计数 +1。
 - 3 次用尽 → `Exhausted`，界面给「再试一次 / 返回」，同时**手动拖拽始终可用**。
-- 开关（`geetest_auto_switch`，默认自动）：关掉即 `handOverToUser()`，正在跑的闭环在下一个
-  步进检查时停手；重新打开 `reset()` 重新计次。
+- 开关（`geetest_auto_switch`，默认自动）：关掉即 `handOverToUser()`，正在跑的闭环在下一个步进检查时停手；重新打开 `reset()` 重新计次。
 
-单测覆盖：`GeeTestRetryMachineTest`（预算、手动接管、中途关开关、reset）、
-`GeeTestDragTest`（坐标换算、`ease` 单调且不跳变）、`GeeTestPayloadTest`（4 字段解析与拒绝）。
+单测覆盖：`GeeTestRetryMachineTest`（预算、手动接管、中途关开关、reset）、 `GeeTestDragTest`（坐标换算、`ease` 单调且不跳变）、`GeeTestPayloadTest`（4 字段解析与拒绝）。
 
 ---
 
@@ -135,8 +118,7 @@ host                                page
 2. `gt4-measure.js` 在整幅截图里按颜色/边缘找缺口与 slice 的裁剪框，输出 `dx`（设备像素）；
 3. 注入器以 `scale=1`、`remainingCss = dx` 一次性拖到位。
 
-触发条件写在 `onMeasureReported()`：`reason ∈ {canvas-tainted, no-image-url}`。
-本轮真机未触发（画布始终干净），因此这条路径只有单测与桌面验证，属**未在真机确认**。
+触发条件写在 `onMeasureReported()`：`reason ∈ {canvas-tainted, no-image-url}`。本轮真机未触发（画布始终干净），因此这条路径只有单测与桌面验证，属**未在真机确认**。
 
 ---
 
@@ -192,10 +174,7 @@ adb -s $D logcat -d | grep -E "GeeTestWeb: (attempt=|approach|solved)|geevalidat
 #        → login 200（token） → /api/v69/student/get/class 200
 ```
 
-页面侧调试（可选）：`WebView.setWebContentsDebuggingEnabled(true)` 已开；
-`adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>`，再用 Playwright
-`connectOverCDP('http://127.0.0.1:9333')` 即可在页面里跑 `__gt4auto.debug()` /
-直接采样 `slice` 的 `getBoundingClientRect().x`。
+页面侧调试（可选）：`WebView.setWebContentsDebuggingEnabled(true)` 已开； `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>`，再用 Playwright `connectOverCDP('http://127.0.0.1:9333')` 即可在页面里跑 `__gt4auto.debug()` / 直接采样 `slice` 的 `getBoundingClientRect().x`。
 
 ---
 
@@ -218,9 +197,7 @@ adb -s $D logcat -d | grep -E "GeeTestWeb: (attempt=|approach|solved)|geevalidat
 
 ## 10. 未完成 / 风险
 
-1. **单次尝试 88%（15/17）**：两次失败样本都是「按下未命中手柄、slice 不动」。最终包的 5 次
-   全部一次过，重按逻辑未再被触发；若重按后仍不中，本轮尝试作废（预算 3 次，故整体仍 100%）。
-   可以把重按放宽成多次，代价是拖得更久、更像机器。
+1. **单次尝试 88%（15/17）**：两次失败样本都是「按下未命中手柄、slice 不动」。最终包的 5 次全部一次过，重按逻辑未再被触发；若重按后仍不中，本轮尝试作废（预算 3 次，故整体仍 100%）。可以把重按放宽成多次，代价是拖得更久、更像机器。
 2. **截图回退路径未真机验证**（画布未被污染，从未触发）。
 3. **`ease()` 目前只用于参考**：闭环步长本身已经决定轨迹形状，`ease` 是留给开放环路径的。
 4. **凭据不在仓库**：`autologin.json` 由操作者提供；本仓库示例一律用 `<probe-account>/probe`。
@@ -228,11 +205,7 @@ adb -s $D logcat -d | grep -E "GeeTestWeb: (attempt=|approach|solved)|geevalidat
 
 ## 11. 桌面复现：runner 用 ego-browser 过滑块
 
-`runner/` 不在 Android 上跑，所以客户端那套 MotionEvent 注入口用不上。同一套算法换了一个执行环境：
-`tools/geetest/solve.mjs` 由 `ego-browser nodejs` 启动（Chromium 156），把 APK 里抽出来、已落在
-`tools/geetest/assets/` 的官方 `gt4-index.html` + `gt4.js` 用本地 http 服务喂给页面（`file://` 的 origin
-是 `null`，取图会被 CORS 挡），
-页面内跑 `client/app/src/main/assets/gt4-autosolve.js` 的 `measure()`，再用 CDP 的真实鼠标事件拖动。
+`runner/` 不在 Android 上跑，所以客户端那套 MotionEvent 注入口用不上。同一套算法换了一个执行环境： `tools/geetest/solve.mjs` 由 `ego-browser nodejs` 启动（Chromium 156），把 APK 里抽出来、已落在 `tools/geetest/assets/` 的官方 `gt4-index.html` + `gt4.js` 用本地 http 服务喂给页面（`file://` 的 origin 是 `null`，取图会被 CORS 挡），页面内跑 `client/app/src/main/assets/gt4-autosolve.js` 的 `measure()`，再用 CDP 的真实鼠标事件拖动。
 
 分工与 §1 的三层一致，只是「原生输入」换成了 CDP：
 
@@ -245,22 +218,11 @@ adb -s $D logcat -d | grep -E "GeeTestWeb: (attempt=|approach|solved)|geevalidat
 
 六处与 Android 不同、值得记下来的地方：
 
-1. **`measure()` 返回对象里的 `btnX` 是按钮左边缘**（`result.btnX = btnRect.x`），report 里的才是中心。
-   按左边缘按下 SDK 不响应，slice 一步不动。按压点用 `btnRect.x + btnRect.w / 2`。
-2. **`page.mouse.move()` 每次约 900 ms**（agent 光标动画），够把一次闭环拖动拖到 9 s 并超时。改用
-   `page.cdp('Input.dispatchMouseEvent')` 手发事件：`isTrusted` 仍为 true，单步 16–30 ms。
-3. **窗口内布局很小**：`innerWidth=2752`、dpr=1.25 时背景元素只有 301.8×201.3 CSS px，图片 300 px
-   宽（`scale≈1.006`），缺口精度 ±2 CSS px 以内。由 `measure()` 的 `notchLeft` 直接给页面绝对坐标，
-   不需要 dpr 换算。
-4. **每次尝试都要新文档**：对同一 URL 再 `goto()` 可能被当成 no-op，拿到的还是上一个挑战（slice 停在
-   半路，剩余距离算成负数）。第 2 次起用 `reload()`，并在 init script 里写 `__gt4bootAt`，等它变大才继续。
-5. **`/verify` 失败是哑的**：页面只收到 `{type:"fail",data:{captchaId,lotNumber,captchaType:"slide",failCount}}`，
-   没有错误码。挂 `XMLHttpRequest`/`fetch` 钩子抓不到这个请求（SDK 不走这两条），所以只能靠 `fail` 消息兜底。
-6. **缺口相关得分是可用信号**：解开的挑战 `score` 在 67–98，明显测错的在 50–61。脚本对 `score < 65`
-   直接放弃这次挑战、重载，不再拿一个错误候选去耗一次 `/verify` 失败。
+1. **`measure()` 返回对象里的 `btnX` 是按钮左边缘**（`result.btnX = btnRect.x`），report 里的才是中心。按左边缘按下 SDK 不响应，slice 一步不动。按压点用 `btnRect.x + btnRect.w / 2`。
+2. **`page.mouse.move()` 每次约 900 ms**（agent 光标动画），够把一次闭环拖动拖到 9 s 并超时。改用 `page.cdp('Input.dispatchMouseEvent')` 手发事件：`isTrusted` 仍为 true，单步 16–30 ms。
+3. **窗口内布局很小**：`innerWidth=2752`、dpr=1.25 时背景元素只有 301.8×201.3 CSS px，图片 300 px 宽（`scale≈1.006`），缺口精度 ±2 CSS px 以内。由 `measure()` 的 `notchLeft` 直接给页面绝对坐标，不需要 dpr 换算。
+4. **每次尝试都要新文档**：对同一 URL 再 `goto()` 可能被当成 no-op，拿到的还是上一个挑战（slice 停在半路，剩余距离算成负数）。第 2 次起用 `reload()`，并在 init script 里写 `__gt4bootAt`，等它变大才继续。
+5. **`/verify` 失败是哑的**：页面只收到 `{type:"fail",data:{captchaId,lotNumber,captchaType:"slide",failCount}}`，没有错误码。挂 `XMLHttpRequest`/`fetch` 钩子抓不到这个请求（SDK 不走这两条），所以只能靠 `fail` 消息兜底。
+6. **缺口相关得分是可用信号**：解开的挑战 `score` 在 67–98，明显测错的在 50–61。脚本对 `score < 65` 直接放弃这次挑战、重载，不再拿一个错误候选去耗一次 `/verify` 失败。
 
-单次尝试不是必过：置位正确（释放点与 `notchLeft` 差 ≤2.5 px）时也会被 `/verify` 判 fail，看起来是轨迹与
-环境指纹的联合判定，与像素精度无关。默认 4 次尝试；本会话出现过连续 3 次 fail 的窗口，也出现过重跑即过的
-窗口，所以失败时重跑一次比盯着一次 run 调参划算。产物 `runner/state/geetest-result.json` 同时给两种字段名：
-`lotNumber/captchaOutput/passToken/genTime`（`geevalidate` body 用这套，见 `docs/14` §5.2）和
-`lot_number/...`（SDK 原样，便于对照）。
+单次尝试不是必过：置位正确（释放点与 `notchLeft` 差 ≤2.5 px）时也会被 `/verify` 判 fail，看起来是轨迹与环境指纹的联合判定，与像素精度无关。默认 4 次尝试；本会话出现过连续 3 次 fail 的窗口，也出现过重跑即过的窗口，所以失败时重跑一次比盯着一次 run 调参划算。产物 `runner/state/geetest-result.json` 同时给两种字段名： `lotNumber/captchaOutput/passToken/genTime`（`geevalidate` body 用这套，见 `docs/14` §5.2）和 `lot_number/...`（SDK 原样，便于对照）。

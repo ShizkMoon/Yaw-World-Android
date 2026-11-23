@@ -1,15 +1,13 @@
 # Task 02 — MapLibre offline campus map
 
-Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client.
-Read first: `app/src/main/java/com/campusrun/client/data/location/CampusRoads.kt`, `CampusBasemap.kt`, `data/location/RunFence.kt`, `ui/run/CampusMap.kt`, `/home/shizuku/Repo/sports-world-campus-analysis/tools/osm/campus-roads.py`, `analysis/findings/2026-10-30-coordinate-pair-glon-lat.md`.
+Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client. Read first: `app/src/main/java/com/campusrun/client/data/location/CampusRoads.kt`, `CampusBasemap.kt`, `data/location/RunFence.kt`, `ui/run/CampusMap.kt`, `/home/shizuku/Repo/sports-world-campus-analysis/tools/osm/campus-roads.py`, `analysis/findings/2026-10-30-coordinate-pair-glon-lat.md`.
 
 ## Target (ownership — edit only these)
 - `app/build.gradle.kts` (dependencies + packaging only)
 - new `app/src/main/java/com/campusrun/client/data/map/**`
 - new `app/src/main/java/com/campusrun/client/ui/map/**`
 - `app/src/main/assets/**` (new offline map assets; do not delete `campus-roads.json`, `gt4-*`, `lsazln.dat`, `nedig.properties`, `license.apk`)
-- `app/src/test/java/com/campusrun/client/data/map/**`
-Do NOT touch `ui/run/RunScreen.kt`, `ui/run/RunViewModel.kt`, `ui/CampusRunApp.kt`, `data/AppContainer.kt` — another worker wires your composable in.
+- `app/src/test/java/com/campusrun/client/data/map/**` Do NOT touch `ui/run/RunScreen.kt`, `ui/run/RunViewModel.kt`, `ui/CampusRunApp.kt`, `data/AppContainer.kt` — another worker wires your composable in.
 
 ## Change
 1. Add `org.maplibre.gl:android-sdk:11.13.0` (verified on Maven Central; aar carries arm64-v8a / armeabi-v7a / x86 / x86_64 `libmaplibre.so`, ~49 MB per ABI set). Add `org.maplibre.compose:maplibre-compose:0.20.0` only if it resolves and compiles against Kotlin 2.3.21 / Compose 1.8; if it does not, wrap the raw `MapView` in an `AndroidView` yourself and say so in the report.

@@ -1,17 +1,8 @@
 # 定点跑会话契约（起跑 → 取点 → 打卡判定 → 结束 → 上传）
 
-对象：`com.zjwh.android_wh_physicalfitness` 7.3.93 (build 407)
-方法：静态为主（jadx 反编译 + `libswsport.so` AArch64 反汇编 + ELF `.text` 字节扫描）；原版 app 的动态 hook 跳过（§7），
-跑步链改为在自建探针上带真 token 实测（2026-10-30 09:30，见下方说明）
-证据文件：[`analysis/findings/2026-10-30-run-session.md`](../analysis/findings/2026-10-30-run-session.md)（下文所有"证据 §N"都指该文件）；
-实测证据：[`analysis/findings/2026-10-30-run-points-probe.md`](../analysis/findings/2026-10-30-run-points-probe.md)、
-[`…-run-points-probe-authed.md`](../analysis/findings/2026-10-30-run-points-probe-authed.md)
-证据等级沿用 `docs/16`：**confirmed**（有代码/实测）/ **business-error**（路由与鉴权都通、业务码拒绝）/ **absent**（路由线上不存在，404 与伪造路径同形）/ **likely** / **unconfirmed**
+对象：`com.zjwh.android_wh_physicalfitness` 7.3.93 (build 407) 方法：静态为主（jadx 反编译 + `libswsport.so` AArch64 反汇编 + ELF `.text` 字节扫描）；原版 app 的动态 hook 跳过（§7），跑步链改为在自建探针上带真 token 实测（2026-10-30 09:30，见下方说明）证据文件：[`analysis/findings/2026-10-30-run-session.md`](../analysis/findings/2026-10-30-run-session.md)（下文所有"证据 §N"都指该文件）；实测证据：[`analysis/findings/2026-10-30-run-points-probe.md`](../analysis/findings/2026-10-30-run-points-probe.md)、 [`…-run-points-probe-authed.md`](../analysis/findings/2026-10-30-run-points-probe-authed.md) 证据等级沿用 `docs/16`：**confirmed**（有代码/实测）/ **business-error**（路由与鉴权都通、业务码拒绝）/ **absent**（路由线上不存在，404 与伪造路径同形）/ **likely** / **unconfirmed**
 
-> **2026-10-30 09:30 起，本文的跑步链有三处由实测定论**（真实账号会话，`analysis/findings/2026-10-30-run-points-probe-authed.md`）：
-> ① `destinationRun/points` 带真 token + 真 `sign` **仍然 404** → `absent` 定论；
-> ② `distance/{d}` 只要 `sign` 正确就 **200/10000 并返回 5 个点** → `business-error` 的来源（10137）唯一变量是 `sign`，`runAreaId`/`uuid` 已排除；
-> ③ `runModePolicy` 线上 `runMode 0–9` 只回 `policy ∈ {0,1}`、`runAreaModels` 恒 `null` → 服务端当前不下发定点跑。
+> **2026-10-30 09:30 起，本文的跑步链有三处由实测定论**（真实账号会话，`analysis/findings/2026-10-30-run-points-probe-authed.md`）： ① `destinationRun/points` 带真 token + 真 `sign` **仍然 404** → `absent` 定论； ② `distance/{d}` 只要 `sign` 正确就 **200/10000 并返回 5 个点** → `business-error` 的来源（10137）唯一变量是 `sign`，`runAreaId`/`uuid` 已排除； ③ `runModePolicy` 线上 `runMode 0–9` 只回 `policy ∈ {0,1}`、`runAreaModels` 恒 `null` → 服务端当前不下发定点跑。
 
 ---
 
@@ -74,8 +65,7 @@
    gmttime → OBS PUT → save/record → (签名兜底) → 成功/失败弹窗
 ```
 
-**关键点**：顶点取点**只发一次**，且必须在"用户已按取点"之后、第一个合法定位点到达时。
-`beginFivePointRequest()` 的 seq 号用于丢弃过期响应（`RunEndStartViewModel.java:41,59`）。
+**关键点**：顶点取点**只发一次**，且必须在"用户已按取点"之后、第一个合法定位点到达时。 `beginFivePointRequest()` 的 seq 号用于丢弃过期响应（`RunEndStartViewModel.java:41,59`）。
 
 ### 1.1 `policy` 的来源链（唯一来源：`v70103/runModePolicy`）
 
@@ -96,20 +86,12 @@ RunCreditFragment（计分跑/校园跑）
 
 - **客户端没有本地常量、没有"校园跑强制 =2"之类分支、没有 fallback**；`policy` 只能由服务端写。
 - 失败路径只有一个：`onPolicyFailed` → 开始按钮置灰 + 原样弹 `RandomConfigBean.message`。
-- `HomeViewModel.isSequence()` 在 `policy == -1` 时按"第一个点 `position < 5`"本地推断顺序/随机，
-  那是**显示层兜底**，不是策略来源，也不影响取点路由。
-- **`home/page` 与 `campus/zonelist` 都不含跑法字段**：`home/page` 真实 200 响应的 12 个顶层键里
-  没有 `policy`/`runModePolicy`/`allowRun`/`runConfig`（`runModeModel` 只有 `freedomRunCalculate`）；
-  `zonelist` 每个校区只有 `name/unid/allowChange`。**两者都不能替代 `runModePolicy`**。
-- 本账号当前 `policy`：**已实测**，`runMode 0–9` 只回 `0` 或 `1`（仅 `runMode=1` 回 `1`），`runAreaModels` 十次全 `null`；
-  四个校区 id（18401–18404）结果相同。**服务端当前不下发 `policy=2`**，见 §2.6。
-- 不能由此断言「官方 App 也不能定点跑」：下发可能按学校/时间/白名单动态变化，本节只覆盖
-  「2026-10-30、本账号、本服务端」。但这足以说明**当前做不了定点跑**。
+- `HomeViewModel.isSequence()` 在 `policy == -1` 时按"第一个点 `position < 5`"本地推断顺序/随机，那是**显示层兜底**，不是策略来源，也不影响取点路由。
+- **`home/page` 与 `campus/zonelist` 都不含跑法字段**：`home/page` 真实 200 响应的 12 个顶层键里没有 `policy`/`runModePolicy`/`allowRun`/`runConfig`（`runModeModel` 只有 `freedomRunCalculate`）； `zonelist` 每个校区只有 `name/unid/allowChange`。**两者都不能替代 `runModePolicy`**。
+- 本账号当前 `policy`：**已实测**，`runMode 0–9` 只回 `0` 或 `1`（仅 `runMode=1` 回 `1`），`runAreaModels` 十次全 `null`；四个校区 id（18401–18404）结果相同。**服务端当前不下发 `policy=2`**，见 §2.6。
+- 不能由此断言「官方 App 也不能定点跑」：下发可能按学校/时间/白名单动态变化，本节只覆盖「2026-10-30、本账号、本服务端」。但这足以说明**当前做不了定点跑**。
 
-> 依据：`RunPolicyViewModel.java:125-147`、`CommonServer.java:585`、`RandomConfigBean.java:24,64`、
-> `RunCreditFragment.java:1798-1806`；静态论证见 `docs/27` §1 与 `analysis/findings/2026-10-30-run-mode.md` §1/§4.2；
-> 线上取值见 `analysis/findings/2026-10-30-run-points-probe-authed.md` §D 第 3 点，
-> 原文 `analysis/api/probe-out/20261030-094135/`（`runMode 0–9`）与 `analysis/api/probe-out/20261030-094106/`（四个校区）。
+> 依据：`RunPolicyViewModel.java:125-147`、`CommonServer.java:585`、`RandomConfigBean.java:24,64`、 `RunCreditFragment.java:1798-1806`；静态论证见 `docs/27` §1 与 `analysis/findings/2026-10-30-run-mode.md` §1/§4.2；线上取值见 `analysis/findings/2026-10-30-run-points-probe-authed.md` §D 第 3 点，原文 `analysis/api/probe-out/20261030-094135/`（`runMode 0–9`）与 `analysis/api/probe-out/20261030-094106/`（四个校区）。
 
 ---
 
@@ -151,23 +133,17 @@ RunCreditFragment（计分跑/校园跑）
 ### 2.4 `distance` 段的语义
 
 - `key` = 字面量 `1`（不是 roomId、不是 uid）。全仓只有 `requestFivePoint(1, …)` 两处调用。
-- `distance`（仅随机/顺序跑用）= `mDistance` = `RunRuleModel.minDistance`（`RunStartViewModel.java:161-167`；`RunRuleModel.java:56`）。
-  `RunRuleModel` 为空时字段保持默认 `0`（`:69` 只声明不初始化）。
-- 定点跑调用点传的是 `type = 3, mDistance = -1`（`RunEndStartViewModel.java:53` 末两实参 `3, (256&256)!=0 ? -1 : 0`），
-  **`-1` 不进路径**（`destinationRun` 路由没有 `{distance}` 段），只是方法签名的占位。
+- `distance`（仅随机/顺序跑用）= `mDistance` = `RunRuleModel.minDistance`（`RunStartViewModel.java:161-167`；`RunRuleModel.java:56`）。 `RunRuleModel` 为空时字段保持默认 `0`（`:69` 只声明不初始化）。
+- 定点跑调用点传的是 `type = 3, mDistance = -1`（`RunEndStartViewModel.java:53` 末两实参 `3, (256&256)!=0 ? -1 : 0`）， **`-1` 不进路径**（`destinationRun` 路由没有 `{distance}` 段），只是方法签名的占位。
 - 单位 = **米**（与 `selDistance`/`totalDis` 同源；`RunUploadHelper.java:251` 把 `mTotalDis`（米，double）转 int 写 `totalDis`）。
 - 实测样例路径段 `/2000`，与"米"一致；本账号真实下发值 `minDistance = 1500`（§2.6）。
 - 服务端是否按米解释：`unconfirmed`（`/2000` 与 `/1500` 都被接受，能证明的是"数值合法"，不是单位）。
 
-> **`analysis/api/endpoint-catalog.json` 原有一处事实错误（2026-10-30 已随本次合并更正）**：
-> `run.destination_run_points.notes` 曾写 "No call site passes a type other than 1 or 2" 与
-> "unreachable from its only caller"。实际 `RunEndStartViewModel.java:53` 明确传 `3`，
-> `requestFivePoint$1.java:99-110` 的 `type != 2` 分支就是为它准备的——两句都不成立。
+> **`analysis/api/endpoint-catalog.json` 原有一处事实错误（2026-10-30 已随本次合并更正）**： `run.destination_run_points.notes` 曾写 "No call site passes a type other than 1 or 2" 与 "unreachable from its only caller"。实际 `RunEndStartViewModel.java:53` 明确传 `3`， `requestFivePoint$1.java:99-110` 的 `type != 2` 分支就是为它准备的——两句都不成立。
 
 ### 2.5 取点成功的 `data` 结构（`distance` 路由，真 `sign`）
 
-`POST api/v560/get/1/distance/2000` 带真 token + 真 `sign` + `runAreaId=-1` → **HTTP 200 / `error=10000`**，
-`bodyLen=685`，`data` 结构：
+`POST api/v560/get/1/distance/2000` 带真 token + 真 `sign` + `runAreaId=-1` → **HTTP 200 / `error=10000`**， `bodyLen=685`，`data` 结构：
 
 ```json
 {"error":10000,"message":"成功","data":{
@@ -187,11 +163,9 @@ RunCreditFragment（计分跑/校园跑）
 | `prizeResModel` | 奖品槽位，3 次样本全空 |
 | `sportStartTime` | 服务端生成的起跑时间戳（毫秒） |
 
-**限流**：同一账号 5 分钟内第 4 次取点返回 `10603「您在前5分钟内获取点位已达到3次…」`（前 3 次正常）。
-排取点实验必须按这个节奏，否则会误判成参数错误。
+**限流**：同一账号 5 分钟内第 4 次取点返回 `10603「您在前5分钟内获取点位已达到3次…」`（前 3 次正常）。排取点实验必须按这个节奏，否则会误判成参数错误。
 
-> 依据：`analysis/findings/2026-10-30-run-points-probe-authed.md` §E，
-> 原文 `analysis/api/probe-out/20261030-093041/06-k2-dist2000-sign-area-none.http.txt`。
+> 依据：`analysis/findings/2026-10-30-run-points-probe-authed.md` §E，原文 `analysis/api/probe-out/20261030-093041/06-k2-dist2000-sign-area-none.http.txt`。
 
 ### 2.6 `runModePolicy` 线上实测值（本账号）
 
@@ -206,12 +180,9 @@ RunCreditFragment（计分跑/校园跑）
 - `runRuleModel` 实际下发：`minDistance=1500`、`minRunTime=360`、`validTime 06:00–21:00`、`dayGoal=8000`。
 - **结论**：服务端当前**不下发 `policy=2`**；定点跑的两条路（模式下发 + 路由存在性）都堵死。
 
-> 依据：`analysis/findings/2026-10-30-run-points-probe-authed.md` §D 第 3 点、§B.1 `g2`/§G；
-> 原文 `analysis/api/probe-out/20261030-093041/03-g2-run-mode-policy.http.txt`、`20261030-094135/`（rm0–rm9）、
-> `20261030-094106/`（四个校区）。
+> 依据：`analysis/findings/2026-10-30-run-points-probe-authed.md` §D 第 3 点、§B.1 `g2`/§G；原文 `analysis/api/probe-out/20261030-093041/03-g2-run-mode-policy.http.txt`、`20261030-094135/`（rm0–rm9）、 `20261030-094106/`（四个校区）。
 
-> 常见误解：`RunUploadHelper.java:258` 的 `selDistance` 兜底 `2000` 是**上传实体**的兜底，不是起跑请求的 `distance`，
-> 两者虽共用 `minDistance` 字段，走的不是同一条代码路径。
+> 常见误解：`RunUploadHelper.java:258` 的 `selDistance` 兜底 `2000` 是**上传实体**的兜底，不是起跑请求的 `distance`，两者虽共用 `minDistance` 字段，走的不是同一条代码路径。
 
 ---
 
@@ -235,8 +206,7 @@ sign = MD5_hex_lower( base + salt5 )        salt5 = "2slhe02lsfiwowlcixisla_sls-
 | `/api/v560/get/1/distance/2000` | `http://run.gxapp.iydsj.com/api/v560/get/1/distance/2000` | `45732c140c185c94e096316a297a6065` |
 | `/api/v560/get/destinationRun/points` | `http://run.gxapp.iydsj.com/api/v560/get/destinationRun/points` | `959eb81bf04b7cf124f1a7c58ff5e7c0` |
 
-> 这条结论**推翻**了三处旧写法：`docs/16 §2.3`、`docs/24 §3.4.7/§4`、`analysis/api/endpoint-catalog.json` 里
-> "`sign` 只能在真实跑步会话内获得 / 缺跑步会话参数" 的说法。`sign` 只依赖 path 字符串，不需要会话。
+> 这条结论**推翻**了三处旧写法：`docs/16 §2.3`、`docs/24 §3.4.7/§4`、`analysis/api/endpoint-catalog.json` 里 "`sign` 只能在真实跑步会话内获得 / 缺跑步会话参数" 的说法。`sign` 只依赖 path 字符串，不需要会话。
 
 ### 3.1 记录签名（上传阶段）——与 `sign` 不同的一套
 
@@ -245,8 +215,7 @@ sign = MD5_hex_lower( base + salt5 )        salt5 = "2slhe02lsfiwowlcixisla_sls-
 | `HttpUtil.signRunRecord(e, z)` `:204` | `originalSign` **和** `signature` | `originalSign` = 排序 `k=v&…`（无盐）；`signature` = `MD5(串 + salt5)` |
 | `HttpUtil.signRunRecord2(e, z)` `:220` | 只写 `signature` | 同上带盐那个 |
 
-排序规则两种都用 `compareToIgnoreCase`（`o00O00O.java:48-67`），salt **直接贴末尾无分隔符**；
-`OooOO0(map)`（`:121-131`）丢 `null` 值与键名 `signature`。
+排序规则两种都用 `compareToIgnoreCase`（`o00O00O.java:48-67`），salt **直接贴末尾无分隔符**； `OooOO0(map)`（`:121-131`）丢 `null` 值与键名 `signature`。
 
 **签名键集合 = `UploadSignEntity` 的 31 个字段**（类体已可读，见 `docs/23`、findings §7）：
 
@@ -257,9 +226,7 @@ totalAscent totalDis totalSteps totalTime uid unCompleteReason unauthorized useM
 uuid validDis validTime
 ```
 
-`z == true`（`sportType == 3`）时额外 `roomId`。
-**坑**：ViewModel 上传链路 `RunUploadHelper.OooO0o0`（`:497`）传常量 `false`，
-所以即使 `sportType == 3` 也**不**把 `roomId` 纳入签名；只有 Presenter 链路的"验证签名失败"重签兜底才动态判断。
+`z == true`（`sportType == 3`）时额外 `roomId`。**坑**：ViewModel 上传链路 `RunUploadHelper.OooO0o0`（`:497`）传常量 `false`，所以即使 `sportType == 3` 也**不**把 `roomId` 纳入签名；只有 Presenter 链路的"验证签名失败"重签兜底才动态判断。
 
 ---
 
@@ -267,8 +234,7 @@ uuid validDis validTime
 
 ### 4.1 点级有效性：`isValidPoint`（native，已完整还原）
 
-JNI：`isValidPoint(int gpsStatus, float speed, int count, float radius, boolean isGps, boolean isEquals)`
-（`com/zjwh/sw/sport/SportJniUtils.java:17`，符号入口 `0x10e84`，388 字节）。
+JNI：`isValidPoint(int gpsStatus, float speed, int count, float radius, boolean isGps, boolean isEquals)` （`com/zjwh/sw/sport/SportJniUtils.java:17`，符号入口 `0x10e84`，388 字节）。
 
 **加权打分表**（满分 85）：
 
@@ -287,12 +253,9 @@ JNI：`isValidPoint(int gpsStatus, float speed, int count, float radius, boolean
 - `radius < 10 && isGps==1 && speed>0` 时 `70 > 65`，**即使序号分为 0 也通过**。
 - `isEquals == true`（与上一点 `gLat/gLng` 完全相等）**直接失败**。
 - native **不强制 GPS**，只是加权；真正强制的是 Java：`runAreaId != -1` 时额外 `&& isGPSLocation`（`RunStartViewModel.java:228`）。
-- 汇编里 `0x10eb4` 那段读 `.bss` 全局 `[0xbf84c]` / `[0xbf848]` 的分支是**死代码**：
-  `.text` 全量扫描（两轮，不同匹配口径）**0 条 store 指令**指向这两个地址 → 恒为 0 → 恒跳 `0x10f00`，
-  连 `0x10ee4` 的自旋也不可达。详见 findings §4.4。
+- 汇编里 `0x10eb4` 那段读 `.bss` 全局 `[0xbf84c]` / `[0xbf848]` 的分支是**死代码**： `.text` 全量扫描（两轮，不同匹配口径）**0 条 store 指令**指向这两个地址 → 恒为 0 → 恒跳 `0x10f00`，连 `0x10ee4` 的自旋也不可达。详见 findings §4.4。
 
-`mCount` 是**失败计数器**：`isValidPoint == false` 时 `mCount++`，到 4 就提示"GPS 信号差"并归零；
-成功时 `mCount = 0`。与打卡判定无关（`RunStartViewModel.java:264-272`）。
+`mCount` 是**失败计数器**：`isValidPoint == false` 时 `mCount++`，到 4 就提示"GPS 信号差"并归零；成功时 `mCount = 0`。与打卡判定无关（`RunStartViewModel.java:264-272`）。
 
 ### 4.2 定点跑：没有逐点打卡
 
@@ -301,10 +264,7 @@ JNI：`isValidPoint(int gpsStatus, float speed, int count, float radius, boolean
 @Override public void getFivePoint(double latitude, double longitude) { }
 ```
 
-跑动过程中没有 per-point 请求，也没有"经过中间点就打卡"的逻辑。
-对比：随机跑 `RunRandomPImpl.java:338-360`（遍历未过点，haversine ≤ 25 m 返回 2/1）、
-顺序跑 `RunSequencePImpl`（只判首个未过点，`position == 999` 哨兵返回 0）、
-插件版 `FivePointPlugin.java:256-273`（同样 25 m）。
+跑动过程中没有 per-point 请求，也没有"经过中间点就打卡"的逻辑。对比：随机跑 `RunRandomPImpl.java:338-360`（遍历未过点，haversine ≤ 25 m 返回 2/1）、顺序跑 `RunSequencePImpl`（只判首个未过点，`position == 999` 哨兵返回 0）、插件版 `FivePointPlugin.java:256-273`（同样 25 m）。
 
 ### 4.3 终点判定：25 m 圆 —— 代码在，但触发链断了
 
@@ -315,12 +275,10 @@ public boolean OooOoO0(double d, double d2) {
 }
 ```
 
-装配链是完整的：`RunEndPImpl.mServiceType = 5` → `resolveServiceTypeForBind()`（`BaseRunPImpl.java:900-928`）
-对 `CreditRunPIml + mPolicy == 2` 返回 `5` → `core/sport/OooO0O0.OooO00o(context, 5)` 的 `case 5` 造 `new OooOO0(context)`。
+装配链是完整的：`RunEndPImpl.mServiceType = 5` → `resolveServiceTypeForBind()`（`BaseRunPImpl.java:900-928`）对 `CreditRunPIml + mPolicy == 2` 返回 `5` → `core/sport/OooO0O0.OooO00o(context, 5)` 的 `case 5` 造 `new OooOO0(context)`。
 
 但是：
-- `RunEndPImpl.isAroundEnd()`（`:219-233`）是整个仓库里 `isAroundEnd` 的**唯一实现**，
-  而 `grep -rn "isAroundEnd()"` 在全部 jadx 产物中**没有任何调用方**（只有接口声明 `mvi/sport/o000oOoO.java:7`）。
+- `RunEndPImpl.isAroundEnd()`（`:219-233`）是整个仓库里 `isAroundEnd` 的**唯一实现**，而 `grep -rn "isAroundEnd()"` 在全部 jadx 产物中**没有任何调用方**（只有接口声明 `mvi/sport/o000oOoO.java:7`）。
 - `mIsAroundEnd` 只有 `RunEndPImpl.java:230` 一处赋值（就在 `isAroundEnd()` 内部），无其它写点。
 
 后果（`RunEndPImpl.getTipMsgAndSetStatus()` `:142-201`，结束面板文案分支）：
@@ -332,20 +290,15 @@ public boolean OooOoO0(double d, double d2) {
 :187  else                                            → msg_not_around_end         ← 实际落点
 ```
 
-同理 `finishSport` 里"三条件成立才 `mFivePoints[0].setIsPass(true)`"（`:75-88`）与
-`RunEndPImpl.isSportComplete()`（`:274`）在静态可达路径下恒为 false。
+同理 `finishSport` 里"三条件成立才 `mFivePoints[0].setIsPass(true)`"（`:75-88`）与 `RunEndPImpl.isSportComplete()`（`:274`）在静态可达路径下恒为 false。
 
-**并行实现**：ViewModel 层的 `CreditRunViewModel.isSportComplete()`（`:1457-1471`）
-在 `policy == 2` 时**恒返回 true**（只要 `totalDis ≥ 100 m` 且时长过最小阈值）。
-线上哪一套生效：`unconfirmed`（需要一次真实结束跑看弹的是"完成"还是"未在终点附近"）。
+**并行实现**：ViewModel 层的 `CreditRunViewModel.isSportComplete()`（`:1457-1471`）在 `policy == 2` 时**恒返回 true**（只要 `totalDis ≥ 100 m` 且时长过最小阈值）。线上哪一套生效：`unconfirmed`（需要一次真实结束跑看弹的是"完成"还是"未在终点附近"）。
 
 ### 4.4 服务端如何确认（unconfirmed）
 
 客户端**没有**"到点打卡"的单独请求。逐点状态随 `save/record` 一起提交：
 
-`entity/PointJsonEntity.java`：`fivePointJson / geoFencesJson / runAreaId / useZip / freedomShowFence`
-（构造在 `RunUploadHelper.java:305-318`，`runAreaId` 缺省 `-1`）。
-`FivePoint` 字段：`flag,id,isFixed,isPass,lat,lon,pointName,state,glon,glat,position`。
+`entity/PointJsonEntity.java`：`fivePointJson / geoFencesJson / runAreaId / useZip / freedomShowFence` （构造在 `RunUploadHelper.java:305-318`，`runAreaId` 缺省 `-1`）。 `FivePoint` 字段：`flag,id,isFixed,isPass,lat,lon,pointName,state,glon,glat,position`。
 
 服务端是否重算 `isPass`/`validDis`、是否要求 OBS 对象先存在：`unconfirmed`（无响应样本）。
 
@@ -422,15 +375,11 @@ saveSportRecord()          :2042   已在上传中→return；无网→showUploa
 
 ### 5.4 `allLocJson` 能不能为空
 
-**能，而且就是空。** `RunUploadHelper.java:248` 直接 `setAllLocJson("")`，
-`UploadFormatEntity.allLocJson`（`:15`）在整个 `buildUploadData` 里**没有任何其它写点**。
+**能，而且就是空。** `RunUploadHelper.java:248` 直接 `setAllLocJson("")`， `UploadFormatEntity.allLocJson`（`:15`）在整个 `buildUploadData` 里**没有任何其它写点**。
 
-轨迹的唯一载体是 OBS 对象：
-`LocJsonEntity(false, gson.toJson(locList))`（`:238`）→ 写本地文件 → gzip + Base64 → PUT。
-`LocJsonEntity`（`entity/LocJsonEntity.java`）只有两个字段：`allLocJson: String`、`useZip: boolean`。
+轨迹的唯一载体是 OBS 对象： `LocJsonEntity(false, gson.toJson(locList))`（`:238`）→ 写本地文件 → gzip + Base64 → PUT。 `LocJsonEntity`（`entity/LocJsonEntity.java`）只有两个字段：`allLocJson: String`、`useZip: boolean`。
 
-所以 `save/record` 正文里 `allLocJson` 为空是**原版设计**，不是缺参数。
-但"服务端是否要求 OBS 对象先存在"：`unconfirmed`（客户端顺序上是 OBS 先成功后 `save/record`，OBS 失败则不继续）。
+所以 `save/record` 正文里 `allLocJson` 为空是**原版设计**，不是缺参数。但"服务端是否要求 OBS 对象先存在"：`unconfirmed`（客户端顺序上是 OBS 先成功后 `save/record`，OBS 失败则不继续）。
 
 ---
 
@@ -472,8 +421,7 @@ POST https://run.gxapp.iydsj.com/api/v560/get/1/distance/2000
 - 三个原可疑项里**只有 `sign` 成立**；`runAreaId`、`uuid` **全部排除**。
 - `runec=""` 在两轮的**成功请求里也是 `""`**，静态与实测一致，不是原因。
 
-> 依据：`analysis/findings/2026-10-30-run-points-probe-authed.md` §B.2 / §C.1；
-> 原文 `analysis/api/probe-out/20261030-093041/`（k1–k5）、`analysis/api/probe-out/20261030-093534/`（u1/u2）。
+> 依据：`analysis/findings/2026-10-30-run-points-probe-authed.md` §B.2 / §C.1；原文 `analysis/api/probe-out/20261030-093041/`（k1–k5）、`analysis/api/probe-out/20261030-093534/`（u1/u2）。
 
 ---
 
@@ -487,12 +435,9 @@ frida -f <pkg> -D … -l /dev/null                            → Failed to spaw
 frida -p 18104 -D … -q -e "console.log(Process.arch);"      → Failed to attach: unable to connect to remote frida-server: closed
 ```
 
-设备非 root，`/data/local/tmp` 无 `frida-server*`，无 `su`。spawn 要推 gadget、attach 要 root/frida-server，
-都要往设备写文件 → 超出"只读观测"授权。**按任务要求跳过，未安装任何东西**。
+设备非 root，`/data/local/tmp` 无 `frida-server*`，无 `su`。spawn 要推 gadget、attach 要 root/frida-server，都要往设备写文件 → 超出"只读观测"授权。**按任务要求跳过，未安装任何东西**。
 
-备用脚本已写好：`/tmp/sw-run-hook.js`（hook `okhttp3.Request$Builder.build`、`Response.isSuccessful`、
-`core.Utils.OooO0Oo(String)`、`SportJniUtils.getSecretKey(int)`、`CommonApiManager.o000OoOO`、四个起跑 VM 的 `requestFivePoint(Z)`）。
-有 gadget 或 root 时直接 `frida -U -f <pkg> -l /tmp/sw-run-hook.js` 即可拿到真实请求形状。
+备用脚本已写好：`/tmp/sw-run-hook.js`（hook `okhttp3.Request$Builder.build`、`Response.isSuccessful`、 `core.Utils.OooO0Oo(String)`、`SportJniUtils.getSecretKey(int)`、`CommonApiManager.o000OoOO`、四个起跑 VM 的 `requestFivePoint(Z)`）。有 gadget 或 root 时直接 `frida -U -f <pkg> -l /tmp/sw-run-hook.js` 即可拿到真实请求形状。
 
 ---
 
@@ -544,9 +489,7 @@ curl -sS -X POST "https://run.gxapp.iydsj.com${PATH_SEG}" \
 | `headerSign` | 网易易盾白盒（`docs/13`、`docs/15`） | **不能**（需 native 实现或真机） |
 | `timeStamp` / `nonce` / `DeviceId` | 本地生成 + 设备 | 部分能（`DeviceId` 需与账号绑定） |
 
-**注意**：这条 curl 会把 `longitude/latitude` 送到服务端。任务要求"不做写操作、不上传轨迹、不改账号状态"，
-本文档写下这条命令时**未执行**它。等价的 POST 后来在真机上以探针形式跑过（2026-10-30 09:30，真 token + 真 `sign`），
-结果 **200/10000、5 个点**（§2.5）；`selectedUnid` 必须是真账号的校区 id，`runAreaId` 则 `-1`/`0` 都行。
+**注意**：这条 curl 会把 `longitude/latitude` 送到服务端。任务要求"不做写操作、不上传轨迹、不改账号状态"，本文档写下这条命令时**未执行**它。等价的 POST 后来在真机上以探针形式跑过（2026-10-30 09:30，真 token + 真 `sign`），结果 **200/10000、5 个点**（§2.5）；`selectedUnid` 必须是真账号的校区 id，`runAreaId` 则 `-1`/`0` 都行。
 
 ---
 
@@ -587,22 +530,10 @@ curl -sS -X POST "https://run.gxapp.iydsj.com${PATH_SEG}" \
 
 ## 10. 未确认项（明确列出，未写成结论）
 
-1. ~~**10137 的服务端真实拒因**~~ —— **已关闭**：唯一变量是 `sign`（且与 path 绑定）；
-   `runAreaId`、`uuid` 都已实测排除，详见 §6。仍**未单独对照**的只剩"伪造坐标是否会因围栏校验被拒"（不影响结论）。
-2. ~~**`api/v560/get/destinationRun/points` 线上是否 404**~~ —— **已关闭：是 404，且是路由不存在**。
-   第一轮（无会话）8 个路径变体全 404，同一轮里存在的路由（含 `v560/get/1/distance/2000`）全部 401，
-   伪造路径的 404 与它逐字段同形；第二轮**带真 token + 真 `sign`** 复现同一 404（同轮 g0/g1/g2/g3/k2/k3 全 200），
-   404 先于 token 校验，**与鉴权无关**。
-   因此 `RunEndStartViewModel.onError` 的 `"获取终点失败"` 就是定点跑的线上现状；
-   客户端**没有**回退到 `distance` 路由的分支，`type != 2` 直接落到 `getFileEndPoint`。
-   定论见 `analysis/findings/2026-10-30-run-points-probe.md` §4 + `…-run-points-probe-authed.md` §B.2/§C.2，
-   汇总见 `docs/27` §0 第 4/5 条。
-   **原挂在条 2 下的 open 项「服务端是否仍会下发 `policy == 2`」也已关闭**：`runMode 0–9` 全扫只回 `{0,1}`，
-   见 §2.6。
-3. **定点跑"到达终点"到底由哪一套实现生效**：`RunEndPImpl`/`OooOO0` 的 25 m 判定（调用链已断）vs
-   `CreditRunViewModel.isSportComplete()`（`policy==2` 恒 true）。
+1. ~~**10137 的服务端真实拒因**~~ —— **已关闭**：唯一变量是 `sign`（且与 path 绑定）； `runAreaId`、`uuid` 都已实测排除，详见 §6。仍**未单独对照**的只剩"伪造坐标是否会因围栏校验被拒"（不影响结论）。
+2. ~~**`api/v560/get/destinationRun/points` 线上是否 404**~~ —— **已关闭：是 404，且是路由不存在**。第一轮（无会话）8 个路径变体全 404，同一轮里存在的路由（含 `v560/get/1/distance/2000`）全部 401，伪造路径的 404 与它逐字段同形；第二轮**带真 token + 真 `sign`** 复现同一 404（同轮 g0/g1/g2/g3/k2/k3 全 200）， 404 先于 token 校验，**与鉴权无关**。因此 `RunEndStartViewModel.onError` 的 `"获取终点失败"` 就是定点跑的线上现状；客户端**没有**回退到 `distance` 路由的分支，`type != 2` 直接落到 `getFileEndPoint`。定论见 `analysis/findings/2026-10-30-run-points-probe.md` §4 + `…-run-points-probe-authed.md` §B.2/§C.2，汇总见 `docs/27` §0 第 4/5 条。**原挂在条 2 下的 open 项「服务端是否仍会下发 `policy == 2`」也已关闭**：`runMode 0–9` 全扫只回 `{0,1}`，见 §2.6。
+3. **定点跑"到达终点"到底由哪一套实现生效**：`RunEndPImpl`/`OooOO0` 的 25 m 判定（调用链已断）vs `CreditRunViewModel.isSportComplete()`（`policy==2` 恒 true）。
 4. **服务端是否重算** `isPass`/`validDis`/`totalDis`，以及是否要求 OBS 对象先存在。
-5. ~~**`RunRuleModel.minDistance` / `minRunTime` 的实际下发值**~~ —— **已拿到**：本账号 `minDistance=1500`、
-   `minRunTime=360`（秒）、`validTime 06:00–21:00`、`dayGoal=8000`，见 §2.6。是否按学校/时间变化：未测。
+5. ~~**`RunRuleModel.minDistance` / `minRunTime` 的实际下发值**~~ —— **已拿到**：本账号 `minDistance=1500`、 `minRunTime=360`（秒）、`validTime 06:00–21:00`、`dayGoal=8000`，见 §2.6。是否按学校/时间变化：未测。
 6. `distance` 路由段的单位，服务端是否按米解释（静态只能证明客户端同源为米）。
 7. `headerSign`（网易易盾白盒）的构造——见 `docs/13`/`docs/15`，本轮未涉及。

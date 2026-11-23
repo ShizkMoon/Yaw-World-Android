@@ -56,9 +56,7 @@ APK 使用网易易盾 NIS 外壳：
 
 ## 当前产物清单（2026-10-30）
 
-本文写于项目早期，当时的重点是广告。项目现在的定位是「逆向分析 + 第三方极简客户端」，
-去广告已不在交付范围（`docs/archive/02`、`docs/archive/03`、`docs/archive/05`、`docs/archive/11` 作历史归档）。
-当前实际产物如下，细节见 [`../README.md`](../README.md) 与 [`06-roadmap.md`](06-roadmap.md)。
+本文写于项目早期，当时的重点是广告。项目现在的定位是「逆向分析 + 第三方极简客户端」，去广告已不在交付范围（`docs/archive/02`、`docs/archive/03`、`docs/archive/05`、`docs/archive/11` 作历史归档）。当前实际产物如下，细节见 [`../README.md`](../README.md) 与 [`06-roadmap.md`](06-roadmap.md)。
 
 | 产物 | 位置 | 说明 |
 | --- | --- | --- |
