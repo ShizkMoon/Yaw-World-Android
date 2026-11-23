@@ -61,11 +61,12 @@ Debug 包名是 `com.campusrun.client.debug`，Release 是 `com.campusrun.client
   `RemoteProfileRepository` / `RemoteCheckpointRepository`（`RemoteRunRepository` 契约仍在，
   但 UI 不再使用）；任何网络/解析失败都留在 Live 模式并显示错误。
 
-> **验证边界（2026-10-29 更新）**：`headerSign` 已经能在客户端内生成。易盾 SDK 的
-> 放行条件是宿主 APK 的签名块 + 一个内嵌资源，把 `ApplicationInfo.sourceDir` 指向
-> 一份 677 KB 的许可证包即可（`tools/make-license.sh`，实验见
-> `docs/13-netease-whitebox-and-licence.md`）。真机日志确认
-> `NeteaseCipher: whitebox ready=true`。服务端接受度**已确认**（2026-10-30 真机 live：
+> **验证边界（2026-11-23 更新）**：`headerSign` 由 core 生成。23 个公共头由
+> `core/src/headers.rs` 拼好，`core/src/envelope.rs` 用移植进 Rust 的 netseckit 通道 101 信封封一遍，
+> 客户端只拿到现成的一整块头和现成的信封。线上请求不再经过易盾 SDK；
+> `build-with-sdk.sh` 与 `tools/make-license.sh` 只是设备侧对照实验的工具（实验见
+> `docs/13-netease-whitebox-and-licence.md`），不参与 Live 构建。
+> 服务端接受度**已确认**（2026-10-30 真机 live：
 > `login` / `user/info` / `student/get/class` / `recordssummary` 全 200/10000，见
 > `../analysis/findings/2026-10-30-client-live-e2e.md` §3）。
 
@@ -200,7 +201,7 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
 | OBS 临时地址 | POST | `api/obs/temporary/url` | **已接入**（Live）：取 OBS `PUT` 凭证，信封 `PUT` 成功后才调 `save/record` |
 | 服务器时间门控 | GET | `api/v3/getserver/gmttime` | **已接入**：与设备时钟偏差 > 5 分钟即拒传并显示服务端原话 |
 
-`docs/archive/04` 里的旧路径（例如 `v70300/user/homePageBaseUserInfo`、`v70260/runnings/get_one_record`）与 Android 业务 dex 不一致时，以 `CommonServer` 的注解为准；`ConfirmedEndpoints.kt` 已同步。
+`docs/archive/04` 里的旧路径（例如 `v70300/user/homePageBaseUserInfo`、`v70260/runnings/get_one_record`）与 Android 业务 dex 不一致时，以 `CommonServer` 的注解为准；客户端不再自带路径表，行名与 path 只有 `core/src/api/endpoints.rs` 一处。
 
 ### 登录
 
@@ -226,7 +227,7 @@ DeviceId, osType, osVersion, deviceName,
 uid, token, timeStamp, tokenSign, nonce
 ```
 
-`tokenSign` 的实现（`RequestSigner.kt`）：
+`tokenSign` 的实现（`core/src/headers.rs` 的 `token_sign`）：
 
 ```text
 preSign = "timeStamp=<ms>&token=<token>&uid=<uid>" + "&wh2016_swcampus"
@@ -298,13 +299,12 @@ tokenSign = md5(preSign).lowercaseHex
 - ~~`headerSign` 的**服务端接受度**~~ **已解决（2026-10-30）**：本地生成的易盾密文已被网关接受，
   真机 live 下 `login` → `user/info` / `student/get/class` / `recordssummary` 全 200/10000
   （`analysis/findings/2026-10-30-client-live-e2e.md` §3）。
-- **已修（2026-10-30）**：`NeteaseCipher` 的 `nativeLibraryInstalled()` 预检已删除。
-  它列 `applicationInfo.nativeLibraryDir` 找 `*netseckit*`，而该目录对 `extractNativeLibs=false` 的包
-  在 Android 14+ 恒为空（原版 app 同设备同样为空），**必然假阴性**——SDK 明明能加载却被判成不可用，
-  导致 Live 全部空响应。现在改为**直接加载**：`createWithLoader { initialise(context) }`，
-  `UnsatisfiedLinkError`（含被 `InvocationTargetException` 包住的）由 `catch` 降级为 `null`，
-  并只打一行日志（`libnetseckit unavailable on [<abis>]: <cause>; headerSign disabled`）。
-  依据 `analysis/findings/2026-10-30-client-live-e2e.md` §2。
+- **易盾 SDK 已不在请求路径上（2026-11-23）**：`headerSign`、包体信封与响应信封都由 core 的
+  纯 Rust 实现给出（`core/src/headers.rs`、`core/src/crypto.rs`、`core/src/envelope.rs`），
+  客户端不再加载 `libnetseckit`，也就没有 `nativeLibraryInstalled()` 那类预检，没有
+  `createWithLoader` 的降级分支，也没有 `headerSign disabled` 这条日志。
+  当时那段预检的结论（`nativeLibraryDir` 在 Android 14+ 恒为空，必然假阴性）留在
+  `analysis/findings/2026-10-30-client-live-e2e.md` §2。
 - `DeviceId` 仍是每安装一次的随机 32 位 hex，不是官方 OAID/指纹算法。
 - 请求体/响应体加密：服务端可能使用易盾/SecretUtils；当前只处理明文 JSON，加密响应标记 `needsDecryption`。
 - 绑定/解绑请求体的键序：`{cid, mid}` 与 `{mid, cid}` 都实测成功，服务端不依赖键序；
@@ -364,10 +364,11 @@ client/app/build/outputs/apk/debug/app-debug.apk
 关键事件同时进两节，空节会写明原因）。
 
 > 构建 Live 包时不要在 `gradle.properties` 里写死 Base URL；Base URL 只从构建参数来。
-> 但**仓库里有一处生产主机字面量**：`data/api/RequestSigner.kt` 的 `RUN_ORIGIN`
-> （`https://run.gxapp.iydsj.com`），它是跑步域请求体签名算法的一部分（`core/Utils.OooO0Oo`
-> 把 origin 拼进待签名串），**不是**网络目标——请求实际发往哪由 Base URL 决定。
-> 因为它是编译时常量，演示包里也带着这一串字符（`dexdump` 可见），所以「演示包不含生产地址」
+> 但**仓库里有一处生产主机字面量**：`core/src/session.rs` 的 `DEFAULT_BASE_URL`
+> （`https://run.gxapp.iydsj.com/`），它既是会话的默认网关，也是跑步域请求体签名里
+> `origin` 的默认值（`core/src/headers.rs` 的 `path_sign`；dex 侧是 `core/Utils.OooO0Oo`
+> 把 origin 拼进待签名串），**不是**客户端硬编码的网络目标——请求实际发往哪由 Base URL 决定。
+> 它编在打进 APK 的 `libcampusrun_core.so` 里（`strings` 可见），所以「演示包不含生产地址」
 > 这句话不成立；能验证的是演示包的 `BuildConfig.SPORTS_WORLD_API_BASE_URL` 为 `""`。
 > 渠道由构建参数决定，不由版本号决定：`-PSPORTS_WORLD_API_BASE_URL=…` 有值即实连，空即演示。
 

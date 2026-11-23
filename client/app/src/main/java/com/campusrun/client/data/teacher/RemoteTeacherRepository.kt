@@ -177,14 +177,15 @@ class RemoteTeacherRepository(
     /**
      * Unbind through `api/v43/student/cancel/class`, then prove it the same way [bind] does.
      *
-     * The endpoint takes no parameters at all (docs/26 §1.2), so there is no body to guess; the
-     * only unknown is whether the server also demands one, which is what the outcome reports.
+     * `CommonServer.cancelChooseTeacher` declares no `@Body` (`CommonServer.java:186-188`), so
+     * the call goes out with the header block alone: no params, no body, no envelope. The only
+     * unknown left is whether the server accepts that, which is what the outcome reports.
      */
     override suspend fun unbind(): Result<Unit> = mutex.withLock {
         try {
             when (
                 val outcome = ApiEnvelopes.outcome(
-                    api.cancelStudentClass("{}"),
+                    api.cancelStudentClass(""),
                 )
             ) {
                 is ApiEnvelopes.Outcome.Failed ->

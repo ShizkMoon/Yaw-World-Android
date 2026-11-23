@@ -77,7 +77,7 @@ class DiagnosticsLogTest {
 
     @Test
     fun aThrowableIsOneLineWithItsOwnSentenceNotAStack() {
-        DiagnosticsLog.w("EndpointProbe", "probe failed", IllegalStateException("connect timed out"))
+        DiagnosticsLog.w("RetryUpload", "probe failed", IllegalStateException("connect timed out"))
 
         val text = File(directory, LogCollector.CURRENT_FILE).readText()
         assertTrue(text, text.contains("probe failed：connect timed out"))

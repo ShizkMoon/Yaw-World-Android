@@ -61,9 +61,9 @@ class LogCollectorTest {
     @Test
     fun aTagTruncatedByLogcatStillMatches() {
         // logcat cuts tags at 23 characters and marks the cut with a colon.
-        assertTrue(LogCollector.isWanted("EndpointProbe:"))
+        assertTrue(LogCollector.isWanted("RunTrack:"))
         assertTrue(LogCollector.isWanted("ActivityManager"))
-        assertFalse(LogCollector.isWanted("EndpointProbeX"))
+        assertFalse(LogCollector.isWanted("RunTrackX"))
     }
 
     @Test

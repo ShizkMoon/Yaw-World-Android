@@ -24,8 +24,11 @@ import java.util.Map;
  * The body envelope carries a random session key, so the two wire bodies can never be equal byte
  * for byte. What has to match is everything around the randomness: the URL, the 23 common headers
  * plus `headerSign` in the same order with the same values, the exact Gson text `headerSign`
- * covers, and the plaintext body. What has to hold on each side separately is the envelope's * structure and that its wrapper names 8..=12 characters of key in `keyDataFour`, because outside
- * that window the server derives no response key and answers an empty 200.
+ * covers, and the plaintext body. A row the dex declares without `@Body` (`logout`) has no body
+ * to compare: what has to hold is that neither pipeline carries one. What has to hold on each
+ * side separately is the envelope's structure and that its wrapper names 8..=12 characters of
+ * key in `keyDataFour`, because outside that window the server derives no response key and
+ * answers an empty 200.
  *
  * There is no test framework in this tree; this is a `main` that prints one line per check and
  * exits non-zero on any failure. Run it with `./runner/run.sh selftest` after
@@ -82,7 +85,8 @@ public final class ApiParityTest {
             parity(core, java, signer, Endpoints.RUN_RECORD_DETAIL_LEGACY, DETAIL_BODY);
             parity(core, java, signer, Endpoints.OBS_TEMPORARY_URL, TICKET_BODY);
             parity(core, java, signer, Endpoints.SAVE_RUN_RECORD, SAVE_BODY);
-            parity(core, java, signer, Endpoints.LOGOUT, "{}");
+            // `getLogout` has no `@Body`: the two pipelines have to agree on carrying nothing.
+            parity(core, java, signer, Endpoints.LOGOUT, null);
             parity(core, java, signer, Endpoints.HOME_PAGE, "{}");
 
             // The first three steps of the chain run before there is a session: `uid -1`, no
@@ -148,9 +152,22 @@ public final class ApiParityTest {
 
         check(path + ": url", built.getString("url").equals(prepared.url()),
                 built.getString("url"));
-        check(path + ": the body crosses verbatim", body.equals(built.getString("plaintextBody"))
-                && body.equals(prepared.plaintextBody()), "");
-        check(path + ": the core seals the body", built.getBooleanValue("encrypted"), "");
+        if (body == null) {
+            // A row the dex declares without `@Body` (`getLogout`, `cancelChooseTeacher`): the
+            // core reports an empty plaintext body and a null wire body, the java assembly keeps
+            // `null` on both, and neither seals anything.
+            check(path + ": neither side carries a body",
+                    "".equals(built.getString("plaintextBody"))
+                            && built.getString("body") == null
+                            && !built.getBooleanValue("encrypted")
+                            && prepared.plaintextBody() == null
+                            && prepared.wireBody() == null, "");
+        } else {
+            check(path + ": the body crosses verbatim",
+                    body.equals(built.getString("plaintextBody"))
+                            && body.equals(prepared.plaintextBody()), "");
+            check(path + ": the core seals the body", built.getBooleanValue("encrypted"), "");
+        }
         check(path + ": headerSign plaintext is byte-identical",
                 built.getString("headerSignPlaintext").equals(prepared.headerSignPlaintext()),
                 built.getString("headerSignPlaintext").length() + " chars");
@@ -182,21 +199,24 @@ public final class ApiParityTest {
         check(path + ": every deterministic header agrees, in order", mismatched == 0,
                 firstMismatch);
 
-        envelope(path + ": java body", prepared.wireBody());
-        envelope(path + ": core body", built.getString("body"));
         envelope(path + ": core headerSign",
                 coreHeaders.getJSONObject(coreHeaders.size() - 1).getString("value"));
 
         JSONObject debug = built.getJSONObject("debug");
-        check(path + ": the core body envelope reads back", debug.getBooleanValue("bodyOpens"), "");
         check(path + ": the core header envelope reads back",
                 debug.getBooleanValue("headerOpens"), "");
-        wrapper(path + ": java body wrapper", signer.lastWrapper(), body);
-        wrapper(path + ": core body wrapper", debug.getString("bodyWrapper"), body);
         wrapper(path + ": core header wrapper", debug.getString("headerWrapper"),
                 built.getString("headerSignPlaintext"));
-        check(path + ": both wrappers carry the same data member",
-                data(signer.lastWrapper()).equals(data(debug.getString("bodyWrapper"))), "");
+        if (body != null) {
+            envelope(path + ": java body", prepared.wireBody());
+            envelope(path + ": core body", built.getString("body"));
+            check(path + ": the core body envelope reads back", debug.getBooleanValue("bodyOpens"),
+                    "");
+            wrapper(path + ": java body wrapper", signer.lastWrapper(), body);
+            wrapper(path + ": core body wrapper", debug.getString("bodyWrapper"), body);
+            check(path + ": both wrappers carry the same data member",
+                    data(signer.lastWrapper()).equals(data(debug.getString("bodyWrapper"))), "");
+        }
     }
 
     /** `{d,h,k,p,t}`: channel 101, whole AES blocks, 32 hex of MD5, the 128-byte RSA block. */
