@@ -1241,7 +1241,7 @@ mod wrapper_tests {
             aes128_cbc_decrypt(&key_16, &[0u8; 16], &ct).unwrap(),
             plain.as_bytes().to_vec()
         );
-        assert_eq!(ct.len(), plain.len().div_ceil(16) * 16);
+        assert_eq!(ct.len(), (plain.len() / 16 + 1) * 16);
         assert_ne!(md5_hex(plain.as_bytes()), md5_hex(plain.trim_end_matches('\n').as_bytes()));
     }
 

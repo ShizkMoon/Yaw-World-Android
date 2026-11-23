@@ -71,6 +71,11 @@ pub struct Session {
     /// School id, the `unid` query parameter of `api/v61101/campus/zonelist`.
     pub unid: i32,
     /// Semester id of the current term; `0` means "all semesters" to the records endpoint.
+    ///
+    /// `runner/state/session.json` carries no `sid` (the runner passes its own on the command
+    /// line and sends `0` by default), so a missing member reads as `0` rather than making the
+    /// whole document unreadable.
+    #[serde(default)]
     pub sid: i32,
     #[serde(default)]
     pub account: String,
@@ -216,6 +221,22 @@ mod tests {
         assert_eq!(session.base_url(), DEFAULT_BASE_URL);
         session.server = Some("https://run.example.test".to_string());
         assert_eq!(session.base_url(), "https://run.example.test/");
+    }
+
+    #[test]
+    fn a_runner_session_without_sid_reads_as_all_semesters() {
+        // The runner's own session file has uid / token / unid / account / device and no sid.
+        let text = concat!(
+            r#"{"uid":14689001,"token":"t0ken","unid":18402,"account":"13900000000","#,
+            r#""device":{"deviceName":"Xiaomi M2012K11AC","osVersion":"14","#,
+            r#""appVersion":"7.3.93","deviceId":"5f7061ef","cpuModel":"arm64-v8a","#,
+            r#""logicPixel":"393x873","physicPixel":"1080x2400","#,
+            r#""appInstallTime":"1792737588888","appUpdateTime":"1795070388888"}}"#
+        );
+        let session = Session::from_json(text).expect("parses without sid");
+        assert_eq!(session.sid, 0);
+        assert_eq!(session.uid, 14689001);
+        assert_eq!(session.device.physic_pixel, "1080x2400");
     }
 
     #[test]

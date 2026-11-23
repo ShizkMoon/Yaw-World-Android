@@ -45,7 +45,10 @@ public final class ApiClient {
     private final String baseUrl;
     private final DeviceProfile device;
     private final String account;
+    private final ApiBackend backend;
     private Session session;
+    /** Created on the first core-routed call, so `login` never needs the Rust dll. */
+    private CoreApiClient core;
 
     /**
      * Both interceptor layers can be switched off for a probe. The gateway's answer differs by
@@ -62,6 +65,16 @@ public final class ApiClient {
             String baseUrl,
             DeviceProfile device,
             String account) {
+        this(dump, signer, baseUrl, device, account, ApiBackend.selected());
+    }
+
+    ApiClient(
+            HttpDump dump,
+            SignerBackend signer,
+            String baseUrl,
+            DeviceProfile device,
+            String account,
+            ApiBackend backend) {
         this.http = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(20))
@@ -72,6 +85,12 @@ public final class ApiClient {
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
         this.device = device;
         this.account = account;
+        this.backend = backend;
+    }
+
+    /** Which pipeline this client routes to; `java` is the whole implementation below. */
+    public ApiBackend backend() {
+        return backend;
     }
 
     public void setSession(Session session) {
@@ -139,13 +158,15 @@ public final class ApiClient {
             boolean encryptBody,
             Map<String, String> extraHeaders,
             String slug) {
-        String url = baseUrl + path;
-        Map<String, String> headers = buildHeaders(extraHeaders);
-
-        String wireBody = plaintextBody;
-        if (encryptBody && plaintextBody != null && encryptBodies) {
-            wireBody = signer.encrypt(plaintextBody);
+        CoreApiClient core = core();
+        if (core != null && core.serves(path)) {
+            return core.send(dump, method, path, plaintextBody, encryptBody, extraHeaders, slug);
         }
+        PreparedRequest prepared = prepare(method, path, plaintextBody, encryptBody, extraHeaders,
+                UUID.randomUUID().toString(), System.currentTimeMillis());
+        String url = prepared.url;
+        Map<String, String> headers = prepared.headers;
+        String wireBody = prepared.wireBody;
 
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofSeconds(60));
@@ -183,12 +204,68 @@ public final class ApiClient {
     }
 
     /**
+     * The core client, when this client routes through the core and a session is bound.
+     * Lazy because a login client has no session yet and only the read rows go to the core.
+     */
+    private CoreApiClient core() {
+        if (backend != ApiBackend.CORE || session == null) {
+            return null;
+        }
+        if (core == null) {
+            core = new CoreApiClient(session);
+        }
+        return core;
+    }
+
+    /** One request assembled but not sent: what [`CoreApiClient`] is compared against. */
+    public record PreparedRequest(
+            String method,
+            String url,
+            Map<String, String> headers,
+            String plaintextBody,
+            String wireBody,
+            /** The Gson text `headerSign` covers; null when the header was not sent. */
+            String headerSignPlaintext) {
+    }
+
+    /**
+     * Assemble one request with a pinned nonce and clock instead of a fresh pair. The send path
+     * calls this with a new UUID and the wall clock; the parity self-test pins both so the two
+     * pipelines can be compared field by field.
+     *
+     * The header block is sealed before the body, which is the order the official interceptors
+     * run in and the order the signer's pending-wrapper queue depends on.
+     */
+    public PreparedRequest prepare(
+            String method,
+            String path,
+            String plaintextBody,
+            boolean encryptBody,
+            Map<String, String> extraHeaders,
+            String nonce,
+            long timeStamp) {
+        String url = baseUrl + path;
+        HeaderBuild built = buildHeaders(extraHeaders, nonce, String.valueOf(timeStamp));
+        Map<String, String> headers = built.headers;
+        String wireBody = plaintextBody;
+        if (encryptBody && plaintextBody != null && encryptBodies) {
+            wireBody = signer.encrypt(plaintextBody);
+        }
+        return new PreparedRequest(method, url, headers, plaintextBody, wireBody,
+                built.signPlaintext);
+    }
+
+    /** The header block and the exact text its `headerSign` covers. */
+    private record HeaderBuild(Map<String, String> headers, String signPlaintext) {
+    }
+
+    /**
      * The 23 common headers, then `Authorization` when the call carries one, then `headerSign`.
      *
      * `tokenSign` is empty before login (`uid=-1`, `token=""`), which is what the dex does too.
      */
-    private Map<String, String> buildHeaders(Map<String, String> extraHeaders) {
-        String timeStamp = String.valueOf(System.currentTimeMillis());
+    private HeaderBuild buildHeaders(
+            Map<String, String> extraHeaders, String nonce, String timeStamp) {
         int uid = session == null ? -1 : session.uid;
         String token = session == null ? "" : session.token;
         String tokenSign = session == null
@@ -213,7 +290,7 @@ public final class ApiClient {
         headers.put("isRoot", "0");
         headers.put("appUpdateTime", device.appUpdateTime);
         headers.put("appInstallTime", device.appInstallTime);
-        headers.put("nonce", UUID.randomUUID().toString());
+        headers.put("nonce", nonce);
         headers.put("timeStamp", timeStamp);
         headers.put("CustomDeviceId", "");
         headers.put("uid", String.valueOf(uid));
@@ -227,9 +304,11 @@ public final class ApiClient {
         if (sendHeaderSign) {
             // The official client feeds a HashMap to Gson, so the signed JSON follows hash order.
             Map<String, String> signMap = new HashMap<>(headers);
-            headers.put("headerSign", signer.encrypt(JSON.toJSONString(signMap)));
+            String signPlaintext = JSON.toJSONString(signMap);
+            headers.put("headerSign", signer.encrypt(signPlaintext));
+            return new HeaderBuild(headers, signPlaintext);
         }
-        return headers;
+        return new HeaderBuild(headers, null);
     }
 
     /** Parses the `BasicBean` envelope out of a response and refuses anything but 10000. */

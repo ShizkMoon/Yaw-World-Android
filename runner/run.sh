@@ -41,8 +41,13 @@ if [ "${1:-}" = "selftest" ]; then
     # No `exec` here: after the in-script build, a Git Bash `exec` of the Windows JVM does not
     # inherit this shell's directory, so the relative classpath stops resolving.
     "$JAVA" -cp 'runner/out;tools/unidbg/out;tools/unidbg/lib/*' \
-        -Dfile.encoding=UTF-8 \
-        runner.track.TrackParityTest
+        -Dfile.encoding=UTF-8 -Drepo.root=. -Drunner.root=runner \
+        runner.track.TrackParityTest || exit $?
+    # The core api parity needs core/target/release/campusrun_core.dll:
+    #   cargo build --release --manifest-path core/Cargo.toml
+    "$JAVA" -cp 'runner/out;tools/unidbg/out;tools/unidbg/lib/*' \
+        -Dfile.encoding=UTF-8 -Drepo.root=. -Drunner.root=runner \
+        runner.api.ApiParityTest
     exit $?
 fi
 
