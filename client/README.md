@@ -306,7 +306,7 @@ tokenSign = md5(preSign).lowercaseHex
   当时那段预检的结论（`nativeLibraryDir` 在 Android 14+ 恒为空，必然假阴性）留在
   `analysis/findings/2026-10-30-client-live-e2e.md` §2。
 - `DeviceId` 仍是每安装一次的随机 32 位 hex，不是官方 OAID/指纹算法。
-- 请求体/响应体加密：服务端可能使用易盾/SecretUtils；当前只处理明文 JSON，加密响应标记 `needsDecryption`。
+- ~~请求体/响应体加密：服务端可能使用易盾/SecretUtils；当前只处理明文 JSON，加密响应标记 `needsDecryption`~~ **已解决（2026-11-23）**：加解密由 core 的纯 Rust 实现承接（同上条）；core 解不开的响应仍标记 `needsDecryption`（`ApiEnvelope.kt:54`）。
 - 绑定/解绑请求体的键序：`{cid, mid}` 与 `{mid, cid}` 都实测成功，服务端不依赖键序；
   `api/v43/student/cancel/class` 客户端**确定不发 body**（Retrofit 层无参数），服务端是否要求 body 未知。
   两者都**没有抓包确认**；缺少 `cid`/`mid` 时直接报 TODO，不提交空对象。

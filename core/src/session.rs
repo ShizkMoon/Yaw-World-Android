@@ -6,7 +6,7 @@
 //! - `sid`: the semester id. `api/v41/running/getPersonalSemesterInfo` and
 //!   `api/v70230/runnings/records` are useless without it; the runner sends `sid: 0` and
 //!   gets the all-semester view. It arrives as `semesterInfoModel.sid` of `api/v77/home/page`
-//!   (`client/.../api/ConfirmedEndpoints.kt:76-80`).
+//!   (the `HOME_PAGE` row; `campus_home_sid` in `ffi.rs`).
 //! - `server`: the per-account gateway host when login answers one. `None` means the default
 //!   [`DEFAULT_BASE_URL`].
 //!
