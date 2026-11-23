@@ -12,6 +12,10 @@ mod crypto;
 mod envelope;
 mod report;
 mod ffi;
+pub mod headers;
+pub mod http;
+pub mod session;
+pub mod api;
 
 pub use track::*;
 pub use crypto::*;

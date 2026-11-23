@@ -1,0 +1,1103 @@
+//! The one request pipeline: endpoint row + session + body -> signed request -> `ApiResult`.
+//!
+//! Order of operations, which is the order the server checks and the order a dump records
+//! (`runner/src/runner/api/ApiClient.java:139-235`, `net/CommonEncryptionInterceptor.java:432-447`):
+//!
+//! 1. fill the `{name}` slots of the path and query;
+//! 2. build the 23 common headers (`NativeNetworkCommonHeaders.build()` order), append
+//!    `Authorization` for the rows that carry one, so it is the 24th header and part of the
+//!    signed map;
+//! 3. `tokenSign` is already inside that block (`crate::headers::common_headers`);
+//! 4. `headerSign` = whitebox channel 0 envelope of the Gson-serialised header map, appended
+//!    as the 25th header and therefore not part of its own pre-image;
+//! 5. encrypt the body with the same channel, unless the URL is on [`endpoints::NORMAL_URL`];
+//! 6. send through [`HttpClient`], then open the answer:
+//!    `{r,s,v}` through the whitebox, Base64-of-JSON as-is, plain JSON as-is.
+//!
+//! A GET carries no body and no redirect following: the app's API client is
+//! `HttpClient.Redirect.NEVER` (`runner/src/runner/api/ApiClient.java:66`), unlike the OBS
+//! download in [`crate::http`].
+//!
+//! The login path of this phase stops at the body builders ([`check_gee_use_body`],
+//! [`gee_validate_body`], [`login_body`], [`basic_authorization`]) plus their tests. Sending
+//! them is the same [`api_call`] as every other row once a session exists to sign with.
+
+use crate::api::endpoints::{self, Endpoint, Method};
+use crate::envelope;
+use crate::headers::{common_headers, nonce_v4, HeaderBlock};
+use crate::http::{HttpClient, HttpRequest, HttpResponse};
+use crate::session::Session;
+use serde_json::{json, Value};
+
+/// The whitebox channel both the header envelope and the body envelope use.
+const CHANNEL: &str = envelope::CHANNEL_0;
+
+/// `pageSize` of `api/v70230/runnings/records`: hardcoded in the client
+/// (`RunHistoryPImpl.java:2046`).
+pub const RECORDS_PAGE_SIZE: u32 = 20;
+
+/// `type` of the records body: 1 = all, 2 = by month, 3 = by week
+/// (`RunHistoryFragment.java:226-228`).
+pub const RECORD_TYPE_ALL: i32 = 1;
+pub const RECORD_TYPE_MONTH: i32 = 2;
+pub const RECORD_TYPE_WEEK: i32 = 3;
+
+/// One call's inputs, before any header exists.
+///
+/// `params_json` is the plaintext body exactly as it should be parsed by the server, not a
+/// [`Value`] that gets re-serialised: `serde_json::Value` orders object members alphabetically,
+/// and the bodies here are pinned member by member against the official client. A GET ignores
+/// it. `vars` fills the `{name}` slots of [`Endpoint::path`] and [`Endpoint::query`]; `uid`,
+/// `unid` and `sid` fall back to the session when a caller does not override them.
+pub struct CallRequest<'a> {
+    pub endpoint: &'static Endpoint,
+    pub params_json: &'a str,
+    pub vars: Vec<(&'a str, &'a str)>,
+    pub authorization: Option<&'a str>,
+    /// Fixed nonce and clock. `None` takes a fresh UUIDv4 and the wall clock, which is what
+    /// every production call wants; tests pin both so a header dump is reproducible.
+    pub nonce: Option<&'a str>,
+    pub time_stamp_ms: Option<u64>,
+}
+
+impl<'a> CallRequest<'a> {
+    pub fn new(endpoint: &'static Endpoint, params_json: &'a str) -> Self {
+        Self {
+            endpoint,
+            params_json,
+            vars: Vec::new(),
+            authorization: None,
+            nonce: None,
+            time_stamp_ms: None,
+        }
+    }
+
+    pub fn var(mut self, name: &'a str, value: &'a str) -> Self {
+        self.vars.push((name, value));
+        self
+    }
+
+    pub fn authorization(mut self, value: &'a str) -> Self {
+        self.authorization = Some(value);
+        self
+    }
+
+    /// Pin the nonce and the clock, for tests and for replaying a recorded header block.
+    pub fn at(mut self, nonce: &'a str, time_stamp_ms: u64) -> Self {
+        self.nonce = Some(nonce);
+        self.time_stamp_ms = Some(time_stamp_ms);
+        self
+    }
+}
+
+/// A request that is ready to go out, with the pieces a dump or a test needs.
+#[derive(Debug, Clone)]
+pub struct PreparedCall {
+    pub endpoint: &'static Endpoint,
+    /// What [`HttpClient::execute`] gets: method, URL, headers in wire order, wire body.
+    pub request: HttpRequest,
+    /// The header block including `Authorization` and `headerSign`, in wire order.
+    pub headers: HeaderBlock,
+    pub url: String,
+    /// The body before encryption, as the caller wrote it.
+    pub plaintext_body: String,
+    /// The body as it goes on the wire: an `{p,d,t,h,k}` envelope, the plaintext itself when
+    /// the URL is exempt, or `None` when there is no body at all.
+    pub wire_body: Option<String>,
+    /// The exact string `headerSign` covers.
+    pub header_sign_plaintext: String,
+    pub encrypted: bool,
+}
+
+/// Assemble the request. `Err` only for caller mistakes: a `{name}` with no value, or a body
+/// that is not JSON.
+pub fn prepare(session: &Session, call: &CallRequest<'_>) -> Result<PreparedCall, String> {
+    let endpoint = call.endpoint;
+    let path = fill_placeholders(endpoint.path, &call.vars, session)?;
+    let mut url = format!("{}{}", session.base_url(), path);
+    if let Some(query) = endpoint.query {
+        url.push('?');
+        url.push_str(&fill_placeholders(query, &call.vars, session)?);
+    }
+
+    let plaintext_body = call.params_json.to_string();
+    let has_body = endpoint.method != Method::Get && !plaintext_body.is_empty();
+    if has_body {
+        serde_json::from_str::<Value>(&plaintext_body)
+            .map_err(|error| format!("body is not JSON: {error}"))?;
+    }
+    // `@ApiCrypto(encryptBody)` decides the default; `CommonServerManager` exempts the URLs that
+    // are sent in the clear in both directions. No row of the table matches the list today, so
+    // the second test only fires for a caller-supplied row.
+    let encrypted = has_body && endpoint.encrypt_body && !endpoints::is_normal_url(&url);
+    let wire_body = if !has_body {
+        None
+    } else if encrypted {
+        Some(envelope::to_json(&crate::crypto::encrypt_envelope(
+            &plaintext_body,
+            CHANNEL,
+        )))
+    } else {
+        Some(plaintext_body.clone())
+    };
+
+    let time_stamp_ms = call.time_stamp_ms.unwrap_or_else(now_ms);
+    let nonce = match call.nonce {
+        Some(nonce) => nonce.to_string(),
+        None => nonce_v4(),
+    };
+    let mut headers = common_headers(Some(session), &session.device, time_stamp_ms, &nonce);
+    if let Some(authorization) = call.authorization {
+        headers.set("Authorization", authorization);
+    }
+    let header_sign_plaintext = headers.sign_plaintext();
+    let header_sign = crate::crypto::encrypt_envelope(&header_sign_plaintext, CHANNEL);
+    headers.push("headerSign", envelope::to_json(&header_sign));
+
+    let body_bytes = wire_body.clone().unwrap_or_default().into_bytes();
+    let mut request = match endpoint.method {
+        // The API client never follows a redirect; a 3xx is an answer the caller must see.
+        Method::Get => HttpRequest::get(url.clone()).follow_redirects(false),
+        Method::Post => HttpRequest::post(url.clone(), body_bytes),
+        Method::Put => HttpRequest::put(url.clone(), body_bytes),
+    };
+    request.headers = headers.pairs().to_vec();
+    Ok(PreparedCall {
+        endpoint,
+        request,
+        headers,
+        url,
+        plaintext_body,
+        wire_body,
+        header_sign_plaintext,
+        encrypted,
+    })
+}
+
+/// Prepare, send, and open the answer. Never returns `Err`: a caller mistake or a transport
+/// failure is an [`ApiResult`] with `status` 0, so one code path reads every outcome.
+pub fn api_call(client: &dyn HttpClient, session: &Session, call: &CallRequest<'_>) -> ApiResult {
+    let prepared = match prepare(session, call) {
+        Ok(prepared) => prepared,
+        Err(error) => return ApiResult::failed(call.endpoint.name, &error),
+    };
+    api_call_prepared(client, &prepared)
+}
+
+/// Send a request [`prepare`] already assembled, and open the answer. The seam the C ABI uses
+/// when it has to hand the assembled request back before it sends anything.
+pub fn api_call_prepared(client: &dyn HttpClient, prepared: &PreparedCall) -> ApiResult {
+    match client.execute(&prepared.request) {
+        Ok(response) => interpret(prepared.endpoint, &response),
+        Err(error) => ApiResult::failed(prepared.endpoint.name, &error.to_string()),
+    }
+}
+
+/// One gateway answer, in the shape every layer above reads.
+///
+/// `error` keeps the member as the server sent it, rendered as text: `"10000"` on success,
+/// `"Unauthorized"` on a 401. That is the `requireOk` semantics of
+/// `runner/src/runner/api/ApiClient.java:242-260`: a numeric 10000 is success, anything else is
+/// a refusal, and a non-numeric `error` is a refusal too, not a parse failure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiResult {
+    /// Row name of [`Endpoint::name`], so a log line says which call failed.
+    pub endpoint: &'static str,
+    /// HTTP status. `0` when the request never left the process.
+    pub status: u16,
+    /// The `error` member as text, empty when the body carries none.
+    pub error: String,
+    /// The `message` member, empty when the body carries none.
+    pub message: String,
+    /// The `data` member, compact JSON text. `None` when absent or `null`.
+    pub data_json: Option<String>,
+    /// The body as received, before any unwrapping. Always populated for a real answer.
+    pub raw: String,
+    /// The whitebox plaintext when the answer was an `{r,s,v}` envelope that opened.
+    pub decrypted: Option<String>,
+}
+
+impl ApiResult {
+    /// A request that was never sent, or one the gateway refused.
+    pub fn failed(endpoint: &'static str, message: &str) -> Self {
+        Self {
+            endpoint,
+            status: 0,
+            error: String::new(),
+            message: message.to_string(),
+            data_json: None,
+            raw: String::new(),
+            decrypted: None,
+        }
+    }
+
+    /// 2xx status and `error == 10000`.
+    pub fn ok(&self) -> bool {
+        (200..300).contains(&self.status) && self.error == "10000"
+    }
+
+    /// The `error` member as a number, when it is one.
+    pub fn error_code(&self) -> Option<i64> {
+        self.error.parse().ok()
+    }
+
+    /// The `data` member parsed, when it is present and valid JSON.
+    pub fn data(&self) -> Option<Value> {
+        self.data_json
+            .as_ref()
+            .and_then(|text| serde_json::from_str(text).ok())
+    }
+
+    /// The FFI/JSON shape. `ok` rides along because a Kotlin caller would otherwise compare
+    /// strings to answer the same question.
+    pub fn to_json(&self) -> String {
+        json!({
+            "endpoint": self.endpoint,
+            "ok": self.ok(),
+            "status": self.status,
+            "error": self.error,
+            "message": self.message,
+            "dataJson": self.data_json,
+            "raw": self.raw,
+            "decrypted": self.decrypted,
+        })
+        .to_string()
+    }
+}
+
+/// Open a response: the three shapes the gateway answers with, in the order they are tried.
+///
+/// `{r,s,v}` is tried on the text rather than on a prefix, because a body that merely starts
+/// with `{"r"` and is not an envelope must still be readable as plain JSON.
+pub fn interpret(endpoint: &'static Endpoint, response: &HttpResponse) -> ApiResult {
+    let raw = response.text_lossy();
+    let trimmed = raw.trim();
+    let mut result = ApiResult {
+        endpoint: endpoint.name,
+        status: response.status,
+        error: String::new(),
+        message: String::new(),
+        data_json: None,
+        raw: raw.clone(),
+        decrypted: None,
+    };
+    if trimmed.is_empty() {
+        result.message = "empty response body".to_string();
+        return result;
+    }
+
+    // `{r,s,v}`: whitebox channel 0, the only branch that can fail closed.
+    if let Some(envelope) = envelope::parse_response(trimmed) {
+        match crate::crypto::decrypt_envelope(&envelope.r, &envelope.s, &envelope.v.to_string()) {
+            Some(plain) => {
+                result.decrypted = Some(plain.clone());
+                return finish(result, &plain);
+            }
+            None => {
+                result.message =
+                    "response is whitebox-encrypted ({r,s,v}) and the envelope did not open"
+                        .to_string();
+                return result;
+            }
+        }
+    }
+
+    // Base64 of plain JSON: short answers such as `checkGeeUse`.
+    if !trimmed.starts_with('{') && !trimmed.starts_with('[') {
+        if let Some(decoded) = base64_json(trimmed) {
+            return finish(result, &decoded);
+        }
+        result.message = format!("response is not JSON: {}", preview(trimmed));
+        return result;
+    }
+
+    finish(result, trimmed)
+}
+
+/// Fill `error` / `message` / `data` out of one JSON body.
+fn finish(mut result: ApiResult, body: &str) -> ApiResult {
+    let value: Value = match serde_json::from_str(body) {
+        Ok(value) => value,
+        Err(error) => {
+            result.message = format!("response is not JSON: {error}");
+            return result;
+        }
+    };
+    if let Some(error) = value.get("error") {
+        result.error = match error {
+            Value::String(text) => text.clone(),
+            Value::Null => String::new(),
+            other => other.to_string(),
+        };
+    }
+    if let Some(message) = value.get("message").and_then(Value::as_str) {
+        result.message = message.to_string();
+    }
+    if let Some(data) = value.get("data") {
+        if !data.is_null() {
+            result.data_json = Some(data.to_string());
+        }
+    }
+    result
+}
+
+/// Base64 text that decodes to a JSON object or array. `checkGeeUse` answers
+/// `eyJlcnJvciI6MTAwMDAsIm1lc3NhZ2UiOiLmiJDlip8iLCJkYXRhIjpmYWxzZX0=`.
+fn base64_json(text: &str) -> Option<String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let bytes = STANDARD.decode(text).ok()?;
+    let decoded = String::from_utf8(bytes).ok()?;
+    let trimmed = decoded.trim();
+    if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        Some(trimmed.to_string())
+    } else {
+        None
+    }
+}
+
+fn preview(body: &str) -> String {
+    const LIMIT: usize = 200;
+    match body.char_indices().nth(LIMIT) {
+        Some((cut, _)) => format!("{}...", &body[..cut]),
+        None => body.to_string(),
+    }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Substitute `{name}` in a path or query template.
+///
+/// Every slot in the table is numeric (`uid`, `unid`, `key`, `distance`), so values go in
+/// verbatim; a non-numeric value would need percent-encoding, which no row asks for.
+fn fill_placeholders(
+    template: &str,
+    vars: &[(&str, &str)],
+    session: &Session,
+) -> Result<String, String> {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let close = after
+            .find('}')
+            .ok_or_else(|| format!("unclosed placeholder in {template}"))?;
+        let name = &after[..close];
+        let value = match vars.iter().find(|(key, _)| *key == name) {
+            Some((_, value)) => value.to_string(),
+            None => session_value(name, session)
+                .ok_or_else(|| format!("no value for placeholder {{{name}}} in {template}"))?,
+        };
+        out.push_str(&value);
+        rest = &after[close + 1..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+fn session_value(name: &str, session: &Session) -> Option<String> {
+    match name {
+        "uid" => Some(session.uid.to_string()),
+        "unid" => Some(session.unid.to_string()),
+        "sid" => Some(session.sid.to_string()),
+        _ => None,
+    }
+}
+
+// ── bodies ─────────────────────────────────────────────────────────────
+//
+// Every body here is written member by member in the order the official client inserts it.
+// `serde_json::Value` sorts keys, and while the server parses JSON rather than comparing text,
+// a dump of these bodies is only useful if it lines up with a capture byte for byte.
+
+/// Compact JSON object with the members in the order given.
+pub fn ordered_object(fields: &[(&str, Value)]) -> String {
+    let mut out = String::from("{");
+    for (position, (key, value)) in fields.iter().enumerate() {
+        if position > 0 {
+            out.push(',');
+        }
+        out.push_str(&serde_json::to_string(key).unwrap_or_default());
+        out.push(':');
+        out.push_str(&serde_json::to_string(value).unwrap_or_default());
+    }
+    out.push('}');
+    out
+}
+
+/// `{"pageNum":n,"pageSize":20,"sid":s,"type":t}` — `RunHistoryPImpl.java:2044-2049`.
+pub fn records_body(page: u32, sid: i32, record_type: i32) -> String {
+    ordered_object(&[
+        ("pageNum", Value::from(page)),
+        ("pageSize", Value::from(RECORDS_PAGE_SIZE)),
+        ("sid", Value::from(sid)),
+        ("type", Value::from(record_type)),
+    ])
+}
+
+/// `{"uuid":..,"rrid":..,"calculateBadge":..}` — `RunHistoryDetailPImpl.java:3141-3143`.
+///
+/// `calculateBadge` is the client's `mNeedShowRunCompleteDialog`: the boolean is only there to
+/// ask for the badge dialog, and the runner sends `false` (`docs/16` §5.2).
+pub fn record_detail_body(uuid: &str, rrid: i64) -> String {
+    ordered_object(&[
+        ("uuid", Value::from(uuid)),
+        ("rrid", Value::from(rrid)),
+        ("calculateBadge", Value::from(false)),
+    ])
+}
+
+/// `{"username":..,"uuid":..,"unid":"","type":2}` — the slider check before login.
+///
+/// `unid` is the empty string, not a number: the official body sends `""` and the server
+/// branches on that.
+pub fn check_gee_use_body(account: &str, uuid: &str) -> String {
+    ordered_object(&[
+        ("username", Value::from(account)),
+        ("uuid", Value::from(uuid)),
+        ("unid", Value::from("")),
+        ("type", Value::from(2)),
+    ])
+}
+
+/// The four members a GeeTest v4 solve produces (`docs/18-geetest-automation.md`).
+pub struct GeeResult<'a> {
+    pub lot_number: &'a str,
+    pub captcha_output: &'a str,
+    pub pass_token: &'a str,
+    pub gen_time: &'a str,
+}
+
+/// The nine-field `geevalidate` body — `runner/src/runner/cmd/LoginCommand.java:234-242`.
+pub fn gee_validate_body(result: &GeeResult<'_>, uuid: &str, account: &str) -> String {
+    ordered_object(&[
+        ("lotNumber", Value::from(result.lot_number)),
+        ("captchaOutput", Value::from(result.captcha_output)),
+        ("passToken", Value::from(result.pass_token)),
+        ("genTime", Value::from(result.gen_time)),
+        ("isOffline", Value::from(false)),
+        ("osType", Value::from(0)),
+        ("businessType", Value::from(0)),
+        ("uuid", Value::from(uuid)),
+        ("username", Value::from(account)),
+    ])
+}
+
+/// `Utils.OooOo(loginType, uuid, smscode)`: `{"loginType":n,"device_model":..,"os_version":..}`
+/// plus `uuid` and, for the SMS flow, `smscode`. Empty members are omitted, exactly as the
+/// `TextUtils.isEmpty` guards do (`core/Utils.java:409-415`).
+pub fn login_body(
+    login_type: i32,
+    device: &crate::session::DeviceProfile,
+    uuid: &str,
+    smscode: Option<&str>,
+) -> String {
+    let mut fields = vec![
+        ("loginType", Value::from(login_type)),
+        ("device_model", Value::from(device.device_name.as_str())),
+        ("os_version", Value::from(device.os_version.as_str())),
+    ];
+    if !uuid.is_empty() {
+        fields.push(("uuid", Value::from(uuid)));
+    }
+    if let Some(smscode) = smscode.filter(|code| !code.is_empty()) {
+        fields.push(("smscode", Value::from(smscode)));
+    }
+    ordered_object(&fields)
+}
+
+/// `Authorization: Basic base64(account:password)` for the `@Header("Authorization")` overload of
+/// `login` (`runner/src/runner/cmd/LoginCommand.java:150-153`).
+pub fn basic_authorization(account: &str, password: &str) -> String {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    format!(
+        "Basic {}",
+        STANDARD.encode(format!("{account}:{password}").as_bytes())
+    )
+}
+
+// ── orchestration ──────────────────────────────────────────────────────
+
+/// `POST api/v70230/runnings/records` — one page of the run history.
+pub fn list_records(
+    client: &dyn HttpClient,
+    session: &Session,
+    page: u32,
+    sid: i32,
+    record_type: i32,
+) -> ApiResult {
+    api_call(
+        client,
+        session,
+        &CallRequest::new(
+            &endpoints::RECORDS,
+            &records_body(page, sid, record_type),
+        ),
+    )
+}
+
+/// `POST api/v70320/runnings/get_one_record` — one record, 53 fields on the live account.
+pub fn record_detail(client: &dyn HttpClient, session: &Session, uuid: &str, rrid: i64) -> ApiResult {
+    api_call(
+        client,
+        session,
+        &CallRequest::new(&endpoints::RECORD_DETAIL, &record_detail_body(uuid, rrid)),
+    )
+}
+
+/// The current semester id out of `POST api/v77/home/page`.
+///
+/// This is the only call that answers the right `semesterInfoModel.sid` (`docs/16` §12), and the
+/// body must be an explicit `{}`: OkHttp refuses a POST without one.
+pub fn fetch_home_sid(client: &dyn HttpClient, session: &Session) -> Result<i32, HomeSidError> {
+    let result = api_call(client, session, &CallRequest::new(&endpoints::HOME_PAGE, "{}"));
+    if !result.ok() {
+        return Err(HomeSidError::Call(Box::new(result)));
+    }
+    let sid = result
+        .data()
+        .and_then(|data| data.get("semesterInfoModel").cloned())
+        .and_then(|model| model.get("sid").cloned())
+        .and_then(|sid| sid.as_i64());
+    match sid {
+        Some(sid) => Ok(sid as i32),
+        None => Err(HomeSidError::Missing(Box::new(result))),
+    }
+}
+
+/// Why [`fetch_home_sid`] produced no semester id. Both arms keep the exchange.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HomeSidError {
+    /// The gateway answered something other than `error == 10000`.
+    ///
+    /// Boxed because a whole [`ApiResult`] is a hundred-odd bytes and `Result` pays for its
+    /// widest arm on every return; the exchange is read once, on failure.
+    Call(Box<ApiResult>),
+    /// The call succeeded and `semesterInfoModel.sid` is not in the answer.
+    Missing(Box<ApiResult>),
+}
+
+impl HomeSidError {
+    pub fn result(&self) -> &ApiResult {
+        match self {
+            HomeSidError::Call(result) | HomeSidError::Missing(result) => result,
+        }
+    }
+}
+
+impl std::fmt::Display for HomeSidError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let result = self.result();
+        match self {
+            HomeSidError::Call(_) => write!(
+                f,
+                "{} failed: HTTP {} error={} message={}",
+                result.endpoint, result.status, result.error, result.message
+            ),
+            HomeSidError::Missing(_) => write!(
+                f,
+                "{} answered without semesterInfoModel.sid (HTTP {})",
+                result.endpoint, result.status
+            ),
+        }
+    }
+}
+
+impl std::error::Error for HomeSidError {}
+
+/// `GET api/v70400/user/info` — the 57-field profile.
+pub fn get_user_info(client: &dyn HttpClient, session: &Session) -> ApiResult {
+    api_call(client, session, &CallRequest::new(&endpoints::USER_INFO, ""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::HttpError;
+    use crate::session::DeviceProfile;
+    use std::cell::RefCell;
+
+    const FIXTURE_NONCE: &str = "00000000-0000-4000-8000-000000000000";
+    const FIXTURE_TIME_STAMP: u64 = 1_793_000_000_000;
+
+    fn device() -> DeviceProfile {
+        DeviceProfile::reference("0123456789abcdef0123456789abcdef", FIXTURE_TIME_STAMP as i64)
+    }
+
+    fn session() -> Session {
+        Session {
+            uid: 12345,
+            token: "abc123def456".to_string(),
+            unid: 9617,
+            sid: 9617,
+            account: "13800000000".to_string(),
+            server: None,
+            device: device(),
+        }
+    }
+
+    fn prepared(endpoint: &'static Endpoint, body: &str) -> PreparedCall {
+        prepare(
+            &session(),
+            &CallRequest::new(endpoint, body).at(FIXTURE_NONCE, FIXTURE_TIME_STAMP),
+        )
+        .expect("prepares")
+    }
+
+    /// A client that records the request and answers with whatever the test handed it.
+    struct MockClient {
+        answer: RefCell<Option<Result<HttpResponse, HttpError>>>,
+        seen: RefCell<Vec<HttpRequest>>,
+    }
+
+    impl MockClient {
+        fn new(answer: Result<HttpResponse, HttpError>) -> Self {
+            Self {
+                answer: RefCell::new(Some(answer)),
+                seen: RefCell::new(Vec::new()),
+            }
+        }
+
+        fn json(body: &str) -> Self {
+            Self::new(Ok(HttpResponse {
+                status: 200,
+                headers: Vec::new(),
+                body: body.as_bytes().to_vec(),
+            }))
+        }
+
+        fn last(&self) -> HttpRequest {
+            self.seen.borrow().last().cloned().expect("a request")
+        }
+    }
+
+    impl HttpClient for MockClient {
+        fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
+            self.seen.borrow_mut().push(request.clone());
+            self.answer
+                .borrow_mut()
+                .take()
+                .unwrap_or_else(|| Err(HttpError::Transport("mock was asked twice".into())))
+        }
+    }
+
+    #[test]
+    fn records_body_is_the_four_confirmed_fields() {
+        assert_eq!(
+            records_body(1, 0, RECORD_TYPE_ALL),
+            r#"{"pageNum":1,"pageSize":20,"sid":0,"type":1}"#
+        );
+        assert_eq!(
+            records_body(3, 9617, RECORD_TYPE_WEEK),
+            r#"{"pageNum":3,"pageSize":20,"sid":9617,"type":3}"#
+        );
+    }
+
+    #[test]
+    fn record_detail_body_is_three_fields_in_official_order() {
+        assert_eq!(
+            record_detail_body("16be2063-999a-4a1f-b2df-91383aa66a87", 7),
+            r#"{"uuid":"16be2063-999a-4a1f-b2df-91383aa66a87","rrid":7,"calculateBadge":false}"#
+        );
+    }
+
+    #[test]
+    fn check_gee_use_body_keeps_unid_as_an_empty_string() {
+        assert_eq!(
+            check_gee_use_body("13800000000", "16be2063-999a-4a1f-b2df-91383aa66a87"),
+            r#"{"username":"13800000000","uuid":"16be2063-999a-4a1f-b2df-91383aa66a87","unid":"","type":2}"#
+        );
+    }
+
+    #[test]
+    fn gee_validate_body_is_the_nine_fields() {
+        let result = GeeResult {
+            lot_number: "lot",
+            captcha_output: "cap",
+            pass_token: "pass",
+            gen_time: "gen",
+        };
+        assert_eq!(
+            gee_validate_body(&result, "uuid-1", "13800000000"),
+            concat!(
+                r#"{"lotNumber":"lot","captchaOutput":"cap","passToken":"pass","genTime":"gen","#,
+                r#""isOffline":false,"osType":0,"businessType":0,"uuid":"uuid-1","#,
+                r#""username":"13800000000"}"#
+            )
+        );
+    }
+
+    #[test]
+    fn login_body_follows_the_utils_insert_order() {
+        assert_eq!(
+            login_body(1, &device(), "uuid-1", None),
+            r#"{"loginType":1,"device_model":"Xiaomi M2012K11AC","os_version":"14","uuid":"uuid-1"}"#
+        );
+        // The SMS overload appends `smscode` after `uuid`.
+        assert_eq!(
+            login_body(2, &device(), "uuid-1", Some("123456")),
+            r#"{"loginType":2,"device_model":"Xiaomi M2012K11AC","os_version":"14","uuid":"uuid-1","smscode":"123456"}"#
+        );
+    }
+
+    #[test]
+    fn login_body_omits_empty_uuid_and_smscode() {
+        assert_eq!(
+            login_body(1, &device(), "", Some("")),
+            r#"{"loginType":1,"device_model":"Xiaomi M2012K11AC","os_version":"14"}"#
+        );
+    }
+
+    #[test]
+    fn basic_authorization_is_base64_of_account_and_password() {
+        // base64("13800000000:secret") = MTM4MDAwMDAwMDA6c2VjcmV0
+        assert_eq!(
+            basic_authorization("13800000000", "secret"),
+            "Basic MTM4MDAwMDAwMDA6c2VjcmV0"
+        );
+    }
+
+    #[test]
+    fn prepare_sends_the_23_headers_then_header_sign() {
+        let prepared = prepared(&endpoints::RECORDS, &records_body(1, 9617, 1));
+        let names: Vec<&str> = prepared
+            .headers
+            .pairs()
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert_eq!(names.len(), 24);
+        assert_eq!(names[0], "Accept");
+        assert_eq!(names[23], "headerSign");
+        assert_eq!(
+            prepared.headers.get("tokenSign"),
+            Some("31a0b027411fc98ce6bc52316c5b4456")
+        );
+        // The wire headers are the block, in order, and nothing else.
+        assert_eq!(prepared.request.headers, prepared.headers.pairs().to_vec());
+        assert_eq!(
+            prepared.url,
+            "https://run.gxapp.iydsj.com/api/v70230/runnings/records"
+        );
+        assert_eq!(prepared.request.method, crate::http::HttpMethod::Post);
+        assert!(!prepared.request.follow_redirects);
+    }
+
+    #[test]
+    fn authorization_sits_between_token_sign_and_header_sign() {
+        let prepared = prepare(
+            &session(),
+            &CallRequest::new(&endpoints::LOGIN, &login_body(1, &device(), "uuid-1", None))
+                .authorization("Basic MTM4MDAwMDAwMDA6c2VjcmV0")
+                .at(FIXTURE_NONCE, FIXTURE_TIME_STAMP),
+        )
+        .expect("prepares");
+        let names: Vec<&str> = prepared
+            .headers
+            .pairs()
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert_eq!(names[23], "Authorization");
+        assert_eq!(names[24], "headerSign");
+        // And it is inside the signed map, in the position Java's HashMap gives it.
+        assert!(prepared
+            .header_sign_plaintext
+            .contains(r#""timeStamp":"1793000000000","Authorization":"Basic MTM4MDAwMDAwMDA6c2VjcmV0","uid":"12345""#));
+    }
+
+    #[test]
+    fn query_placeholders_come_from_the_session() {
+        let zone = prepared(&endpoints::ZONELIST, "");
+        assert_eq!(
+            zone.url,
+            "https://run.gxapp.iydsj.com/api/v61101/campus/zonelist?unid=9617"
+        );
+        let head = prepared(&endpoints::HOME_PAGE_BASE_USER_INFO, "");
+        assert!(head.url.ends_with("api/v76/user/homePageBaseUserInfo?uid=12345"));
+        assert_eq!(head.request.method, crate::http::HttpMethod::Get);
+        assert!(head.request.body.is_none());
+        assert!(!head.request.follow_redirects);
+    }
+
+    #[test]
+    fn path_placeholders_come_from_vars() {
+        let prepared = prepare(
+            &session(),
+            &CallRequest::new(&endpoints::FIVE_POINT, "{}")
+                .var("key", "1")
+                .var("distance", "2000")
+                .at(FIXTURE_NONCE, FIXTURE_TIME_STAMP),
+        )
+        .expect("prepares");
+        assert_eq!(
+            prepared.url,
+            "https://run.gxapp.iydsj.com/api/v560/get/1/distance/2000"
+        );
+        assert_eq!(prepared.plaintext_body, "{}");
+        assert!(prepared.encrypted);
+    }
+
+    #[test]
+    fn a_missing_placeholder_is_a_caller_error() {
+        let error = prepare(&session(), &CallRequest::new(&endpoints::FIVE_POINT, "{}"))
+            .expect_err("no key and no distance");
+        assert!(error.contains("{key}"), "{error}");
+    }
+
+    #[test]
+    fn a_body_that_is_not_json_is_refused_before_it_is_encrypted() {
+        let error = prepare(&session(), &CallRequest::new(&endpoints::RECORDS, "{nope"))
+            .expect_err("not JSON");
+        assert!(error.starts_with("body is not JSON"), "{error}");
+    }
+
+    #[test]
+    fn a_normal_url_row_is_sent_in_the_clear() {
+        // No row of the table is exempt, so the exemption is exercised through a local row.
+        static PV: Endpoint = Endpoint {
+            name: "pv",
+            method: Method::Post,
+            path: "api/v76/startup/pv",
+            query: None,
+            encrypt_body: true,
+            decrypt_response: true,
+            lite_headers: false,
+            basic_auth: false,
+        };
+        let prepared = prepared(&PV, r#"{"a":1}"#);
+        assert!(!prepared.encrypted);
+        assert_eq!(prepared.wire_body.as_deref(), Some(r#"{"a":1}"#));
+    }
+
+    #[test]
+    fn an_encrypted_body_is_a_channel_0_envelope() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let prepared = prepared(&endpoints::RECORDS, &records_body(1, 9617, 1));
+        assert!(prepared.encrypted);
+        let wire = prepared.wire_body.expect("a wire body");
+        assert_ne!(wire, prepared.plaintext_body);
+        let envelope: envelope::Envelope = serde_json::from_str(&wire).expect("envelope");
+        assert_eq!(envelope.p, "101");
+        assert_eq!(envelope.t, "0");
+        assert_eq!(envelope.h.len(), 32);
+        assert!(envelope.h.chars().all(|c| c.is_ascii_hexdigit()));
+        // k is the RSA-1024 block of the session key; d is whole AES blocks.
+        assert_eq!(STANDARD.decode(&envelope.k).expect("k is base64").len(), 128);
+        assert_eq!(STANDARD.decode(&envelope.d).expect("d is base64").len() % 16, 0);
+    }
+
+    #[test]
+    fn header_sign_is_an_envelope_of_the_signed_header_map() {
+        let prepared = prepared(&endpoints::RECORDS, &records_body(1, 9617, 1));
+        let envelope: envelope::Envelope =
+            serde_json::from_str(prepared.headers.get("headerSign").expect("headerSign"))
+                .expect("envelope");
+        assert_eq!(envelope.p, "101");
+        assert_eq!(envelope.t, "0");
+        assert_eq!(envelope.h.len(), 32);
+        // The plaintext is the Gson map of the 23 headers, and it is what the envelope hashes.
+        assert_eq!(
+            crate::crypto::md5_hex(prepared.header_sign_plaintext.as_bytes()).len(),
+            32
+        );
+        assert!(prepared.header_sign_plaintext.starts_with(r#"{"physicPixel":"1080x2400""#));
+        assert!(!prepared.header_sign_plaintext.contains("headerSign"));
+    }
+
+    #[test]
+    fn api_call_records_the_request_and_reads_the_answer() {
+        let client = MockClient::json(r#"{"error":10000,"message":"成功","data":[{"rrid":1}]}"#);
+        let result = list_records(&client, &session(), 1, 9617, RECORD_TYPE_ALL);
+        assert!(result.ok());
+        assert_eq!(result.endpoint, "records");
+        assert_eq!(result.message, "成功");
+        assert_eq!(result.data_json.as_deref(), Some(r#"[{"rrid":1}]"#));
+        let request = client.last();
+        assert_eq!(request.headers.len(), 24);
+        assert_eq!(request.headers[23].0, "headerSign");
+        // The body is the envelope; the member order belongs to `envelope`, not to this layer.
+        let body: Value = serde_json::from_slice(request.body.as_ref().expect("a body"))
+            .expect("envelope json");
+        assert_eq!(body["p"], Value::from("101"));
+        assert!(body["d"].as_str().is_some_and(|d| !d.is_empty()));
+        assert!(body.get("pageNum").is_none());
+    }
+
+    #[test]
+    fn transport_failure_is_a_status_zero_result() {
+        let client = MockClient::new(Err(HttpError::Timeout("15s".into())));
+        let result = list_records(&client, &session(), 1, 9617, RECORD_TYPE_ALL);
+        assert!(!result.ok());
+        assert_eq!(result.status, 0);
+        assert_eq!(result.message, "timeout: 15s");
+        assert_eq!(result.raw, "");
+    }
+
+    #[test]
+    fn a_caller_error_never_reaches_the_client() {
+        let client = MockClient::json("{}");
+        let result = api_call(&client, &session(), &CallRequest::new(&endpoints::FIVE_POINT, "{}"));
+        assert!(!result.ok());
+        assert_eq!(result.status, 0);
+        assert!(result.message.contains("{key}"));
+        assert!(client.seen.borrow().is_empty());
+    }
+
+    #[test]
+    fn plain_json_passes_through() {
+        let response = HttpResponse {
+            status: 200,
+            headers: Vec::new(),
+            body: r#"{"error":10000,"message":"成功","data":{"a":1}}"#.as_bytes().to_vec(),
+        };
+        let result = interpret(&endpoints::RECORDS, &response);
+        assert!(result.ok());
+        assert_eq!(result.data_json.as_deref(), Some(r#"{"a":1}"#));
+        assert_eq!(result.decrypted, None);
+        assert_eq!(result.raw, r#"{"error":10000,"message":"成功","data":{"a":1}}"#);
+    }
+
+    #[test]
+    fn a_base64_body_is_unwrapped() {
+        // The exact answer of checkGeeUse, from docs/16 §1: {"error":10000,"message":"成功","data":false}
+        let body = "eyJlcnJvciI6MTAwMDAsIm1lc3NhZ2UiOiLmiJDlip8iLCJkYXRhIjpmYWxzZX0=";
+        let response = HttpResponse {
+            status: 200,
+            headers: Vec::new(),
+            body: body.as_bytes().to_vec(),
+        };
+        let result = interpret(&endpoints::CHECK_GEE_USE, &response);
+        assert!(result.ok());
+        assert_eq!(result.message, "成功");
+        assert_eq!(result.data_json.as_deref(), Some("false"));
+    }
+
+    #[test]
+    fn a_refusal_keeps_the_textual_error_and_the_body_status() {
+        let response = HttpResponse {
+            status: 401,
+            headers: Vec::new(),
+            body: r#"{"status":401,"error":"Unauthorized","message":"该用户不存在","data":null}"#.as_bytes().to_vec(),
+        };
+        let result = interpret(&endpoints::USER_INFO, &response);
+        assert!(!result.ok());
+        assert_eq!(result.status, 401);
+        assert_eq!(result.error, "Unauthorized");
+        assert_eq!(result.error_code(), None);
+        assert_eq!(result.message, "该用户不存在");
+        assert_eq!(result.data_json, None);
+    }
+
+    #[test]
+    fn a_business_error_is_not_ok_but_keeps_its_code() {
+        let response = HttpResponse {
+            status: 200,
+            headers: Vec::new(),
+            body: r#"{"error":10121,"message":"此账号已在其他设备登录","data":null}"#.as_bytes().to_vec(),
+        };
+        let result = interpret(&endpoints::USER_INFO, &response);
+        assert!(!result.ok());
+        assert_eq!(result.error_code(), Some(10121));
+        assert_eq!(result.message, "此账号已在其他设备登录");
+    }
+
+    #[test]
+    fn an_envelope_that_does_not_open_keeps_the_raw_body() {
+        // s is not a valid RSA block, so the whitebox cannot recover a key: the branch has to
+        // fail closed and leave the raw body for the caller, not pass it off as plaintext.
+        let raw = r#"{"r":"AAAA","s":"AAAA","v":101}"#;
+        let response = HttpResponse {
+            status: 200,
+            headers: Vec::new(),
+            body: raw.as_bytes().to_vec(),
+        };
+        let result = interpret(&endpoints::RECORDS, &response);
+        assert!(!result.ok());
+        assert_eq!(result.error, "");
+        assert_eq!(result.raw, raw);
+        assert!(result.decrypted.is_none());
+        assert!(result.message.contains("did not open"), "{}", result.message);
+    }
+
+    #[test]
+    fn an_empty_body_says_so() {
+        let response = HttpResponse {
+            status: 204,
+            headers: Vec::new(),
+            body: Vec::new(),
+        };
+        let result = interpret(&endpoints::LOGOUT, &response);
+        assert_eq!(result.status, 204);
+        assert_eq!(result.message, "empty response body");
+        assert!(!result.ok());
+    }
+
+    #[test]
+    fn a_non_json_body_is_reported_with_a_preview() {
+        let response = HttpResponse {
+            status: 502,
+            headers: Vec::new(),
+            body: b"<html>bad gateway</html>".to_vec(),
+        };
+        let result = interpret(&endpoints::RECORDS, &response);
+        assert!(result.message.starts_with("response is not JSON: <html>"));
+        assert_eq!(result.status, 502);
+    }
+
+    #[test]
+    fn fetch_home_sid_reads_semester_info_model() {
+        let client = MockClient::json(
+            r#"{"error":10000,"message":"成功","data":{"semesterInfoModel":{"sid":9617,"semesterGoal":100000.0}}}"#,
+        );
+        assert_eq!(fetch_home_sid(&client, &session()), Ok(9617));
+        let request = client.last();
+        // The body must be an explicit `{}`, encrypted like every other row.
+        assert!(request.body.is_some());
+    }
+
+    #[test]
+    fn fetch_home_sid_reports_a_missing_field() {
+        let client = MockClient::json(r#"{"error":10000,"message":"成功","data":{}}"#);
+        match fetch_home_sid(&client, &session()) {
+            Err(HomeSidError::Missing(result)) => assert!(result.ok()),
+            other => panic!("expected Missing, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn fetch_home_sid_passes_a_refusal_through() {
+        let client = MockClient::new(Ok(HttpResponse {
+            status: 401,
+            headers: Vec::new(),
+            body: r#"{"status":401,"error":"Unauthorized","message":"该用户不存在"}"#.as_bytes().to_vec(),
+        }));
+        match fetch_home_sid(&client, &session()) {
+            Err(HomeSidError::Call(result)) => assert_eq!(result.status, 401),
+            other => panic!("expected Call, got {other:?}"),
+        }
+        assert!(HomeSidError::Call(Box::new(ApiResult::failed("homePage", "x")))
+            .to_string()
+            .contains("homePage failed"));
+    }
+
+    #[test]
+    fn result_json_carries_the_derived_ok() {
+        let response = HttpResponse {
+            status: 200,
+            headers: Vec::new(),
+            body: r#"{"error":10000,"message":"成功","data":false}"#.as_bytes().to_vec(),
+        };
+        let value: Value =
+            serde_json::from_str(&interpret(&endpoints::LOGOUT, &response).to_json()).expect("json");
+        assert_eq!(value["ok"], Value::Bool(true));
+        assert_eq!(value["status"], Value::from(200));
+        assert_eq!(value["error"], Value::from("10000"));
+        assert_eq!(value["dataJson"], Value::from("false"));
+    }
+}
