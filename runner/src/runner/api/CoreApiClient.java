@@ -28,9 +28,9 @@ import java.util.function.Function;
  * implementation and its member order is the one the runner wrote.
  *
  * Rows are addressed by the names of `core/src/api/endpoints.rs`. [`servesPath`] is the exact set
- * this runner routes through the core: the read side, the OBS ticket, and the login chain
- * (`checkGeeUse`, `geevalidate`, `login`, `logout`, `homePage`). Points, the fence and save/record
- * stay on [`ApiClient`]'s own implementation.
+ * this runner routes through the core: the read side, the OBS ticket, the login chain
+ * (`checkGeeUse`, `geevalidate`, `login`, `logout`, `homePage`) and `saveRecord`. Points and the
+ * fence stay on [`ApiClient`]'s own implementation.
  */
 public final class CoreApiClient {
     private interface Core extends Library {
@@ -51,7 +51,8 @@ public final class CoreApiClient {
             Endpoints.GEE_VALIDATE, "geevalidate",
             Endpoints.LOGIN, "login",
             Endpoints.LOGOUT, "logout",
-            Endpoints.HOME_PAGE, "homePage");
+            Endpoints.HOME_PAGE, "homePage",
+            Endpoints.SAVE_RUN_RECORD, "saveRecord");
 
     private final Core core;
     private final Session session;
