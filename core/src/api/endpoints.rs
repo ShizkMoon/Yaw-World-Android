@@ -5,7 +5,7 @@
 //! The four policy flags are the `@ApiCrypto` members
 //! (`net/ApiCrypto.java`): `encryptBody`, `decryptResponse`, `encryptHeaderSign` (always true in
 //! this table), `liteHeaders`. A method without `@ApiCrypto` falls back to the path list in
-//! `net/CommonServerManager.java:31-53` ([`NORMAL_URL`]) — see [`is_normal_url`] and the
+//! `net/CommonServerManager.java:31-51` ([`NORMAL_URL`]) — see [`is_normal_url`] and the
 //! unverified note in [`crate::api::call::prepare`].
 //!
 //! Paths carry no leading slash because the base URL ends with one
@@ -232,7 +232,7 @@ pub fn by_name(name: &str) -> Option<&'static Endpoint> {
     ALL.iter().copied().find(|endpoint| endpoint.name == name)
 }
 
-/// `net/CommonServerManager.java:31-53`, verbatim.
+/// `net/CommonServerManager.java:31-51`, verbatim.
 ///
 /// A request whose URL contains one of these strings is sent in the clear (both directions).
 /// Most entries are telemetry or third-party hosts; `https://aip.baidubce.com/...` is a full URL,

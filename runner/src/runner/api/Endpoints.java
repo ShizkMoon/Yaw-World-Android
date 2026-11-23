@@ -1,9 +1,8 @@
 package runner.api;
 
 /**
- * Paths, copied from the business dex (`net/CommonServer.java`) via
- * `client/.../data/api/ConfirmedEndpoints.kt` and the probe-out captures in
- * `analysis/api/probe-out/`.
+ * Paths, copied from the business dex (`net/CommonServer.java`) and the probe-out captures
+ * in `analysis/api/probe-out/`.
  *
  * No leading slash: the base URL carries the trailing one.
  */
