@@ -33,6 +33,80 @@ public final class Session {
         this.device = device;
     }
 
+    /**
+     * The state a login starts from: `uid -1`, no token, a real device profile. The sentinel is
+     * what the app sends in the `uid` header before it has one, and the device block is what the
+     * server binds the token to.
+     */
+    public static Session anonymous(DeviceProfile device) {
+        return new Session(-1, "", 0, "", device);
+    }
+
+    /**
+     * A session document in the shape `core/src/session.rs` writes: the five fields this class
+     * keeps, from a document that may also carry `sid` and `server`.
+     */
+    public static Session fromJson(JSONObject o) {
+        return new Session(
+                o.getIntValue("uid"),
+                o.getString("token"),
+                o.getIntValue("unid"),
+                o.getString("account"),
+                deviceOf(o.getJSONObject("device")));
+    }
+
+    /**
+     * The session a `error=10000` login answer describes, with the fallbacks the server's renames
+     * force: the token has arrived as `token`, `accessToken` and `access_token`, the uid as `uid`,
+     * `userId` and `id`. Same reads as `Session::from_login_data` in `core/src/session.rs`; the
+     * core path takes this from `campus_login`, so the two sides agree on every login.
+     */
+    public static Session fromLoginData(JSONObject data, String account, DeviceProfile device) {
+        String token = firstNonBlank(
+                data.getString("token"), data.getString("accessToken"), data.getString("access_token"));
+        Integer uid = firstNonZero(
+                data.getIntValue("uid"), data.getIntValue("userId"), data.getIntValue("id"));
+        if (token == null || uid == null) {
+            throw new IllegalStateException("login data lacks token/uid: " + data.toJSONString());
+        }
+        int unid = data.getIntValue("unid");
+        if (unid == 0) {
+            unid = data.getIntValue("schoolId");
+        }
+        return new Session(uid, token, unid, account, device);
+    }
+
+    private static DeviceProfile deviceOf(JSONObject d) {
+        return new DeviceProfile(
+                d.getString("deviceName"),
+                d.getString("osVersion"),
+                d.getString("appVersion"),
+                d.getString("deviceId"),
+                d.getString("cpuModel"),
+                d.getString("logicPixel"),
+                d.getString("physicPixel"),
+                d.getString("appInstallTime"),
+                d.getString("appUpdateTime"));
+    }
+
+    private static String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private static Integer firstNonZero(int... values) {
+        for (int value : values) {
+            if (value != 0) {
+                return value;
+            }
+        }
+        return null;
+    }
+
     public JSONObject toJson() {
         JSONObject o = new JSONObject(true);
         o.put("uid", uid);
@@ -71,22 +145,6 @@ public final class Session {
                     "no session at " + file + "; run `runner login` first", e);
         }
         JSONObject o = JSON.parseObject(text, Feature.OrderedField);
-        JSONObject d = o.getJSONObject("device");
-        DeviceProfile device = new DeviceProfile(
-                d.getString("deviceName"),
-                d.getString("osVersion"),
-                d.getString("appVersion"),
-                d.getString("deviceId"),
-                d.getString("cpuModel"),
-                d.getString("logicPixel"),
-                d.getString("physicPixel"),
-                d.getString("appInstallTime"),
-                d.getString("appUpdateTime"));
-        return new Session(
-                o.getIntValue("uid"),
-                o.getString("token"),
-                o.getIntValue("unid"),
-                o.getString("account"),
-                device);
+        return fromJson(o);
     }
 }

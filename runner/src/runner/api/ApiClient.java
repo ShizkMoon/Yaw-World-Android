@@ -15,6 +15,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -47,7 +48,7 @@ public final class ApiClient {
     private final String account;
     private final ApiBackend backend;
     private Session session;
-    /** Created on the first core-routed call, so `login` never needs the Rust dll. */
+    /** Created on the first core-routed call, and rebuilt whenever the session changes. */
     private CoreApiClient core;
 
     /**
@@ -95,6 +96,8 @@ public final class ApiClient {
 
     public void setSession(Session session) {
         this.session = session;
+        // The core client carries the session document it was built with; a login replaces it.
+        this.core = null;
     }
 
     public Session session() {
@@ -204,20 +207,84 @@ public final class ApiClient {
     }
 
     /**
-     * The core client, when this client routes through the core, a session is bound, and the path
-     * has a core row.
+     * The core client, when this client routes through the core and the path has a core row.
      *
-     * Lazy and decided on the static row table before construction: a login client has no session
-     * yet, and a path the core does not serve must not load the dll at all.
+     * Lazy and decided on the static row table before construction, so a path the core does not
+     * serve never loads the dll. Before login there is no session yet, and the login rows still
+     * need a header block: the app sends it from the logged-out state (`uid -1`, no token), which
+     * is what {@link Session#anonymous} is.
      */
     private CoreApiClient core(String path) {
-        if (backend != ApiBackend.CORE || session == null || !CoreApiClient.servesPath(path)) {
+        if (backend != ApiBackend.CORE || !CoreApiClient.servesPath(path)) {
             return null;
         }
         if (core == null) {
-            core = new CoreApiClient(session);
+            core = new CoreApiClient(session != null ? session : Session.anonymous(device));
         }
         return core;
+    }
+
+    /**
+     * One password login: the session the answer describes, and the exchange it came from.
+     *
+     * The body, the `Basic` header, both envelopes and the parse belong to the core when this
+     * client routes through it; on the java path they are assembled here. Both paths throw
+     * {@link ApiException} for a non-`10000` answer, with the server's code, so the caller can
+     * tell a spent GeeTest token (`10003`) from a wrong password.
+     */
+    public LoginResult login(String account, String password, String uuid, int loginType) {
+        CoreApiClient core = core(Endpoints.LOGIN);
+        if (core != null) {
+            return core.login(dump, account, password, uuid, loginType);
+        }
+        JSONObject body = new JSONObject(true);
+        body.put("loginType", loginType);
+        body.put("device_model", device.deviceName);
+        body.put("os_version", device.osVersion);
+        body.put("uuid", uuid);
+        String basic = "Basic " + Base64.getEncoder().encodeToString(
+                (account + ":" + password).getBytes(StandardCharsets.UTF_8));
+        ApiResponse response = postEncrypted(Endpoints.LOGIN, body.toJSONString(), "login",
+                Map.of("Authorization", basic));
+        JSONObject envelope = requireOk(response);
+        JSONObject data = envelope.getJSONObject("data");
+        if (data == null) {
+            throw new ApiException("login has no data object: " + envelope.toJSONString(),
+                    response.status(), -1, response.file().toString());
+        }
+        try {
+            return new LoginResult(response, Session.fromLoginData(data, account, device));
+        } catch (IllegalStateException e) {
+            throw new ApiException(e.getMessage(), response.status(), -1,
+                    response.file().toString());
+        }
+    }
+
+    /**
+     * `data.semesterInfoModel.sid` of `POST api/v77/home/page`: the semester the record list takes
+     * as its `sid` parameter. Read by the core when this client routes through it, otherwise from
+     * the same field of the same answer here.
+     */
+    public int homeSid() {
+        CoreApiClient core = core(Endpoints.HOME_PAGE);
+        if (core != null) {
+            return core.homeSid(dump);
+        }
+        ApiResponse response = postEncrypted(Endpoints.HOME_PAGE, "{}", "homePage");
+        JSONObject envelope = requireOk(response);
+        JSONObject data = envelope.getJSONObject("data");
+        JSONObject model = data == null ? null : data.getJSONObject("semesterInfoModel");
+        Integer sid = model == null ? null : model.getInteger("sid");
+        if (sid == null) {
+            throw new ApiException(
+                    Endpoints.HOME_PAGE + " answered without semesterInfoModel.sid",
+                    response.status(), -1, response.file().toString());
+        }
+        return sid;
+    }
+
+    /** One login: the answer as it arrived, and the session built from it. */
+    public record LoginResult(ApiResponse response, Session session) {
     }
 
     /** One request assembled but not sent: what [`CoreApiClient`] is compared against. */
@@ -307,11 +374,28 @@ public final class ApiClient {
         if (sendHeaderSign) {
             // The official client feeds a HashMap to Gson, so the signed JSON follows hash order.
             Map<String, String> signMap = new HashMap<>(headers);
-            String signPlaintext = JSON.toJSONString(signMap);
+            String signPlaintext = gsonEscapeHtml(JSON.toJSONString(signMap));
             headers.put("headerSign", signer.encrypt(signPlaintext));
             return new HeaderBuild(headers, signPlaintext);
         }
         return new HeaderBuild(headers, null);
+    }
+
+    /**
+     * Gson's HTML-safe string escaping over an already-serialised header map.
+     *
+     * The interceptor signs `new Gson().toJson(map)`, and Gson escapes `< > & = '` as unicode
+     * escapes (`= ` becomes `U+003D` written out). fastjson leaves them alone, so without this a value that carries an `=` — the padding of a
+     * Base64 `Authorization` header, which is the login row — makes the two sides sign different
+     * bytes. None of the five characters is JSON syntax, so escaping the whole document is the
+     * same as escaping each value. The same table is `core/src/headers.rs:370`.
+     */
+    private static String gsonEscapeHtml(String json) {
+        return json.replace("<", "\\u003c")
+                .replace(">", "\\u003e")
+                .replace("&", "\\u0026")
+                .replace("=", "\\u003d")
+                .replace("'", "\\u0027");
     }
 
     /** Parses the `BasicBean` envelope out of a response and refuses anything but 10000. */

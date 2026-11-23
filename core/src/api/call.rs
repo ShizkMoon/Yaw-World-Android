@@ -809,6 +809,115 @@ pub fn get_user_info(client: &dyn HttpClient, session: &Session) -> ApiResult {
     api_call(client, session, &CallRequest::new(&endpoints::USER_INFO, ""))
 }
 
+/// One password login: the answer, and the session it describes.
+#[derive(Debug, Clone)]
+pub struct LoginOutcome {
+    pub result: ApiResult,
+    /// Set when the answer was `error == 10000` and its `data` carried a token and a uid.
+    pub session: Option<Session>,
+    /// Why there is no session although the login succeeded; empty when the call itself failed,
+    /// because [`LoginOutcome::result`] then carries the reason.
+    pub session_error: String,
+}
+
+impl LoginOutcome {
+    pub fn ok(&self) -> bool {
+        self.result.ok() && self.session.is_some()
+    }
+
+    pub fn to_value(&self) -> Value {
+        let mut out = serde_json::Map::new();
+        out.insert("result".to_string(), self.result.to_value());
+        out.insert("session".to_string(), self.session_value());
+        out.insert("sessionError".to_string(), Value::from(self.session_error.clone()));
+        Value::Object(out)
+    }
+
+    /// The session as JSON, `null` when the answer produced none.
+    pub fn session_value(&self) -> Value {
+        self.session
+            .as_ref()
+            .and_then(|session| session.to_json().ok())
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or(Value::Null)
+    }
+}
+
+/// `POST api/v70100/login` with `Basic base64(account:password)`, and the session the answer
+/// carries.
+///
+/// `before` is the state the header block is built from, i.e. the anonymous session
+/// (`Session::anonymous`) with a real device block: `uid -1` and an empty token is what the app
+/// sends before it has one, and the device block is where `device_model`/`os_version` come from.
+/// `sms_code` is the other `getLogin` overload; `None` is the password flow.
+pub fn login(
+    client: &dyn HttpClient,
+    before: &Session,
+    account: &str,
+    password: &str,
+    login_type: i32,
+    uuid: &str,
+    sms_code: Option<&str>,
+) -> LoginOutcome {
+    match prepare_login(before, account, password, login_type, uuid, sms_code) {
+        Ok(prepared) => {
+            let result = api_call_prepared(client, &prepared);
+            login_outcome(result, account, before.device.clone())
+        }
+        Err(error) => LoginOutcome {
+            result: ApiResult::failed(endpoints::LOGIN.name, &error),
+            session: None,
+            session_error: String::new(),
+        },
+    }
+}
+
+/// The one request of a password login. Split out so a caller that has to dump the exchange can
+/// report the request that actually went out rather than a second assembly.
+pub fn prepare_login(
+    before: &Session,
+    account: &str,
+    password: &str,
+    login_type: i32,
+    uuid: &str,
+    sms_code: Option<&str>,
+) -> Result<PreparedCall, String> {
+    let body = login_body(login_type, &before.device, uuid, sms_code);
+    let authorization = basic_authorization(account, password);
+    prepare(
+        before,
+        &CallRequest::new(&endpoints::LOGIN, &body).authorization(&authorization),
+    )
+}
+
+/// Read the session out of a login answer. `Err` only for a `data` member that cannot become a
+/// session; whether the call itself succeeded is [`ApiResult::ok`]'s answer.
+pub fn login_outcome(result: ApiResult, account: &str, device: crate::session::DeviceProfile) -> LoginOutcome {
+    if !result.ok() {
+        return LoginOutcome {
+            result,
+            session: None,
+            session_error: String::new(),
+        };
+    }
+    let parsed = match result.data_json.as_deref() {
+        Some(data) => Session::from_login_data(data, account, device),
+        None => Err(crate::session::SessionError::Missing("data")),
+    };
+    match parsed {
+        Ok(session) => LoginOutcome {
+            result,
+            session: Some(session),
+            session_error: String::new(),
+        },
+        Err(error) => LoginOutcome {
+            result,
+            session: None,
+            session_error: error.to_string(),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1402,6 +1511,67 @@ mod tests {
         assert!(HomeSidError::Call(Box::new(ApiResult::failed("homePage", "x")))
             .to_string()
             .contains("homePage failed"));
+    }
+
+    #[test]
+    fn login_sends_the_password_body_and_the_basic_header_and_returns_the_session() {
+        let client = MockClient::json(
+            r#"{"error":10000,"message":"成功","data":{"token":"t0ken","uid":14689001,"unid":18402}}"#,
+        );
+        let anonymous = Session::anonymous(device());
+        let outcome = login(&client, &anonymous, "13900000000", "secret", 1, "uuid-1", None);
+        assert!(outcome.ok(), "{}", outcome.result.message);
+        let session = outcome.session.expect("a session");
+        assert_eq!(session.uid, 14689001);
+        assert_eq!(session.token, "t0ken");
+        assert_eq!(session.unid, 18402);
+        assert_eq!(session.account, "13900000000");
+        assert_eq!(session.sid, 0);
+        assert_eq!(session.device.device_id, anonymous.device.device_id);
+
+        let request = client.last();
+        assert!(request.url.ends_with("/api/v70100/login"), "{}", request.url);
+        let header = |name: &str| {
+            request
+                .headers
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.clone())
+        };
+        assert_eq!(header("Authorization"), Some(basic_authorization("13900000000", "secret")));
+        // Before login the header block carries the logged-out sentinel, not a zero uid.
+        assert_eq!(header("uid").as_deref(), Some("-1"));
+        assert_eq!(header("token").as_deref(), Some(""));
+        assert_eq!(header("tokenSign").as_deref(), Some(""));
+        assert!(request.body.is_some(), "the body row seals its payload");
+    }
+
+    #[test]
+    fn a_refused_login_keeps_the_code_and_returns_no_session() {
+        let client = MockClient::json(r#"{"error":10003,"message":"验证码已过期","data":null}"#);
+        let anonymous = Session::anonymous(device());
+        let outcome = login(&client, &anonymous, "13900000000", "secret", 1, "uuid-1", None);
+        assert!(!outcome.ok());
+        assert!(outcome.session.is_none());
+        assert!(outcome.session_error.is_empty(), "the result carries the reason");
+        assert_eq!(outcome.result.error, "10003");
+        assert_eq!(outcome.result.message, "验证码已过期");
+    }
+
+    #[test]
+    fn a_login_answer_without_a_token_is_reported_not_defaulted() {
+        let client = MockClient::json(r#"{"error":10000,"message":"成功","data":{"uid":5}}"#);
+        let anonymous = Session::anonymous(device());
+        let outcome = login(&client, &anonymous, "a", "b", 1, "uuid-1", None);
+        assert!(!outcome.ok());
+        assert!(outcome.session.is_none());
+        assert!(outcome.session_error.contains("token"), "{}", outcome.session_error);
+        // The exchange itself succeeded, so the code and message stay readable.
+        assert!(outcome.result.ok());
+        assert_eq!(outcome.result.error, "10000");
+        let value = outcome.to_value();
+        assert_eq!(value["session"], Value::Null);
+        assert_eq!(value["sessionError"], Value::from(outcome.session_error.clone()));
     }
 
     #[test]
