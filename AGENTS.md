@@ -116,14 +116,15 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 
 #### 1.3.1 只动 AI 工作流的改动：不提交，攒着
 
-**如果一次会话只改了 AI 工作流相关的东西——`AGENTS.md`、`.agents/`（含 `memory/`）——那就不提交、也不推送**，把改动留在工作区，等后面有真实代码改动时一并提交推送。
+**如果一次会话只改了 AI 工作流相关的东西——`AGENTS.md`、`.agents/`（含 `memory/`）——那就不提交、也不推送**，把改动留在工作区，等下一次有真实改动时一并提交推送。
 
-- **`docs/` 不在豁免范围内**：它是交付物，面向读者，照常提交。
-- 判断标准是「有没有改到会被人运行的东西」：代码、测试、构建脚本、资产、`docs/` 都算。
+- **豁免的前提是「只」。** 同一次会话里还改了 `docs/`、`README.md`、代码、测试、构建脚本或资产，就已经不是「只动 AI 工作流」：**`AGENTS.md` 与 `.agents/` 的改动必须和它们进同一笔提交**。不要拆成单独一条，也不要留在工作区等下一批——它们本来就是被那笔改动引发、为解释那笔改动而写的。
+- **`docs/` 与 `README.md` 是交付物**，永远照常提交。它们出现在会话里，正是上一条「一并提交」的触发条件，不是「docs 自己单独提交、记忆继续攒着」。
+- 判断标准是「有没有改到会被人运行或阅读的东西」：代码、测试、构建脚本、资产、`docs/`、`README.md` 都算。
 - 攒着的时候**不要 `git add`**，让它们保持未暂存，避免下一个人接手时误以为已提交。
-- 一并提交时，正文里要写清这一笔除了代码还带了哪些记忆更新。
+- 一并提交时，正文里要写清这一笔除了代码/文档还带了哪些记忆更新。
 
-**为什么**：`AGENTS.md` 与 `.agents/memory/` 是给 agent 看的工作底稿，不是交付物。它们单独成一次提交会把历史切碎，也会让「这一笔改了什么功能」变得难查；而它们本身又必须紧跟实际改动，所以最自然的落点是和引发它们的那次代码改动放在一起。
+**为什么**：`AGENTS.md` 与 `.agents/memory/` 是给 agent 看的工作底稿，不是交付物。它们单独成一次提交会把历史切碎，也会让「这一笔改了什么功能」变得难查；而它们本身又必须紧跟实际改动，所以最自然的落点是和引发它们的那次改动放在一起。
 
 ### 1.4 不要擅自扩范围
 
@@ -180,7 +181,7 @@ core 内部按职责分五层：
 | --- | --- | --- |
 | `api/` | 官方协议：29 行端点表（路径/方法/`@ApiCrypto` 四标志）、23 个公共头、`tokenSign`、`headerSign`、包体信封、发送、响应三分支（`{r,s,v}` 白盒 / Base64 JSON / 明文）、轨迹生成与上传包体（`core/src/report/`） | 线上字节的唯一真相。`CoreGateway` 的方法体只有行名 |
 | `source/` | 第三方 HTTP：OSM / Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几何 | 无信封、无签名、无 `{d,h,k,p,t}`，**不进端点表、不进信封模型**；走 core 自己的 `HttpClient` trait（`core/src/http.rs`），测试里可 mock |
-| `data/` | 纯数据语义：缓存、路网实体、校名归一化与 digest、卡路里、GeoJSON 几何与唯一一处轴序转换 | 不碰网络，不认识 Kotlin 类型 |
+| `data/` | 纯数据语义：缓存（`cache.rs`）、路网实体与清单查表（`school_roads.rs`）、校名归一化与 digest（`school_key.rs`）、卡路里（`calorie.rs`）、逆地理响应解析与缓存键（`geocode.rs`） | 不碰网络，不认识 Kotlin 类型，**不读时钟**（"now" 由调用方传入）。**有意没有 `geojson` 模块**：绘图半在 Kotlin 的 `data/map/GeoJsonFeatures.kt`，core 只留唯一一处 `[lon, lat]` → 纬度在前的换轴，在 `school_roads::point_of` |
 | `collect/` | 判定引擎（`core/src/collect/`，见 `docs/32`） | 只有一份实现，Kotlin 不再判收点、建行、算窗口 |
 | `session/` | 会话状态机（起跑 → 取点 → 判定 → 结束 → 上传） | 待建；状态在 core 内流转 |
 
@@ -203,7 +204,7 @@ core 内部按职责分五层：
 
 **core 独立成仓库时会挡路的五件事**（挡路点 2 已由 B-1 解决，其余仍在）：
 
-1. **JNI 符号名把 Kotlin 包名钉进了 ABI**（`Java_com_campusrun_client_data_api_NativeCore_*`， 21 个）。改包名不会编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
+1. **JNI 符号名把 Kotlin 包名钉进了 ABI**（`Java_com_campusrun_client_data_api_NativeCore_*`， 35 个）。改包名不会编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
 2. **`.so` 是手工 `cargo ndk` 编好入库的**（`jniLibs/<abi>/`），gradle 里没有编译它的 task。**已解决（批次 B-1，2026-11-24）**：产物契约落在三处——`client/app/src/main/jniLibs/SHA256SUMS` 列出每个 ABI 的 sha256，`verifyCoreChecksums`（`preBuild` 依赖）在缺文件或哈希不符时直接构建失败，`NativeCore.expectedCoreVersion` 钉住「这份 `.so` 是哪套源码编的」。**重编 `.so` 后必须同时改 `SHA256SUMS` 与这个常量**，漏一个启动就 `IllegalStateException`。
 3. **Kotlin 单测按相对路径读 core 的语料**（`File("core/fixtures/run_report_corpus.json")`）。拆了就断，而复制一份又制造第二个真相源——正确做法是语料跟着 core 走，客户端只消费。
 4. **Kotlin 侧仍是包体链的参考实现**（`RunReportBuilder.buildInKotlin` 既是设备上的生产回落路径，也是 JVM 测试的执行路径）。批次 B-5 把它降到 test-only 或直接删除，生产回落随之消失。跨仓库后，契约载体必须是**语料 + `gen_corpus`**，不能是另一边的 Kotlin 代码。

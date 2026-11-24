@@ -24,12 +24,12 @@ Kotlin 剩三样：Compose UI、平台胶水（传感器 / 位置 / 通知 / 持
 
 | 批次 | 做什么 | 2026-11-24 状态 |
 | --- | --- | --- |
-| B-1 | 产物契约：`.so` 的 sha256 进 `jniLibs/SHA256SUMS`，`verifyCoreChecksums` 卡构建，`expectedCoreVersion` 钉源码 | 已完成 |
-| B-2a | `data/` 层：缓存、路网实体、归一化与 digest、卡路里、GeoJSON 几何 | 未开始（下一批） |
-| B-2b | `source/` 层：三处第三方 HTTP 搬进 core | 未开始 |
+| B-1 | 产物契约：`.so` 的 sha256 进 `jniLibs/SHA256SUMS`，`verifyCoreChecksums` 卡构建，`expectedCoreVersion` 钉源码 | 已完成（`860a6cd`） |
+| B-2a | `data/` 层：缓存、路网实体、归一化与 digest、卡路里、GeoJSON 几何 | 部分完成（`4c12fc8`）：缓存 / 路网 / digest / 逆地理键已下沉，Kotlin 侧改薄壳；**`CalorieMath` 未接**（core 已导出 `campus_data_calorie` / `calorie_segments` / `weight`，Kotlin 一个都没调），**`RunZoneCache` 未搬也没写理由**，`GeoJsonFeatures` 有意不搬（绘图半，见 `core/src/data/mod.rs`） |
+| B-2b | `source/` 层：三处第三方 HTTP 搬进 core | 未开始（`core/src/source/` 还不存在，四个 Kotlin 文件仍 `import okhttp3`） |
 | B-3 | `EntityCodec` 的 Rust 版，撤销 `CoreGateway` 手写的会话镜像 | 未开始 |
-| B-4 | `RunSession` 状态机 | 未开始 |
-| B-5 | Kotlin 删重复实现，只剩薄壳 | 未开始 |
+| B-4 | `RunSession` 状态机 | 未开始（`RunSessionController.kt` 900 行未动） |
+| B-5 | Kotlin 删重复实现，只剩薄壳 | 未开始（`buildInKotlin` 1114 行仍在 `src/main`，且仍是 `RunReportBuilder.kt:333` 的生产回落） |
 
 顺序不能乱：B-1 不立契约，后面每批都要手工重编 `.so` 并靠人核对；`data/` 不先下沉， `source/` 搬过去也无处落数据。
 
@@ -39,4 +39,4 @@ Kotlin 剩三样：Compose UI、平台胶水（传感器 / 位置 / 通知 / 持
 
 **薄壳不写 JVM 测试。** 业务断言落 `cargo test`：`source/` 和 `data/` 只依赖 `HttpClient` trait 与纯函数，mock 一行就能断言请求形状和输出，比 JVM 侧起 OkHttp MockWebServer 便宜。Kotlin 薄壳的 JSON 形状靠 androidTest 与联调验证。现有那批 JVM `data` 测试（79 个测试类）随迁移逐批删除，不是一次删光。
 
-相关：[[core-kotlin-seam]]、[[third-party-http-stays-okhttp]]、 [[rejected-buildinkotlin-to-test]]、[[school-roads-manifest-single-copy]]
+相关：[[core-kotlin-seam]]、[[core-is-a-library-not-a-server]]、[[third-party-http-stays-okhttp]]、 [[rejected-buildinkotlin-to-test]]、[[school-roads-manifest-single-copy]]

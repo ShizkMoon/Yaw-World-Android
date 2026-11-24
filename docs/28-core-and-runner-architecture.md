@@ -30,14 +30,23 @@ client 与 runner 之间没有代码依赖，两边都只依赖 `core/` 的 C AB
 
 `core/Cargo.toml`：`campusrun-core` 0.1.0，edition 2021，`rust-version = "1.88"`，`crate-type = ["cdylib", "staticlib", "rlib"]`。依赖 `serde`/`serde_json`/`rand`/`md5`/`sha2`/`aes`/`base64`/`flate2`/`rsa`，`jni 0.21` 是可选依赖。
 
-| 源文件 | 内容 |
-| --- | --- |
-| `core/src/envelope.rs` | `{d,h,k,p,t}` 信封的构造与解析 |
-| `core/src/crypto.rs` | AES-128-CBC、RSA k 字段、响应 KDF（`derive_response_key`，对应 `libnetseckit` 例程 `0x3b4b8`，向量在 `tools/kdf-vectors.txt`） |
-| `core/src/body.rs` | 45 键上传正文与 31 字段签名 |
-| `core/src/track.rs` | 轨迹生成（弧线腿、圈间漂移、配速波动、围栏内缩） |
-| `core/src/ffi.rs` | C ABI |
-| `core/src/jni.rs` | `feature = "jni-bridge"` 下的 `Java_*` 符号 |
+按职责分五层，依赖单向（层与层之间只向下依赖；`ffi` / `jni` 在顶层）：
+
+| 层 | 源文件 | 内容 |
+| --- | --- | --- |
+| 协议 | `core/src/envelope.rs` | `{d,h,k,p,t}` 信封的构造与解析；`{r,s,v}` 响应只有解析 |
+| 协议 | `core/src/crypto.rs` | AES-128-CBC、RSA k 字段、响应 KDF（`derive_response_key`，对应 `libnetseckit` 例程 `0x3b4b8`，向量在 `tools/kdf-vectors.txt`） |
+| 协议 | `core/src/headers.rs` | 23 个公共头、`tokenSign` / `headerSign` 两条 MD5 链、Java `HashMap` 迭代序复刻 |
+| 协议 | `core/src/api/` | 端点表（`endpoints.rs`，29 行 × `@ApiCrypto` 四标志）与请求流水线（`call.rs`：装头、签名、信封、发送、响应三分支） |
+| 协议 | `core/src/session.rs` | 会话与设备画像的结构体（token / uid / sid / 20 字段设备画像） |
+| 协议 | `core/src/http.rs` | `ureq` on `rustls` 的阻塞 HTTP 与 `HttpClient` trait（`source/` 将来复用同一 trait） |
+| 协议 | `core/src/geo.rs` | 平面几何（多边形射线法、弧长），`track.rs` 与 `collect/` 共用 |
+| 上传包 | `core/src/report/` | 上报正文：`packet.rs`（45 键正文 + 31 字段签名）、`rows.rs`（逐点 `MyLocation` 行）、`series.rs`（10 秒列）、`laps.rs`（圈表）、`segments.rs`（分段表）、`json.rs`（定序 JSON 与数字格式）、`corpus.rs`（语料比对） |
+| 生成 | `core/src/track.rs` | 轨迹生成（弧线腿、圈间漂移、配速波动、围栏内缩） |
+| 判定 | `core/src/collect/` | 采集判定引擎：`mod.rs`（状态机）、`score.rs`（官方 `isValidPoint` 加权打分）、`sampler.rs`（10 秒列），见 `docs/32` |
+| 数据 | `core/src/data/` | 纯数据语义，不碰网络、不读时钟：`school_key.rs`（归一化与 digest）、`school_roads.rs`（清单与路网几何，唯一一处 `[lon, lat]` 换轴）、`cache.rs`（键控文件缓存）、`calorie.rs`（MET / 千卡 / 体重回退）、`geocode.rs`（逆地理响应解析与缓存键）。**有意没有 `geojson` 模块**：绘图半在 Kotlin，core 只留换轴那一处 |
+| 出口 | `core/src/ffi.rs` | C ABI，40 个 `campus_*`（含 14 个 `campus_data_*`、8 个 `campus_collector_*`） |
+| 出口 | `core/src/jni.rs` | `feature = "jni-bridge"` 下的 35 个 `Java_com_campusrun_*` 符号 |
 
 ### 2.1 C ABI
 
@@ -45,7 +54,7 @@ JSON 进、JSON 出，返回值是库分配的 `*mut c_char`，调用方一律�
 
 | 函数 | 输入 | 输出 |
 | --- | --- | --- |
-| `campus_version()` | 无 | `"0.1.0"` |
+| `campus_version()` | 无 | `"<crate 版本>+<核心源文件集 sha256 前 12 位>"`，如 `0.1.0+7f079d283a23`；常量由 `build.rs` 注入，`NativeCore.expectedCoreVersion` 与之比对 |
 | `campus_free(s)` | 上面任何函数的返回值 | 无 |
 | `campus_gen_track` | `{"distanceMeters","durationSeconds","startMillis","checkpoints","polygon","pathWaypoints"}` | `{"samples":[...]}`，行格式与官方 `allLocJson` 一致；不可行时返回 `{"error":...}` |
 | `campus_md5` | 原始字符串 | `{"md5":"..."}` |
@@ -63,10 +72,27 @@ JSON 进、JSON 出，返回值是库分配的 `*mut c_char`，调用方一律�
 | `campus_path_sign` | `{"path","origin"?,"salt"?}` | `{"sign"}`；`origin` 缺省是网关，`salt` 缺省是 `headers::SALT5`。core 只给签名，`sign` 字段由调用方写进五点正文 |
 | `campus_login` | `{"session","account","password","loginType","uuid","smsCode"}` | `{"request","result","session","sessionError"}`；`session` 只在 `error=10000` 且 `data` 带 token 与 uid 时给出，否则 `sessionError` 说明缺什么 |
 | `campus_home_sid` | `{"session"}` | `{"request","result","sid"}`；`sid` 取 `data.semesterInfoModel.sid`，失败时 `null` |
+| `campus_collector_*`（8 个） | 起跑 / 恢复 / 修正 / 推进 / 屏幕态 / 暂停 / 继续 / 结束 | 采集判定引擎，见 `docs/32` |
+| `campus_data_school_key` | `{"name":"…"}` | `{"normalized":"…","digest":"<64 hex 或空>"}`；digest 是 `campus-nav` 清单的键 |
+| `campus_data_school_catalog` | `{"manifest":"<文档>"\|null}` | `{"entries":[{"digest","label","url"}]}`，坏文档给空表 |
+| `campus_data_school_roads` | `{"geojson":…,"digest","label","url"}` | `{"ok":true,"roads":[…],"rings":[…],"areas":[…],"frame":{…}}`，点序 `[lat, lng]`、GCJ-02；无可画要素时 `{"ok":false}` |
+| `campus_data_address` | `{"source":"amap"\|"nominatim","response":{…}\|null}` | `{"province","city","district"}`，高德三样都有、Nominatim 只给 city |
+| `campus_data_geocode_key` | `{"lat","lng"}` | `{"key":"…"}` 或 `{"key":null}`（官方门槛 `lat > 1 && lng > 1` 不过） |
+| `campus_data_calorie` | `{"profileWeightKg","male","distanceMeters","durationSeconds"}` | `{"kcal":n}`；整程均配速的旧口径，live 路径用下一个 |
+| `campus_data_calorie_segments` | `{"distances":[每 10 秒增量],"durationSeconds","profileWeightKg","male"}` | `{"kcal":n}`；官方 live 口径：每个整 10 秒窗口一个 MET，求和后截断一次 |
+| `campus_data_weight` | `{"profileWeightKg","male"}` | `{"weightKg":n}`；画像缺省时回退 67 / 54 kg |
+| `campus_data_frame_key` | `{"frame":{south,west,north,east}}` | `{"key":"…"}`；包围盒取三位小数（约 100 m）后的缓存键 |
+| `campus_data_cache_read` | `{"root","policy":"slug"\|"digest","maxBytes","maxEntries","key","ttlSecs"?,"nowSecs"?}` | `{"state":"fresh"\|"stale"\|"missing","text"\|"dataBase64"}`，命中时两个值字段恰有一个非空 |
+| `campus_data_cache_write` | 同上 + `"text"` 或 `"dataBase64"` | `{"ok":true}`；策略拒掉的键不写也算成功 |
+| `campus_data_cache_state` | 同 `cache_read` | `{"state":…}`，不读字节 |
+| `campus_data_cache_keys` | `{"root","policy","maxBytes","maxEntries"}` | `{"keys":[…]}`,已排序 |
+| `campus_data_cache_delete` | 同上 + `"key"` | `{"ok":true}`，删不存在的也算成功 |
+
+`campus_data_*` 的共同约定：JSON 进、JSON 出，`{"error":…}` 只在**输入被拒**时出现；文档能解析但没有可画要素（如一个不含道路的 GeoJSON）不是错误，回 `{"ok":false}`——「这不是一份路网」也是答案。路径由调用方给，这一层不建目录、不选根目录、不读时钟。
 
 ### 2.2 JNI
 
-`jni-bridge` feature 打开时导出 21 个 `Java_com_campusrun_client_data_api_NativeCore_*` 符号，Kotlin 侧由 `NativeCore` 声明其中 20 个（`decryptEnvelope` 没声明：客户端一律用 `decryptEnvelopeWithKey`，密钥从信封自身取）：
+`jni-bridge` feature 打开时导出 35 个 `Java_com_campusrun_client_data_api_NativeCore_*` 符号，Kotlin 侧由 `NativeCore` 声明其中 34 个（`decryptEnvelope` 没声明：客户端一律用 `decryptEnvelopeWithKey`，密钥从信封自身取）：
 
 ```kotlin
 external fun encryptEnvelope(body: String, channel: String): String
@@ -88,12 +114,26 @@ external fun collectorScreenState(requestJson: String): String
 external fun collectorPause(requestJson: String): String
 external fun collectorResume(requestJson: String): String
 external fun collectorFinish(requestJson: String): String
+external fun schoolKey(requestJson: String): String          // campus_data_school_key
+external fun schoolCatalog(requestJson: String): String      // campus_data_school_catalog
+external fun schoolRoads(requestJson: String): String        // campus_data_school_roads
+external fun address(requestJson: String): String            // campus_data_address
+external fun geocodeKey(requestJson: String): String         // campus_data_geocode_key
+external fun calorie(requestJson: String): String            // campus_data_calorie
+external fun calorieSegments(requestJson: String): String    // campus_data_calorie_segments
+external fun weight(requestJson: String): String             // campus_data_weight
+external fun frameKey(requestJson: String): String           // campus_data_frame_key
+external fun cacheRead(requestJson: String): String          // campus_data_cache_read
+external fun cacheWrite(requestJson: String): String         // campus_data_cache_write
+external fun cacheState(requestJson: String): String         // campus_data_cache_state
+external fun cacheKeys(requestJson: String): String          // campus_data_cache_keys
+external fun cacheDelete(requestJson: String): String        // campus_data_cache_delete
 external fun version(): String
 ```
 
-客户端的全部官方协议请求都从 `apiCall`/`login`/`obsPut` 出去，`encryptEnvelope`/`decryptEnvelopeWithKey` 只留给 debug 工具（`tools/`）做对照，`buildRunPacket`/`genRunTrack` 管生成轨迹与上报包体，`md5Hex`/`sha256Hex`/`pathSign` 管签名，`collector*` 八个入口管真跑的判定层（C ABI `campus_collector_begin/restore/fix/tick/screen_state/pause/resume/finish`，与 JNI 同源，见 `docs/32-run-collector-engine.md`）。
+客户端的全部官方协议请求都从 `apiCall`/`login`/`obsPut` 出去，`encryptEnvelope`/`decryptEnvelopeWithKey` 只留给 debug 工具（`tools/`）做对照，`buildRunPacket`/`genRunTrack` 管生成轨迹与上报包体，`md5Hex`/`sha256Hex`/`pathSign` 管签名，`collector*` 八个入口管真跑的判定层（C ABI `campus_collector_begin/restore/fix/tick/screen_state/pause/resume/finish`，与 JNI 同源，见 `docs/32-run-collector-engine.md`）。`schoolKey` 到 `cacheDelete` 十四个是 `data/` 层的薄壳（C ABI `campus_data_*`，一一对应）；其中 `geocodeKey` / `calorie` / `calorieSegments` / `weight` / `frameKey` / `cacheState` 六个**今天在 Kotlin 侧还没有调用者**——core 已导出，接线是批次 B-2a 的收尾工作，见 `docs/35`。
 
-未开 feature 编出来的 `.so` 只有 C ABI，`System.loadLibrary` 会成功但 `NativeCore` 一调就 `UnsatisfiedLinkError`。当前入库的 `client/app/src/main/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}/libcampusrun_core.so` 带 JNI 符号（`nm -D` 能看到 21 个 `Java_com_campusrun_*`，其中 8 个是 `collector*`），阶段 3 切网络层时重编过一轮、采集引擎 M1 又重编过一轮，三个 ABI 的 sha256 与体积记在对应提交的说明里。
+未开 feature 编出来的 `.so` 只有 C ABI，`System.loadLibrary` 会成功但 `NativeCore` 一调就 `UnsatisfiedLinkError`。当前入库的 `client/app/src/main/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}/libcampusrun_core.so` 带 JNI 符号（`nm -D` 能看到 35 个 `Java_com_campusrun_*`，其中 8 个是 `collector*`、14 个是 `data*`），三个 ABI 的 sha256 钉在 `client/app/src/main/jniLibs/SHA256SUMS`，由 `verifyCoreChecksums` 在 `preBuild` 校验。
 
 ### 2.3 构建与分发
 
@@ -120,7 +160,7 @@ Kotlin + Compose，MD3 Expressive，无广告统计推送社交。四个 tab：�
 
 | 位置 | 角色 |
 | --- | --- |
-| `client/app/src/main/java/com/campusrun/client/data/api/NativeCore.kt` | `System.loadLibrary("campusrun_core")` + 上面 12 个 `external fun`，Kotlin 侧进 core 的唯一门 |
+| `client/app/src/main/java/com/campusrun/client/data/api/NativeCore.kt` | `System.loadLibrary("campusrun_core")` + 上面 34 个 `external fun`，Kotlin 侧进 core 的唯一门；`expectedCoreVersion` 钉住 `.so` 自报的源码版本 |
 | `.../data/api/CoreGateway.kt` | `SportsWorldApi` 的实现，也就是客户端的网络层：方法体只有行名（`records`、`saveRecord`…），装 `{"endpoint","params","vars","session"}` 后在 `Dispatchers.IO` 上调 `apiCall`；登录走 `login`、OBS 票据 PUT 走 `obsPut`、五点正文的签名走 `pathSign`；`GatewayFailure` 把「输入被拒」与「`status` 0」变成异常，其余交回 `ApiReply` |
 | `.../data/api/SportsWorldApi.kt` | 纯 Kotlin 接口，无 retrofit 注解；入参出参都是 `String` 与 `ApiReply`，调用方拿不到任何 HTTP 库类型 |
 | `.../data/api/ApiEnvelope.kt` | `ApiEnvelopes.read(ApiReply)` 把 core 的答案拆成 `BaseBean`：非 2xx 变 `ApiException("HTTP …")`，空白体变「服务器返回了空响应」，剩下照旧走 `error`/`data` |

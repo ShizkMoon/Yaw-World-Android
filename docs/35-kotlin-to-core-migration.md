@@ -59,13 +59,22 @@ Kotlin 剩三样，都不含业务判断：
 
 - `client/app/src/main/jniLibs/SHA256SUMS`：每个 ABI 的 `libcampusrun_core.so` 一条 sha256。
 - `client/app/build.gradle.kts` 的 `verifyCoreChecksums`：缺文件、多文件、哈希不符都让 `preBuild` 失败，不等到运行时 `UnsatisfiedLinkError`。
-- `NativeCore.expectedCoreVersion`（形如 `0.1.0+d77484cedd2b`）：钉住「这份 `.so` 是哪套源码编的」，`assertCoreVersion()` 在启动时比对。
+- `NativeCore.expectedCoreVersion`（形如 `0.1.0+7f079d283a23`）：钉住「这份 `.so` 是哪套源码编的」，`assertCoreVersion()` 在启动时比对。
 
 重编 `.so` 后两个钉子都要改：`SHA256SUMS` 重写，`expectedCoreVersion` 换成新哈希。这是唯一一批不改行为、只改「能不能验证」的活，所以排第一。
 
 ### 3.2 B-2a `data/` 层
 
-搬缓存（`KeyedFileCache`、`RunZoneCache`）、路网实体（清单查表、几何解析）、校名归一化与 digest、 `CalorieMath`（MET / 千卡 / 体重回退）、`GeoJsonFeatures` 里的七个几何构造（含唯一一处 `[lon, lat]` → 纬度在前的换轴）。
+搬缓存（`KeyedFileCache`）、路网实体（清单查表、几何解析）、校名归一化与 digest、逆地理响应解析与缓存键、卡路里（MET / 千卡 / 体重回退）。
+
+**实际搬了什么**（2026-11-24，`4c12fc8`）：`core/src/data/` 六个文件——`mod.rs`、`school_key.rs`、`school_roads.rs`、`cache.rs`、`calorie.rs`、`geocode.rs`，导出 14 个 `campus_data_*`。Kotlin 侧 `SchoolKey` / `SchoolRoadsCatalog` / `SchoolRoadsParser` / `KeyedFileCache` / `AddressText` 改成薄壳，四个 JVM 测试类删除。
+
+**没搬的两项，以及为什么**：
+
+- **`CalorieMath`（237 行）没接线**。core 侧 `data/calorie.rs` 与 `campus_data_calorie` / `calorie_segments` / `weight` 三个导出都已就绪、带 9 个 `#[test]`，但 `RunReportBuilder.kt:345,353,361,1177,1197` 五处仍调 Kotlin 版。卡在验证：`Math.rint` 半偶舍入与 MET 分段求和这两条被 JVM 测试钉死，换实现必须逐位相等，而这台机器没有 cargo 跑不了 `cargo test`。**接线的活留给有 cargo 的机器。**
+- **`RunZoneCache`（315 行）没搬，也没在上一轮写理由**。它与 `KeyedFileCache` 的形状不同（一账号一文件、内容是一个列表、淘汰规则是「替换同校区 + 只留 N 条」），见 `.agents/memory/rejected-merge-runzonecache.md`；但「不能并进 `KeyedFileCache`」不等于「不该进 core」。**这是未决项**：要么给 core 加一个列表形状的缓存，要么明确记录它留在 Kotlin 的理由。
+
+**有意不搬的一项**：`GeoJsonFeatures`（`data/map/GeoJsonFeatures.kt`，124 行）。它构造 MapLibre 的 feature spec，是地图的绘图半，core 没有绘图消费者。core 只要那一处 `[lon, lat]` → 纬度在前的换轴，已经落在 `school_roads::point_of`（`core/src/data/mod.rs:21` 写明了这条理由）。
 
 **归一化规则是契约**（见 `AGENTS.md` §2.4）：Rust 版的输出必须与 Kotlin 版逐字节相同，否则清单里所有 digest 一起失效。
 
@@ -113,9 +122,12 @@ OSM 底图与 Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几�
 
 2026-11-24 检查时的状态：
 
-- **B-1 已完成**：三个 ABI 的 `.so` 在 `jniLibs/SHA256SUMS` 里有条目（`sha256sum -c` 全部 OK）， `verifyCoreChecksums` 已挂到 `preBuild`，`NativeCore.expectedCoreVersion` 为 `0.1.0+d77484cedd2b`。
-- **B-2a 未开始**：`core/src/` 下还没有 `data/`，下一批从这里动。
-- 其余批次未开始。
+- **B-1 已完成**（`860a6cd`）：三个 ABI 的 `.so` 在 `jniLibs/SHA256SUMS` 里有条目（`sha256sum -c` 全部 OK）， `verifyCoreChecksums` 已挂到 `preBuild`，`NativeCore.expectedCoreVersion` 为 `0.1.0+7f079d283a23`。
+- **B-2a 部分完成**（`4c12fc8`）：`core/src/data/` 六个文件、约 2005 行、51 个 `#[test]`；14 个 `campus_data_*` 导出；Kotlin 侧五个类改成薄壳，删掉四个 JVM 测试类。**未收尾**：`CalorieMath` 没接线、`RunZoneCache` 没搬也没写理由（见 §3.2）。
+- **六个导出零调用者**：`geocodeKey` / `calorie` / `calorieSegments` / `weight` / `frameKey` / `cacheState`。core 已导出，Kotlin 还没接。
+- **B-2b 到 B-5 未开始**：`core/src/source/` 还不存在；`CoreGateway` 的 `CoreDevice` / `CoreSession` 镜像还在；`RunSessionController.kt` 900 行未动；`buildInKotlin` 1114 行仍在 `src/main` 且仍是生产回落。
+
+验证基线：`testDebugUnitTest` 818 项 / 88 类 / 0 失败 / 2 跳过（2026-11-24 实跑）。core 侧 309 + 8 + 2 个 `#[test]` 是静态计数，**本机（`demoliisher`）没有 cargo，未实跑**。
 
 进度会过期，**以代码和 `git log` 为准**，本文只记批次定义与验收判据。
 
