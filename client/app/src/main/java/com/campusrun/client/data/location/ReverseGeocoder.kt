@@ -1,5 +1,10 @@
 package com.campusrun.client.data.location
 
+import com.campusrun.client.data.api.NativeCore
+import com.campusrun.client.data.api.coreAnswer
+import com.campusrun.client.data.api.coreRequest
+import com.campusrun.client.data.api.textAt
+import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.util.Locale
@@ -36,7 +41,7 @@ fun interface AddressProvider {
 object AddressText {
     /**
      * 官方的坐标门限：`lat > 1 && lng > 1`，否则直接空串。两个来源都吃同一个门限，所以「坐标非法」
-     * 在两条路径上的结果一致。
+     * 在两条路径上的结果一致。（core 的 `data::geocode::usable_coordinate` 是同一个判据。）
      */
     fun usableCoordinate(latitude: Double, longitude: Double): Boolean =
         latitude > 1.0 && longitude > 1.0 && !latitude.isNaN() && !longitude.isNaN()
@@ -48,44 +53,34 @@ object AddressText {
      * 形态不符（DIFF 报告第 13 条）。所以只取 `city`；高德的直辖市把名字放在 `province` 里、
      * `city` 留空，那时退 `province`。
      *
-     * `status != "1"` 或 `regeocode` 缺失即失败（与官方 `errorCode != 0` 同义）。
+     * 取字段的规则在 core（`data::geocode::amap_parts`）：`status != "1"` 或 `regeocode` 缺失即
+     * 失败（与官方 `errorCode != 0` 同义），失败时三段都是空串。
      */
     fun fromAmap(root: JsonObject?): String {
-        if (root == null || root.string("status") != "1") return ""
-        val component = root.obj("regeocode")?.obj("addressComponent") ?: return ""
-        val city = component.string("city")
-        return if (city.isNotEmpty()) city else component.string("province")
+        val parts = addressOf("amap", root)
+        return parts.textAt("city").ifEmpty { parts.textAt("province") }
     }
 
     /**
      * OpenStreetMap Nominatim `reverse` 响应 → **市**，一段。
      *
      * Nominatim 的 `address` 是按层级命名的键表，同一层级在不同地方用不同的键（市可能是 `city`
-     * 也可能是 `municipality`，县是 `county`，镇是 `town`）。按常见度取第一个非空的市级键；
-     * 都没有时退 `display_name` 的第一段，再不行就空串。返回形态与 [fromAmap] 一致。
+     * 也可能是 `municipality`，县是 `county`，镇是 `town`）。core 的
+     * `data::geocode::nominatim_city` 按常见度取第一个非空的市级键，都没有时退 `display_name`
+     * 的第一段。返回形态与 [fromAmap] 一致。
      */
-    fun fromNominatim(root: JsonObject?): String {
-        val address = root?.obj("address") ?: return ""
-        for (key in NOMINATIM_CITY_KEYS) {
-            val value = address.string(key)
-            if (value.isNotEmpty()) return value
-        }
-        return root.string("display_name").substringBefore(',').trim()
-    }
+    fun fromNominatim(root: JsonObject?): String = addressOf("nominatim", root).textAt("city")
 
-    /** Nominatim 里「市」这一层的键，按常见度排列。 */
-    private val NOMINATIM_CITY_KEYS = listOf("city", "municipality", "county", "town", "village")
-}
-/** `JsonObject` 的取字符串：缺键、`null`、非字符串都当空串，不抛。 */
-private fun JsonObject.string(key: String): String {
-    val value = get(key) ?: return ""
-    if (value.isJsonNull || !value.isJsonPrimitive) return ""
-    return value.asString.trim()
-}
-
-private fun JsonObject.obj(key: String): JsonObject? {
-    val value = get(key) ?: return null
-    return if (value.isJsonObject) value.asJsonObject else null
+    /** 一份响应 → core 拆出的三段；`null`（没取到响应）同样交给 core，它答三段空串。 */
+    private fun addressOf(source: String, root: JsonObject?): JsonObject =
+        coreAnswer(
+            NativeCore.address(
+                coreRequest {
+                    addProperty("source", source)
+                    add("response", root ?: JsonNull.INSTANCE)
+                },
+            ),
+        )
 }
 
 /**

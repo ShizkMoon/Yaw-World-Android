@@ -34,9 +34,7 @@ class FileCampusBasemapCache(directory: java.io.File) : CampusBasemapCache {
         maxEntries = CampusBasemapCache.MAX_CAMPUSES,
         // `campus_30250-120113-30263-120129`: the frame rounded to 3 decimals (~100 m), which is
         // fine to share a cache entry. Anything else is not a key this cache ever produced.
-        fileNameFor = { key ->
-            key.filter { it.isLetterOrDigit() || it == '-' }.takeIf { it.length in 6..40 }
-        },
+        policy = KeyPolicy.Slug,
     )
 
     override fun read(key: String): String? = files.read(key)

@@ -1,10 +1,11 @@
 package com.campusrun.client.data.location
 
+import com.campusrun.client.data.api.NativeCore
+import com.campusrun.client.data.api.coreAnswer
+import com.campusrun.client.data.api.coreRequest
+import com.campusrun.client.data.api.textAt
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
-import java.security.MessageDigest
-import java.text.Normalizer
 
 /**
  * Which school a road-network overlay belongs to, keyed by a digest of the school name.
@@ -17,35 +18,20 @@ import java.text.Normalizer
  *
  * Normalization is deliberately boring and stable: NFKC (full-width → half-width), drop
  * whitespace and the punctuation that campuses vary on (dots, dashes, brackets, commas), then
- * lowercase. Changing it would orphan every digest in [SchoolRoadsCatalog], so it is pinned by a
- * test against known spellings.
+ * lowercase. Changing it would orphan every digest in [SchoolRoadsCatalog], so the rule lives in
+ * one place — `core/src/data/school_key.rs`, pinned there by a test against known spellings — and
+ * this object only asks core for the answer.
  *
- * No real school name appears in this repository: only the digest is committed, and the tests use
- * a synthetic name to pin the normalization. The digest is the whole contract — the name that
+ * No real school name appears in this repository: only the digest is committed, and core's test
+ * uses a synthetic name to pin the normalization. The digest is the whole contract — the name that
  * produced it is deliberately not written down here.
  */
 object SchoolKey {
 
-    /** Characters a school name may or may not carry, all dropped before hashing. */
-    private val DROPPED = setOf(
-        '·', '-', '—', '–', '_', '/', '\\', '(', ')', '（', '）',
-        '[', ']', '【', '】', '<', '>', '《', '》', ',', '，',
-        '.', '。', ':', '：', ';', '；', '\'', '"', ' ',
-    )
-
-    /** The canonical form a digest is computed over. Exposed so the catalog test can pin it. */
-    fun normalize(school: String): String =
-        Normalizer.normalize(school, Normalizer.Form.NFKC)
-            .filterNot { it.isWhitespace() || it in DROPPED }
-            .lowercase()
-
-    /** Lowercase hex SHA-256 of [normalize]. Empty input hashes to empty output: no school, no key. */
-    fun digestOf(school: String): String {
-        val normalized = normalize(school)
-        if (normalized.isEmpty()) return ""
-        val bytes = MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }
-    }
+    /** Lowercase hex SHA-256 of the normalized name. Empty input hashes to empty output: no school, no key. */
+    fun digestOf(school: String): String =
+        coreAnswer(NativeCore.schoolKey(coreRequest { addProperty("name", school) }))
+            .textAt("digest")
 }
 
 /**
@@ -75,10 +61,11 @@ data class SchoolRoadsSource(
  * entries point at jsDelivr too, so it is only reachable where the real manifest already is.
  *
  * Keys are digests, so the full school name never appears in the app; the label is the short form
- * the project uses everywhere. `SchoolRoadsCatalogTest` recomputes every digest from the label's
- * known spellings, so a typo in a digest fails a test instead of silently mapping a school to
- * nothing. Parse failures degrade to "no school published" — never to a crash and never to a
- * half-loaded entry: an entry without a digest, label or file is dropped.
+ * the project uses everywhere. The document is parsed by core (`data::school_roads::Catalog`),
+ * which recomputes every digest rule once for both sides, so a typo in a digest fails there
+ * instead of silently mapping a school to nothing. Parse failures degrade to "no school
+ * published" — never to a crash and never to a half-loaded entry: an entry without a digest,
+ * label or file is dropped.
  */
 object SchoolRoadsCatalog {
 
@@ -121,29 +108,27 @@ object SchoolRoadsCatalog {
      * their repository — the manifest is a list of links, not a directory of files that must all
      * sit under one base.
      *
-     * An entry without a 64-char lowercase hex digest, a label, or an absolute https URL is
-     * dropped: a typo that reaches the repository would otherwise be a network call to nowhere on
-     * every launch.
+     * Drop rules (64-char lowercase hex digest, a label, an absolute https URL) and duplicate
+     * collapsing are core's, in `data::school_roads::Catalog::parse`: this only re-shapes the
+     * answer into [SchoolRoadsSource].
      */
     fun parse(text: String?): Catalog {
-        if (text.isNullOrBlank()) return Catalog(emptyList())
-        val root = runCatching { JsonParser.parseString(text) }.getOrNull()
-            ?.takeIf { it.isJsonObject }?.asJsonObject
+        val answer = coreAnswer(
+            NativeCore.schoolCatalog(coreRequest { addProperty("manifest", text) }),
+        )
+        val array = answer.get("entries")?.takeIf { it.isJsonArray }?.asJsonArray
             ?: return Catalog(emptyList())
-        val array = root.getAsJsonArray("schools") ?: return Catalog(emptyList())
-        val entries = array.mapNotNull { element ->
-            val obj = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
-            fun text(key: String): String =
-                obj.get(key)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty().trim()
-            val digest = text("digest").lowercase()
-            val label = text("label")
-            val url = text("url")
-            if (digest.length != 64 || digest.any { it !in '0'..'9' && it !in 'a'..'f' }) return@mapNotNull null
-            if (label.isBlank() || !url.startsWith("https://")) return@mapNotNull null
-            SchoolRoadsSource(digest = digest, label = label, url = url)
-        }
-        // Duplicate digests would make the lookup order-dependent; keep the first.
-        return Catalog(entries.distinctBy { it.digest })
+        return Catalog(
+            array.mapNotNull { element ->
+                val entry = element.takeIf { it.isJsonObject }?.asJsonObject
+                    ?: return@mapNotNull null
+                SchoolRoadsSource(
+                    digest = entry.textAt("digest"),
+                    label = entry.textAt("label"),
+                    url = entry.textAt("url"),
+                )
+            },
+        )
     }
 }
 
@@ -190,97 +175,78 @@ data class SchoolRoads(
 }
 
 /**
- * `campus-nav` GeoJSON → [SchoolRoads]. Pure: no Android, no network, unit-tested.
+ * `campus-nav` GeoJSON → [SchoolRoads].
  *
- * Coordinates in the document are GeoJSON order — **`[lon, lat]`** — while [GeoPoint] stores
- * latitude first. Swapping them puts the whole campus in the wrong hemisphere, so the conversion
- * happens in exactly one place ([pointOf]) and a test feeds a known vertex through it.
- *
- * The document is GCJ-02 already (`map_gcj02.geojson`); no datum transform runs here. Features
- * whose `traverse` is `fence` are skipped: the fence is the server's, and the record page already
- * draws it.
+ * The parse itself is core's (`core/src/data/school_roads.rs`), which is also the one place the
+ * GeoJSON `[lon, lat]` order is swapped into latitude-first [GeoPoint]s — swapping it in two
+ * places is how a campus ends up drawn in another hemisphere without anything failing. This object
+ * only re-shapes core's answer, whose points are already `[lat, lng]` GCJ-02.
  */
 object SchoolRoadsParser {
 
     fun parse(text: String, digest: String, label: String, sourceUrl: String = ""): SchoolRoads? {
-        if (text.isBlank()) return null
-        val root = runCatching { JsonParser.parseString(text) }.getOrNull() ?: return null
-        val obj = root.takeIf { it.isJsonObject }?.asJsonObject ?: return null
-        val features = obj.getAsJsonArray("features") ?: return null
+        val answer = coreAnswer(
+            NativeCore.schoolRoads(
+                coreRequest {
+                    addProperty("geojson", text)
+                    addProperty("digest", digest)
+                    addProperty("label", label)
+                    addProperty("url", sourceUrl)
+                },
+            ),
+        )
+        if (answer.get("ok")?.takeIf { it.isJsonPrimitive }?.asBoolean != true) return null
+        return SchoolRoads(
+            digest = answer.textAt("digest"),
+            label = answer.textAt("label"),
+            sourceUrl = answer.textAt("sourceUrl"),
+            roads = waysOf(answer, "roads"),
+            rings = waysOf(answer, "rings"),
+            areas = areasOf(answer, "areas"),
+            frame = frameOf(answer.get("frame")),
+        )
+    }
 
-        val roads = ArrayList<SchoolRoads.Way>()
-        val rings = ArrayList<SchoolRoads.Way>()
-        val areas = ArrayList<SchoolRoads.Area>()
-
-        features.forEach { element ->
-            val feature = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEach
-            val geometry = feature.getAsJsonObject("geometry") ?: return@forEach
-            val properties = feature.getAsJsonObject("properties") ?: JsonObject()
-            fun prop(key: String): String =
-                properties.get(key)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
-
-            val name = prop("desc").ifBlank { prop("name") }
-            val excluded = properties.get("random_exclude")
-                ?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
-            val traverse = prop("traverse")
-
-            when (geometry.get("type")?.asString) {
-                "LineString" -> {
-                    val points = line(geometry.getAsJsonArray("coordinates")) ?: return@forEach
-                    roads += SchoolRoads.Way(name, points, excluded)
-                }
-
-                "Polygon" -> {
-                    if (traverse == "fence") return@forEach
-                    val ringsJson = geometry.getAsJsonArray("coordinates") ?: return@forEach
-                    val outer = ringsJson.firstOrNull()?.let { ring(it) } ?: return@forEach
-                    if (traverse == "area") {
-                        areas += SchoolRoads.Area(name, outer)
-                    } else {
-                        // A `ring` is boundary-only, and a missing `traverse` on a Polygon in this
-                        // document is still a ring (the roundabout is written that way).
-                        rings += SchoolRoads.Way(name, outer, excluded)
-                    }
-                }
-            }
+    private fun waysOf(answer: JsonObject, key: String): List<SchoolRoads.Way> =
+        itemsOf(answer, key).mapNotNull { element ->
+            val way = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            SchoolRoads.Way(
+                name = way.textAt("name"),
+                points = pointsOf(way.get("points")),
+                excluded = way.get("excluded")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false,
+            )
         }
 
-        if (roads.isEmpty() && rings.isEmpty() && areas.isEmpty()) return null
-        val frame = CampusRoads.Frame.of(
-            roads.flatMap { it.points } + rings.flatMap { it.points } + areas.flatMap { it.points },
+    private fun areasOf(answer: JsonObject, key: String): List<SchoolRoads.Area> =
+        itemsOf(answer, key).mapNotNull { element ->
+            val area = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            SchoolRoads.Area(name = area.textAt("name"), points = pointsOf(area.get("points")))
+        }
+
+    private fun itemsOf(answer: JsonObject, key: String): List<JsonElement> {
+        val array = answer.get(key)?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
+        return array.toList()
+    }
+
+    private fun pointsOf(element: JsonElement?): List<GeoPoint> {
+        val array = element?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
+        return array.mapNotNull { pair ->
+            if (!pair.isJsonArray || pair.asJsonArray.size() < 2) return@mapNotNull null
+            GeoPoint(
+                latitude = pair.asJsonArray[0].asDouble,
+                longitude = pair.asJsonArray[1].asDouble,
+                system = CoordinateSystem.GCJ02,
+            )
+        }
+    }
+
+    private fun frameOf(element: JsonElement?): CampusRoads.Frame? {
+        val frame = element?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        return CampusRoads.Frame(
+            south = frame.get("south")?.asDouble ?: return null,
+            west = frame.get("west")?.asDouble ?: return null,
+            north = frame.get("north")?.asDouble ?: return null,
+            east = frame.get("east")?.asDouble ?: return null,
         )
-        return SchoolRoads(
-            digest = digest,
-            label = label,
-            sourceUrl = sourceUrl,
-            roads = roads,
-            rings = rings,
-            areas = areas,
-            frame = frame,
-        )
-    }
-
-    /** `[[lon, lat], …]` → points, or null when fewer than two survive validation. */
-    private fun line(array: JsonElement?): List<GeoPoint>? {
-        val json = array?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
-        val points = json.mapNotNull { pointOf(it) }
-        return points.takeIf { it.size >= 2 }
-    }
-
-    /** A Polygon's first ring, closed for drawing (the document repeats the first vertex). */
-    private fun ring(element: JsonElement): List<GeoPoint>? {
-        val points = line(element) ?: return null
-        if (points.size < 3) return null
-        return if (points.first() == points.last()) points else points + points.first()
-    }
-
-    /** GeoJSON `[lon, lat]` → GCJ-02 [GeoPoint]. The one place the axis order is swapped. */
-    private fun pointOf(element: JsonElement): GeoPoint? {
-        val pair = element.takeIf { it.isJsonArray }?.asJsonArray ?: return null
-        if (pair.size() < 2) return null
-        val lon = runCatching { pair[0].asDouble }.getOrNull() ?: return null
-        val lat = runCatching { pair[1].asDouble }.getOrNull() ?: return null
-        if (!GeoMath.isPlausible(lat, lon)) return null
-        return GeoPoint(lat, lon, CoordinateSystem.GCJ02)
     }
 }
