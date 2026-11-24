@@ -1,6 +1,10 @@
 package com.campusrun.client.data.location
 
-import kotlin.math.roundToInt
+import com.campusrun.client.data.api.NativeCore
+import com.campusrun.client.data.api.coreAnswer
+import com.campusrun.client.data.api.coreRequest
+import com.campusrun.client.data.api.textAt
+import com.google.gson.JsonObject
 
 /** Where a built basemap lives between launches. One file per campus, not one for the account. */
 interface CampusBasemapCache {
@@ -46,9 +50,32 @@ class FileCampusBasemapCache(directory: java.io.File) : CampusBasemapCache {
     override fun keys(): List<String> = files.keys()
 
     companion object {
-        fun keyFor(frame: CampusRoads.Frame): String {
-            fun r(value: Double) = (value * 1000).roundToInt()
-            return "campus_${r(frame.south)}-${r(frame.west)}-${r(frame.north)}-${r(frame.east)}"
-        }
+        /**
+         * The cache key for a campus frame: `campus_<south>-<west>-<north>-<east>` with each
+         * coordinate rounded to three decimals (~100 m), so two runs inside the same campus share
+         * one entry.
+         *
+         * The rounding lives in core (`core/src/data/cache.rs`, `frame_key` / `milli`), not here.
+         * It has to be the *same* rounding as the `slug` key rule that decides whether the string
+         * may become a file name, and `Math.round(value * 1000)` (half **up**, so `-0.0005` → `0`)
+         * is not `f64::round` (half away from zero, which would give `-1`). Two implementations of
+         * that would eventually disagree on a campus whose boundary sits on a half-millidegree.
+         */
+        fun keyFor(frame: CampusRoads.Frame): String =
+            coreAnswer(
+                NativeCore.frameKey(
+                    coreRequest {
+                        add(
+                            "frame",
+                            JsonObject().apply {
+                                addProperty("south", frame.south)
+                                addProperty("west", frame.west)
+                                addProperty("north", frame.north)
+                                addProperty("east", frame.east)
+                            },
+                        )
+                    },
+                ),
+            ).textAt("key")
     }
 }

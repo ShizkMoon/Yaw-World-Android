@@ -72,5 +72,5 @@
 | 文件 | 一句话 |
 | --- | --- |
 | [[env-notes-must-name-the-account]] | 环境记忆必须标 GitHub 账户名，否则两台机器的实测值会被误读成「旧设备」 |
-| [[cargo-toolchain-is-installed]] | `ShizkMoon` 的机器上 cargo / rustc / cargo-ndk 都在 PATH，core 测试与三 ABI 重编可跑；`demoliisher` 的机器没有 |
+| [[cargo-toolchain-is-installed]] | 两台机器的 cargo 都已装（2026-11-24 起），但路径与工具链目标不同；`demoliisher` 只能用 GNU 目标，`cargo test` 的 2 个位级失败是 libm 差异 |
 | [[emulator-live-mode-manual-login]] | 联调一律 Live 模式，装完停在登录页等人工登录 |

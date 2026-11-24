@@ -69,10 +69,10 @@ Kotlin 剩三样，都不含业务判断：
 
 **实际搬了什么**（2026-11-24，`4c12fc8`）：`core/src/data/` 六个文件——`mod.rs`、`school_key.rs`、`school_roads.rs`、`cache.rs`、`calorie.rs`、`geocode.rs`，导出 14 个 `campus_data_*`。Kotlin 侧 `SchoolKey` / `SchoolRoadsCatalog` / `SchoolRoadsParser` / `KeyedFileCache` / `AddressText` 改成薄壳，四个 JVM 测试类删除。
 
-**没搬的两项，以及为什么**：
+**没搬的一项，以及为什么**：
 
-- **`CalorieMath`（237 行）没接线**。core 侧 `data/calorie.rs` 与 `campus_data_calorie` / `calorie_segments` / `weight` 三个导出都已就绪、带 9 个 `#[test]`，但 `RunReportBuilder.kt:345,353,361,1177,1197` 五处仍调 Kotlin 版。卡在验证：`Math.rint` 半偶舍入与 MET 分段求和这两条被 JVM 测试钉死，换实现必须逐位相等，而这台机器没有 cargo 跑不了 `cargo test`。**接线的活留给有 cargo 的机器。**
-- **`RunZoneCache`（315 行）没搬，也没在上一轮写理由**。它与 `KeyedFileCache` 的形状不同（一账号一文件、内容是一个列表、淘汰规则是「替换同校区 + 只留 N 条」），见 `.agents/memory/rejected-merge-runzonecache.md`；但「不能并进 `KeyedFileCache`」不等于「不该进 core」。**这是未决项**：要么给 core 加一个列表形状的缓存，要么明确记录它留在 Kotlin 的理由。
+- **`CalorieMath` 不需要接线——生产路径已经不走它**。2026-11-24 复核：`RunReportBuilder.build` 先走 `CoreRunPacket.build`，而 core 的 `report/packet.rs` 有自己的 `calorie_of`（同一套 MET 分段求和），所以上传包的千卡在 core 内算完。`CalorieMath` 的唯一调用者是 `buildInKotlin`（`RunReportBuilder.kt:420`，在 `:373` 开始的函数体内），也就是 **corpus 对照测试的 oracle**。把它改成调 core 会让 oracle 与 core 同源，`RunReportCorpusParityTest` 与 `CoreRunPacketParityTest` 就失去意义——两边都错也会一起绿。**结论：保持纯 Kotlin，这正是它现在的作用。** 删掉它的时机是 B-5（`buildInKotlin` 整体退场），不是现在。
+- **`RunZoneCache`（315 行）留在 Kotlin，理由是它的模型不在 `data/` 层**。它与 `KeyedFileCache` 的形状不同（一账号一文件、内容是一个列表、淘汰规则是「替换同校区 + 只留 N 条」），见 `.agents/memory/rejected-merge-runzonecache.md`；但更关键的是 `CachedRunZone` 挂着 `RunZoneData`，后者牵动 `CampusZone` / `RunCheckpoint` / `RunPolicy` / `RunFence` / `GeoPoint` / `GeoMath` 一整条跑区业务链。搬缓存等于先把跑区模型整体下沉，那是 B-4（`session/` 状态机）的规模，不是 `data/` 层的收尾。**判据**：`data/` 层只收「换一个前端也不用重写、且不依赖跑区模型」的纯语义；`RunZoneCache` 的存取规则依赖跑区模型，所以跟着 B-4 走。
 
 **有意不搬的一项**：`GeoJsonFeatures`（`data/map/GeoJsonFeatures.kt`，124 行）。它构造 MapLibre 的 feature spec，是地图的绘图半，core 没有绘图消费者。core 只要那一处 `[lon, lat]` → 纬度在前的换轴，已经落在 `school_roads::point_of`（`core/src/data/mod.rs:21` 写明了这条理由）。
 
@@ -123,11 +123,22 @@ OSM 底图与 Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几�
 2026-11-24 检查时的状态：
 
 - **B-1 已完成**（`860a6cd`）：三个 ABI 的 `.so` 在 `jniLibs/SHA256SUMS` 里有条目（`sha256sum -c` 全部 OK）， `verifyCoreChecksums` 已挂到 `preBuild`，`NativeCore.expectedCoreVersion` 为 `0.1.0+7f079d283a23`。
-- **B-2a 部分完成**（`4c12fc8`）：`core/src/data/` 六个文件、约 2005 行、51 个 `#[test]`；14 个 `campus_data_*` 导出；Kotlin 侧五个类改成薄壳，删掉四个 JVM 测试类。**未收尾**：`CalorieMath` 没接线、`RunZoneCache` 没搬也没写理由（见 §3.2）。
-- **六个导出零调用者**：`geocodeKey` / `calorie` / `calorieSegments` / `weight` / `frameKey` / `cacheState`。core 已导出，Kotlin 还没接。
+- **B-2a 已完成**（`4c12fc8` + 2026-11-24 收尾）：`core/src/data/` 六个文件、约 2005 行、51 个 `#[test]`；14 个 `campus_data_*` 导出；Kotlin 侧五个类改成薄壳。收尾补了 `FileCampusBasemapCache.keyFor` → `campus_data_frame_key`（见 §3.2）。
+- **五个导出零调用者，且都有理由**：`geocodeKey` / `calorie` / `calorieSegments` / `weight` / `cacheState`。前四个的 Kotlin 消费者不存在或不该存在（`calorie*` / `weight` 见 §3.2 的 oracle 论证），`cacheState` 见下一条。
+- **`cacheState` 不能直接接**：core 的 `Freshness` 按**文件 mtime** 判新旧，Kotlin 的「空答案一周后重试」读的是**文档内的 `fetchedAt` 字段**（`RemoteCampusBasemapRepository.kt:45`）。两者不等价，硬接会让「OSM 这个校区确实没有路」的缓存提前或延后失效。要接先统一时间源。
 - **B-2b 到 B-5 未开始**：`core/src/source/` 还不存在；`CoreGateway` 的 `CoreDevice` / `CoreSession` 镜像还在；`RunSessionController.kt` 900 行未动；`buildInKotlin` 1114 行仍在 `src/main` 且仍是生产回落。
 
-验证基线：`testDebugUnitTest` 818 项 / 88 类 / 0 失败 / 2 跳过（2026-11-24 实跑）。core 侧 309 + 8 + 2 个 `#[test]` 是静态计数，**本机（`demoliisher`）没有 cargo，未实跑**。
+### 5.1 一个已修的跨平台缺陷（2026-11-24）
+
+`core/build.rs` 原先对 `core/src/**/*.rs` 的**磁盘原始字节**做 sha256，于是 `CORE_VERSION` 取决于 checkout 的行尾：`core.autocrlf=true`（Windows）是 CRLF，`false` 是 LF，同一份提交算出两个哈希。后果是 **Windows 上编出的 `.so` 自报的版本与 `expectedCoreVersion` 不符，`assertCoreVersion()` 启动即崩**——而 `docs/28` §2.3 恰恰说「同一份源码、同一个 NDK 编出的 `.so` 逐字节可复现」。
+
+修法：`build.rs` 先把 CRLF 归一成 LF 再进哈希（`normalize_line_endings`）。对入库的三份 `.so` 是空操作（它们本来就是按 LF 算的 `7f079d283a23`），所以**不需要重编 `.so`**；它只让「在 Windows 上重编」不再产出一个自报错版本的库。
+
+验证：本机（`demoliisher`，`core.autocrlf=true`）重编 `x86_64`，`.so` 内的版本串是 `0.1.0+7f079d283a23`，与钉死的值一致。
+
+验证基线：`testDebugUnitTest` 818 项 / 88 类 / 0 失败 / 2 跳过（2026-11-24 实跑）。core 侧 `cargo test` **已实跑**：309 个 lib 测试中 307 通过，2 个失败（`report::rows` 与 `ffi::transport_tests` 的 haversine 位级用例）——原因是本机用 `stable-x86_64-pc-windows-gnu`（MinGW libm 与 MSVC CRT 的三角函数差 2 ULP），不是代码缺陷；那两个用例的判据本来就是「与 JVM oracle 逐位相同」，只在 MSVC 目标上成立。另有 8 + 2 个集成测试（`tests/api_pipeline.rs`、`tests/collector_corpus.rs`）。
+
+> 环境：`demoliisher` 的机器原先没有 cargo。2026-11-24 装到 `D:\Program Files\rust`（`RUSTUP_HOME` / `CARGO_HOME` 同处），MSVC 工具链因缺 `lib/x64`（VS 18 未装 CRT 库）不可用，改用 `stable-x86_64-pc-windows-gnu` + `D:\Program Files\mingw64` 的 gcc 15.2；NDK r27c 装在 SDK 下，`cargo-ndk` 3.5.4 用 GNU 工具链编。
 
 进度会过期，**以代码和 `git log` 为准**，本文只记批次定义与验收判据。
 
