@@ -233,7 +233,6 @@ internal fun RunStatusSheet(
     state: RunUiState,
     onDismiss: () -> Unit,
     onRetryZone: () -> Unit,
-    onReloadBasemap: () -> Unit,
     onSwitchArea: () -> Unit,
     onRequestPermission: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -273,15 +272,6 @@ internal fun RunStatusSheet(
                 label = "定位",
                 value = "${permissionLabel(state.permission)} · " +
                     "${locationLabel(state.locationState)} · ${accuracyLabel(state.accuracyMeters)}",
-            )
-            // Not gated on a failure: a campus that was built while Overpass was rate-limiting (or
-            // while it had no buildings imported) stays thin until someone asks again, and the old
-            // build had no way to ask at all short of clearing app data.
-            SheetAction(
-                text = "重新下载底图",
-                icon = Icons.Rounded.Refresh,
-                onClick = onReloadBasemap,
-                modifier = Modifier.testTag("status_sheet_basemap_retry"),
             )
             if (state.outsideRunArea) {
                 SheetAction(

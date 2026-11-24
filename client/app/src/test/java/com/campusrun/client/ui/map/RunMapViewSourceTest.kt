@@ -62,14 +62,6 @@ class RunMapViewSourceTest {
         )
     }
 
-    @Test
-    fun theOpenStreetMapCreditStaysOnScreen() {
-        val code = code()
-        assertTrue(code.contains("OfflineMapStyle.ATTRIBUTION"))
-        assertTrue("the credit is a small pill, not a full-width bar", code.contains("BottomEnd"))
-        assertFalse("labelSmall is dense-list material; the map credit is labelMedium", code.contains("labelSmall"))
-    }
-
     private fun sourceFile(): File {
         val roots = listOf(
             File("src/main/java/com/campusrun/client/ui/map/RunMapView.kt"),

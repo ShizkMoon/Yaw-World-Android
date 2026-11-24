@@ -84,7 +84,7 @@
 | `docs/30-runner-e2e.md` | `runner/` 的使用说明：登录 → 拉点位 → 生成轨迹 → 上传 | `run.sh` 的子命令、凭据、滑块衔接与逐请求日志格式；协议证据在 `analysis/findings/2026-11-17-runner-e2e.md` |
 | `docs/31-device-sample-distribution.md` | 24 条真机记录的全量统计 | 只有与目标版本同期的 10 条进生成器；旧客户端独有的 4 个特征只记档，另 8 个特征据此改过生成器 |
 | `docs/32-run-collector-engine.md` | 采集引擎分层：判定在 Rust，适配在 Kotlin | 判定层只有一份实现（`core/src/collect/`），Kotlin 不再判收点、建行、算十秒窗口；`.so` 装不上即起跑拒绝，没有兜底 |
-| `docs/33-record-school-roads.md` | 记录页 / 跑步页按学校叠加 `campus-nav` 校内路网：清单、取数、画法 | 校名 digest 查表 → jsDelivr → 磁盘缓存；跑步页拿到路网后不再画 OSM 道路线；新学校只加清单一行 |
+| `docs/33-record-school-roads.md` | 记录页 / 跑步页按学校叠加 `campus-nav` 校内路网：清单、取数、画法 | 校名 digest 查表 → jsDelivr → 磁盘缓存；地图只画跑圈与这份路网（OSM 底图已于 2026-11-25 删除）；新学校只加清单一行 |
 | `docs/34-record-generate-preview-upload.md` | 记录页「生成并上传」拆成「生成」+「上传」：预览画什么、什么时候失效、为什么可重掷 | 生成只画不写、每次点击把时间窗后移 1 秒换种子、改输入即丢预览、上传只提交画着的那条 |
 | `docs/35-kotlin-to-core-migration.md` | 业务下沉 core 的迁移计划：目标分层、B-1 到 B-5 批次、每批验收判据 | core 分 `api` / `source` / `data` / `collect` / `session` 五层，Kotlin 只剩 UI、平台胶水与 JSON 薄壳；端点表不加行，第三方数据走 `source/` |
 

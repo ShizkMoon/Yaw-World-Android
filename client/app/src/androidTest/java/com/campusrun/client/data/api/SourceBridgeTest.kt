@@ -44,7 +44,6 @@ class SourceBridgeTest {
         assertTrue(parse(NativeCore.sourceNominatim("{}")).has("error"))
         assertTrue(parse(NativeCore.sourceCatalog("{}")).has("ok"))
         assertTrue(parse(NativeCore.sourceGeojson("{}")).has("error"))
-        assertTrue(parse(NativeCore.sourceOverpass("{}")).has("error"))
     }
 
     @Test
@@ -87,9 +86,4 @@ class SourceBridgeTest {
         assertEquals("missing url", answer["error"].asString)
     }
 
-    @Test
-    fun theOverpassEntryPointRefusesAMissingQuery() {
-        val answer = parse(NativeCore.sourceOverpass("{}"))
-        assertEquals("missing query", answer["error"].asString)
-    }
 }

@@ -45,9 +45,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.campusrun.client.BuildConfig
+import com.campusrun.client.data.location.GeoFrame
 import com.campusrun.client.data.location.GeoMath
 import com.campusrun.client.data.location.GeoPoint
-import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.map.OfflineMapStyle
 import com.campusrun.client.ui.theme.CampusMotion
@@ -68,7 +68,7 @@ import org.maplibre.android.style.sources.GeoJsonSource
  *
  * The renderer never touches the network: the style comes from `assets/map/campus-map-style.json`
  * and every source is inline GeoJSON built by [OfflineMapStyle]. There is no tile fallback, so a
- * fence without basemap data shows the run area and the checkpoints only.
+ * fence without a school network shows the run area and the checkpoints only.
  *
  * Camera: the first fix fits the fence (or the campus frame), then every later fix keeps the
  * runner centred at the current zoom. A fix outside the fence is still drawn but does not move the
@@ -196,8 +196,8 @@ fun RunMapView(
             mapLibre.uiSettings.apply {
                 isCompassEnabled = false
                 isLogoEnabled = false
-                // The ODbL credit is drawn by Compose below; the SDK's own attribution view opens
-                // a dialog and is hidden so there is exactly one credit on screen.
+                // No OSM data is drawn any more, so no credit is owed; the SDK's attribution
+                // view would open a dialog and is hidden.
                 isAttributionEnabled = false
                 isRotateGesturesEnabled = false
                 isTiltGesturesEnabled = false
@@ -266,7 +266,6 @@ fun RunMapView(
         val mapLibre = map ?: return@LaunchedEffect
         val initial = OfflineMapStyle.buildDocument(
             template = template,
-            roads = null,
             run = OfflineMapStyle.RunLayers(),
             palette = palette,
         )
@@ -281,31 +280,11 @@ fun RunMapView(
         }
     }
 
-    // Basemap changes rarely (asset / Overpass cache / fence moved), so it is pushed separately
-    // from the runner's 5 s GPS updates (official `setInterval(5000L)`).
-    //
-    // `schoolRoads` is a key, not just data: the style drops the basemap's own `highway=*` lines
-    // when the school network is present, so arriving at or losing the network changes what this
-    // push must contain.
-    LaunchedEffect(style, state.roads, state.fences, state.schoolRoads) {
-        val loaded = style ?: return@LaunchedEffect
-        val basemap = OfflineMapStyle.basemapFor(state.roads, state.fences)
-        val features = OfflineMapStyle.sourceFeatures(
-            basemap,
-            OfflineMapStyle.RunLayers(schoolRoads = state.schoolRoads),
-        )
-        OfflineMapStyle.BASEMAP_SOURCE_IDS.forEach { id ->
-            loaded.sourceOrNull(id)?.setGeoJson(features.getValue(id))
-        }
-    }
-
-    // The school network is independent of the basemap (its own geometry, its own source group),
-    // so it is pushed on its own key. A school with no published network leaves the four layers
-    // empty and the map exactly as it was.
+    // The school network has its own source group, pushed on its own key. A school with no
+    // published network leaves the four layers empty and the map exactly as it was.
     LaunchedEffect(style, state.schoolRoads) {
         val loaded = style ?: return@LaunchedEffect
         val features = OfflineMapStyle.sourceFeatures(
-            null,
             OfflineMapStyle.RunLayers(schoolRoads = state.schoolRoads),
         )
         OfflineMapStyle.SCHOOL_SOURCE_IDS.forEach { id ->
@@ -333,7 +312,7 @@ fun RunMapView(
             nextCheckpoint = state.nextCheckpoint,
             waypoints = state.waypoints,
         )
-        val features = OfflineMapStyle.sourceFeatures(null, run)
+        val features = OfflineMapStyle.sourceFeatures(run)
         OfflineMapStyle.RUN_SOURCE_IDS.forEach { id ->
             loaded.sourceOrNull(id)?.setGeoJson(features.getValue(id))
         }
@@ -345,7 +324,6 @@ fun RunMapView(
         state.fences,
         state.checkpoints.size,
         state.track.size,
-        state.roads,
         state.schoolRoads,
         state.runner,
     ) {
@@ -499,28 +477,6 @@ fun RunMapView(
             }
         }
         Canvas(modifier = Modifier.fillMaxSize(), onDraw = onDraw)
-
-        // OSM's ODbL requires the credit, so it stays — but as a 2 dp-padded pill in the corner,
-        // not a 12 dp grey bar lying across the bottom of the route.
-        Text(
-            text = OfflineMapStyle.ATTRIBUTION,
-            // 12 sp, not 11: the run page's main path allows nothing below the app's smallest
-            // label. It is still the smallest text on the map, which is all attribution needs.
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(6.dp)
-                .background(
-                    // An opaque container: this plate carries text over a satellite tile, and a
-                    // 55%-transparent one let the basemap read through the glyphs.
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = MaterialTheme.shapes.small,
-                )
-                .padding(horizontal = 6.dp, vertical = 1.dp)
-                .testTag("map_attribution"),
-        )
     }
 }
 
@@ -591,7 +547,7 @@ private fun readStyleTemplate(context: Context): String = runCatching {
 private fun GeoPoint.toLatLng(): LatLng = LatLng(latitude, longitude)
 
 /**
- * The campus the camera may stay centred on: the fence's bounds, else the basemap's own frame.
+ * The campus the camera may stay centred on: the fence's bounds, else the school network's frame.
  *
  * Not the full geometry bounds: a footpath clipped 500 m out reaches further than the campus, and
  * bounding the camera by that would still let a pan leave the drawn core on screen.
@@ -599,9 +555,9 @@ private fun GeoPoint.toLatLng(): LatLng = LatLng(latitude, longitude)
 private fun cameraBounds(state: RunMapState): LatLngBounds? {
     val fence = state.fences.flatten().filter { it.isValid }
     val frame = if (fence.isNotEmpty()) {
-        CampusRoads.Frame.of(fence)
+        GeoFrame.of(fence)
     } else {
-        state.roads?.frame ?: state.schoolRoads?.frame
+        state.schoolRoads?.frame
     } ?: return null
     return LatLngBounds.from(frame.north, frame.east, frame.south, frame.west)
 }
@@ -614,8 +570,7 @@ private fun fitPoints(state: RunMapState): List<GeoPoint> = buildList {
         state.checkpoints.forEach { add(it.point) }
         addAll(state.track)
         state.runner?.takeIf { followsCamera(it, state.fences) }?.let(::add)
-        val frame = state.roads?.frame ?: state.schoolRoads?.frame
-        frame?.let {
+        state.schoolRoads?.frame?.let {
             add(GeoPoint(it.south, it.west))
             add(GeoPoint(it.north, it.east))
         }

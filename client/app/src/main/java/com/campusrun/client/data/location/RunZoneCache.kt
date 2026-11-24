@@ -28,7 +28,7 @@ data class CachedRunZone(
     /** The fence ring of this answer, or empty when the server never got that far. */
     val fence: List<GeoPoint> get() = zone.fence?.boundary ?: zone.zone?.boundary.orEmpty()
 
-    val frame: CampusRoads.Frame? get() = CampusRoads.Frame.of(fence)
+    val frame: GeoFrame? get() = GeoFrame.of(fence)
 
     /**
      * The anchor is inside this campus.
@@ -51,7 +51,7 @@ data class CachedRunZone(
     fun sameCampusAs(other: CachedRunZone): Boolean {
         val mine = frame ?: return false
         val theirs = other.frame ?: return false
-        return CampusRoads.sameCampus(mine, theirs)
+        return GeoFrame.sameCampus(mine, theirs)
     }
 
     /** Old enough that a refresh is due even though nothing moved. */

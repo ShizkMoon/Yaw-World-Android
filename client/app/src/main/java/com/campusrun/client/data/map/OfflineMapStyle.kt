@@ -1,6 +1,5 @@
 package com.campusrun.client.data.map
 
-import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.location.SchoolRoads
 import com.campusrun.client.data.run.track.CheckpointState
@@ -13,7 +12,7 @@ import com.google.gson.JsonParser
  *
  * There is no tile server, no style URL, no API key, no glyph endpoint and no sprite. Every source
  * is a `geojson` source whose `data` is embedded in the document, so the renderer never opens a
- * socket. Geometry is already GCJ-02 (campus extract, server fence, device fixes) and is written
+ * socket. Geometry is already GCJ-02 (server fence, school network, device fixes) and is written
  * through unchanged: the renderer treats it as ordinary lat/lon, so nothing is re-projected to
  * another datum.
  *
@@ -24,19 +23,7 @@ object OfflineMapStyle {
     /** Style skeleton shipped in assets; only metadata, `version` and an empty layer list. */
     const val TEMPLATE_ASSET = "map/campus-map-style.json"
 
-    const val ATTRIBUTION = "© OpenStreetMap contributors"
-
     const val BACKGROUND_LAYER = "background"
-    const val GREEN = "basemap-green"
-    const val GROUND = "basemap-ground"
-    const val WATER = "basemap-water"
-    const val BUILDING = "basemap-building"
-    const val RESTRICTED = "basemap-restricted"
-    const val STREAM = "basemap-stream"
-    const val ROAD = "basemap-road"
-    const val SERVICE = "basemap-service"
-    const val FOOTPATH = "basemap-footpath"
-    const val CAMPUS = "basemap-campus"
     const val FENCE = "run-fence"
     const val TRACK = "run-track"
     const val CHECKPOINT_PASSED = "run-checkpoint-passed"
@@ -48,22 +35,18 @@ object OfflineMapStyle {
     const val WAYPOINT_NODE = "run-waypoint-node"
 
     /**
-     * The school's own road network (`campus-nav` GeoJSON), drawn over the basemap.
+     * The school's own road network (`campus-nav` GeoJSON), drawn over the background.
      *
      * Three layers, because the document distinguishes three things a runner needs to tell apart:
      * normal centerlines, the one-way/ring stretches (the running track and the roundabout), and
      * the `random_exclude` gate roads the server never uses for checkpoints. They are a separate
-     * source group from the basemap and from the run, so the record page can show them without a
-     * basemap at all, and the run console (which passes none) is unchanged.
+     * source group from the run, so the record page can show them without any run layers at all,
+     * and the run console (which passes none) is unchanged.
      */
     const val SCHOOL_ROAD = "school-road"
     const val SCHOOL_RING = "school-ring"
     const val SCHOOL_AREA = "school-area"
     const val SCHOOL_GATE = "school-gate"
-
-    val BASEMAP_SOURCE_IDS: List<String> = listOf(
-        GREEN, GROUND, WATER, BUILDING, RESTRICTED, STREAM, ROAD, SERVICE, FOOTPATH, CAMPUS,
-    )
 
     val RUN_SOURCE_IDS: List<String> = listOf(
         FENCE, TRACK, CHECKPOINT_PASSED, CHECKPOINT_PENDING, CHECKPOINT_NEXT, ACCURACY, RUNNER,
@@ -72,9 +55,9 @@ object OfflineMapStyle {
 
     val SCHOOL_SOURCE_IDS: List<String> = listOf(SCHOOL_ROAD, SCHOOL_RING, SCHOOL_AREA, SCHOOL_GATE)
 
-    val SOURCE_IDS: List<String> = BASEMAP_SOURCE_IDS + RUN_SOURCE_IDS + SCHOOL_SOURCE_IDS
+    val SOURCE_IDS: List<String> = RUN_SOURCE_IDS + SCHOOL_SOURCE_IDS
 
-    /** Everything the run layer needs. Kept separate from [CampusRoads] so the two can refresh alone. */
+    /** Everything the run layer needs. Kept separate from the school network so each can refresh alone. */
     data class RunLayers(
         val runner: GeoPoint? = null,
         val accuracyMeters: Float? = null,
@@ -90,76 +73,17 @@ object OfflineMapStyle {
         /** Points picked on the map, in visit order: one line through them and one node each. */
         val waypoints: List<GeoPoint> = emptyList(),
         /**
-         * The school's routing network, drawn under the run layers. Null on the run console, which
-         * does not show it; the record page passes the account's school network here.
+         * The school's routing network, drawn under the run layers. Null when it has not loaded;
+         * both pages pass the account's school network here.
          */
         val schoolRoads: SchoolRoads? = null,
     )
 
     /**
-     * The basemap to draw for [fences], or `null` when there is nothing safe to show.
-     *
-     * The bundled / cached extract belongs to one campus. If the server's fence is somewhere else,
-     * drawing that campus's dormitories under this fence reads as a positioning bug, so the map
-     * falls back to the run area and the checkpoints only.
-     *
-     * Two guards that used to black the map out together:
-     *  - `roads.isEmpty` is "nothing to draw", not "another campus" — it is checked first so an
-     *    answer in flight (no roads yet) cannot make the frame look foreign;
-     *  - the fence is compared with `belongsTo`, which asks whether the two boxes are the *same*
-     *    campus, not how much they overlap. A fence nudged by the server used to fail the 25%
-     *    overlap rule and the whole basemap vanished on the second render.
-     */
-    fun basemapFor(roads: CampusRoads?, fences: List<List<GeoPoint>>): CampusRoads? {
-        if (roads == null || roads.isEmpty) return null
-        val frame = fences.asSequence()
-            .flatMap { it.asSequence() }
-            .filter { it.isValid }
-            .toList()
-            .takeIf { it.size >= 3 }
-            ?.let(CampusRoads.Frame::of)
-        if (frame == null) return roads
-        return if (roads.belongsTo(frame)) roads else null
-    }
-
-    /**
      * Every source id → its inline FeatureCollection JSON. Missing geometry becomes an empty
      * collection instead of a missing source, so the style graph is stable while data arrives.
      */
-    fun sourceFeatures(roads: CampusRoads?, run: RunLayers): Map<String, String> {
-        val green = areasOf(roads, "green")
-        val ground = areasOf(roads, "ground")
-        val water = areasOf(roads, "water")
-        val building = areasOf(roads, "building")
-        val restricted = roads?.restricted.orEmpty().mapNotNull(::areaFeature)
-        val streams = roads?.streams.orEmpty().mapNotNull(::lineFeature)
-        // Three widths, not two: driveways are not streets but they are not footpaths either,
-        // and drawing every `service` lane at road width is what made a campus look like a city.
-        //
-        // When the school's own network is on the map, OSM's `highway=*` lines are dropped: they
-        // are a different, coarser drawing of the same ground (OSM traces the kerb, the network is
-        // the routing centerline), and drawing both leaves two overlapping road systems under the
-        // runner. The OSM layers that are *not* roads — buildings, water, green, grounds — stay,
-        // because they are what makes the campus recognisable. A school with no published network
-        // keeps the OSM roads, so the map is never emptier than before.
-        val drawOsmRoads = run.schoolRoads == null
-        val vehicular = roads?.roads.orEmpty()
-            .filterNot { it.isFoot || it.isService }
-            .takeIf { drawOsmRoads }
-            .orEmpty()
-            .mapNotNull(::lineFeature)
-        val services = roads?.roads.orEmpty()
-            .filter { it.isService }
-            .takeIf { drawOsmRoads }
-            .orEmpty()
-            .mapNotNull(::lineFeature)
-        val footways = roads?.roads.orEmpty()
-            .filter { it.isFoot }
-            .takeIf { drawOsmRoads }
-            .orEmpty()
-            .mapNotNull(::lineFeature)
-        val campus = roads?.campus?.let(::areaFeature)
-
+    fun sourceFeatures(run: RunLayers): Map<String, String> {
         val fences = run.fences.mapNotNull { ring -> polygonFeature(ring, emptyList(), JsonObject()) }
         val track = lineFeature(run.track, JsonObject())
         val passed = run.checkpoints.filter { it.passed }.mapNotNull(::checkpointFeature)
@@ -182,16 +106,6 @@ object OfflineMapStyle {
         val waypointNodes = run.waypoints.filter { it.isValid }.mapNotNull(::pointFeature)
 
         return linkedMapOf(
-            GREEN to collection(green),
-            GROUND to collection(ground),
-            WATER to collection(water),
-            BUILDING to collection(building),
-            RESTRICTED to collection(restricted),
-            STREAM to collection(streams),
-            ROAD to collection(vehicular),
-            SERVICE to collection(services),
-            FOOTPATH to collection(footways),
-            CAMPUS to collection(listOfNotNull(campus)),
             FENCE to collection(fences),
             TRACK to collection(listOfNotNull(track)),
             CHECKPOINT_PASSED to collection(passed),
@@ -230,7 +144,6 @@ object OfflineMapStyle {
     /** Full style document: skeleton + sources + layers. Used on first load and by the parser test. */
     fun buildDocument(
         template: String?,
-        roads: CampusRoads?,
         run: RunLayers,
         palette: Palette = Palette.light,
     ): String {
@@ -241,18 +154,15 @@ object OfflineMapStyle {
         val metadata = root.getAsJsonObject("metadata") ?: JsonObject().also { root.add("metadata", it) }
         if (!metadata.has("campusrun:offline")) metadata.addProperty("campusrun:offline", true)
         if (!metadata.has("campusrun:datum")) metadata.addProperty("campusrun:datum", "GCJ-02")
-        if (!metadata.has("campusrun:attribution")) metadata.addProperty("campusrun:attribution", ATTRIBUTION)
 
         val sources = JsonObject()
-        // A basemap for another campus is never drawn, even when the caller forgot to filter it.
-        val features = sourceFeatures(basemapFor(roads, run.fences), run)
+        val features = sourceFeatures(run)
         SOURCE_IDS.forEach { id ->
             sources.add(
                 id,
                 JsonObject().apply {
                     addProperty("type", "geojson")
                     add("data", JsonParser.parseString(features.getValue(id)))
-                    if (id in BASEMAP_SOURCE_IDS) addProperty("attribution", ATTRIBUTION)
                 },
             )
         }
@@ -277,25 +187,8 @@ object OfflineMapStyle {
         }
 
     private fun layerSpecs(palette: Palette): List<JsonObject> = listOf(
-        // Painter's order: vegetation, then the neutral ground wash (35% opacity — deliberately
-        // under every other fill), then water, then buildings at building strength so a pitch or
-        // car park can never paint over a dormitory.
-        fillLayer(GREEN, palette.green, 0.55f, null),
-        fillLayer(GROUND, palette.ground, 0.35f, null),
-        fillLayer(WATER, palette.water, 0.78f, palette.waterOutline),
-        fillLayer(BUILDING, palette.building, 0.92f, palette.buildingOutline),
-        fillLayer(RESTRICTED, palette.restricted, 0.18f, palette.restricted),
-        lineLayer(STREAM, palette.stream, 1.4f, 0.75f),
-        // Draw order inside the road group: footway under service under road, so a campus spine
-        // road crossing a path reads as one road rather than a dashed zipper.
-        lineLayer(FOOTPATH, palette.footpath, 2.2f, 0.9f),
-        lineLayer(SERVICE, palette.service, 3.2f, 0.95f),
-        lineLayer(ROAD, palette.road, 5f, 1f),
-        // Dashed by geometry, not `line-dasharray`: this MapLibre build drops any layer
-        // carrying that property. See `GeoJsonFeatures.dashedLine` for the measurement.
-        lineLayer(CAMPUS, palette.campusOutline, 1.5f, 0.7f),
         fillLayer(FENCE, palette.fenceFill, 0.10f, palette.fenceStroke),
-        // The school's own network sits above the basemap and below the run: it is context for
+        // The school's own network sits above the background and below the run: it is context for
         // the plan, never something the plan is confused with. Areas are a faint wash so the
         // plaza reads as a surface; rings are dashed because they are one-way boundaries; the
         // gate roads are thinner and dashed in their own colour, which is the honest picture of
@@ -390,24 +283,6 @@ object OfflineMapStyle {
     // Features
     // ---------------------------------------------------------------------------------------
 
-    private fun areasOf(roads: CampusRoads?, kind: String): List<JsonObject> =
-        roads?.areas.orEmpty().filter { it.kind == kind }.mapNotNull(::areaFeature)
-
-    private fun areaFeature(area: CampusRoads.Area): JsonObject? =
-        polygonFeature(area.points, area.holes, JsonObject().apply {
-            addProperty("name", area.name)
-            addProperty("kind", area.kind)
-        })
-
-    private fun lineFeature(road: CampusRoads.Road): JsonObject? =
-        lineFeature(
-            road.points,
-            JsonObject().apply {
-                addProperty("name", road.name)
-                addProperty("kind", road.kind)
-            },
-        )
-
     private fun lineFeature(points: List<GeoPoint>, properties: JsonObject): JsonObject? =
         GeoJsonFeatures.line(points, properties)
 
@@ -451,19 +326,7 @@ object OfflineMapStyle {
     /** Map paint colours. Alpha lives in the layer, so every value here is an opaque `#RRGGBB`. */
     data class Palette(
         val background: String,
-        val green: String,
-        val ground: String,
-        val water: String,
-        val waterOutline: String,
-        val building: String,
-        val buildingOutline: String,
-        val restricted: String,
-        val stream: String,
-        val road: String,
-        val footpath: String,
-        val service: String,
-        val campusOutline: String,
-        val fenceFill: String,
+                                                        val fenceFill: String,
         val fenceStroke: String,
         val track: String,
         val checkpointPassed: String,
@@ -485,18 +348,6 @@ object OfflineMapStyle {
         companion object {
             val light = Palette(
                 background = "#F2F0EA",
-                green = "#6FB271",
-                ground = "#D9D5C8",
-                water = "#5AA9D6",
-                waterOutline = "#3F87B4",
-                building = "#C8D0CA",
-                buildingOutline = "#AAB4AD",
-                restricted = "#C0392B",
-                stream = "#4F93B8",
-                road = "#A7B0A9",
-                footpath = "#C3CAC4",
-                service = "#B5BDB6",
-                campusOutline = "#7A8C84",
                 fenceFill = "#2E7D6B",
                 fenceStroke = "#1F5F52",
                 track = "#0B7A5A",
@@ -519,18 +370,6 @@ object OfflineMapStyle {
 
             val dark = Palette(
                 background = "#101613",
-                green = "#2F5D3A",
-                ground = "#2A2F2B",
-                water = "#2E6FA3",
-                waterOutline = "#5AA9D6",
-                building = "#4A544E",
-                buildingOutline = "#6A756E",
-                restricted = "#E05A4C",
-                stream = "#4F93B8",
-                road = "#DCE3DE",
-                footpath = "#B7C1BB",
-                service = "#C9D2CC",
-                campusOutline = "#8FA39A",
                 fenceFill = "#4FC3A1",
                 fenceStroke = "#A7E8D2",
                 track = "#4FC3A1",

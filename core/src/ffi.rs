@@ -2042,56 +2042,6 @@ pub fn source_geojson_json(input: &str) -> String {
     }
 }
 
-/// One Overpass query, tried against the mirrors in order.
-/// Input JSON: {"query":"..","endpoints":[".."]?,"timeoutMillis":90000?}
-/// Output JSON: {"ok":true,"body":"..","endpoint":".."} or {"ok":false,"failure":".."}.
-///
-/// Returns the first body, whether or not it is drawable: "this reply has no roads" is the caller's
-/// judgement (see `CampusBasemapBuilder`), and asking a second mirror costs another full budget.
-#[no_mangle]
-pub extern "C" fn campus_source_overpass(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&source_overpass_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
-
-/// Body of campus_source_overpass.
-pub fn source_overpass_json(input: &str) -> String {
-    let request = match parse_str(input) {
-        Ok(value) => value,
-        Err(message) => return err(&message),
-    };
-    let query = match request["query"].as_str() {
-        Some(query) if !query.trim().is_empty() => query,
-        _ => return err("missing query"),
-    };
-    let endpoints: Vec<String> = match request["endpoints"].as_array() {
-        Some(list) => list
-            .iter()
-            .filter_map(|entry| entry.as_str().map(str::to_owned))
-            .collect(),
-        None => crate::source::overpass::ENDPOINTS
-            .iter()
-            .map(|endpoint| (*endpoint).to_owned())
-            .collect(),
-    };
-    let borrowed: Vec<&str> = endpoints.iter().map(String::as_str).collect();
-    let budget = millis_or(&request, "timeoutMillis", 90_000);
-    let client = crate::http::UreqHttpClient::new();
-    match crate::source::overpass::first_answering(&client, &borrowed, query, budget) {
-        Ok((body, endpoint)) => json!({
-            "ok": true,
-            "body": body,
-            "endpoint": endpoint,
-        })
-        .to_string(),
-        Err(failure) => json!({ "ok": false, "failure": failure.to_string() }).to_string(),
-    }
-}
-
 /// A `timeoutMillis` field, or the given default when it is absent, zero or not a number.
 fn millis_or(request: &serde_json::Value, key: &str, default_millis: u64) -> std::time::Duration {
     match request[key].as_u64() {

@@ -47,6 +47,7 @@
 | [[point-request-throttle]] | 同一账号 5 分钟最多 3 次取点，第 4 次 10603 |
 | [[core-artifact-contract]] | 三份 `.so` 是入库产物：`SHA256SUMS` 钉字节，`campus_version()` 钉源码 |
 | [[run-fence-geojson-sources]] | 跑圈 GeoJSON 不是文件，是四份现拼的字符串；「有效运动范围」两页共用一条链路 |
+| [[basemap-removed-2026-11-25]] | 底图整体删除，地图只剩跑圈+校内路网；GeoFrame 独立；测试 DLL 要带 jni-bridge |
 
 ### 前后端边界
 

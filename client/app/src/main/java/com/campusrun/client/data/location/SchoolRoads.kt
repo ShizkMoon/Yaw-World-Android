@@ -1,6 +1,7 @@
 package com.campusrun.client.data.location
 
 import com.campusrun.client.data.api.NativeCore
+import com.campusrun.client.data.location.GeoFrame
 import com.campusrun.client.data.api.coreAnswer
 import com.campusrun.client.data.api.coreRequest
 import com.campusrun.client.data.api.textAt
@@ -153,7 +154,7 @@ data class SchoolRoads(
     val rings: List<Way>,
     val areas: List<Area>,
     /** Bounding box of every vertex, used as a camera fallback when no fence is known. */
-    val frame: CampusRoads.Frame?,
+    val frame: GeoFrame?,
 ) {
     /** A centerline, or a boundary when the feature is a ring (its first vertex is repeated). */
     data class Way(
@@ -240,9 +241,9 @@ object SchoolRoadsParser {
         }
     }
 
-    private fun frameOf(element: JsonElement?): CampusRoads.Frame? {
+    private fun frameOf(element: JsonElement?): GeoFrame? {
         val frame = element?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
-        return CampusRoads.Frame(
+        return GeoFrame(
             south = frame.get("south")?.asDouble ?: return null,
             west = frame.get("west")?.asDouble ?: return null,
             north = frame.get("north")?.asDouble ?: return null,

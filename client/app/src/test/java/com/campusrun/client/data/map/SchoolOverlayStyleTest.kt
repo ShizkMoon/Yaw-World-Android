@@ -1,6 +1,6 @@
 package com.campusrun.client.data.map
 
-import com.campusrun.client.data.location.CampusRoads
+import com.campusrun.client.data.location.GeoFrame
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.location.SchoolRoads
@@ -14,13 +14,13 @@ import org.junit.Test
  * The school network is a fourth source group, drawn on the record page only.
  *
  * Three things must stay true, and each of them is a bug a screenshot would not show: the overlay
- * must not leak into the basemap or the run sources (the run console would start drawing it), the
- * gate roads must be their own layer (otherwise the "never picked" stretch looks like a normal
- * road), and a map with no school network must be byte-for-byte the map that existed before.
+ * must not leak into the run sources (the run console would start drawing it), the gate roads must
+ * be their own layer (otherwise the "never picked" stretch looks like a normal road), and a map
+ * with no school network must be byte-for-byte the map that existed before.
  */
 class SchoolOverlayStyleTest {
 
-    private val frame = CampusRoads.Frame(south = 22.469, west = 113.411, north = 22.480, east = 113.418)
+    private val frame = GeoFrame(south = 22.469, west = 113.411, north = 22.480, east = 113.418)
 
     /**
      * 四层各自的样本：两条普通路、一条 gate 路、一条环、一个广场。
@@ -68,7 +68,6 @@ class SchoolOverlayStyleTest {
 
     private fun features(roads: SchoolRoads? = school): Map<String, String> =
         OfflineMapStyle.sourceFeatures(
-            null,
             OfflineMapStyle.RunLayers(schoolRoads = roads),
         )
 
@@ -89,79 +88,11 @@ class SchoolOverlayStyleTest {
     }
 
     @Test
-    fun theOverlayDoesNotLeakIntoTheBasemapOrTheRunSources() {
+    fun theOverlayDoesNotLeakIntoTheRunSources() {
         val sources = features()
-        OfflineMapStyle.BASEMAP_SOURCE_IDS.forEach { id ->
-            assertEquals("$id must stay empty without a basemap", 0, count(sources.getValue(id)))
-        }
         OfflineMapStyle.RUN_SOURCE_IDS.forEach { id ->
             assertEquals("$id must stay empty on a plan-only map", 0, count(sources.getValue(id)))
         }
-    }
-
-    @Test
-    fun theSchoolNetworkReplacesTheOsmRoadLinesButNotTheCampusBackground() {
-        // OSM and the school network are two drawings of the same ground: one traces kerbs, the
-        // other is the routing centerline. With the network present the road lines must go, or the
-        // map shows two overlapping road systems.
-        val osm = CampusRoads(
-            roads = listOf(
-                CampusRoads.Road(
-                    kind = "residential",
-                    name = "OSM road",
-                    points = listOf(p(22.470, 113.412), p(22.471, 113.413)),
-                ),
-                CampusRoads.Road(
-                    kind = "service",
-                    name = "OSM lane",
-                    points = listOf(p(22.472, 113.412), p(22.4725, 113.413)),
-                ),
-                CampusRoads.Road(
-                    kind = "footway",
-                    name = "OSM path",
-                    points = listOf(p(22.473, 113.412), p(22.4735, 113.413)),
-                ),
-            ),
-            areas = listOf(
-                CampusRoads.Area(
-                    kind = "building",
-                    name = "Dorm",
-                    points = listOf(
-                        p(22.474, 113.414), p(22.474, 113.415), p(22.4745, 113.415), p(22.474, 113.414),
-                    ),
-                ),
-                CampusRoads.Area(
-                    kind = "green",
-                    name = "",
-                    points = listOf(
-                        p(22.475, 113.414), p(22.475, 113.415), p(22.4755, 113.415), p(22.475, 113.414),
-                    ),
-                ),
-            ),
-            frame = frame,
-        )
-
-        val withNetwork = OfflineMapStyle.sourceFeatures(
-            osm,
-            OfflineMapStyle.RunLayers(schoolRoads = school),
-        )
-        OfflineMapStyle.BASEMAP_SOURCE_IDS
-            .filter { it in setOf(OfflineMapStyle.ROAD, OfflineMapStyle.SERVICE, OfflineMapStyle.FOOTPATH) }
-            .forEach { id ->
-                assertEquals("$id must be dropped when the school network is drawn", 0, count(withNetwork.getValue(id)))
-            }
-        // The layers that are not roads stay: they are what makes the campus recognisable.
-        assertEquals(1, count(withNetwork.getValue(OfflineMapStyle.BUILDING)))
-        assertEquals(1, count(withNetwork.getValue(OfflineMapStyle.GREEN)))
-        // And the network itself is still there.
-        assertTrue(count(withNetwork.getValue(OfflineMapStyle.SCHOOL_ROAD)) > 0)
-
-        // A school with no published network keeps the OSM roads: the map is never emptier than
-        // it was before this feature existed.
-        val withoutNetwork = OfflineMapStyle.sourceFeatures(osm, OfflineMapStyle.RunLayers())
-        assertEquals(1, count(withoutNetwork.getValue(OfflineMapStyle.ROAD)))
-        assertEquals(1, count(withoutNetwork.getValue(OfflineMapStyle.SERVICE)))
-        assertEquals(1, count(withoutNetwork.getValue(OfflineMapStyle.FOOTPATH)))
     }
 
     @Test
@@ -177,7 +108,6 @@ class SchoolOverlayStyleTest {
         val root = JsonParser.parseString(
             OfflineMapStyle.buildDocument(
                 template = null,
-                roads = null,
                 run = OfflineMapStyle.RunLayers(schoolRoads = school),
             ),
         ).asJsonObject
