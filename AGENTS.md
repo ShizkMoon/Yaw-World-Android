@@ -286,13 +286,7 @@ cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
 ### 3.4 模拟器联调
 
 - **一律 Live 模式**，不要演示模式。演示账号的校名是虚构的，不在任何清单里，按学校加载路网这类功能在演示模式下验证不了。
-- 装完 debug 包后停在登录页等用户完成登录（验证码部分已有自动化实现，不用 agent 介入）。
-- **账密预填**：`tools/push-test-account.sh` 把工作区根 `.secrets/test-account.json`
-  （`{"account":"…","password":"…"}`，纯本地、不属于任何 git 仓库）推到
-  `Android/data/com.campusrun.client.debug/files/test-account.json`；debug 包的登录页启动时
-  读它预填两个输入框（`TestAccount`，release 无此代码路径）。**只预填、不点击登录**——
-  登录按钮留给用户或自动化验证码流程。agent 永远不要读取、打印或移动该源文件的内容，
-  只引用路径。
+- 装完 debug 包后**停在登录页等用户手动登录**（含 GeeTest 滑块）。**不要替用户输入凭据。**
 - `adb push` 到 `/sdcard/...` 时必须加 `MSYS_NO_PATHCONV=1`，否则 Git Bash 会把路径改写成 `C:/Program Files/Git/sdcard/...`。
 
 ### 3.5 runner

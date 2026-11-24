@@ -77,9 +77,6 @@ fun CampusRunApp(
     val authState by authViewModel.authState.collectAsStateWithLifecycle()
     val authError by authViewModel.error.collectAsStateWithLifecycle()
     val geeTestSolver = rememberGeeTestSolver()
-    // Read once per composition of the shell, not per recomposition: the file sits on the app's
-    // external files dir and the login screen consumes the pair as its initial field values.
-    val testAccountPrefill = remember { container.testAccount?.read() }
 
     when (val state = authState) {
         is AuthState.SignedIn -> SignedInApp(
@@ -101,7 +98,6 @@ fun CampusRunApp(
             onLiveSignIn = { account, password ->
                 authViewModel.signIn(account, password, geeTestSolver)
             },
-            prefill = testAccountPrefill,
         )
     }
 }

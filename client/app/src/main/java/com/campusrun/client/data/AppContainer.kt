@@ -23,7 +23,6 @@ import com.campusrun.client.data.api.DebugOverrides
 import com.campusrun.client.data.api.DeviceIdentity
 import com.campusrun.client.data.api.NativeCore
 import com.campusrun.client.data.api.SportsWorldApi
-import com.campusrun.client.data.api.TestAccount
 import com.campusrun.client.data.auth.AuthRepository
 import com.campusrun.client.data.auth.DemoAuthRepository
 import com.campusrun.client.data.auth.RemoteAuthRepository
@@ -88,13 +87,6 @@ class AppContainer(context: Context) {
     /** Debug builds can try another `loginType` through overrides.json without a rebuild. */
     private val overrides: DebugOverrides? =
         if (BuildConfig.DEBUG) DebugOverrides(appContext) else null
-
-    /**
-     * Login prefill from `test-account.json` (debug only, see [TestAccount]). Exposed to the
-     * login screen through [CampusRunApp][com.campusrun.client.ui.CampusRunApp]; a release build
-     * has no reader and the sign-in click stays with the user either way.
-     */
-    val testAccount: TestAccount? = if (BuildConfig.DEBUG) TestAccount(appContext) else null
 
     /**
      * The whole network layer. Every call goes to `NativeCore.apiCall` with a row name; the app
