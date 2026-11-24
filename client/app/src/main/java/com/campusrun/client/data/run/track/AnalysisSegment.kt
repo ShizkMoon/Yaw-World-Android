@@ -7,7 +7,7 @@ import kotlin.math.ceil
  *
  * 字段名与 `@Column` 名**逐一相同**（`entity/database/AnalysisStateDB.java:14-40`），所以
  * `Gson` 直接序列化即为官方列名，不需要 `@SerializedName`。这些行进上传信封的 `segment_json`；
- * 正文的 `segmentJson` 官方会无条件清空（见 `RunReportBuilder.bodyOf` 的注释），与本类无关。
+ * 正文的 `segmentJson` 官方会无条件清空（`UploadFormatEntity.java:494`），与本类无关。
  *
  * 与官方落库值的差异只剩 `id`：官方是 xUtils 自增主键，这里按
  * [AnalysisSegments.rowsOf] 的说明取 1 基行号。
@@ -282,8 +282,7 @@ private const val STATE_OTHER_65536 = 65_536
  *   （`state != 0`）且不是 `512` / `65536` 的行都算未达标（`:484-486`）。
  *
  * 空表返回 0：官方是空串早退（`:464-467`，字段初值 0），调用方在 `segment_json` 为空串时
- * 根本不会走到这里（[com.campusrun.client.data.run.upload.RunReportBuilder] 里 `null` 就传
- * `""`）。
+ * 根本不会走到这里（报文层在 `segment_json` 为空串时不调它，`core/src/report/segments.rs`）。
  */
 fun useMobilityToolsOf(segments: List<AnalysisSegment>, unqualifiedRate: Int, openTimeInterval: Boolean): Int {
     if (segments.isEmpty()) return 0

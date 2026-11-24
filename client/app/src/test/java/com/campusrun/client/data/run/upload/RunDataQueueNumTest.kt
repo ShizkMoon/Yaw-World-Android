@@ -22,9 +22,9 @@ import org.junit.Test
  *    所以跑步秒 0 / 10 / 20 / 30 / 40 的五行为 `[0, 0, 1, 2, 3]`，不是 `floor(秒/10)`；
  * 2. `timeInterval < 10` 时全 0（官方不启用分段）；
  * 3. 10 秒数组的行在换号行**之后**建，读到的已经是 `+1` 的号，因此第一行（结束于跑步秒 10）
- *    是 1 —— 与 `run_data.drop(1)` 恒差一行，这是官方两处建行时机的差，不是分叉。上传时
- *    `RunReportBuilder.tenSecondRowsOf` 会把发出去的号换成从 `run_data` 行读回的同一个值
- *    （`RowSeries.queueNumAt`），最后一条用例钉的是这一层。
+ *    是 1 —— 与 `run_data.drop(1)` 恒差一行，这是官方两处建行时机的差，不是分叉。上传时 core
+ *    会把发出去的号换成从 `run_data` 行读回的同一个值（`core/src/report/series.rs` 的
+ *    `queue_num_at`），最后一条用例钉的是这一层。
  */
 class RunDataQueueNumTest {
     private val startWall = 1_761_792_000_000L
@@ -81,6 +81,7 @@ class RunDataQueueNumTest {
                     distance = 20.0,
                     endTime = startWall + windowEnd(index),
                     flag = startWall,
+                    id = index,
                     queueNum = analysisQueueNum(windowEnd(index) / 1_000, timeIntervalSeconds),
                 )
             },
@@ -91,7 +92,7 @@ class RunDataQueueNumTest {
         timeIntervalSeconds: Int,
         runDurationMillis: Long = 40_000L,
     ): List<Int> {
-        val report = RunReportBuilder.build(input(timeIntervalSeconds, runDurationMillis), rrid = "0")
+        val report = RunReportBuilder.build(input(timeIntervalSeconds, runDurationMillis), rrid = "0")!!
         return JsonParser.parseString(report.locJson)
             .asJsonObject.get("allLocJson").asString
             .let { JsonParser.parseString(it).asJsonArray }
@@ -160,14 +161,25 @@ class RunDataQueueNumTest {
                 altitudeMeters = 0.0,
             )
         }
+        // core 的窗口行号从 `run_data` 自己的行读回，所以样本必须真的在 input 里——与手摆的
+        // `points` 同一组时间戳。跑步钟无暂停（runDuration = 墙钟跨度 35 s），每行的
+        // `totalTime` 就是墙钟秒，`SegmentClock` 在同一组秒上推出同 `queueNums` 的号。
+        val runSamples = seconds.mapIndexed { index, second ->
+            TrackSample(
+                GeoPoint(30.5 + index * 0.000_157, 114.4, CoordinateSystem.GCJ02),
+                startWall + second * 1_000L,
+                5f,
+                satellites = 12,
+            )
+        }
         val input = RunReportInput(
             uuid = "0b7c1f7e-8a2b-4c1d-9e3f-2a5b6c7d8e9f",
             uid = 123456,
             unid = 3001,
             startMillis = startWall,
-            stopMillis = startWall + 40_000L,
-            runDurationMillis = 40_000L,
-            samples = emptyList(),
+            stopMillis = startWall + 35_000L,
+            runDurationMillis = 35_000L,
+            samples = runSamples,
             distanceMeters = 100.0,
             totalSteps = 80,
             selDistance = 1_500,
@@ -179,12 +191,30 @@ class RunDataQueueNumTest {
                     beginTime = startWall + (window - 1) * 10_000L,
                     endTime = startWall + window * 10_000L,
                     flag = startWall,
+                    id = window,
+                )
+            },
+            speedPerTenSec = (1..4).map { window ->
+                SpeedPerTenSec(
+                    distance = 20.0,
+                    beginTime = startWall + (window - 1) * 10_000L,
+                    endTime = startWall + window * 10_000L,
+                    flag = startWall,
+                    id = window,
                 )
             },
         )
 
-        val rows = RunReportBuilder.tenSecondRowsOf(input, points, speedRowStates = emptyList())
+        // `tenSecondRowsOf` 在 core 里了：发出去的 `step_freq_json` 的号就是这里断言的形状。
+        val report = RunReportBuilder.build(input, rrid = "0")!!
+        val envelope = JsonParser.parseString(report.envelopeJson).asJsonObject
+        val plain = envelope.get("step_freq_json").asString
+            .let { java.util.Base64.getDecoder().decode(it) }
+            .let { java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(it)).use { g ->
+                g.readBytes().toString(Charsets.UTF_8)
+            } }
+        val rows = JsonParser.parseString(plain).asJsonArray
 
-        assertEquals(listOf(0, 1, 2, 2), rows.steps.map { it.queueNum })
+        assertEquals(listOf(0, 1, 2, 2), rows.map { it.asJsonObject.get("queueNum").asInt })
     }
 }

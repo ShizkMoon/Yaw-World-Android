@@ -18,9 +18,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The upload packet of `api/v70260/runnings/save/record`, rebuilt from the business dex.
+ * The upload packet of `api/v70260/runnings/save/record`, now built by campusrun-core.
  *
- * Every expectation below comes from somewhere other than this class's own arithmetic:
+ * `RunReportBuilder.build` goes through the desktop DLL (`core/target/debug`, wired into the test
+ * JVM's `java.library.path` by `client/app/build.gradle.kts`), so every assertion below exercises
+ * the same Rust implementation the phone ships. The formulas themselves are additionally pinned in
+ * `cargo test` (`core/src/report/`); the expectations that came from hand arithmetic (the 2026-10-30
+ * captured record, the float-rounding boundaries) live there now.
+ *
+ * Every expectation comes from somewhere other than the implementation:
  *
  * - the 11 envelope keys and their order are the `JSONObject.put` sequence in `core/o0Oo0oo.java`;
  * - the 30 `MyLocation` keys and their order are the field declaration order in
@@ -123,7 +129,7 @@ class RunReportBuilderTest {
 
     @Test
     fun envelopeCarriesTheDeviceKeysInTheDeviceOrder() {
-        val envelope = RunReportBuilder.buildEnvelope(input(), rrid = "0")
+        val envelope = RunReportBuilder.build(input(), rrid = "0")!!.envelopeJson
 
         // 真机三条记录分别是 11 / 10 / 9 个键：`extension_json` 从不填，没有圈的记录连
         // `laps_json` 都没有。这里是有圈的一次跑步，正好 10 个键。
@@ -138,7 +144,7 @@ class RunReportBuilderTest {
 
     @Test
     fun everyEnvelopeValueIsGzipThenBase64AndDecodesBackToItsPlaintext() {
-        val envelope = JsonParser.parseString(RunReportBuilder.buildEnvelope(input(), rrid = "0")).asJsonObject
+        val envelope = JsonParser.parseString(RunReportBuilder.build(input(), rrid = "0")!!.envelopeJson).asJsonObject
 
         // rrid/uid/uuid are the identity strings themselves, not JSON.
         assertEquals("0", envelope.plain("rrid"))
@@ -215,10 +221,10 @@ class RunReportBuilderTest {
     @Test
     fun theTenSecondRowsAreSerialisedIntoTheEnvelope() {
         val envelope = JsonParser.parseString(
-            RunReportBuilder.buildEnvelope(
+            RunReportBuilder.build(
                 input(stepsPerTenSec = stepRows, speedPerTenSec = speedRows),
                 rrid = "0",
-            ),
+            )!!.envelopeJson,
         ).asJsonObject
 
         val stepsJson = envelope.plain("step_freq_json")
@@ -258,7 +264,7 @@ class RunReportBuilderTest {
     /** 不足 10 秒的跑步没有行，官方同样发空数组——不是「没实现」。 */
     @Test
     fun anEmptyTenSecondSeriesStillSerialisesAsAnEmptyArray() {
-        val envelope = JsonParser.parseString(RunReportBuilder.buildEnvelope(input(), rrid = "0")).asJsonObject
+        val envelope = JsonParser.parseString(RunReportBuilder.build(input(), rrid = "0")!!.envelopeJson).asJsonObject
 
         assertEquals("[]", envelope.plain("step_freq_json"))
         assertEquals("[]", envelope.plain("speed_json"))
@@ -274,9 +280,14 @@ class RunReportBuilderTest {
     @Test
     fun totalStepsAndAvgStepFreqBothComeFromTheTenSecondRows() {
         val report = RunReportBuilder.build(
-            input(durationMillis = 90_000L, totalSteps = 5_000, stepsPerTenSec = stepRows),
+            input(
+                durationMillis = 90_000L,
+                totalSteps = 5_000,
+                stepsPerTenSec = stepRows,
+                speedPerTenSec = speedRows,
+            ),
             rrid = "0",
-        )
+        )!!
         val body = JsonParser.parseString(report.bodyJson).asJsonObject
 
         assertEquals("90", report.signFields["totalSteps"])
@@ -285,9 +296,14 @@ class RunReportBuilderTest {
         assertEquals(60, body.get("avgStepFreq").asInt)
     }
 
-    /** dex 只累加 `state == 0` 的行；其它屏幕状态的行不能混进来。 */
+    /**
+     * 步骤行的 `state` 恒 0 是采样器契约（`core/src/collect/sampler.rs` 硬编码），core 的
+     * `steps_num_of` 因此不过滤 state——它根本收不到 state。发给 core 的窗口模型里没有这一列，
+     * 一个「带 state 的步骤行」投影不成 core 的窗口，包层拒绝（返回 null → 上传失败），
+     * 而不是把 999 静默计进去。
+     */
     @Test
-    fun rowsWithANonZeroStateDoNotCountTowardStepsNum() {
+    fun aStepRowWithANonZeroStateCannotBeProjected() {
         val ignored = StepsPerTenSec(
             stepsNum = 999,
             beginTime = tenSecFlag + 30_000,
@@ -295,13 +311,21 @@ class RunReportBuilderTest {
             flag = tenSecFlag,
             state = 1,
         )
-        val report = RunReportBuilder.build(
+        assertEquals(null, RunReportBuilder.build(
             input(durationMillis = 90_000L, totalSteps = 5_000, stepsPerTenSec = stepRows + ignored),
             rrid = "0",
-        )
-
+        ))
+        // 正常的三行（state 恒 0）总和就是 90：没有过滤这个动作，只有采样器不给别的值。
+        val report = RunReportBuilder.build(
+            input(
+                durationMillis = 90_000L,
+                totalSteps = 5_000,
+                stepsPerTenSec = stepRows,
+                speedPerTenSec = speedRows,
+            ),
+            rrid = "0",
+        )!!
         assertEquals("90", report.signFields["totalSteps"])
-        assertEquals("60", report.signFields["avgStepFreq"])
     }
 
     /** 没有行（不足 10 秒、或旧记录）时两个键都回退到 `totalSteps`；理由见 `stepsNumOf` 的 KDoc。 */
@@ -310,7 +334,7 @@ class RunReportBuilderTest {
         val report = RunReportBuilder.build(
             input(durationMillis = 60_000L, totalSteps = 120, stepsPerTenSec = emptyList()),
             rrid = "0",
-        )
+        )!!
         val body = JsonParser.parseString(report.bodyJson).asJsonObject
 
         assertEquals("120", report.signFields["totalSteps"])
@@ -320,7 +344,7 @@ class RunReportBuilderTest {
 
     @Test
     fun runDataDecodesToTheLocJsonEntityWithEveryTrackRow() {
-        val envelope = JsonParser.parseString(RunReportBuilder.buildEnvelope(input(), rrid = "0")).asJsonObject
+        val envelope = JsonParser.parseString(RunReportBuilder.build(input(), rrid = "0")!!.envelopeJson).asJsonObject
         val loc = JsonParser.parseString(envelope.plain("run_data")).asJsonObject
 
         assertEquals(listOf("allLocJson", "useZip"), loc.keySet().toList())
@@ -331,7 +355,7 @@ class RunReportBuilderTest {
 
     @Test
     fun fixedPointJsonCarriesThePointJsonEntityShape() {
-        val envelope = JsonParser.parseString(RunReportBuilder.buildEnvelope(input(), rrid = "0")).asJsonObject
+        val envelope = JsonParser.parseString(RunReportBuilder.build(input(), rrid = "0")!!.envelopeJson).asJsonObject
         val point = JsonParser.parseString(envelope.plain("fixed_point_json")).asJsonObject
 
         assertEquals(
@@ -379,7 +403,7 @@ class RunReportBuilderTest {
         )
 
         fun packet(samples: List<TrackSample>): RunReport =
-            RunReportBuilder.build(input(samples = samples, distanceMeters = 200.15, durationMillis = 120_000L), rrid = "0")
+            RunReportBuilder.build(input(samples = samples, distanceMeters = 200.15, durationMillis = 120_000L), rrid = "0")!!
 
         val clean = packet(validOnly)
         val dirty = packet(withRejected)
@@ -429,7 +453,7 @@ class RunReportBuilderTest {
             RunReportBuilder.build(
                 input(samples = samples, distanceMeters = 100.08, durationMillis = 60_000L),
                 rrid = "0",
-            ).locJson,
+            )!!.locJson,
         ).asJsonObject.get("allLocJson").asString.let { JsonParser.parseString(it).asJsonArray }
 
         assertEquals(5, rows[0].asJsonObject.get("type").asInt)
@@ -470,11 +494,23 @@ class RunReportBuilderTest {
             ),
         )
 
-        val steps = RunReportBuilder.countedStepsMeters(samples)
+        // The per-hop array is core's `measured_hops` now; what a JVM test can pin is what the
+        // rows show: the first accepted row's own hop adds nothing, the next one starts there.
+        val rows = JsonParser.parseString(
+            RunReportBuilder.build(
+                input(samples = samples, distanceMeters = 100.15, durationMillis = 120_000L),
+                rrid = "0",
+            )!!.locJson,
+        ).asJsonObject.get("allLocJson").asString.let { JsonParser.parseString(it).asJsonArray }
 
-        assertEquals(0.0, steps[0], 0.0)
-        assertEquals("no accepted predecessor: the first accepted row starts a baseline", 0.0, steps[1], 0.0)
-        assertEquals("the hop after it measures from that accepted row", 100.15, steps[2], 0.5)
+        assertEquals(0.0, rows[0].asJsonObject.get("totalDis").asDouble, 0.0)
+        assertEquals(
+            "no accepted predecessor: the first accepted row starts a baseline",
+            0.0,
+            rows[1].asJsonObject.get("totalDis").asDouble,
+            0.0,
+        )
+        assertEquals("the hop after it measures from that accepted row", 100.15, rows[2].asJsonObject.get("totalDis").asDouble, 0.5)
     }
 
     /**
@@ -496,17 +532,17 @@ class RunReportBuilderTest {
         )
         // 0 → 8 是恢复，按官方 `:179` 不计里程（那 360 s 含暂停，配速本来就没有意义）；
         // 8 → 6 是 60 s 的 100 m，9.99 min/km，在门内。累计只有 100.15 m。
-        val steps = RunReportBuilder.countedStepsMeters(samples)
-        assertEquals(0.0, steps[0], 0.0)
-        assertEquals("the resume hop itself adds no distance", 0.0, steps[1], 0.0)
-        assertEquals(100.15, steps[2], 0.5)
-
         val rows = JsonParser.parseString(
             RunReportBuilder.build(
-                input(samples = samples, distanceMeters = steps.sum(), durationMillis = 420_000L),
+                input(samples = samples, distanceMeters = 100.15, durationMillis = 420_000L),
                 rrid = "0",
-            ).locJson,
+            )!!.locJson,
         ).asJsonObject.get("allLocJson").asString.let { JsonParser.parseString(it).asJsonArray }
+
+        // 行累计就是 `measured_hops` 的 steps[] 前缀和：恢复跳为 0，其后一跳才进里程。
+        assertEquals(0.0, rows[0].asJsonObject.get("totalDis").asDouble, 0.0)
+        assertEquals("the resume hop itself adds no distance", 0.0, rows[1].asJsonObject.get("totalDis").asDouble, 0.0)
+        assertEquals(100.15, rows[2].asJsonObject.get("totalDis").asDouble, 0.5)
 
         assertEquals(listOf(5, 8, 6), rows.map { it.asJsonObject.get("type").asInt })
         assertEquals(100.15, rows.last().asJsonObject.get("totalDis").asDouble, 0.5)
@@ -539,7 +575,7 @@ class RunReportBuilderTest {
         val report = RunReportBuilder.build(
             input(samples = samples, distanceMeters = 28.0, durationMillis = 15_000L),
             rrid = "0",
-        )
+        )!!
         val rows = JsonParser.parseString(report.locJson)
             .asJsonObject.get("allLocJson").asString
             .let { JsonParser.parseString(it).asJsonArray }
@@ -590,11 +626,14 @@ class RunReportBuilderTest {
                 RunReportBuilder.build(
                     input(
                         samples = samples,
-                        distanceMeters = RunReportBuilder.countedStepsMeters(samples).sum(),
+                        // 首跳不计（被门拦下）或照计（2.0 min/km 恰好达标）——两种情况都要看
+                        // 门外的第三跳与签名一致，所以取「第二跳 99.89 + 第三跳 99.89」的保守上界，
+                        // 摊派的 `totalDis` 由行内最后一行强制对齐签名值。
+                        distanceMeters = if (firstHopMillis < 12_000L) 99.89 * 1 else 99.89 * 2,
                         durationMillis = firstHopMillis + 30_000L,
                     ),
                     rrid = "0",
-                ).locJson,
+                )!!.locJson,
             ).asJsonObject.get("allLocJson").asString
                 .let { JsonParser.parseString(it).asJsonArray }
         }
@@ -612,7 +651,7 @@ class RunReportBuilderTest {
 
     @Test
     fun eachTrackRowCarriesBothDatumsAndTheCumulativeTotals() {
-        val report = RunReportBuilder.build(input(), rrid = "0")
+        val report = RunReportBuilder.build(input(), rrid = "0")!!
         val rows = JsonParser.parseString(report.locJson)
             .asJsonObject.get("allLocJson").asString
             .let { JsonParser.parseString(it).asJsonArray }
@@ -695,7 +734,7 @@ class RunReportBuilderTest {
         val report = RunReportBuilder.build(
             input(samples = slowSamples, distanceMeters = 200.15, durationMillis = 120_000L),
             rrid = "0",
-        )
+        )!!
         val rows = JsonParser.parseString(report.locJson)
             .asJsonObject.get("allLocJson").asString
             .let { JsonParser.parseString(it).asJsonArray }
@@ -729,7 +768,7 @@ class RunReportBuilderTest {
             runDurationMillis = 1_200_000L,
             totalSteps = 4_000,
         )
-        val report = RunReportBuilder.build(paused, rrid = "0")
+        val report = RunReportBuilder.build(paused, rrid = "0")!!
         val fields = report.signFields
 
         assertEquals("1200", fields["totalTime"])
@@ -761,12 +800,18 @@ class RunReportBuilderTest {
     @Test
     fun theWallClockSpanIsTheFallbackOnlyWhenTheRunClockIsUnavailable() {
         val noClock = input(durationMillis = 1_800_000L, runDurationMillis = null)
-        assertEquals(1_800L, RunReportBuilder.durationSeconds(noClock))
-        assertEquals("1800", RunReportBuilder.build(noClock, rrid = "0").signFields["totalTime"])
-
-        // A non-positive stored clock is the "never counted" case and falls back too.
-        val zeroClock = input(durationMillis = 1_800_000L, runDurationMillis = 0L)
-        assertEquals(1_800L, RunReportBuilder.durationSeconds(zeroClock))
+        assertEquals(
+            "1800",
+            RunReportBuilder.build(noClock, rrid = "0")!!.signFields["totalTime"],
+        )
+        // The fallback arithmetic itself (`duration_seconds`) is pinned in
+        // `core/src/report/mod.rs`; a second input shape hits the same branch:
+        val zeroClock = RunReportBuilder.build(
+            input(durationMillis = 1_800_000L, runDurationMillis = 0L),
+            rrid = "0",
+        )!!
+        assertEquals("1800", zeroClock.signFields["totalTime"])
+        assertEquals(1_800L, zeroClock.durationSeconds)
     }
 
     /**
@@ -794,7 +839,7 @@ class RunReportBuilderTest {
             RunReportBuilder.build(
                 input(samples = pausedSamples, distanceMeters = 100.0, durationMillis = 420_000L),
                 rrid = "0",
-            ).locJson,
+            )!!.locJson,
         ).asJsonObject.get("allLocJson").asString.let { JsonParser.parseString(it).asJsonArray }
 
         // Without the boundary this row would be ~19.98 min/km over 300 s; the boundary makes it 0.
@@ -816,56 +861,23 @@ class RunReportBuilderTest {
      *   100 m / 60 s → 60000 / (100 * 60) = 10.0 min/km → 50 / 30 = 1.6666… → 1.67 m/s
      *   300 m / 90 s → 90000 / (300 * 60) = 5.0 min/km  → 50 / 15 = 3.3333… → 3.33 m/s
      */
-    @Test
-    fun rowPaceIsMinutesPerKilometreAndAvgSpeedIsMetersPerSecond() {
-        assertEquals(10.0, RunReportBuilder.rowPaceMinutesPerKm(100.0, 60_000L), 1e-12)
-        assertEquals(1.67, RunReportBuilder.dexRound2(RunReportBuilder.rowAvgSpeedMetersPerSecond(10.0)), 0.0)
-
-        assertEquals(5.0, RunReportBuilder.rowPaceMinutesPerKm(300.0, 90_000L), 1e-12)
-        assertEquals(3.33, RunReportBuilder.dexRound2(RunReportBuilder.rowAvgSpeedMetersPerSecond(5.0)), 0.0)
-
-        // The kilometre rounding to a whole centimetre: 100.001 m becomes 100.01 m.
-        assertEquals(60000.0 / (100.01 * 60.0), RunReportBuilder.rowPaceMinutesPerKm(100.001, 60_000L), 1e-12)
-    }
-
     /**
      * `AppExtendKt.OooO0o0` rounds the distance up to a centimetre before pacing it. A 5 cm segment
      * in 60 s is 20 000 min/km, above the dex's `>10000` guard, so it becomes 0.0 — and a
      * non-positive distance or duration is 0.0 without reaching the division.
      */
-    @Test
-    fun thePaceGuardIsOnTheMinutesPerKilometreScale() {
-        // 0.121 m → ceil to 0.13 m → 60000 / (0.13 * 60) ≈ 7692.31 min/km, kept.
-        assertEquals(60000.0 / (0.13 * 60.0), RunReportBuilder.rowPaceMinutesPerKm(0.121, 60_000L), 1e-9)
-        // 0.05 m in 60 s → 20 000 min/km, rejected by the `>10000` guard.
-        assertEquals(0.0, RunReportBuilder.rowPaceMinutesPerKm(0.05, 60_000L), 0.0)
-
-        assertEquals(0.0, RunReportBuilder.rowPaceMinutesPerKm(0.0, 60_000L), 0.0)
-        assertEquals(0.0, RunReportBuilder.rowPaceMinutesPerKm(100.0, 0L), 0.0)
-        assertEquals(0.0, RunReportBuilder.rowAvgSpeedMetersPerSecond(0.0), 0.0)
-    }
-
     /**
      * `Oooo0OO` is applied to the raw `Oooo0oo` result, never to the two-decimal `speed` value.
      * A pace of 2.004 min/km prints as `speed` 2.00 but converts to 8.32 m/s; starting from the
      * rounded 2.00 would produce 8.33 instead.
      */
-    @Test
-    fun avgSpeedIsDerivedFromTheUnroundedPace() {
-        val rawPace = 2.004
-        assertEquals(2.0, RunReportBuilder.dexRound2(rawPace), 0.0)
-        assertEquals(8.32, RunReportBuilder.dexRound2(RunReportBuilder.rowAvgSpeedMetersPerSecond(rawPace)), 0.0)
-        // The shortcut the dex does not take, for contrast.
-        assertEquals(8.33, RunReportBuilder.dexRound2(RunReportBuilder.rowAvgSpeedMetersPerSecond(2.0)), 0.0)
-    }
-
     /**
      * `distanceOf` truncates: the dex casts the summed `totalDis` to `int`, so 6168.9 m signs as
      * 6168 in both the signed map and the body — never 6169.
      */
     @Test
     fun totalDisIsTruncatedNotRounded() {
-        val report = RunReportBuilder.build(input(distanceMeters = 6_168.9), rrid = "0")
+        val report = RunReportBuilder.build(input(distanceMeters = 6_168.9), rrid = "0")!!
         val body = JsonParser.parseString(report.bodyJson).asJsonObject
 
         assertEquals("6168", report.signFields["totalDis"])
@@ -873,7 +885,7 @@ class RunReportBuilderTest {
         // 6168.0 truncates to the same 6168, so the captured record is unaffected.
         assertEquals(
             "6168",
-            RunReportBuilder.build(input(distanceMeters = 6_168.0), rrid = "0").signFields["totalDis"],
+            RunReportBuilder.build(input(distanceMeters = 6_168.0), rrid = "0")!!.signFields["totalDis"],
         )
     }
 
@@ -881,7 +893,7 @@ class RunReportBuilderTest {
 
     @Test
     fun theSignedMapIsExactlyThe31FieldsOfUploadSignEntity() {
-        val fields = RunReportBuilder.build(input(), rrid = "0").signFields
+        val fields = RunReportBuilder.build(input(), rrid = "0")!!.signFields
 
         assertEquals(
             setOf(
@@ -898,13 +910,13 @@ class RunReportBuilderTest {
 
     @Test
     fun theAddressIsTheSameStringInTheBodyAndInTheSignedFields() {
-        val report = RunReportBuilder.build(input(address = "广东省深圳市南山区"), rrid = "0")
+        val report = RunReportBuilder.build(input(address = "广东省深圳市南山区"), rrid = "0")!!
         val body = JsonParser.parseString(report.bodyJson).asJsonObject
 
         assertEquals("广东省深圳市南山区", report.signFields["address"])
         assertEquals("广东省深圳市南山区", body.get("address").asString)
         // 逆地理没成功时两边一起是空串，而不是一边有一个空、一边缺键。
-        val empty = RunReportBuilder.build(input(), rrid = "0")
+        val empty = RunReportBuilder.build(input(), rrid = "0")!!
         assertEquals("", empty.signFields["address"])
         assertEquals(
             "",
@@ -914,7 +926,7 @@ class RunReportBuilderTest {
 
     @Test
     fun theCapturedRecordReproducesEveryDerivedNumber() {
-        val report = RunReportBuilder.build(input(), rrid = "0")
+        val report = RunReportBuilder.build(input(), rrid = "0")!!
         val fields = report.signFields
 
         // 6168 m / 2609 s / 5087 steps — the live record's own numbers.
@@ -965,7 +977,7 @@ class RunReportBuilderTest {
      */
     @Test
     fun theStatusIsTheUninitialisedFieldTheRealTimePathReads() {
-        val report = RunReportBuilder.build(input(), rrid = "0")
+        val report = RunReportBuilder.build(input(), rrid = "0")!!
         val body = JsonParser.parseString(report.bodyJson).asJsonObject
 
         assertEquals("0", report.signFields["status"])
@@ -993,7 +1005,7 @@ class RunReportBuilderTest {
                         totalSteps = steps,
                     ),
                     rrid = "0",
-                ).bodyJson,
+                )!!.bodyJson,
             ).asJsonObject.get("avgStepFreq").asInt
 
         // 1 * 60 / 120 = 0.5 → Math.round(0.5f) = 1.
@@ -1017,7 +1029,7 @@ class RunReportBuilderTest {
      */
     @Test
     fun theBodyCarriesExactlyTheFortyFiveNonNullFormatEntityFields() {
-        val body = JsonParser.parseString(RunReportBuilder.build(input(), rrid = "0").bodyJson).asJsonObject
+        val body = JsonParser.parseString(RunReportBuilder.build(input(), rrid = "0")!!.bodyJson).asJsonObject
 
         assertEquals(
             listOf(
@@ -1044,24 +1056,6 @@ class RunReportBuilderTest {
      * 100 m in 60 s → 60 / 100 * 50 / 3 = 10.0 min/km; 1000 m in 300 s → 5.0 min/km.
      * `storedSpeed` is `setSpeed`'s round2-then-×1000-then-truncate.
      */
-    @Test
-    fun theStoredSpeedIsTheRound2PaceTimesOneThousand() {
-        assertEquals(10.0, RunReportBuilder.paceMinutesPerKm(100.0, 60L), 1e-12)
-        assertEquals(5_000L, RunReportBuilder.storedSpeed(1_000.0, 300L))
-
-        // The setter's HALF_UP round2 runs before the multiply: 3.3333… → 3.33 → 3330.
-        assertEquals(3.333_333, RunReportBuilder.paceMinutesPerKm(300.0, 60L), 1e-6)
-        assertEquals(3_330L, RunReportBuilder.storedSpeed(300.0, 60L))
-
-        // The live record: 2609 / 6168 * 50 / 3 = 7.049827… → 7.05 → 7050 (the read side's 7.05).
-        assertEquals(7.049_827, RunReportBuilder.paceMinutesPerKm(6_168.0, 2_609L), 1e-6)
-        assertEquals(7_050L, RunReportBuilder.storedSpeed(6_168.0, 2_609L))
-
-        // Both guards are the dex's: no distance or no clock leaves the entity's default 0.
-        assertEquals(0L, RunReportBuilder.storedSpeed(0.0, 2_609L))
-        assertEquals(0L, RunReportBuilder.storedSpeed(6_168.0, 0L))
-    }
-
     /**
      * `BaseRunPImpl.java:1511-1516` divides by the **unrounded** pace. With a pace of exactly
      * 5.0 min/km a 67 kg runner gets `int(67 * 1.1 * 60 / 5 / 3.6) = int(245.66) = 245`; the same
@@ -1079,7 +1073,7 @@ class RunReportBuilderTest {
                         male = male,
                     ),
                     rrid = "0",
-                ).bodyJson,
+                )!!.bodyJson,
             ).asJsonObject.get("avgPower").asInt
 
         assertEquals(245, power(0.0, true))
@@ -1087,7 +1081,7 @@ class RunReportBuilderTest {
         assertEquals(256, power(70.0, false))
 
         // The live record and its 67 kg fallback: (int) (67 * 1.1 * 60 / 7.049827 / 3.6) = 174.
-        val fields = RunReportBuilder.build(input(), rrid = "0").signFields
+        val fields = RunReportBuilder.build(input(), rrid = "0")!!.signFields
         assertEquals("174", fields["avgPower"])
     }
 
@@ -1101,7 +1095,7 @@ class RunReportBuilderTest {
             input(distanceMeters = 0.0),
             input(durationMillis = 0L),
         )) {
-            val report = RunReportBuilder.build(run, rrid = "0")
+            val report = RunReportBuilder.build(run, rrid = "0")!!
             val body = JsonParser.parseString(report.bodyJson).asJsonObject
             assertEquals("0", report.signFields["speed"])
             assertEquals("0", report.signFields["avgPower"])
@@ -1110,7 +1104,7 @@ class RunReportBuilderTest {
         }
         // The first row's all-zero convention is unaffected by the clock being zero.
         val rows = JsonParser.parseString(
-            RunReportBuilder.build(input(durationMillis = 0L), rrid = "0").locJson,
+            RunReportBuilder.build(input(durationMillis = 0L), rrid = "0")!!.locJson,
         ).asJsonObject.get("allLocJson").asString.let { JsonParser.parseString(it).asJsonArray }
         assertEquals(0.0, rows.get(0).asJsonObject.get("speed").asDouble, 0.0)
         assertEquals(0.0, rows.get(0).asJsonObject.get("avgSpeed").asDouble, 0.0)
@@ -1128,7 +1122,7 @@ class RunReportBuilderTest {
     @Test
     fun theBodyAndTheSignatureCarryTheRunsOwnUnauthorized() {
         for (value in listOf(0, 1)) {
-            val report = RunReportBuilder.build(input(unauthorized = value), rrid = "0")
+            val report = RunReportBuilder.build(input(unauthorized = value), rrid = "0")!!
             val body = JsonParser.parseString(report.bodyJson).asJsonObject
 
             assertEquals(value.toString(), report.signFields["unauthorized"])
@@ -1165,10 +1159,10 @@ class RunReportBuilderTest {
     @Test
     fun theEnvelopeCarriesTheSegmentRowsAfterGzipAndBase64() {
         val envelope = JsonParser.parseString(
-            RunReportBuilder.buildEnvelope(
+            RunReportBuilder.build(
                 segmentInput(stepRows, speedRows),
                 rrid = "0",
-            ),
+            )!!.envelopeJson,
         ).asJsonObject
 
         val plain = envelope.plain("segment_json")
@@ -1194,7 +1188,7 @@ class RunReportBuilderTest {
     fun anEmptySegmentTableStillSerialisesAsAnEmptyString() {
         // 只有一行、且它自己就是基线 ⇒ `totalTime == 0` ⇒ 没有段行（`OooO00o.java:106-108`）。
         val single = input(samples = listOf(samples.first()), durationMillis = 0L, runDurationMillis = 0L)
-        val envelope = JsonParser.parseString(RunReportBuilder.buildEnvelope(single, rrid = "0")).asJsonObject
+        val envelope = JsonParser.parseString(RunReportBuilder.build(single, rrid = "0")!!.envelopeJson).asJsonObject
         assertEquals("", envelope.plain("segment_json"))
     }
 
@@ -1211,7 +1205,7 @@ class RunReportBuilderTest {
             stepRows[1].copy(stepsNum = 0),
             stepRows[2],
         )
-        val report = RunReportBuilder.build(segmentInput(zeroStepRows, speedRows), rrid = "0")
+        val report = RunReportBuilder.build(segmentInput(zeroStepRows, speedRows), rrid = "0")!!
         val body = JsonParser.parseString(report.bodyJson).asJsonObject
 
         assertEquals("", body.get("segmentJson").asString)
@@ -1236,7 +1230,7 @@ class RunReportBuilderTest {
                 speedStandard = 900,
             ),
             rrid = "0",
-        )
+        )!!
         // 分段行的 state 恒 0（没有 speedBottom/speedTop 规则），所以 `intervalStepModel == 1`
         // 的公式数不到 256/131017 ⇒ 0%。
         assertEquals("0", JsonParser.parseString(onReport.bodyJson).asJsonObject.get("useMobilityTools").asString)
@@ -1248,7 +1242,7 @@ class RunReportBuilderTest {
         val report = RunReportBuilder.build(
             segmentInput(stepRows, speedRows, timeIntervalSeconds = 0).copy(unqualifiedRate = 0),
             rrid = "0",
-        )
+        )!!
         assertEquals("0", report.signFields["useMobilityTools"])
     }
 
@@ -1271,7 +1265,7 @@ class RunReportBuilderTest {
             segmentInput(stepRows, speedRows, timeIntervalSeconds = 300)
                 .copy(speedTop = 30.0, samples = samples.take(2)),
             rrid = "0",
-        )
+        )!!
         val body = JsonParser.parseString(report.bodyJson).asJsonObject
 
         assertEquals("1", report.signFields["useMobilityTools"])
@@ -1283,7 +1277,7 @@ class RunReportBuilderTest {
     /** 没有未达标段时 `setSegmentJson` 不动 `status`，正文与签名保持默认值 0。 */
     @Test
     fun statusStaysAtTheDefaultWhenNothingIsDisqualified() {
-        val report = RunReportBuilder.build(segmentInput(stepRows, speedRows), rrid = "0")
+        val report = RunReportBuilder.build(segmentInput(stepRows, speedRows), rrid = "0")!!
         val body = JsonParser.parseString(report.bodyJson).asJsonObject
 
         assertEquals("0", report.signFields["useMobilityTools"])
@@ -1305,11 +1299,11 @@ class RunReportBuilderTest {
             segmentInput(stepRows, speedRows, timeIntervalSeconds = 300)
                 .copy(speedTop = 30.0, samples = samples.take(2)),
             rrid = "0",
-        )
+        )!!
         val qualified = RunReportBuilder.build(
             segmentInput(stepRows, speedRows, timeIntervalSeconds = 300).copy(samples = samples.take(2)),
             rrid = "0",
-        )
+        )!!
 
         val envelope = JsonParser.parseString(disqualified.envelopeJson).asJsonObject
         val speeds = JsonParser.parseString(envelope.plain("speed_json")).asJsonArray
@@ -1342,21 +1336,6 @@ class RunReportBuilderTest {
      *
      * Every expectation is arithmetic done here from the formula, not an echo of the builder.
      */
-    @Test
-    fun theWholeRunPaceOverloadRoundsTheMetBeforeMultiplying() {
-        assertEquals(427, RunReportBuilder.calorie(profileWeightKg = 0.0, male = true, distanceMeters = 6_168.0, durationSeconds = 2_609L))
-        // No weight and not male → the 54 kg fallback.
-        assertEquals(344, RunReportBuilder.calorie(profileWeightKg = 0.0, male = false, distanceMeters = 6_168.0, durationSeconds = 2_609L))
-        // A profile weight wins over both fallbacks.
-        assertEquals(446, RunReportBuilder.calorie(profileWeightKg = 70.0, male = false, distanceMeters = 6_168.0, durationSeconds = 2_609L))
-        // 2 km in 30 min is 15 min/km, the walking branch: 1 + 33.6/15 = 3.24 → 3.2 met; * 67 * 0.5 h
-        assertEquals(107, RunReportBuilder.calorie(profileWeightKg = 0.0, male = true, distanceMeters = 2_000.0, durationSeconds = 1_800L))
-        // 3 km in 33 min is 11 min/km, the middle branch: 102/11 - 3.7 = 5.5727 → 5.6 met; * 67 * 0.55 h
-        assertEquals(206, RunReportBuilder.calorie(profileWeightKg = 0.0, male = true, distanceMeters = 3_000.0, durationSeconds = 1_980L))
-        // Without a distance there is no speed, and the dex's guard yields 0.
-        assertEquals(0, RunReportBuilder.calorie(profileWeightKg = 0.0, male = true, distanceMeters = 0.0, durationSeconds = 2_609L))
-    }
-
     /**
      * The live packet's `calorie` is the **per-10-second accumulation**, not the whole-run average.
      * With no rows it is 0 — the official client would have written no `RunConsumption` row either,
@@ -1364,7 +1343,7 @@ class RunReportBuilderTest {
      */
     @Test
     fun theBodyAndTheSignedMapCarryTheSameCalorieFigure() {
-        val report = RunReportBuilder.build(input(), rrid = "0")
+        val report = RunReportBuilder.build(input(), rrid = "0")!!
         val body = JsonParser.parseString(report.bodyJson).asJsonObject
 
         assertEquals(body.get("calorie").asInt.toString(), report.signFields["calorie"])
@@ -1372,15 +1351,20 @@ class RunReportBuilderTest {
         assertEquals(0, body.get("calorie").asInt)
 
         // With rows, both writers still see the same single value. The wall clock stops at the
-        // last row's end (3 rows × 10 s) — 4 km in 30 s would be a car, not a run.
+        // last row's end (3 rows × 10 s) — 4 km in 30 s would be a car, not a run. Core's window
+        // model carries both columns of a window, so the fixture pairs the speed rows with
+        // zero-step rows the way the sampler does.
         val withRows = RunReportBuilder.build(
             input(
+                stepsPerTenSec = speedRows.map {
+                    StepsPerTenSec(beginTime = it.beginTime, endTime = it.endTime, flag = it.flag)
+                },
                 speedPerTenSec = speedRows,
                 durationMillis = 30_000L,
                 stopMillis = 1_761_792_000_000L + 30_000L,
             ),
             rrid = "0",
-        )
+        )!!
         val withRowsBody = JsonParser.parseString(withRows.bodyJson).asJsonObject
         assertTrue("three rows must burn something", withRowsBody.get("calorie").asInt > 0)
         assertEquals(withRowsBody.get("calorie").asInt.toString(), withRows.signFields["calorie"])
@@ -1388,7 +1372,7 @@ class RunReportBuilderTest {
 
     @Test
     fun bothHashesAreComputedOverTheSameFieldMap() {
-        val report = RunReportBuilder.build(input(), rrid = "0")
+        val report = RunReportBuilder.build(input(), rrid = "0")!!
 
         assertEquals(RunUploadSigner.originalSign(report.signFields), report.originalSign)
         assertEquals(RunUploadSigner.signature(report.signFields), report.signature)
@@ -1396,7 +1380,7 @@ class RunReportBuilderTest {
 
     @Test
     fun theBodyIsTheFormatEntityAsTheRealTimePathLeavesIt() {
-        val body = JsonParser.parseString(RunReportBuilder.build(input(), rrid = "0").bodyJson).asJsonObject
+        val body = JsonParser.parseString(RunReportBuilder.build(input(), rrid = "0")!!.bodyJson).asJsonObject
 
         assertEquals("", body.get("allLocJson").asString)
         assertEquals(1, body.get("sportType").asInt)
@@ -1424,13 +1408,13 @@ class RunReportBuilderTest {
         assertEquals(
             point.toString(),
             JsonParser.parseString(
-                JsonParser.parseString(RunReportBuilder.buildEnvelope(input(), rrid = "0"))
+                JsonParser.parseString(RunReportBuilder.build(input(), rrid = "0")!!.envelopeJson)
                     .asJsonObject.plain("fixed_point_json"),
             ).toString(),
         )
 
         // The two hashes are written back into the body before it is serialised.
-        assertEquals(RunUploadSigner.originalSign(RunReportBuilder.build(input(), rrid = "0").signFields), body.get("originalSign").asString)
+        assertEquals(RunUploadSigner.originalSign(RunReportBuilder.build(input(), rrid = "0")!!.signFields), body.get("originalSign").asString)
     }
 
     /**
@@ -1440,7 +1424,7 @@ class RunReportBuilderTest {
      */
     @Test
     fun selRunTimeIsTheRulesMinRunTimeNotZero() {
-        val report = RunReportBuilder.build(input(selRunTime = 600), rrid = "0")
+        val report = RunReportBuilder.build(input(selRunTime = 600), rrid = "0")!!
         val body = JsonParser.parseString(report.bodyJson).asJsonObject
 
         assertEquals("600", report.signFields["selRunTime"])
@@ -1456,7 +1440,7 @@ class RunReportBuilderTest {
         val report = RunReportBuilder.build(
             input(complete = false, unCompleteReason = 3),
             rrid = "0",
-        )
+        )!!
         val body = JsonParser.parseString(report.bodyJson).asJsonObject
 
         assertEquals("false", report.signFields["complete"])
@@ -1469,7 +1453,7 @@ class RunReportBuilderTest {
 
     @Test
     fun theObjectKeyIsTypeStartHourUuid() {
-        val report = RunReportBuilder.build(input(), rrid = "0")
+        val report = RunReportBuilder.build(input(), rrid = "0")!!
 
         assertEquals(
             "run_data/2025103010/0b7c1f7e-8a2b-4c1d-9e3f-2a5b6c7d8e9f.json",
@@ -1491,89 +1475,9 @@ class RunReportBuilderTest {
         }
 
     /**
-     * `core/o0000oo.java`: 逐点取 `median(prev, cur, next)` 构造包络，再取 `(int)(max - min)`。
-     * 原始序列 10 → 20 → 12 → 30 → 14 直接取极差是 20，中位数包络把它压成
-     * [10, 12, 20, 14, 14]，极差 10——这也正好拆穿了「写死 0」。
-     */
-    @Test
-    fun totalAscentIsTheSpreadOfTheMedianEnvelope() {
-        assertEquals(10, RunReportBuilder.totalAscent(samplesWithAltitudes(10.0, 20.0, 12.0, 30.0, 14.0)))
-        // 两点时首尾都用自身补位，包络就是原值本身：5 → 8，极差 3。
-        assertEquals(3, RunReportBuilder.totalAscent(samplesWithAltitudes(5.0, 8.0)))
-    }
-
-    /** 官方 `(int)` 是向零截断：123.9 m 签成 123，不是四舍五入的 124。 */
-    @Test
-    fun totalAscentTruncatesTowardZeroInsteadOfRounding() {
-        assertEquals(123, RunReportBuilder.totalAscent(samplesWithAltitudes(100.0, 223.9)))
-    }
-
-    /**
-     * 列表为 null/空/单点时官方直接返回 0；全 NaN 的输入按 [RunReportBuilder.bdAOf] 全部变成
-     * 0.0，包络也是全 0，极差仍是 0——不是靠「跳过」得到的。
-     */
-    @Test
-    fun totalAscentIsZeroForTooFewOrAltitudeLessSamples() {
-        assertEquals(0, RunReportBuilder.totalAscent(emptyList()))
-        assertEquals(0, RunReportBuilder.totalAscent(samplesWithAltitudes(100.0)))
-        assertEquals(0, RunReportBuilder.totalAscent(samplesWithAltitudes(Double.NaN, Double.NaN, Double.NaN)))
-    }
-
-    /**
-     * 缺海拔的点在行里写的是 `0.0`，`totalAscent` 必须用同一批值算（不会再「跳过」）。
-     *
-     * 5 → NaN → 9 → NaN → 7 的 bdA 序列是 [5, 0, 9, 0, 7]，中值包络
-     * `[5, 5, 0, 7, 7]`，极差 **7**。旧实现跳过 NaN 得到 [5, 9, 7]、包络 [5, 7, 7]、极差 2，
-     * 与行里写出去的 0.0 自相矛盾。
-     */
-    @Test
-    fun totalAscentTreatsAltitudeLessSamplesAsTheZeroItWritesIntoTheRows() {
-        assertEquals(
-            7,
-            RunReportBuilder.totalAscent(
-                samplesWithAltitudes(5.0, Double.NaN, 9.0, Double.NaN, 7.0),
-            ),
-        )
-    }
-
-    /**
-     * 行 `bdA` 与 [RunReportBuilder.totalAscent] 用的是同一个 [RunReportBuilder.bdAOf]：把行里
-     * 实际写出去的 bdA 序列拿回来当作海拔重新喂给 `totalAscent`，结果必须相等。这条断言让两处
-     * 口径分叉时测试直接失败，而不是靠注释约定。
-     */
-    @Test
-    fun totalAscentEqualsTheAscentOfTheRowsOwnBdAValues() {
-        val fixtures = listOf(
-            samplesWithAltitudes(10.0, 20.0, 12.0, 30.0, 14.0),
-            samplesWithAltitudes(5.0, Double.NaN, 9.0, Double.NaN, 7.0),
-            samplesWithAltitudes(Double.NaN, 5.0, 5.0),
-        )
-        for (samples in fixtures) {
-            val rows = JsonParser.parseString(
-                RunReportBuilder.build(
-                    input(distanceMeters = 200.0, durationMillis = 240_000L, samples = samples),
-                    rrid = "0",
-                ).locJson,
-            ).asJsonObject.get("allLocJson").asString.let { JsonParser.parseString(it).asJsonArray }
-
-            val fromRows = samples.indices.map { index ->
-                samples[index].copy(altitudeMeters = rows[index].asJsonObject.get("bdA").asDouble)
-            }
-            assertEquals(RunReportBuilder.totalAscent(samples), RunReportBuilder.totalAscent(fromRows))
-        }
-    }
-
-    /** 平坦（含全部为负海拔）没有高差，`coerceAtLeast(0.0)` 保证结果不会是负数。 */
-    @Test
-    fun totalAscentIsZeroOnFlatTerrainEvenBelowSeaLevel() {
-        assertEquals(0, RunReportBuilder.totalAscent(samplesWithAltitudes(50.0, 50.0, 50.0)))
-        assertEquals(0, RunReportBuilder.totalAscent(samplesWithAltitudes(-20.0, -20.0, -20.0)))
-    }
-
-    /**
      * 行 `bdA` 是 `AMapLocation.getAltitude()` 的原样回显（`BaseRunPImpl.java:2392`）：有海拔就写
      * 该值，平台没给（NaN）就写 0.0——与官方「高德在非 GPS 点返回 0」同形，不伪造测量值。
-     * [RunReportBuilder.totalAscent] 用的也是同一个 `bdAOf`，两处口径一致。
+     * `total_ascent`（`core/src/report/packet.rs`）用的也是同一个 `bd_a_of`，两处口径一致。
      */
     @Test
     fun eachRowEchoesTheSampleAltitudeAsBdAAndUsesZeroWhenMissing() {
@@ -1585,7 +1489,7 @@ class RunReportBuilderTest {
                     samples = samplesWithAltitudes(12.5, Double.NaN, -3.25),
                 ),
                 rrid = "0",
-            ).locJson,
+            )!!.locJson,
         ).asJsonObject.get("allLocJson").asString.let { JsonParser.parseString(it).asJsonArray }
 
         assertEquals(12.5, rows.get(0).asJsonObject.get("bdA").asDouble, 0.0)
@@ -1603,11 +1507,11 @@ class RunReportBuilderTest {
                 samples = samplesWithAltitudes(10.0, 20.0, 12.0, 30.0, 14.0),
             ),
             rrid = "0",
-        )
+        )!!
         assertEquals("10", climbed.signFields["totalAscent"])
         assertEquals(10, JsonParser.parseString(climbed.bodyJson).asJsonObject.get("totalAscent").asInt)
 
-        val noAltitude = RunReportBuilder.build(input(), rrid = "0")
+        val noAltitude = RunReportBuilder.build(input(), rrid = "0")!!
         assertEquals("0", noAltitude.signFields["totalAscent"])
         assertEquals(0, JsonParser.parseString(noAltitude.bodyJson).asJsonObject.get("totalAscent").asInt)
     }
@@ -1618,7 +1522,7 @@ class RunReportBuilderTest {
      */
     @Test
     fun everyRowCarriesScreenStateOneAndTheRunsTimestampAsFlag() {
-        val rows = JsonParser.parseString(RunReportBuilder.build(input(), rrid = "0").locJson)
+        val rows = JsonParser.parseString(RunReportBuilder.build(input(), rrid = "0")!!.locJson)
             .asJsonObject.get("allLocJson").asString
             .let { JsonParser.parseString(it).asJsonArray }
 
@@ -1647,7 +1551,7 @@ class RunReportBuilderTest {
                     ),
                 ),
                 rrid = "0",
-            ).locJson,
+            )!!.locJson,
         ).asJsonObject.get("allLocJson").asString.let { JsonParser.parseString(it).asJsonArray }
 
         assertEquals(listOf(12, 0, 17), rows.map { it.asJsonObject.get("count").asInt })
@@ -1679,7 +1583,7 @@ class RunReportBuilderTest {
                     ),
                 ),
                 rrid = "0",
-            ).locJson,
+            )!!.locJson,
         ).asJsonObject.get("allLocJson").asString.let { JsonParser.parseString(it).asJsonArray }
 
         assertEquals(listOf(1, 1, 0, -1), rows.map { it.asJsonObject.get("bdG").asInt })
@@ -1700,7 +1604,7 @@ class RunReportBuilderTest {
                     ),
                 ),
                 rrid = "0",
-            ).locJson,
+            )!!.locJson,
         ).asJsonObject.get("allLocJson").asString.let { JsonParser.parseString(it).asJsonArray }
 
         assertEquals(7.5, rows[0].asJsonObject.get("radius").asDouble, 0.0)
@@ -1733,7 +1637,7 @@ class RunReportBuilderTest {
                     ),
                 ),
                 rrid = "0",
-            ).locJson,
+            )!!.locJson,
         ).asJsonObject.get("allLocJson").asString.let { JsonParser.parseString(it).asJsonArray }
 
         assertEquals(0.0, rows[0].asJsonObject.get("bdS").asDouble, 0.0)
@@ -1774,7 +1678,7 @@ class RunReportBuilderTest {
      */
     @Test
     fun signMaterialReproducesTheSignedPairsInDeclarationOrder() {
-        val report = RunReportBuilder.build(input(), rrid = "0")
+        val report = RunReportBuilder.build(input(), rrid = "0")!!
         val mapKeys = report.signFields.keys.toList()
         val materialKeys = RunReportBuilder.signMaterial(report.signFields)
             .split('&')
@@ -1816,8 +1720,8 @@ class RunReportBuilderTest {
      */
     @Test
     fun aRebuiltPacketHasTheSameSignDigest() {
-        val first = RunReportBuilder.build(input(), rrid = "0")
-        val second = RunReportBuilder.build(input(), rrid = "0")
+        val first = RunReportBuilder.build(input(), rrid = "0")!!
+        val second = RunReportBuilder.build(input(), rrid = "0")!!
 
         assertEquals(first.bodyJson, second.bodyJson)
         assertEquals(
@@ -1827,7 +1731,7 @@ class RunReportBuilderTest {
         assertTrue(
             RunReportBuilder.signMaterialDigest(first.signFields)
                 != RunReportBuilder.signMaterialDigest(
-                    RunReportBuilder.build(input(distanceMeters = 6_169.0), rrid = "0").signFields,
+                    RunReportBuilder.build(input(distanceMeters = 6_169.0), rrid = "0")!!.signFields,
                 ),
         )
     }

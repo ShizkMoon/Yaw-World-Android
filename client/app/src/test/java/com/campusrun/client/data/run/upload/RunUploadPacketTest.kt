@@ -145,7 +145,7 @@ class RunUploadPacketTest {
         val report = RunReportBuilder.build(
             RunUploadPacket.inputOf(paused.copy(upload = snapshot), snapshot, uid = context.uid),
             rrid = "0",
-        )
+        )!!
         assertEquals(finishWallClock.toString(), report.signFields["stopTime"])
         assertEquals(
             finishWallClock,
@@ -174,7 +174,7 @@ class RunUploadPacketTest {
         assertEquals(finish, snapshot.stoppedAtEpochMillis)
         val input = RunUploadPacket.inputOf(stored.copy(upload = snapshot), snapshot, uid = context.uid)
         assertEquals(finish, input.stopMillis)
-        val report = RunReportBuilder.build(input, rrid = "0")
+        val report = RunReportBuilder.build(input, rrid = "0")!!
         assertEquals(finish.toString(), report.signFields["stopTime"])
         assertEquals(finish, JsonParser.parseString(report.bodyJson).asJsonObject.get("stopTime").asLong)
     }
@@ -207,7 +207,7 @@ class RunUploadPacketTest {
         )
         assertNotEquals(rawStart, input.flagMillis)
 
-        val report = RunReportBuilder.build(input, rrid = "0")
+        val report = RunReportBuilder.build(input, rrid = "0")!!
         assertEquals(calibrated.toString(), report.signFields["startTime"])
         assertEquals(input.flagMillis, JsonParser.parseString(report.locJson).asJsonObject
             .get("allLocJson").asString
@@ -292,7 +292,8 @@ class RunUploadPacketTest {
         assertEquals(930_000L, RunUploadPacket.inputOf(runAfterFailure, retried).runDurationMillis)
         assertEquals(
             930L,
-            RunReportBuilder.durationSeconds(RunUploadPacket.inputOf(runAfterFailure, retried)),
+            RunReportBuilder.build(RunUploadPacket.inputOf(runAfterFailure, retried), rrid = "0")!!
+                .durationSeconds,
         )
     }
 
@@ -307,7 +308,11 @@ class RunUploadPacketTest {
         val legacy = run(upload = snapshot).copy(durationMillis = 0L)
 
         assertEquals(null, RunUploadPacket.inputOf(legacy, snapshot).runDurationMillis)
-        assertEquals(930L, RunReportBuilder.durationSeconds(RunUploadPacket.inputOf(legacy, snapshot)))
+        assertEquals(
+            930L,
+            RunReportBuilder.build(RunUploadPacket.inputOf(legacy, snapshot), rrid = "0")!!
+                .durationSeconds,
+        )
     }
 
     @Test
@@ -419,7 +424,7 @@ class RunUploadPacketTest {
         assertEquals(stepRows, input.stepsPerTenSec)
         assertEquals(speedRows, input.speedPerTenSec)
 
-        val envelope = RunReportBuilder.buildEnvelope(input, rrid = "0")
+        val envelope = RunReportBuilder.build(input, rrid = "0")!!.envelopeJson
         val steps = JsonParser.parseString(envelope).asJsonObject
             .get("step_freq_json").asString
             .let(::plaintext)

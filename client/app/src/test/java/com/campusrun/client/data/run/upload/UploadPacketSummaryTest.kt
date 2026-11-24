@@ -55,7 +55,7 @@ class UploadPacketSummaryTest {
     @Test
     fun theSummaryCarriesTheVerdictTheBodyWasSignedWith() {
         val run = input()
-        val report = RunReportBuilder.build(run, "0")
+        val report = RunReportBuilder.build(run, "0")!!
 
         val verdict = UploadPacketSummary.verdictOf(run, report)
         assertTrue(verdict, verdict.contains("selRunTime=1200"))
@@ -81,7 +81,7 @@ class UploadPacketSummaryTest {
     @Test
     fun theThreeLinesStayInsideTheStoresLineCap() {
         val run = input()
-        val report = RunReportBuilder.build(run, "0")
+        val report = RunReportBuilder.build(run, "0")!!
 
         // The stored line is `MM-dd HH:mm:ss I <tag> <summary>`, which `take(300)` must not cut.
         val lines = listOf(
