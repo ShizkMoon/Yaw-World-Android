@@ -2,25 +2,19 @@
 
 日期：2026-11-24。适用范围：`core/` 与 `client/` 的职责划分；`runner/` 作为第二个消费者同步跟进。
 
-2026-11-24 owner 钉下目标形态：**Rust core 本身是一个功能完整的核心，能够跨平台；Kotlin 只承担
-前端相关的部分**。本文说明这句话落到代码上是什么形状、分几批搬、每批怎么算搬完。
+2026-11-24 owner 钉下目标形态：**Rust core 本身是一个功能完整的核心，能够跨平台；Kotlin 只承担前端相关的部分**。本文说明这句话落到代码上是什么形状、分几批搬、每批怎么算搬完。
 
-**范围**：搬走 core 该有的业务逻辑（缓存、路网、逆地理、实体解码、会话状态），并删掉 Kotlin 里
-被替换的实现。**不做**：改官方协议（端点表不加行、信封字节不动）、加新功能、动版本号。
+**范围**：搬走 core 该有的业务逻辑（缓存、路网、逆地理、实体解码、会话状态），并删掉 Kotlin 里被替换的实现。**不做**：改官方协议（端点表不加行、信封字节不动）、加新功能、动版本号。
 
 ---
 
 ## 1. 为什么要搬
 
-此前的边界是「线上字节归 core，字段语义归 Kotlin」（`AGENTS.md` §2.6，2026-11-23）。它在当时是
-对的：core 只覆盖官方协议的网络层，正文怎么解、缓存怎么存都在 Kotlin。
+此前的边界是「线上字节归 core，字段语义归 Kotlin」（`AGENTS.md` §2.6，2026-11-23）。它在当时是对的：core 只覆盖官方协议的网络层，正文怎么解、缓存怎么存都在 Kotlin。
 
-代价是 core 离开 Kotlin 就跑不起来。要把同一套逻辑给桌面端或 iOS 用，得把
-`client/app/src/test/.../data/` 下 79 个测试类覆盖的那批实现用另一种语言再写一遍，而两份
-实现只能靠人眼比对。
+代价是 core 离开 Kotlin 就跑不起来。要把同一套逻辑给桌面端或 iOS 用，得把 `client/app/src/test/.../data/` 下 79 个测试类覆盖的那批实现用另一种语言再写一遍，而两份实现只能靠人眼比对。
 
-新目标把 core 的职责扩到业务逻辑本身。判断标准只有一条：**换一个前端（Compose、CLI、网页），
-这段代码还要不要重写**。要重写的下沉 core，不要重写的留在 Kotlin。
+新目标把 core 的职责扩到业务逻辑本身。判断标准只有一条：**换一个前端（Compose、CLI、网页），这段代码还要不要重写**。要重写的下沉 core，不要重写的留在 Kotlin。
 
 ---
 
@@ -51,60 +45,45 @@ Kotlin 剩三样，都不含业务判断：
 - **平台胶水**：传感器、定位、通知、`SharedPreferences` 这类 Android 专有物。
 - **JSON 薄壳**：把 core 交回的正文塞进 Gson 模型。core 算出的 `dataJson` 客户端不读。
 
-**端点表不加行。** 行名模型假定「路径 + 方法 + `@ApiCrypto` + `{d,h,k,p,t}`」全套存在，第三方
-请求一样都没有。第三方进 core 走 `source/` 自己的 HTTP 路径，不借用行名，也不复用信封。
+**端点表不加行。** 行名模型假定「路径 + 方法 + `@ApiCrypto` + `{d,h,k,p,t}`」全套存在，第三方请求一样都没有。第三方进 core 走 `source/` 自己的 HTTP 路径，不借用行名，也不复用信封。
 
 ---
 
 ## 3. 批次
 
-顺序不能乱：B-1 不立契约，之后每批都要手工重编三个 `.so` 靠人核对；`data/` 不先下沉，
-`source/` 搬过去的数据没有地方放。
+顺序不能乱：B-1 不立契约，之后每批都要手工重编三个 `.so` 靠人核对；`data/` 不先下沉， `source/` 搬过去的数据没有地方放。
 
 ### 3.1 B-1 产物契约
 
 `.so` 是手工 `cargo ndk` 编好入库的，gradle 没有编译它的 task。契约落在三处：
 
 - `client/app/src/main/jniLibs/SHA256SUMS`：每个 ABI 的 `libcampusrun_core.so` 一条 sha256。
-- `client/app/build.gradle.kts` 的 `verifyCoreChecksums`：缺文件、多文件、哈希不符都让
-  `preBuild` 失败，不等到运行时 `UnsatisfiedLinkError`。
-- `NativeCore.expectedCoreVersion`（形如 `0.1.0+d77484cedd2b`）：钉住「这份 `.so` 是哪套源码
-  编的」，`assertCoreVersion()` 在启动时比对。
+- `client/app/build.gradle.kts` 的 `verifyCoreChecksums`：缺文件、多文件、哈希不符都让 `preBuild` 失败，不等到运行时 `UnsatisfiedLinkError`。
+- `NativeCore.expectedCoreVersion`（形如 `0.1.0+d77484cedd2b`）：钉住「这份 `.so` 是哪套源码编的」，`assertCoreVersion()` 在启动时比对。
 
-重编 `.so` 后两个钉子都要改：`SHA256SUMS` 重写，`expectedCoreVersion` 换成新哈希。这是唯一一批
-不改行为、只改「能不能验证」的活，所以排第一。
+重编 `.so` 后两个钉子都要改：`SHA256SUMS` 重写，`expectedCoreVersion` 换成新哈希。这是唯一一批不改行为、只改「能不能验证」的活，所以排第一。
 
 ### 3.2 B-2a `data/` 层
 
-搬缓存（`KeyedFileCache`、`RunZoneCache`）、路网实体（清单查表、几何解析）、校名归一化与 digest、
-`CalorieMath`（MET / 千卡 / 体重回退）、`GeoJsonFeatures` 里的七个几何构造（含唯一一处
-`[lon, lat]` → 纬度在前的换轴）。
+搬缓存（`KeyedFileCache`、`RunZoneCache`）、路网实体（清单查表、几何解析）、校名归一化与 digest、 `CalorieMath`（MET / 千卡 / 体重回退）、`GeoJsonFeatures` 里的七个几何构造（含唯一一处 `[lon, lat]` → 纬度在前的换轴）。
 
-**归一化规则是契约**（见 `AGENTS.md` §2.4）：Rust 版的输出必须与 Kotlin 版逐字节相同，否则清单里
-所有 digest 一起失效。
+**归一化规则是契约**（见 `AGENTS.md` §2.4）：Rust 版的输出必须与 Kotlin 版逐字节相同，否则清单里所有 digest 一起失效。
 
 ### 3.3 B-2b `source/` 层
 
-OSM 底图与 Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几何。三个超时预算原样搬：
-Overpass 90 s / CDN 45 s / 逆地理 4 s，理由见 `.agents/memory/rejected-merge-all-okhttp-timeouts.md`。
-搬完后 Kotlin 的 `ThirdPartyHttp.kt` 与三处调用点删除。
+OSM 底图与 Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几何。三个超时预算原样搬： Overpass 90 s / CDN 45 s / 逆地理 4 s，理由见 `.agents/memory/rejected-merge-all-okhttp-timeouts.md`。搬完后 Kotlin 的 `ThirdPartyHttp.kt` 与三处调用点删除。
 
 ### 3.4 B-3 `EntityCodec` 的 Rust 版
 
-响应正文到实体的解码收进 core。这一步顺带解决 `CoreGateway` 手写镜像 `session.rs` 的
-`CoreDevice` / `CoreSession`（`AGENTS.md` §2.6 挡路点 5）：解码归 core 之后，那份靠 JSON 形状维持
-的镜像就没有存在理由。
+响应正文到实体的解码收进 core。这一步顺带解决 `CoreGateway` 手写镜像 `session.rs` 的 `CoreDevice` / `CoreSession`（`AGENTS.md` §2.6 挡路点 5）：解码归 core 之后，那份靠 JSON 形状维持的镜像就没有存在理由。
 
 ### 3.5 B-4 `RunSession` 状态机
 
-起跑 → 取点 → 判定 → 结束 → 上传的状态流转进 core。判定引擎已经在里面（`docs/32`），这一步
-把它上面的状态管理也搬进去，Kotlin 不再持十秒窗口与下一打卡点。
+起跑 → 取点 → 判定 → 结束 → 上传的状态流转进 core。判定引擎已经在里面（`docs/32`），这一步把它上面的状态管理也搬进去，Kotlin 不再持十秒窗口与下一打卡点。
 
 ### 3.6 B-5 Kotlin 删重复实现
 
-`RunReportBuilder.buildInKotlin` 降为 test-only 或直接删除，生产回落路径消失；`.so` 装不上就
-拒绝上传，与 `collect/` 现有处理一致。工程量的重点不在移文件，而在改那批经 `build()` 走
-`buildInKotlin` 的 JVM 测试——它们在回落删掉的当天会全红。
+`RunReportBuilder.buildInKotlin` 降为 test-only 或直接删除，生产回落路径消失；`.so` 装不上就拒绝上传，与 `collect/` 现有处理一致。工程量的重点不在移文件，而在改那批经 `build()` 走 `buildInKotlin` 的 JVM 测试——它们在回落删掉的当天会全红。
 
 ---
 
@@ -112,10 +91,8 @@ Overpass 90 s / CDN 45 s / 逆地理 4 s，理由见 `.agents/memory/rejected-me
 
 每批都适用的四条：
 
-1. **线上字节不变**：用 core 语料（`core/fixtures/`）+ `gen_corpus` 逐字节比对包体与签名，
-   在 `cargo test` 里跑。
-2. **断言在 `cargo test`**：`data/`、`source/` 只依赖纯函数与 `HttpClient` trait，mock 一行就能
-   断言请求形状与输出。
+1. **线上字节不变**：用 core 语料（`core/fixtures/`）+ `gen_corpus` 逐字节比对包体与签名，在 `cargo test` 里跑。
+2. **断言在 `cargo test`**：`data/`、`source/` 只依赖纯函数与 `HttpClient` trait，mock 一行就能断言请求形状与输出。
 3. **Kotlin 薄壳不加 JVM 测试**：JSON 形状靠 androidTest 与联调验证。
 4. **删干净**：被替换的 Kotlin 实现与它专属的测试同一批删除，不留并存版本。
 
@@ -136,9 +113,7 @@ Overpass 90 s / CDN 45 s / 逆地理 4 s，理由见 `.agents/memory/rejected-me
 
 2026-11-24 检查时的状态：
 
-- **B-1 已完成**：三个 ABI 的 `.so` 在 `jniLibs/SHA256SUMS` 里有条目（`sha256sum -c` 全部 OK），
-  `verifyCoreChecksums` 已挂到 `preBuild`，`NativeCore.expectedCoreVersion` 为
-  `0.1.0+d77484cedd2b`。
+- **B-1 已完成**：三个 ABI 的 `.so` 在 `jniLibs/SHA256SUMS` 里有条目（`sha256sum -c` 全部 OK）， `verifyCoreChecksums` 已挂到 `preBuild`，`NativeCore.expectedCoreVersion` 为 `0.1.0+d77484cedd2b`。
 - **B-2a 未开始**：`core/src/` 下还没有 `data/`，下一批从这里动。
 - 其余批次未开始。
 
@@ -156,13 +131,8 @@ Overpass 90 s / CDN 45 s / 逆地理 4 s，理由见 `.agents/memory/rejected-me
 
 ## 7. 已知风险
 
-- **本机没有 cargo**（`.agents/memory/no-cargo-on-this-machine.md`）。B-2 之后 core 侧的改动在
-  本机无法验证，要么先装工具链，要么如实标注未验证。
-- **`.so` 手工入库 + 三个 ABI**：每批都要重编三份，漏一个就是设备上的 `UnsatisfiedLinkError`。
-  B-1 的校验任务就是为这个准备的，别绕过它。
-- **`jni` feature 渗漏**：`data/` 与 `source/` 的公共 API 不能出现 `jni` 类型，否则跨平台目标
-  在第一步就断了。
-- **语料相对路径**（`File("core/fixtures/run_report_corpus.json")`）在 B-1 之后仍然存在，
-  真正拆仓库时才断。
-- **runner 是第二个消费者**：它只把 10 行路由给 core，其余走自己的 `ApiClient`。
-  B-3 之后要复查它是否还在解一份独立的实体。
+- **工具链按机器不同**（`.agents/memory/cargo-toolchain-is-installed.md`）：`ShizkMoon` 的机器装了 cargo，core 侧改动可以直接 `cargo test`；`demoliisher` 的机器没有，那里只能如实标注未验证。**先确认自己在哪台机器上**，不要因为路径不存在就当成「旧设备」。
+- **`.so` 手工入库 + 三个 ABI**：每批都要重编三份，漏一个就是设备上的 `UnsatisfiedLinkError`。 B-1 的校验任务就是为这个准备的，别绕过它。
+- **`jni` feature 渗漏**：`data/` 与 `source/` 的公共 API 不能出现 `jni` 类型，否则跨平台目标在第一步就断了。
+- **语料相对路径**（`File("core/fixtures/run_report_corpus.json")`）在 B-1 之后仍然存在，真正拆仓库时才断。
+- **runner 是第二个消费者**：它只把 10 行路由给 core，其余走自己的 `ApiClient`。 B-3 之后要复查它是否还在解一份独立的实体。
