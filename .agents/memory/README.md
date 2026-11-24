@@ -26,7 +26,7 @@
 | 文件 | 一句话 |
 | --- | --- |
 | [[develop-on-origin-no-fork]] | owner 已授权直接 push，不再用 fork；但仓库无 CI，绿了只能靠本地 |
-| [[check-drift-before-push]] | 上游会 force-push，每次 push 前先 fetch 比对 |
+| [[check-drift-before-push]] | 上游会 force-push，每次 push 前先 fetch 比对；merge 上游重写过的文档后还要逐条核对本地条目没被覆盖 |
 | [[no-version-bumps]] | 版本号归 owner，随编译分发决定 |
 | [[desensitize-school-names]] | 真实校名/校区名不进仓库，含拼音与资产里的 OSM 名称 |
 | [[squash-not-cherry-pick]] | 一批相关提交在历史里只留一条 |
@@ -45,12 +45,14 @@
 | [[third-party-http-stays-okhttp]] | 第三方数据可以进 core，但走 `source/` 层，不进端点表 |
 | [[point-request-throttle]] | 同一账号 5 分钟最多 3 次取点，第 4 次 10603 |
 | [[core-artifact-contract]] | 三份 `.so` 是入库产物：`SHA256SUMS` 钉字节，`campus_version()` 钉源码 |
+| [[run-fence-geojson-sources]] | 跑圈 GeoJSON 不是文件，是四份现拼的字符串；「有效运动范围」两页共用一条链路 |
 
 ### 前后端边界
 
 | 文件 | 一句话 |
 | --- | --- |
 | [[core-complete-kotlin-frontend]] | 目标形态：core 是功能完整的跨平台核心，Kotlin 只剩前端；含分层与批次顺序 |
+| [[core-is-a-library-not-a-server]] | core 是被调用的库，没有也不该有监听端口；「模拟后端」不是「起服务器」 |
 | [[core-kotlin-seam]] | core 独占线上字节与业务，Kotlin 只剩 UI/胶水/薄壳；core 独立成仓库有五个挡路点 |
 | [[no-run-history-screen]] | `RunRepository` 全家零构造点，客户端读不了历史，只有 runner 能 |
 

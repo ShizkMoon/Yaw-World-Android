@@ -24,6 +24,6 @@
 
 ## 一个现存不一致
 
-跑步页 `RunScreen.kt:202` 是 `uiState.basemap ?: bundledRoads`（先试下载），记录页 `RecordGenScreen.kt:60` 直接 `CampusRoads.load(context)`（只读 APK）。同一个校区，两个页面可能画不同的底图。
+跑步页 `RunScreen.kt:202` 是 `uiState.basemap ?: bundledRoads`（先试下载），记录页 `RecordGenScreen.kt:67` 直接 `CampusRoads.load(context)`（只读 APK）。同一个校区，两个页面可能画不同的底图。
 
-相关：[[core-is-not-a-server-yet]]、[[three-geo-datums]]、[[school-roads-manifest-single-copy]]
+相关：[[core-is-a-library-not-a-server]]、[[three-geo-datums]]、[[school-roads-manifest-single-copy]]
