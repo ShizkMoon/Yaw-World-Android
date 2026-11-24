@@ -25,6 +25,6 @@ owner 的说明：core 是**一个专门模拟《运动世界》的后端实现�
 1. 种子数据**必须虚构**。`campus-nav` 的 `fence_gcj02.geojson` 是真实校区（37 顶点、id 1421），不能搬进来。见 [[desensitize-school-names]]。
 2. `assets/campus-zones.json` 的「演示兜底」语义要删——core 成为唯一后端后它是第二个真相源，和 [[school-roads-manifest-single-copy]] 同一个理由。
 3. 明文 HTTP 要放行：`AndroidManifest.xml` 是 `usesCleartextTraffic="false"`，需要 `network-security-config` 只放行模拟器地址。
-4. 本机没 cargo，Rust 服务端只能写不能验。见 [[no-cargo-on-this-machine]]。
+4. Rust 服务端要有工具链才能验：`ShizkMoon` 的机器上 cargo 已装（见 [[cargo-toolchain-is-installed]]），`demoliisher` 的机器上没有。**先确认自己在哪台机器上**，再决定是「跑一遍再写」还是「如实说没验」。
 
 相关：[[core-kotlin-seam]]、[[run-fence-geojson-sources]]
