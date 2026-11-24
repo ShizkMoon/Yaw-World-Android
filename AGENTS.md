@@ -33,7 +33,7 @@ git rev-list --left-right --count origin/main...main    # 左=落后几条，右
 | --- | --- |
 | 落后 0 条 | 正常 push |
 | 落后 >0 条，本地是普通提交 | 先 rebase/squash 到新 `origin/main` 上，复查版本号与文档编号，再 push |
-| 落后 >0 条，且历史被重写过 | 备份后重新落到新 base 上（见 §0.3），**不要直接 `--force` 覆盖别人的提交** |
+| 落后 >0 条，且历史被重写过 | 备份后重新落到新 base 上（见 §0.4），**不要直接 `--force` 覆盖别人的提交** |
 | 需要改写已推送的历史 | 只能用 `--force-with-lease`，并显式钉住期望的远端 SHA |
 
 `--force-with-lease` 要**带显式期望值**，否则在别的客户端刚 fetch 过的情况下会失去保护：
@@ -53,7 +53,23 @@ git push --force-with-lease=main:21f5601 origin main
 git push --force-with-lease=main:63bcbd5 origin main
 ```
 
-### 0.3 破坏性操作前先备份（硬性要求）
+### 0.3 会话开头与提交询问前各检查一次远端（硬性要求）
+
+上游（owner 与其他 agent）在持续前进，远端的改动对本地这一端的变更**都有影响，甚至影响改法**——新提交可能改了同一批文件、调整了约定、重写了你正依据的文档。所以远端检查不能只在 push 前做一次，而是**每个会话两次**：
+
+1. **会话开头**：`git fetch origin main` 后概述别的贡献者提交了什么更新（谁、改了哪些文件、影响面），判断它与本会话要做的改动有无交集。有交集时先想清楚要不要 rebase、改法要不要调整，再动手。
+2. **提交询问前**：向用户征求提交同意之前**再检查一次**（防漏——从会话开头到落键之间上游可能又前进了）。落后了就先合入新 base 再询问。
+
+```bash
+git fetch origin main
+git log --oneline main..origin/main                     # 本地缺了哪些
+git log --oneline origin/main..main                     # 本地多了哪些
+git diff --stat main...origin/main                      # 上游动了哪些文件（判断与手头改动的交集）
+```
+
+两条命令的输出都要向用户概述，不能只说「检查过了」。命令细节与各情况的处理见 §0.2。
+
+### 0.4 破坏性操作前先备份（硬性要求）
 
 force-push、rebase 重写、`reset --hard` 到别的 base 之前，**先留两份**：
 
@@ -64,7 +80,7 @@ git format-patch -o D:\Projects\sport-world-auto-rec\_backup\<旧tip> <base>..<�
 
 `_backup/` 在工作区根目录、**不在任何仓库里**，不会被 git 跟踪。
 
-### 0.4 合入上游用 squash，不要逐条 cherry-pick
+### 0.5 合入上游用 squash，不要逐条 cherry-pick
 
 owner 明确要求过：一批相关提交最终在历史里**只有一条**（「不是说 push 次数」，指的是提交粒度）。
 

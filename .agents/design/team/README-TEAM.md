@@ -18,7 +18,7 @@
 | Claude J `final-copy` | 收尾文案 | 已交付（task_0e8f4a02adf5）：FINISHED/PAUSED 状态条按状态说话、LocationCard 删除 |
 
 ## 交接规则
-- 每份工单引用 `.design/tasks/NN-*.md`，文件所有权写在「Target」节；跨文件改动必须回到协调者裁决。
+- 每份工单引用 `.agents/design/tasks/NN-*.md`，文件所有权写在「Target」节；跨文件改动必须回到协调者裁决。
 - 每个 worker 在 `worker_done` 里必须给出：做了什么、发现了什么、还剩什么；只报实测结果，不报推测。
 - 协调者回读后亲自跑一遍构建/单测，再决定释放还是重派。
 

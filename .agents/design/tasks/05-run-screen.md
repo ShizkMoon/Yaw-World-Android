@@ -1,6 +1,6 @@
 # Task 05 — rebuild 跑步 as a zero-scroll MD3 Expressive console
 
-Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client. Read first: `.design/run-shell-spec.md` §2/§4/§5 (authoritative), `ui/run/RunScreen.kt` (current), `ui/components/*`, the new `RunMapView`/`RunMapState` API from task 02 (find it under `ui/map/`), the new `RunUiState` from task 04. Depends on: task 02 (map composable) and task 04 (session ViewModel). Both are expected to have landed; if an expected API is missing, report it to the coordinator rather than inventing a parallel implementation.
+Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client. Read first: `.agents/design/run-shell-spec.md` §2/§4/§5 (authoritative), `ui/run/RunScreen.kt` (current), `ui/components/*`, the new `RunMapView`/`RunMapState` API from task 02 (find it under `ui/map/`), the new `RunUiState` from task 04. Depends on: task 02 (map composable) and task 04 (session ViewModel). Both are expected to have landed; if an expected API is missing, report it to the coordinator rather than inventing a parallel implementation.
 
 ## Target (ownership — edit only these)
 - `app/src/main/java/com/campusrun/client/ui/run/RunScreen.kt` (rewrite)

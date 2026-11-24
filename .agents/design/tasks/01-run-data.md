@@ -1,6 +1,6 @@
 # Task 01 — run data: collect what `save/record` needs, and make uploads retryable
 
-Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client (Android app). Read first: `.design/run-shell-spec.md` (context only — you do not touch UI), `app/src/main/java/com/campusrun/client/data/run/upload/RunReportBuilder.kt`, `data/run/upload/RunUploadRepository.kt`, `data/run/track/TrackStore.kt`, `data/run/track/RunTrack.kt`, `data/run/RunPolicy.kt`, `data/location/CheckpointRepository.kt`, `docs/25-run-session-contract.md`, `docs/17-location-and-run-contract.md`.
+Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client (Android app). Read first: `.agents/design/run-shell-spec.md` (context only — you do not touch UI), `app/src/main/java/com/campusrun/client/data/run/upload/RunReportBuilder.kt`, `data/run/upload/RunUploadRepository.kt`, `data/run/track/TrackStore.kt`, `data/run/track/RunTrack.kt`, `data/run/RunPolicy.kt`, `data/location/CheckpointRepository.kt`, `docs/25-run-session-contract.md`, `docs/17-location-and-run-contract.md`.
 
 ## Target (ownership — edit only these)
 - `app/src/main/java/com/campusrun/client/data/run/track/**` (TrackStore, SavedRun, RunTrack, CheckpointTracker if needed)
