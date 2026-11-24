@@ -105,7 +105,7 @@ data class RunUiState(
     val samples: List<TrackSample> = emptyList(),
     val savedRuns: List<SavedRun> = emptyList(),
     val lastRun: SavedRun? = null,
-    /** True when this account has an upload queue; false in demo mode. */
+    /** Whether an upload queue is wired; false only in tests. */
     val uploadSupported: Boolean = false,
     /** Upload state of [lastRun], mirrored from [RunUploadQueue] while it is being sent. */
     val upload: UploadState? = null,
@@ -166,7 +166,7 @@ class RunViewModel(
     private val checkpointRadiusMeters: Double = CHECKPOINT_RADIUS_METERS,
     /** The map's two network layers (basemap + school network); empty disables both. */
     private val roadsDeps: RunRoadsDeps = RunRoadsDeps(),
-    /** The app-scoped retry queue; null in demo mode, where there is nothing to send to. */
+    /** The app-scoped retry queue; absent only in tests. */
     private val uploadQueue: RunUploadQueue? = null,
     /**
      * The live run, shared with the foreground service.

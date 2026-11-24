@@ -145,7 +145,13 @@ Live 模式的可跑链是**四步、串行、任一步失败即失败**（`Remo
 - **两处静默假跑已删除**：
   1. 取点 404/异常时**不再回退到内置点位资产**——原来 `RemoteCheckpointRepository` 在 404、异常或空结果时用 bundled asset 顶上，App 看起来能用，但点位与账号跑区无关（`docs/27` §4.2 称其为「唯一会直接误导用户的点」）；
   2. **`zonelist` 不再被当成跑区几何**——`GET api/v61101/campus/zonelist` 每个校区只有 `name/unid/allowChange`，**没有多边形**；跑区轮廓只来自 `v1/getGeoFenceForRun`。旧解析器要求 `boundary.size >= 3`，真实 `zonelist` 因此被解析成 0 个区。
-- Demo 模式仍是内置虚构校园区（`DemoCheckpointRepository`），页面标「本地演示」，与 Live 失败路径分开。
+- **演示模式已整体删除**（2026-11-24）。客户端只有 Live 一条渠道：没有内置虚构校区、没有假老师、没有假学生资料，也没有不请服务器就能进入的入口。
+
+  **收获**：每一屏只有一种真相。之前演示模式下“个人信息、校内路网、上传队列”三样都是 `null`，看上去像三个独立的 bug，实际是同一个原因。
+
+  **代价**：`MainFlowTest` 与 `TransitionMotionTest`（9 个 instrumentation 用例）整个建在 `demo_login` 上，已删。它们覆盖的“两栏外壳、老师绑定、完整跑步周期”当前没有自动化替代品，那些路径靠真机联调。要恢复得先解决“Live 登录需要真账号与网络”，那是另一件事。
+
+  **空参数编出来的包启动就报错**：`BuildConfig.SPORTS_WORLD_API_BASE_URL` 为空时，`AppContainer` 的 `init` 直接 `check` 失败。宁可不能启动，也不要录一场永远送不出去的跑。
 
 > 依据：`docs/25` §1.1/§2/§2.5/§2.6、`docs/27` §0/§3.1/§4.3；实测数值见 `analysis/findings/2026-10-30-run-points-probe-authed.md` §B/§D/§E；端点分级见 `docs/16` §2.2（`destinationRun/points` 为 `absent`）。
 

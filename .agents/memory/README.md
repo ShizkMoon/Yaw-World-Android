@@ -66,6 +66,7 @@
 | [[rejected-merge-all-okhttp-timeouts]] | 否决：三个超时是三个预算，不能合成一个 |
 | [[rejected-merge-runzonecache]] | 否决：`RunZoneCache` 的存取形状不同，并进来要两边改形 |
 | [[campusmap-was-removed]] | `CampusMap` 已删，旧文档提到它别照着恢复 |
+| [[demo-mode-removed]] | 演示模式已整体删除；空参数包拒绝启动；代价是 9 个 instrumentation 用例没了 |
 
 ### 环境
 

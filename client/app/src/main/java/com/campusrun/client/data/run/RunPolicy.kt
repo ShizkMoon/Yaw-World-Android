@@ -192,18 +192,6 @@ class RemoteRunPolicyRepository(
     }
 }
 
-/** Demo source: the fictional campus behaves like a sequential run, so the chain is walkable. */
-class DemoRunPolicyRepository : RunPolicyRepository {
-    override suspend fun fetch(selectUnid: Int): Result<RunPolicy> = Result.success(
-        RunPolicy(
-            policy = RunMode.SEQUENCE.policyValue,
-            mode = RunMode.SEQUENCE,
-            minDistanceMeters = 2_000,
-            minRunTimeSeconds = 60,
-            areas = listOf(RunArea(id = 0, name = "演示校区", valid = true, select = true)),
-        ),
-    )
-}
 
 /**
  * `data` of `runModePolicy` → [RunPolicy].

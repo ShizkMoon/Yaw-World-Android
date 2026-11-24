@@ -28,15 +28,6 @@ class AuthViewModel(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
-    fun enterDemo() {
-        if (authState.value.isBusy()) return
-        _error.value = null
-        viewModelScope.launch {
-            val result = repository.signIn(AuthCredentials(account = "demo", password = "demo"))
-            note("演示登录", result)
-            result.onFailure { _error.value = ErrorMessages.forDisplay(it, "演示登录失败") }
-        }
-    }
 
     fun signIn(
         account: String,

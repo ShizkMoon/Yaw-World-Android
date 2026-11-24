@@ -783,7 +783,7 @@ class RecordGenViewModel(
                 uploadTask = null,
                 message = when {
                     !uploadable -> "时长或距离不到上传门槛，记录只落盘"
-                    queue == null -> "演示模式：记录已落盘，没有上传通道"
+                    queue == null -> "没有上传通道，记录只落盘"
                     session == null -> "没有登录会话，记录只落盘"
                     else -> "已落盘并进入上传队列"
                 },

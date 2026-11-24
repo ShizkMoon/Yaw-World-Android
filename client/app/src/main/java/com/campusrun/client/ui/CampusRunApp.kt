@@ -82,7 +82,6 @@ fun CampusRunApp(
         is AuthState.SignedIn -> SignedInApp(
             container = container,
             user = state.user,
-            isLive = container.isLive,
             onSignOut = authViewModel::signOut,
         )
 
@@ -93,8 +92,6 @@ fun CampusRunApp(
         -> LoginScreen(
             authState = authState,
             errorMessage = authError,
-            isLive = container.isLive,
-            onDemoLogin = authViewModel::enterDemo,
             onLiveSignIn = { account, password ->
                 authViewModel.signIn(account, password, geeTestSolver)
             },
@@ -107,7 +104,6 @@ fun CampusRunApp(
 private fun SignedInApp(
     container: AppContainer,
     user: CampusUser,
-    isLive: Boolean,
     onSignOut: () -> Unit,
 ) {
     val runViewModel: RunViewModel = viewModel(factory = RunViewModel.factory(container))
@@ -236,7 +232,6 @@ private fun SignedInApp(
                 OpaquePage {
                     ProfileScreen(
                         user = user,
-                        isLive = isLive,
                         profileViewModel = profileViewModel,
                         selectedTeacher = selectedTeacher,
                         onChooseTeacher = {

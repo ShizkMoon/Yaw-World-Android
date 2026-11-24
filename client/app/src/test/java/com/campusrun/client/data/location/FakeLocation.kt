@@ -115,5 +115,4 @@ object TestGeo {
         return fix(centreWgs.latitude, centreWgs.longitude)
     }
 
-    fun parse(json: String): List<CampusZone> = CampusZoneParser.parse(json)
 }
