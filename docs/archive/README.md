@@ -16,5 +16,6 @@
 | `29-phase-d-architecture.md` | 2026-11-22 | 技术决策（官方 `.so` + 授权 PNG、`SignerBackend` 抽象）并入 `docs/28-core-and-runner-architecture.md`。原文的架构块把 runner 写成 Kotlin，实际是 Java，类名也对不上 |
 | `31-oem-adaptive-design.md` | 2026-11-22 | OEM 皮肤层被 commit `fe50305` 整体删除（`OemStyle.kt`、`CampusStyle.kt`、`FloatingNavBar`、`floatingSurface` 等），文档描述的层已经不存在 |
 | `32-ui-audit.md` | 2026-11-22 | P0 全部关闭：P0-01/02/03 已修，P0-04 随 `FloatingNavBar` 删除作废。文中的符号引用（`CampusStyle`、`Hairline` 等）已从代码里删掉 |
+| `33-release-notes-0.2.0-draft.md` | 2026-11-24 | 0.2.0 发布说明草稿，原在 `.design/`；正式版见 `client/docs/2026-10-31-release.md`。`.design/` 已并入 `.agents/design/` |
 
 `28`、`29` 两篇仍有效，只是被合并了：Windows 移植计划与 Phase D 决策现在写在 `docs/28-core-and-runner-architecture.md` 一篇里，含四层结构和 runner 的真实类布局。原件按原样留在这里，方便对照当时的写法。

@@ -2,6 +2,11 @@
 
 This is the shared design contract for the navigation + 跑步页 rebuild. Every worker that touches `ui/` implements against this file. It is authoritative for layout, tokens and copy.
 
+> **时效注记（2026-11-24）**：本文写于 0.2.0 重构期，信息架构（两目的地、跑步页零滚动、文案原则）至今仍是权威，
+> 但细节已随实现演进：计划的 `profile/history` 路由落地为 `record`（见 `ui/CampusRunApp.kt` 的 `Routes`），
+> BOM / 组件可用性以当前 `app/build.gradle.kts` 为准。改 `ui/` 之前先读本文 + 现行代码，冲突时以代码现状为
+> 事实、以本文的原则为裁量基准。
+
 ## 1. Information architecture
 
 Two top-level destinations only:

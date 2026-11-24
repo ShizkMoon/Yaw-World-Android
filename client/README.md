@@ -11,7 +11,7 @@ Kotlin + Jetpack Compose Material 3 客户端，只做两件事：**定点跑**�
 
 设计与取舍见 [`../docs/22-client-minimal.md`](../docs/22-client-minimal.md)。
 
-**设计契约**：[`../.design/run-shell-spec.md`](../.design/run-shell-spec.md) 是导航与跑步页布局、token、文案的唯一权威（两目的地、跑步页零滚动、手腕预算 360×740）。改 `ui/` 之前先读它。
+**设计契约**：[`../.agents/design/run-shell-spec.md`](../.agents/design/run-shell-spec.md) 是导航与跑步页布局、token、文案的唯一权威（两目的地、跑步页零滚动、手腕预算 360×740）。改 `ui/` 之前先读它。
 
 ## 运行
 

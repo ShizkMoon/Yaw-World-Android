@@ -48,7 +48,7 @@ class FinishRequestBusTest {
 
     /**
      * The notification's 结束 action must not be the service's finish action. It is the thing that
-     * ended a 35-minute run on one lock-screen tap (`.design/tasks/15` §B).
+     * ended a 35-minute run on one lock-screen tap (`.agents/design/tasks/15` §B).
      */
     @Test
     fun theNotificationAsksInsteadOfFinishing() {

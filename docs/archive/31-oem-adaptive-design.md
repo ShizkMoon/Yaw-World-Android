@@ -1,6 +1,6 @@
 # OEM 自适应设计系统 · 五包风格方案
 
-日期：2026-11-17。适用范围：client/（Kotlin Compose）。本文是 OEM 自适应界面的设计决策与实现规范，和 .design/run-shell-spec.md 并列——后者定信息架构和布局，本文定控件形态。
+日期：2026-11-17。适用范围：client/（Kotlin Compose）。本文是 OEM 自适应界面的设计决策与实现规范，和 .agents/design/run-shell-spec.md 并列——后者定信息架构和布局，本文定控件形态。
 
 五包：HYPER（小米）、ONE（三星）、ORIGIN（vivo/iQOO）、COLOR（OPPO/一加/realme）、MATERIAL（默认）。 HARMONY 和 iOS 不在本期——HarmonyOS 不跑 Android APK，iOS 用 SwiftUI 重写。
 

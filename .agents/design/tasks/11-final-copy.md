@@ -1,6 +1,6 @@
 # Task 11 — 收尾文案：只剩两张小单（都在 ui/run/components 与 ui/location）
 
-Worktree: `client/`. Read `client/docs/2026-10-31-task08-p0-fixes.md` and `.design/run-shell-spec.md` §5 first. Do NOT touch data/**, build files, docs, or the release APKs.
+Worktree: `client/`. Read `client/docs/2026-10-31-task08-p0-fixes.md` and `.agents/design/run-shell-spec.md` §5 first. Do NOT touch data/**, build files, docs, or the release APKs.
 
 ## 1. LocationCard deletion fallout (I already `git rm`'d `ui/location/LocationCard.kt`)
 `./gradlew :app:assembleDebug :app:testDebugUnitTest --offline` must still be green. If the removal leaves an unused import, an unused `LocationViewModel.start/stop`-only API, or a test that referenced the composable, clean it up minimally (do not delete `LocationViewModel` — it is still referenced).
