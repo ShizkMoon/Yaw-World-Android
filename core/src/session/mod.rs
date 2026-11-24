@@ -1,7 +1,25 @@
-//! The logged-in identity and the device profile that the gateway's header block carries.
+//! The `session/` layer: who is logged in, and how a live run's checkpoints progress.
 //!
-//! Field set follows `runner/src/runner/session/Session.java` (uid, token, unid, account,
-//! device) plus the two fields the official client needs and the runner never added:
+//! Two things live here, and they share a directory because they share a subject — the state a run
+//! carries between two of its own steps:
+//!
+//! - [`Session`] / [`DeviceProfile`]: the identity the gateway's header block signs with, and the
+//!   device block the server binds a token to. Also the *shape* of that document, so a client hands
+//!   over values rather than spelling the JSON out again.
+//! - [`checkpoints`]: the server's `pointsResModels`, and the answers to "which point is next" and
+//!   "did this fix pass one", which the client used to compute in Kotlin (and duplicate by hand into
+//!   its persisted state).
+//!
+//! **What is not here yet: the run's own state machine.** Start → fixes → judgement → finish →
+//! upload still lives in the client's `RunSessionController`, because each of those steps is tied to
+//! something this crate deliberately does not own: the location subscription, the foreground
+//! service, the on-disk session document and the upload queue. The parts that have an answer
+//! independent of the platform are already here — the ten-second window (`collect/sampler.rs`), the
+//! accept/reject score (`collect/score.rs`), and now the checkpoint progress — and the controller
+//! calls them.
+//!
+//! Field set of [`Session`] follows `runner/src/runner/session/Session.java` (uid, token, unid,
+//! account, device) plus the two fields the official client needs and the runner never added:
 //!
 //! - `sid`: the semester id. `api/v41/running/getPersonalSemesterInfo` and
 //!   `api/v70230/runnings/records` are useless without it; the runner sends `sid: 0` and
@@ -14,6 +32,8 @@
 //! that asked for it: a changed `deviceName`/`DeviceId` mid-session shows up as
 //! `error 10121 此账号已在其他设备登录`. Field names and the reference values are
 //! `runner/src/runner/device/DeviceProfile.java:58-70`.
+
+pub mod checkpoints;
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -42,7 +62,66 @@ pub struct DeviceProfile {
     pub app_update_time: String,
 }
 
+/// The nine fields of [`DeviceProfile`], in the order [`DeviceProfile::from_values`] reads them.
+///
+/// A caller that has the values but not the struct — Kotlin's `DeviceIdentity`, the runner's
+/// `DeviceProfile` — hands them over positionally, so this list is the *only* place the order
+/// lives. Adding a field here makes every existing caller fail the length check in
+/// [`DeviceProfile::from_values`] with the count it sent, which is the loud version of a change
+/// that used to be a silently defaulted field in a hand-copied mirror.
+pub const DEVICE_FIELDS: [&str; 9] = [
+    "deviceName",
+    "osVersion",
+    "appVersion",
+    "deviceId",
+    "cpuModel",
+    "logicPixel",
+    "physicPixel",
+    "appInstallTime",
+    "appUpdateTime",
+];
+
 impl DeviceProfile {
+    /// The nine values in [`DEVICE_FIELDS`] order.
+    pub fn values(&self) -> [&str; 9] {
+        [
+            &self.device_name,
+            &self.os_version,
+            &self.app_version,
+            &self.device_id,
+            &self.cpu_model,
+            &self.logic_pixel,
+            &self.physic_pixel,
+            &self.app_install_time,
+            &self.app_update_time,
+        ]
+    }
+
+    /// A device block out of the nine values in [`DEVICE_FIELDS`] order.
+    ///
+    /// A wrong count is an error rather than a partial profile: a device block with an empty
+    /// `deviceId` would send headers the server binds nothing to, and the failure would surface
+    /// later as `10121 此账号已在其他设备登录`.
+    pub fn from_values(values: &[String]) -> Result<Self, SessionError> {
+        if values.len() != DEVICE_FIELDS.len() {
+            return Err(SessionError::DeviceArity {
+                expected: DEVICE_FIELDS.len(),
+                actual: values.len(),
+            });
+        }
+        Ok(Self {
+            device_name: values[0].clone(),
+            os_version: values[1].clone(),
+            app_version: values[2].clone(),
+            device_id: values[3].clone(),
+            cpu_model: values[4].clone(),
+            logic_pixel: values[5].clone(),
+            physic_pixel: values[6].clone(),
+            app_install_time: values[7].clone(),
+            app_update_time: values[8].clone(),
+        })
+    }
+
     /// The reference device of `DeviceProfile.java:64-73`: `M2012K11AC` on Android 14, app
     /// 7.3.93, installed 30 days ago and updated 3 days ago. `deviceId` is the caller's, because
     /// it has to survive across runs.
@@ -86,6 +165,41 @@ pub struct Session {
 }
 
 impl Session {
+    /// A logged-in session out of the fields a caller holds, with the semester id and gateway
+    /// override it may not have.
+    ///
+    /// This is the constructor a client uses: `UserSession` in Kotlin keeps `uid`, `token`, `unid`,
+    /// `account` and an optional `server`, and used to spell the document out field by field in
+    /// `CoreGateway` — a second copy of this struct's shape, maintained by hand, that would drift
+    /// the first time either side gained a field. Here the shape is the struct's own, and the
+    /// caller passes values.
+    ///
+    /// `server` empty means "no override", which is why it is `Option` and not `""`: the field is
+    /// skipped when absent, so the document a client with no override writes is the document the
+    /// runner writes.
+    pub fn logged_in(
+        uid: i32,
+        token: &str,
+        unid: i32,
+        sid: i32,
+        account: &str,
+        server: Option<&str>,
+        device: DeviceProfile,
+    ) -> Self {
+        Self {
+            uid,
+            token: token.to_string(),
+            unid,
+            sid,
+            account: account.to_string(),
+            server: server
+                .map(str::trim)
+                .filter(|host| !host.is_empty())
+                .map(str::to_string),
+            device,
+        }
+    }
+
     /// A logged-out session: uid `-1`, empty token, the reference device.
     ///
     /// `NativeNetworkCommonHeaders.build()` branches on exactly this state (`token.length() <= 0
@@ -188,6 +302,8 @@ pub enum SessionError {
     Json(serde_json::Error),
     /// The login answer carried no usable member under the given name (`"token"`, `"uid"`).
     Missing(&'static str),
+    /// A device block built from the wrong number of values; see [`DeviceProfile::from_values`].
+    DeviceArity { expected: usize, actual: usize },
 }
 
 impl std::fmt::Display for SessionError {
@@ -198,6 +314,11 @@ impl std::fmt::Display for SessionError {
             SessionError::Missing(field) => {
                 write!(f, "login answer carries no {field}")
             }
+            SessionError::DeviceArity { expected, actual } => write!(
+                f,
+                "device block takes {expected} values ({}), got {actual}",
+                DEVICE_FIELDS.join(", ")
+            ),
         }
     }
 }
@@ -239,6 +360,63 @@ mod tests {
         assert_eq!(session.uid, -1);
         assert!(session.token.is_empty());
         assert!(!session.is_logged_in());
+    }
+
+    #[test]
+    fn a_device_block_round_trips_through_its_value_list() {
+        let original = DeviceProfile::reference("0123456789abcdef", 1_793_000_000_000);
+        let values: Vec<String> = original.values().iter().map(|v| v.to_string()).collect();
+        assert_eq!(values.len(), DEVICE_FIELDS.len());
+        assert_eq!(DeviceProfile::from_values(&values).expect("nine values"), original);
+    }
+
+    #[test]
+    fn a_device_block_of_the_wrong_size_is_an_error_naming_the_fields() {
+        // Eight values: the caller's field list has drifted from `DEVICE_FIELDS`.
+        let short: Vec<String> = vec!["a".to_string(); 8];
+        let error = DeviceProfile::from_values(&short).unwrap_err();
+        assert!(matches!(
+            error,
+            SessionError::DeviceArity {
+                expected: 9,
+                actual: 8
+            }
+        ));
+        // The message lists the names, so a caller that dropped one can see which.
+        let text = error.to_string();
+        assert!(text.contains("deviceName"));
+        assert!(text.contains("appUpdateTime"));
+    }
+
+    #[test]
+    fn logged_in_builds_the_document_a_client_holds() {
+        let session = Session::logged_in(
+            12345,
+            "t0ken",
+            9617,
+            0,
+            "13800000000",
+            None,
+            device(),
+        );
+        assert_eq!(session.uid, 12345);
+        assert!(session.is_logged_in());
+        // No override means no `server` key at all, exactly like the runner's own session file.
+        assert!(!session.to_json().expect("json").contains("server"));
+        assert_eq!(session.base_url(), DEFAULT_BASE_URL);
+
+        // A blank override is the same as none; a real one is kept and given its trailing slash.
+        let blank = Session::logged_in(1, "t", 0, 0, "a", Some("   "), device());
+        assert_eq!(blank.server, None);
+        let custom = Session::logged_in(1, "t", 0, 0, "a", Some("https://run.example.test"), device());
+        assert_eq!(custom.base_url(), "https://run.example.test/");
+    }
+
+    #[test]
+    fn a_logged_out_client_session_is_the_anonymous_one() {
+        // `CoreGateway` built this by hand before: uid -1, no token, the real device block.
+        let anonymous = Session::logged_in(-1, "", 0, 0, "", None, device());
+        assert_eq!(anonymous, Session::anonymous(device()));
     }
 
     #[test]

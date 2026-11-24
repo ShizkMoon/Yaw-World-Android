@@ -2100,6 +2100,155 @@ fn millis_or(request: &serde_json::Value, key: &str, default_millis: u64) -> std
     }
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// The entity layer (`core/src/entity.rs`): what an answered `data` member *is*.
+//
+// Pure functions over text the caller already has -- nothing here sends a request or reads a file,
+// so every one of them is a `cargo test` assertion rather than a device check.
+// ---------------------------------------------------------------------------------------------
+
+/// Read an answered call's `data` member as the shape an endpoint's contract says it has.
+///
+/// Input JSON: `{"endpoint":"records","shape":"rows"|"object"|"any","data":"<compact JSON>"}`.
+/// `data` is `ApiResult::data_json`'s text; an absent member is `null` or the key left out, which
+/// is not the same as `"[]"`.
+///
+/// Output JSON: `{"ok":true,"kind":"object"|"array"|"scalar"|"absent","rows":[...],"rowCount":N}`
+/// -- `rows` is present for the two shapes that carry rows, wherever the document keeps them
+/// (`data` itself, or `list`/`records` inside it). A contract mismatch is `{"ok":false,"error":".."}`,
+/// and malformed input is `{"error":".."}`.
+///
+/// The distinction this preserves is the one the client's `EntityCodec` exists for: an empty answer
+/// (`"[]"`) is a success with no rows, and a wrong-shaped answer is an error. Collapsing them is how
+/// "the student ran nothing" gets reported for "the contract changed".
+#[no_mangle]
+pub extern "C" fn campus_entity_decode(input: *const c_char) -> *mut c_char {
+    match str_of(input) {
+        Some(s) => cstr(&entity_decode_json(s)),
+        None => cstr(&err("invalid input")),
+    }
+}
+
+/// Body of [`campus_entity_decode`].
+pub fn entity_decode_json(input: &str) -> String {
+    let request: serde_json::Value = match serde_json::from_str(input) {
+        Ok(value) => value,
+        Err(error) => return err(&format!("invalid input: {error}")),
+    };
+    let endpoint = match request.get("endpoint").and_then(serde_json::Value::as_str) {
+        Some(endpoint) if !endpoint.is_empty() => endpoint,
+        _ => return err("missing endpoint"),
+    };
+    let shape = match request.get("shape").and_then(serde_json::Value::as_str) {
+        None | Some("any") => crate::entity::Shape::Any,
+        Some("object") => crate::entity::Shape::Object,
+        Some("rows") => crate::entity::Shape::Rows,
+        Some(other) => return err(&format!("unknown shape: {other}")),
+    };
+    let data = request
+        .get("data")
+        .and_then(serde_json::Value::as_str)
+        .filter(|text| !text.is_empty());
+    match crate::entity::decode(endpoint, shape, data) {
+        Ok(container) => {
+            let mut out = json!({
+                "ok": true,
+                "kind": container.kind(),
+            });
+            if let Some(rows) = container.rows() {
+                out["rows"] = serde_json::Value::Array(rows.to_vec());
+                out["rowCount"] = json!(rows.len());
+            }
+            out.to_string()
+        }
+        Err(error) => json!({ "ok": false, "error": error.to_string() }).to_string(),
+    }
+}
+
+/// The session document a gateway call signs with, built by the struct that reads it.
+///
+/// Input JSON: `{"uid":123,"token":"..","unid":9617,"sid":0,"account":"..","server":null,
+/// "device":["deviceName","osVersion","appVersion","deviceId","cpuModel","logicPixel",
+/// "physicPixel","appInstallTime","appUpdateTime"]}`.
+///
+/// `device` is the nine values of `DEVICE_FIELDS`, positionally. A caller that already holds a
+/// `DeviceProfile` can send the object form instead (`"device":{..}`), which is what `campus_login`
+/// takes.
+///
+/// Output JSON: the `Session` document (`{"uid","token","unid","sid","account","device":{..}}`,
+/// plus `"server"` when there is an override), or `{"error":".."}`.
+///
+/// **Why this exists.** `CoreGateway` in the client spelled this document out field by field in
+/// Kotlin -- a hand-copied mirror of `session.rs` kept in step by nothing but care. A field added
+/// here was silently dropped there, and the failure mode was a header the server binds nothing to.
+/// Now the shape is the struct's, and the client passes values.
+#[no_mangle]
+pub extern "C" fn campus_session_document(input: *const c_char) -> *mut c_char {
+    match str_of(input) {
+        Some(s) => cstr(&session_document_json(s)),
+        None => cstr(&err("invalid input")),
+    }
+}
+
+/// Body of [`campus_session_document`].
+pub fn session_document_json(input: &str) -> String {
+    let request: serde_json::Value = match serde_json::from_str(input) {
+        Ok(value) => value,
+        Err(error) => return err(&format!("invalid input: {error}")),
+    };
+    let device = match request.get("device") {
+        Some(serde_json::Value::Array(values)) => {
+            let values: Vec<String> = values
+                .iter()
+                .map(|value| match value.as_str() {
+                    Some(text) => text.to_string(),
+                    None => value.to_string(),
+                })
+                .collect();
+            match crate::session::DeviceProfile::from_values(&values) {
+                Ok(device) => device,
+                Err(error) => return err(&error.to_string()),
+            }
+        }
+        // The object form: the same nine camelCase keys `DeviceProfile` serialises.
+        Some(object @ serde_json::Value::Object(_)) => {
+            match serde_json::from_value::<crate::session::DeviceProfile>(object.clone()) {
+                Ok(device) => device,
+                Err(error) => return err(&format!("device: {error}")),
+            }
+        }
+        _ => return err("missing device"),
+    };
+    let session = crate::session::Session::logged_in(
+        int_or(&request, "uid", -1),
+        request
+            .get("token")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(""),
+        int_or(&request, "unid", 0),
+        int_or(&request, "sid", 0),
+        request
+            .get("account")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(""),
+        request.get("server").and_then(serde_json::Value::as_str),
+        device,
+    );
+    match session.to_json() {
+        Ok(text) => text,
+        Err(error) => err(&error.to_string()),
+    }
+}
+
+/// An `i32` member, or `default` when it is absent or not a number.
+fn int_or(request: &serde_json::Value, key: &str, default: i32) -> i32 {
+    request
+        .get(key)
+        .and_then(serde_json::Value::as_i64)
+        .map(|value| value as i32)
+        .unwrap_or(default)
+}
 #[cfg(test)]
 mod ffi_tests {
     use super::*;
@@ -2739,5 +2888,613 @@ mod data_ffi_tests {
             no_clock["error"],
             json!("missing nowSecs: a ttl needs the caller's clock")
         );
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The checkpoint tracker (`core/src/session/checkpoints.rs`), through its C entry point.
+//
+// One export with an `op`, rather than four: the tracker is stateful, so a caller has to keep the
+// same handle across calls anyway, and four functions would be four copies of the same input
+// parsing. `begin` / `update` / `next` / `rebuild` / `reset` are the whole surface the client uses.
+// ---------------------------------------------------------------------------------------------
+
+/// The live run's checkpoint progress: which points are passed, and which one is next.
+///
+/// Input JSON: `{"op":"begin","points":[{"id":1,"name":"..","lat":22.4,"lng":113.4,"radius":25?,
+/// "fixed":true?}],"radius":25?,"sequential":false?,"state":[<the same point plus "passed" and
+/// "distance">]?}`.
+///
+/// - `begin` — a tracker over `points`. `state` replays a saved run: pass flags and measured
+///   distances are restored by `id`, so a process death does not un-pass what was already reached.
+/// - `update` — judge `{"lat","lng"}` against every point; answers the ones that just passed and
+///   the new `next`.
+/// - `next` — the point the runner is working towards, under the run's rule.
+/// - `rebuild` — a tracker over new `points` whose pass flags move by `id`.
+/// - `reset` — clear every flag and distance.
+///
+/// Output JSON: `{"ok":true,"points":[...],"passed":N,"total":N,"next":<point>|null,
+/// "newlyPassed":[...]}` for `begin`/`update`/`rebuild`/`reset`, and `{"ok":true,"next":..}` for
+/// `next`. A refused input is `{"error":".."}`.
+///
+/// **Why this is a handle and not a value.** The tracker's state is the run's state; rebuilding it
+/// from a document on every fix would make "a checkpoint never un-passes" a property of the caller
+/// instead of the code. The caller keeps the tracker in the document it already persists
+/// (`state` above) and hands it back on `begin`.
+#[no_mangle]
+pub extern "C" fn campus_checkpoints(input: *const c_char) -> *mut c_char {
+    match str_of(input) {
+        Some(s) => cstr(&checkpoints_json(s)),
+        None => cstr(&err("invalid input")),
+    }
+}
+
+/// Body of [`campus_checkpoints`].
+pub fn checkpoints_json(input: &str) -> String {
+    let request: serde_json::Value = match serde_json::from_str(input) {
+        Ok(value) => value,
+        Err(error) => return err(&format!("invalid input: {error}")),
+    };
+    let op = match request.get("op").and_then(serde_json::Value::as_str) {
+        Some(op) => op,
+        None => return err("missing op"),
+    };
+    let radius = request
+        .get("radius")
+        .and_then(serde_json::Value::as_f64)
+        .filter(|value| *value > 0.0)
+        .unwrap_or(crate::session::checkpoints::CHECKPOINT_RADIUS_METERS);
+    let sequential = request
+        .get("sequential")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+
+    // `next` only reads the state the caller persisted; every other op moves it.
+    if op == "next" {
+        let states = match states_of(&request, "state") {
+            Ok(states) => states,
+            Err(message) => return err(&message),
+        };
+        let tracker = tracker_from(&states, radius, sequential);
+        return json!({ "ok": true, "next": next_value(tracker.next()) }).to_string();
+    }
+
+    let mut tracker = match op {
+        "begin" => {
+            // The server's points, with the caller's saved flags replayed over them by `id`.
+            let points = match states_of(&request, "points") {
+                Ok(points) => points,
+                Err(message) => return err(&message),
+            };
+            let mut tracker = tracker_from(&points, radius, sequential);
+            // Replay a saved run: pass flags and distances move by `id`, which is how a zone
+            // reload keeps them and how a restored session gets them back.
+            if let Ok(saved) = states_of(&request, "state") {
+                for state in saved {
+                    tracker.restore(state.id, state.passed, state.distance_meters);
+                }
+            }
+            tracker
+        }
+        "rebuild" => {
+            let points = match states_of(&request, "points") {
+                Ok(points) => points,
+                Err(message) => return err(&message),
+            };
+            let previous = match states_of(&request, "state") {
+                Ok(states) => tracker_from(&states, radius, sequential),
+                Err(_) => crate::session::checkpoints::CheckpointTracker::empty(sequential),
+            };
+            previous.rebuilt(&points)
+        }
+        "update" => {
+            let states = match states_of(&request, "state") {
+                Ok(states) => states,
+                Err(message) => return err(&message),
+            };
+            let mut tracker = tracker_from(&states, radius, sequential);
+            let fix = match request.get("fix") {
+                Some(fix) => match lat_lng_of(fix) {
+                    Ok(point) => point,
+                    Err(message) => return err(&format!("fix: {message}")),
+                },
+                None => return err("missing fix"),
+            };
+            let answer = tracker.update(fix);
+            return json!({
+                "ok": true,
+                "points": points_value(tracker.all()),
+                "passed": tracker.passed_count(),
+                "total": tracker.total(),
+                "next": next_value(answer.next),
+                "newlyPassed": points_value(&answer.newly_passed),
+            })
+            .to_string();
+        }
+        "reset" => {
+            let states = match states_of(&request, "state") {
+                Ok(states) => states,
+                Err(message) => return err(&message),
+            };
+            let mut tracker = tracker_from(&states, radius, sequential);
+            tracker.reset();
+            tracker
+        }
+        other => return err(&format!("unknown op: {other}")),
+    };
+    json!({
+        "ok": true,
+        "points": points_value(tracker.all()),
+        "passed": tracker.passed_count(),
+        "total": tracker.total(),
+        "next": next_value(tracker.next()),
+    })
+    .to_string()
+}
+
+/// A tracker built from already-parsed states, keeping their pass flags.
+///
+/// `states_of` reads `passed` and `distance` off the same rows, so a tracker rebuilt from the
+/// caller's persisted document starts where the run actually was — the property the client's
+/// `CheckpointTracker` had, and the reason this export takes `state` on every op that judges.
+fn tracker_from(
+    states: &[crate::session::checkpoints::CheckpointState],
+    radius: f64,
+    sequential: bool,
+) -> crate::session::checkpoints::CheckpointTracker {
+    let mut tracker = crate::session::checkpoints::CheckpointTracker::empty(sequential);
+    for state in states {
+        tracker.push(state.clone(), radius);
+    }
+    tracker
+}
+
+/// A point out of a row that carries `lat`/`lng`.
+///
+/// The client's `GeoPoint` writes `latitude`/`longitude`; these documents use the short names
+/// because that is what the run's own state uses (`RunSessionState` and the zone parser both say
+/// `lat`/`lng`). Both spellings are accepted, so a caller can hand back what `points` answered.
+fn lat_lng_of(row: &serde_json::Value) -> Result<crate::report::GeoPoint, String> {
+    let latitude = row
+        .get("lat")
+        .or_else(|| row.get("latitude"))
+        .and_then(serde_json::Value::as_f64);
+    let longitude = row
+        .get("lng")
+        .or_else(|| row.get("longitude"))
+        .and_then(serde_json::Value::as_f64);
+    match (latitude, longitude) {
+        (Some(latitude), Some(longitude)) => Ok(crate::report::GeoPoint {
+            latitude,
+            longitude,
+        }),
+        _ => Err("missing lat/lng".to_string()),
+    }
+}
+
+/// `(id, passed, distance)` out of a saved `state` member: what a `begin` replays.
+fn states_of(
+    request: &serde_json::Value,
+    member: &str,
+) -> Result<Vec<crate::session::checkpoints::CheckpointState>, String> {
+    let array = match request.get(member) {
+        Some(serde_json::Value::Array(rows)) => rows,
+        _ => return Err(format!("missing {member}")),
+    };
+    let mut out = Vec::with_capacity(array.len());
+    for row in array {
+        let point = match lat_lng_of(row) {
+            Ok(point) => point,
+            Err(message) => return Err(format!("state: {message}")),
+        };
+        out.push(crate::session::checkpoints::CheckpointState {
+            id: row.get("id").and_then(serde_json::Value::as_i64).unwrap_or(0) as i32,
+            name: row
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            point,
+            radius_meters: row
+                .get("radius")
+                .and_then(serde_json::Value::as_f64)
+                .filter(|value| *value > 0.0)
+                .unwrap_or(crate::session::checkpoints::CHECKPOINT_RADIUS_METERS),
+            is_fixed: row
+                .get("fixed")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
+            passed: row
+                .get("passed")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
+            distance_meters: row
+                .get("distance")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(f64::NAN),
+            order: row.get("order").and_then(serde_json::Value::as_i64).unwrap_or(0) as i32,
+        });
+    }
+    Ok(out)
+}
+
+/// The client's `CheckpointState` shape, including the two fields `state` carries back.
+fn points_value(states: &[crate::session::checkpoints::CheckpointState]) -> serde_json::Value {
+    serde_json::Value::Array(
+        states
+            .iter()
+            .map(|state| {
+                json!({
+                    "id": state.id,
+                    "name": state.name,
+                    "lat": state.point.latitude,
+                    "lng": state.point.longitude,
+                    "radius": state.radius_meters,
+                    "fixed": state.is_fixed,
+                    "passed": state.passed,
+                    // A point never measured has no distance; `null` says so, where `NaN` is not
+                    // JSON and `0.0` would claim the runner is standing on it.
+                    "distance": if state.distance_meters.is_finite() {
+                        serde_json::Value::from(state.distance_meters)
+                    } else {
+                        serde_json::Value::Null
+                    },
+                    "order": state.order,
+                })
+            })
+            .collect(),
+    )
+}
+
+/// `next` as the client reads it, or JSON `null` when every point is passed.
+fn next_value(state: Option<crate::session::checkpoints::CheckpointState>) -> serde_json::Value {
+    match state {
+        Some(state) => points_value(&[state])
+            .as_array()
+            .and_then(|rows| rows.first().cloned())
+            .unwrap_or(serde_json::Value::Null),
+        None => serde_json::Value::Null,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The entity and session-document exports, through their C entry points.
+// ---------------------------------------------------------------------------------------------
+
+#[cfg(test)]
+mod entity_ffi_tests {
+    use super::*;
+
+    fn call(f: extern "C" fn(*const c_char) -> *mut c_char, input: &str) -> String {
+        let c = CString::new(input).expect("no interior nul");
+        let p = f(c.as_ptr());
+        assert!(!p.is_null(), "an export must always answer JSON");
+        let out = unsafe { CStr::from_ptr(p) }
+            .to_str()
+            .expect("utf-8")
+            .to_string();
+        campus_free(p);
+        out
+    }
+
+    fn decode(input: &str) -> serde_json::Value {
+        serde_json::from_str(&call(campus_entity_decode, input)).expect("json")
+    }
+
+    #[test]
+    fn a_row_list_is_read_wherever_the_document_keeps_it() {
+        let bare = decode(r#"{"endpoint":"records","shape":"rows","data":"[{\"rrid\":1},{\"rrid\":2}]"}"#);
+        assert_eq!(bare["ok"], json!(true));
+        assert_eq!(bare["kind"], json!("array"));
+        assert_eq!(bare["rowCount"], json!(2));
+
+        // The page-object form both paged endpoints have used.
+        let paged = decode(
+            r#"{"endpoint":"records","shape":"rows","data":"{\"list\":[{\"rrid\":1}],\"total\":1}"}"#,
+        );
+        assert_eq!(paged["ok"], json!(true));
+        assert_eq!(paged["kind"], json!("object"));
+        assert_eq!(paged["rowCount"], json!(1));
+        let records =
+            decode(r#"{"endpoint":"zonelist","shape":"rows","data":"{\"records\":[1,2,3]}"}"#);
+        assert_eq!(records["rowCount"], json!(3));
+    }
+
+    #[test]
+    fn an_empty_list_is_a_success_with_no_rows() {
+        let out = decode(r#"{"endpoint":"records","shape":"rows","data":"[]"}"#);
+        assert_eq!(out["ok"], json!(true));
+        assert_eq!(out["rowCount"], json!(0));
+        assert_eq!(out["rows"], json!([]));
+    }
+
+    #[test]
+    fn a_wrong_shape_is_an_error_that_names_both_sides() {
+        let out = decode(r#"{"endpoint":"records","shape":"rows","data":"{\"rrid\":1}"}"#);
+        assert_eq!(out["ok"], json!(false));
+        let message = out["error"].as_str().expect("error text");
+        assert!(message.contains("records"), "{message}");
+        assert!(message.contains("object"), "{message}");
+        assert!(message.contains("array of rows"), "{message}");
+    }
+
+    #[test]
+    fn an_absent_member_is_reported_as_absent_not_as_empty() {
+        let missing = decode(r#"{"endpoint":"records","shape":"rows"}"#);
+        assert_eq!(missing["ok"], json!(false));
+        assert!(missing["error"].as_str().unwrap().contains("absent"));
+        let null = decode(r#"{"endpoint":"records","shape":"rows","data":null}"#);
+        assert_eq!(null["ok"], json!(false));
+    }
+
+    #[test]
+    fn any_shape_passes_every_document_through() {
+        // Built with `json!` so the escaping of the inner document is not this test's subject.
+        for data in ["1793310952348", r#""""#, r#"{"rrid":1368712352}"#, "[]"] {
+            let input = json!({
+                "endpoint": "gmttime",
+                "shape": "any",
+                "data": data,
+            })
+            .to_string();
+            let out = decode(&input);
+            assert_eq!(out["ok"], json!(true), "{data}");
+        }
+    }
+
+    #[test]
+    fn a_scalar_data_member_has_no_rows() {
+        let out = decode(r#"{"endpoint":"gmttime","shape":"any","data":"1793310952348"}"#);
+        assert_eq!(out["ok"], json!(true));
+        assert_eq!(out["kind"], json!("scalar"));
+        assert!(out.get("rows").is_none(), "a scalar carries no rows");
+    }
+
+    #[test]
+    fn bad_input_is_refused_by_name() {
+        let no_endpoint = decode(r#"{"shape":"rows","data":"[]"}"#);
+        assert_eq!(no_endpoint["error"], json!("missing endpoint"));
+        let bad_shape = decode(r#"{"endpoint":"records","shape":"pages","data":"[]"}"#);
+        assert!(bad_shape["error"].as_str().unwrap().contains("unknown shape"));
+        let not_json = decode("{");
+        assert!(not_json["error"].as_str().unwrap().contains("invalid input"));
+    }
+
+    #[test]
+    fn a_session_document_is_built_by_the_struct_that_reads_it() {
+        let out = call(
+            campus_session_document,
+            r#"{"uid":12345,"token":"t0ken","unid":9617,"sid":0,"account":"13800000000",
+                "device":["Xiaomi M2012K11AC","14","7.3.93","0123456789abcdef","arm64-v8a",
+                "393x873","1080x2400","1792737588888","1795070388888"]}"#,
+        );
+        let value: serde_json::Value = serde_json::from_str(&out).expect("json");
+        assert_eq!(value["uid"], json!(12345));
+        assert_eq!(value["token"], json!("t0ken"));
+        assert_eq!(value["unid"], json!(9617));
+        assert_eq!(value["sid"], json!(0));
+        assert_eq!(value["device"]["deviceName"], json!("Xiaomi M2012K11AC"));
+        assert_eq!(value["device"]["deviceId"], json!("0123456789abcdef"));
+        // No override means the key is absent, exactly like the runner's session file.
+        assert!(value.get("server").is_none());
+        // And the document reads back as the same session.
+        let parsed =
+            crate::session::Session::from_json(&out).expect("the document is a session");
+        assert!(parsed.is_logged_in());
+        assert_eq!(parsed.base_url(), crate::session::DEFAULT_BASE_URL);
+    }
+
+    #[test]
+    fn a_session_override_and_the_anonymous_state_both_work() {
+        let custom = call(
+            campus_session_document,
+            r#"{"uid":1,"token":"t","server":"https://run.example.test",
+                "device":{"deviceName":"a","osVersion":"1","appVersion":"1","deviceId":"d",
+                "cpuModel":"c","logicPixel":"1x1","physicPixel":"2x2",
+                "appInstallTime":"0","appUpdateTime":"0"}}"#,
+        );
+        let value: serde_json::Value = serde_json::from_str(&custom).expect("json");
+        assert_eq!(value["server"], json!("https://run.example.test"));
+
+        // The logged-out document `CoreGateway` used to spell out by hand.
+        let anonymous = call(
+            campus_session_document,
+            r#"{"uid":-1,"token":"","device":["a","1","1","d","c","1x1","2x2","0","0"]}"#,
+        );
+        let parsed = crate::session::Session::from_json(&anonymous).expect("session");
+        assert!(!parsed.is_logged_in());
+        assert_eq!(parsed.uid, -1);
+    }
+
+    #[test]
+    fn a_device_block_of_the_wrong_size_is_refused_with_the_field_names() {
+        let out = call(
+            campus_session_document,
+            r#"{"uid":1,"token":"t","device":["a","1","1","d"]}"#,
+        );
+        let value: serde_json::Value = serde_json::from_str(&out).expect("json");
+        let message = value["error"].as_str().expect("error text");
+        assert!(message.contains("9"), "{message}");
+        assert!(message.contains("deviceName"), "{message}");
+    }
+
+    #[test]
+    fn a_session_document_without_a_device_is_refused() {
+        let out = call(campus_session_document, r#"{"uid":1,"token":"t"}"#);
+        let value: serde_json::Value = serde_json::from_str(&out).expect("json");
+        assert_eq!(value["error"], json!("missing device"));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The checkpoint tracker, through its C entry point.
+// ---------------------------------------------------------------------------------------------
+
+#[cfg(test)]
+mod checkpoints_ffi_tests {
+    use super::*;
+
+    fn call(input: &str) -> serde_json::Value {
+        let c = CString::new(input).expect("no interior nul");
+        let p = campus_checkpoints(c.as_ptr());
+        assert!(!p.is_null(), "the export must always answer JSON");
+        let out = unsafe { CStr::from_ptr(p) }
+            .to_str()
+            .expect("utf-8")
+            .to_string();
+        campus_free(p);
+        serde_json::from_str(&out).expect("json")
+    }
+
+    /// Three points 100 m apart going north from the origin, the first one at the origin.
+    fn zone() -> serde_json::Value {
+        json!([
+            {"id": 0, "name": "gate", "lat": 22.479, "lng": 113.416},
+            {"id": 1, "name": "track", "lat": 22.479899, "lng": 113.416},
+            {"id": 2, "name": "dorm", "lat": 22.480798, "lng": 113.416}
+        ])
+    }
+
+    #[test]
+    fn begin_answers_the_points_and_the_next_one() {
+        let out = call(&json!({"op": "begin", "points": zone()}).to_string());
+        assert_eq!(out["ok"], json!(true));
+        assert_eq!(out["total"], json!(3));
+        assert_eq!(out["passed"], json!(0));
+        // No fix yet, so the first unpassed point is "next".
+        assert_eq!(out["next"]["id"], json!(0));
+        assert_eq!(out["next"]["distance"], json!(null));
+    }
+
+    #[test]
+    fn update_passes_the_point_under_the_runner_and_names_the_new_next() {
+        let out = call(
+            &json!({
+                "op": "update",
+                "state": zone(),
+                "fix": {"latitude": 22.479, "longitude": 113.416},
+            })
+            .to_string(),
+        );
+        assert_eq!(out["ok"], json!(true));
+        assert_eq!(out["passed"], json!(1));
+        assert_eq!(out["newlyPassed"].as_array().map(|rows| rows.len()), Some(1));
+        assert_eq!(out["newlyPassed"][0]["id"], json!(0));
+        // A random run: the second point is the nearest unpassed one.
+        assert_eq!(out["next"]["id"], json!(1));
+        // Distances are recorded for every point, which is what the map labels.
+        assert!(out["points"][1]["distance"].as_f64().unwrap() > 99.0);
+    }
+
+    #[test]
+    fn a_sequential_run_admits_only_the_first_unpassed_point() {
+        // Standing on the second point: a random run would pass it, a sequential one may not.
+        let out = call(
+            &json!({
+                "op": "update",
+                "sequential": true,
+                "state": zone(),
+                "fix": {"latitude": 22.479899, "longitude": 113.416},
+            })
+            .to_string(),
+        );
+        assert_eq!(out["passed"], json!(0), "point 1 is not next");
+        assert_eq!(out["newlyPassed"], json!([]));
+        assert_eq!(out["next"]["id"], json!(0));
+    }
+
+    #[test]
+    fn begin_replays_a_saved_run_without_un_passing_anything() {
+        // The persisted state says point 0 is passed and its distance is known.
+        let saved = json!([
+            {"id": 0, "name": "gate", "lat": 22.479, "lng": 113.416,
+             "passed": true, "distance": 3.5},
+            {"id": 1, "name": "track", "lat": 22.479899, "lng": 113.416, "passed": false},
+        ]);
+        let out = call(&json!({"op": "begin", "points": zone(), "state": saved}).to_string());
+        assert_eq!(out["passed"], json!(1));
+        assert_eq!(out["points"][0]["passed"], json!(true));
+        assert_eq!(out["points"][0]["distance"], json!(3.5));
+        assert_eq!(out["next"]["id"], json!(1));
+    }
+
+    #[test]
+    fn next_reads_the_persisted_state() {
+        let state = json!([
+            {"id": 0, "name": "gate", "lat": 22.479, "lng": 113.416, "passed": true},
+            {"id": 1, "name": "track", "lat": 22.479899, "lng": 113.416,
+             "passed": false, "distance": 12.0},
+        ]);
+        let out = call(&json!({"op": "next", "state": state}).to_string());
+        assert_eq!(out["ok"], json!(true));
+        assert_eq!(out["next"]["id"], json!(1));
+        // Every point passed: `next` is JSON null, not an empty object.
+        let done = json!([{"id": 0, "lat": 22.479, "lng": 113.416, "passed": true}]);
+        let out = call(&json!({"op": "next", "state": done}).to_string());
+        assert_eq!(out["next"], json!(null));
+    }
+
+    #[test]
+    fn rebuild_moves_the_pass_flags_by_id() {
+        // Point 0 was passed; the zone comes back with the same ids plus one more.
+        let state = json!([{"id": 0, "lat": 22.479, "lng": 113.416, "passed": true}]);
+        let points = json!([
+            {"id": 0, "name": "gate", "lat": 22.479, "lng": 113.416},
+            {"id": 1, "name": "track", "lat": 22.479899, "lng": 113.416},
+        ]);
+        let out = call(
+            &json!({"op": "rebuild", "points": points, "state": state}).to_string(),
+        );
+        assert_eq!(out["total"], json!(2));
+        assert_eq!(out["passed"], json!(1));
+        assert!(out["points"][0]["passed"].as_bool().unwrap());
+    }
+
+    #[test]
+    fn reset_clears_every_flag() {
+        let state = json!([{"id": 0, "lat": 22.479, "lng": 113.416, "passed": true,
+                            "distance": 2.0}]);
+        let out = call(&json!({"op": "reset", "state": state}).to_string());
+        assert_eq!(out["passed"], json!(0));
+        assert_eq!(out["points"][0]["passed"], json!(false));
+        assert_eq!(out["points"][0]["distance"], json!(null));
+    }
+
+    #[test]
+    fn a_server_radius_and_the_default_both_apply() {
+        let points = json!([
+            {"id": 0, "name": "wide", "lat": 22.479, "lng": 113.416, "radius": 50.0},
+            {"id": 1, "name": "default", "lat": 22.4807, "lng": 113.416},
+        ]);
+        let out = call(
+            &json!({"op": "begin", "points": points, "radius": 25.0}).to_string(),
+        );
+        assert_eq!(out["points"][0]["radius"], json!(50.0));
+        assert_eq!(out["points"][1]["radius"], json!(25.0));
+    }
+
+    #[test]
+    fn an_invalid_fix_passes_nothing() {
+        let out = call(
+            &json!({
+                "op": "update",
+                "state": zone(),
+                "fix": {"latitude": 95.0, "longitude": 113.416},
+            })
+            .to_string(),
+        );
+        assert_eq!(out["passed"], json!(0));
+        assert_eq!(out["newlyPassed"], json!([]));
+    }
+
+    #[test]
+    fn bad_input_is_refused_by_name() {
+        assert_eq!(call(&json!({"points": zone()}).to_string())["error"], json!("missing op"));
+        let unknown = call(&json!({"op": "teleport", "points": zone()}).to_string());
+        assert!(unknown["error"].as_str().unwrap().contains("unknown op"));
+        let no_points = call(&json!({"op": "begin"}).to_string());
+        assert_eq!(no_points["error"], json!("missing points"));
+        let no_fix = call(&json!({"op": "update", "state": zone()}).to_string());
+        assert_eq!(no_fix["error"], json!("missing fix"));
     }
 }

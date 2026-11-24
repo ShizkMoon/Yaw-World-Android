@@ -102,9 +102,27 @@ OSM 底图与 Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几�
 
 起跑 → 取点 → 判定 → 结束 → 上传的状态流转进 core。判定引擎已经在里面（`docs/32`），这一步把它上面的状态管理也搬进去，Kotlin 不再持十秒窗口与下一打卡点。
 
+**部分完成**（2026-11-24）：`core/src/session/checkpoints.rs`，14 个 `#[test]` + 10 个 C ABI 层测试。
+
+搬过去的是**打卡点判定与「下一个是谁」**，验收里「Kotlin 不再算判定窗口与下一打卡点」那半。25 m 闭区间、顺序跑一次只认第一个未过的点、随机跑认任意半径内的点、已过点不再变回未过——四条规则现在是 core 的，Kotlin 的 `CheckpointTracker` 只剩持有点列表并通过 `CheckpointRules` 问 core。
+
+**「下一打卡点」原来有两份。** `CheckpointTracker.nextCheckpoint()` 和 `RunSessionState.nextCheckpoint`（持久化快照）各写了一遍「顺序取第一个未过 / 随机取最近未过」，一个 `<=` 写错就是屏幕和落盘记录不一致。现在两处都走 `CheckpointRules.default`。
+
+**没有搬的：`RunSessionController` 本身**（900 行）。它的每一步都绑着 core 不打算拥有的东西——定位订阅、前台服务、落盘会话文档、上传队列。判定窗口（`collect/sampler.rs`）、收点打分（`collect/score.rs`）、打卡进度现在都在 core，控制器调它们。把控制器整体搬进去意味着 core 要开始管 Android 的生命周期，那不是「跨平台核心」的目标形态。
+
+**JVM 测试怎么活下来的**：`CheckpointRules` 是可注入的（`default` 是个 `var`，与 `RunCollectorEngine` 同构），测试在 `@Before` 里装 `ScriptedCheckpointRules`。规则本身的断言在 `cargo test`，JVM 侧测的是持有者。
+
 ### 3.6 B-5 Kotlin 删重复实现
 
 `RunReportBuilder.buildInKotlin` 降为 test-only 或直接删除，生产回落路径消失；`.so` 装不上就拒绝上传，与 `collect/` 现有处理一致。工程量的重点不在移文件，而在改那批经 `build()` 走 `buildInKotlin` 的 JVM 测试——它们在回落删掉的当天会全红。
+
+**未开始。** 2026-11-24 量过实际边界，比「删 1114 行」大得多：
+
+- `buildInKotlin` 的依赖闭包是 **17 个函数**（`rowsOf`、`envelope`、`signFields`、`bodyOf`、`calorieOf`、`segmentsOf`、`lapsOf`、`fivePointContainer`…），而 `src/main` 里真正被外部调用的只有 `signMaterial` / `signMaterialDigest` 两个（`RunUploadRepository` 的诊断行）。所以这不是删一段代码，是把 `RunReportBuilder` 整个对象拆成两半。
+- 把 `build()` 改成返回 `RunReport?` 会让 **136 个编译错误**（71 处 `RunReportBuilder.build(...)` 调用点拿返回值当非空用），涉及 100 个测试。
+- 产品决策已定（2026-11-24，owner）：**core 不可用就拒绝上传**，`RunUploadRepository` 返回 `UploadResult.Failed`，与 `collect/` 的「引擎不可用就不起跑」一致。
+
+要单开一轮做，不能和 B-3/B-4 混在一个提交里。
 
 ---
 
@@ -124,8 +142,8 @@ OSM 底图与 Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几�
 | B-1 | `jniLibs/SHA256SUMS` 覆盖每个 ABI，`verifyCoreChecksums` 在哈希不符时让构建失败，`expectedCoreVersion` 与 `.so` 自报版本一致 |
 | B-2a | 同一 fixture 下，core 的缓存键、路网几何、digest、卡路里输出与 Kotlin 旧实现逐字段相等；随后 Kotlin 实现与对应 JVM 测试删除 |
 | B-2b | 三处请求由 core 发出，超时仍是 90 / 45 / 4 s；网络错、非 200、正文坏掉的失败路径与今天一致；`ThirdPartyHttp.kt` 删除。**已完成**：26 个 `#[test]` + 设备上五个 `SourceBridgeTest` 用例 |
-| B-3 | 正文在 core 内解码；`CoreDevice` / `CoreSession` 镜像删除；runner 复用同一解码，10 行路由复查通过 |
-| B-4 | 状态转换有测试；Kotlin 不再计算判定窗口与下一打卡点 |
+| B-3 | 正文在 core 内解码；`CoreDevice` / `CoreSession` 镜像删除；runner 复用同一解码，10 行路由复查通过。**已完成**：`core/src/entity.rs` 的容器形状判定 + `campus_session_document`；runner 的 `ListRecordsCommand` 走 `campus_entity_decode`；10 行路由逐个核对过行名 |
+| B-4 | 状态转换有测试；Kotlin 不再计算判定窗口与下一打卡点。**部分完成**：打卡点判定与「下一个是谁」已进 `core/src/session/checkpoints.rs`（14 个 `#[test]`）；判定窗口早在 `collect/sampler.rs`；`RunSessionController` 的平台耦合部分不搬，理由见 §3.5 |
 | B-5 | `buildInKotlin` 不在 `src/main`；原先经 `build()` 走它的测试清零或改写；`RunReportBuilder.kt` 只剩调用 core 的薄壳 |
 
 ---
@@ -138,7 +156,11 @@ OSM 底图与 Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几�
 - **B-2a 已完成**（`4c12fc8` + 2026-11-24 收尾）：`core/src/data/` 六个文件、约 2005 行、51 个 `#[test]`；14 个 `campus_data_*` 导出；Kotlin 侧五个类改成薄壳。收尾补了 `FileCampusBasemapCache.keyFor` → `campus_data_frame_key`（见 §3.2）。
 - **五个导出零调用者，且都有理由**：`geocodeKey` / `calorie` / `calorieSegments` / `weight` / `cacheState`。前四个的 Kotlin 消费者不存在或不该存在（`calorie*` / `weight` 见 §3.2 的 oracle 论证），`cacheState` 见下一条。
 - **`cacheState` 不能直接接**：core 的 `Freshness` 按**文件 mtime** 判新旧，Kotlin 的「空答案一周后重试」读的是**文档内的 `fetchedAt` 字段**（`RemoteCampusBasemapRepository.kt:45`）。两者不等价，硬接会让「OSM 这个校区确实没有路」的缓存提前或延后失效。要接先统一时间源。
-- **B-2b 到 B-5 未开始**：`core/src/source/` 还不存在；`CoreGateway` 的 `CoreDevice` / `CoreSession` 镜像还在；`RunSessionController.kt` 900 行未动；`buildInKotlin` 1114 行仍在 `src/main` 且仍是生产回落。
+- **B-2b 已完成**（`5b069f4`）：`core/src/source/` 四个文件、26 个 `#[test]`、四个 `campus_source_*` 导出；`ThirdPartyHttp.kt` 删除。
+- **B-3 已完成**（2026-11-24）：`core/src/entity.rs` 的容器形状判定（13 个 `#[test]`）与 `campus_session_document`（10 个 C ABI 层测试）；`CoreDevice` / `CoreSession` 镜像删除；runner 的 `ListRecordsCommand` 改走 `campus_entity_decode`。
+- **B-4 部分完成**（2026-11-24）：`core/src/session/checkpoints.rs`（14 个 `#[test]` + 10 个 C ABI 层测试）；`CheckpointTracker` 与 `RunSessionState` 都不再自己算「下一个打卡点」。
+- **B-5 未开始**：`buildInKotlin` 1114 行仍在 `src/main` 且仍是生产回落。实测边界见 §3.6——依赖闭包 17 个函数、改签名会炸 136 处编译错误，要单开一轮。
+- **重编 `.so` 必须带 `--features jni-bridge`**：漏了就没有任何 JNI 符号，装上去启动即 `UnsatisfiedLinkError`。2026-11-24 踩过一次，见 `AGENTS.md` §3.3。
 
 ### 5.1 一个已修的跨平台缺陷（2026-11-24）
 

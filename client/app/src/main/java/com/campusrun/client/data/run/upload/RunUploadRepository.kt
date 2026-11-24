@@ -49,8 +49,6 @@ class RunUploadRepository(
         }
 
         val report = RunReportBuilder.build(input, rrid)
-        // What the body actually carries, redacted, before the wire sees any of it. Without this
-        // the server's catch-all is the only evidence an export has — see [UploadPacketSummary].
         UploadPacketSummary.record(input, report)
 
         // One line per step, all under [TRACE_TAG]: the 2026-11-01 export could only say "200,

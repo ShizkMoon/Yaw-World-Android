@@ -291,20 +291,9 @@ object OfflineMapStyle {
         lineLayer(FOOTPATH, palette.footpath, 2.2f, 0.9f),
         lineLayer(SERVICE, palette.service, 3.2f, 0.95f),
         lineLayer(ROAD, palette.road, 5f, 1f),
-        JsonObject().apply {
-            addProperty("id", CAMPUS)
-            addProperty("type", "line")
-            addProperty("source", CAMPUS)
-            add(
-                "paint",
-                JsonObject().apply {
-                    addProperty("line-color", palette.campusOutline)
-                    addProperty("line-width", 1.5f)
-                    addProperty("line-opacity", 0.7f)
-                    add("line-dasharray", JsonArray().apply { add(4); add(6) })
-                },
-            )
-        },
+        // Dashed by geometry, not `line-dasharray`: this MapLibre build drops any layer
+        // carrying that property. See `GeoJsonFeatures.dashedLine` for the measurement.
+        lineLayer(CAMPUS, palette.campusOutline, 1.5f, 0.7f),
         fillLayer(FENCE, palette.fenceFill, 0.10f, palette.fenceStroke),
         // The school's own network sits above the basemap and below the run: it is context for
         // the plan, never something the plan is confused with. Areas are a faint wash so the
@@ -313,48 +302,8 @@ object OfflineMapStyle {
         // "in the graph, never picked by the generator".
         fillLayer(SCHOOL_AREA, palette.schoolArea, 0.22f, palette.schoolAreaOutline),
         lineLayer(SCHOOL_ROAD, palette.schoolRoad, 2.6f, 0.85f),
-        JsonObject().apply {
-            addProperty("id", SCHOOL_RING)
-            addProperty("type", "line")
-            addProperty("source", SCHOOL_RING)
-            add(
-                "paint",
-                JsonObject().apply {
-                    addProperty("line-color", palette.schoolRing)
-                    addProperty("line-width", 3f)
-                    addProperty("line-opacity", 0.95f)
-                    add("line-dasharray", JsonArray().apply { add(2); add(1.4) })
-                },
-            )
-            add(
-                "layout",
-                JsonObject().apply {
-                    addProperty("line-cap", "round")
-                    addProperty("line-join", "round")
-                },
-            )
-        },
-        JsonObject().apply {
-            addProperty("id", SCHOOL_GATE)
-            addProperty("type", "line")
-            addProperty("source", SCHOOL_GATE)
-            add(
-                "paint",
-                JsonObject().apply {
-                    addProperty("line-color", palette.schoolGate)
-                    addProperty("line-width", 1.8f)
-                    addProperty("line-opacity", 0.7f)
-                    add("line-dasharray", JsonArray().apply { add(3); add(3) })
-                },
-            )
-            add(
-                "layout",
-                JsonObject().apply {
-                    addProperty("line-cap", "round")
-                    addProperty("line-join", "round")
-                },
-            )
-        },
+        lineLayer(SCHOOL_RING, palette.schoolRing, 3f, 0.95f),
+        lineLayer(SCHOOL_GATE, palette.schoolGate, 1.8f, 0.7f),
         lineLayer(TRACK, palette.track, 4.5f, 1f),
         // The picked route is a plan, not a recorded path: thinner than the live track and in its
         // own colour, so a glance cannot mistake one for the other.

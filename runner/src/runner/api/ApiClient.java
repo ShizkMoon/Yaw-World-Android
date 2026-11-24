@@ -1,6 +1,7 @@
 package runner.api;
 
 import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.alibaba.fastjson.parser.Feature;
 import runner.crypto.TokenSigner;
@@ -147,6 +148,46 @@ public final class ApiClient {
     /** POST with a plaintext body (`gmttime` is the one such call in this chain). */
     public ApiResponse postPlain(String path, String plaintextJson, String slug) {
         return send("POST", path, plaintextJson, false, Map.of(), slug);
+    }
+
+    /**
+     * The rows of an answered call's `data` member, read by the core.
+     *
+     * `records` and `zonelist` have answered both shapes — a bare array and a page object whose
+     * rows live under `list` or `records` — and every caller used to re-derive that for itself:
+     * this runner accepted both, the Kotlin client accepted only the bare one, and a paged answer
+     * came out as rows on one side and "no runs" on the other. `core/src/entity.rs` is that
+     * decision now, and it also keeps "the member was absent" apart from "the member was an empty
+     * array", which is the difference between a contract change and a student who has not run.
+     *
+     * The Java backend keeps its own reading on purpose: it is the parity reference the core is
+     * checked against (`ApiParityTest`), so collapsing the two would leave nothing to compare.
+     * That is the same argument as the client's `buildInKotlin`, and it is why this method is
+     * allowed to fall back here and nowhere in the shipped client.
+     *
+     * @param shape `"rows"`, `"object"` or `"any"`.
+     * @throws ApiException when the shape does not match the endpoint's contract.
+     */
+    public JSONArray entityRows(String endpoint, String shape, Object data) {
+        CoreApiClient core = core(Endpoints.RUN_RECORDS);
+        if (core != null) {
+            return core.entityRows(endpoint, shape, data);
+        }
+        // Java reference path: the rule the core was checked against.
+        if (data instanceof JSONArray array) {
+            return array;
+        }
+        if (data instanceof JSONObject object) {
+            JSONArray list = object.getJSONArray("list");
+            if (list != null) {
+                return list;
+            }
+            JSONArray records = object.getJSONArray("records");
+            if (records != null) {
+                return records;
+            }
+        }
+        return new JSONArray();
     }
 
     public ApiResponse postEncrypted(

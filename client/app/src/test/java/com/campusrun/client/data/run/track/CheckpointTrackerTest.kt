@@ -1,9 +1,14 @@
 package com.campusrun.client.data.run.track
 
+import com.campusrun.client.data.run.track.CheckpointRules
+import com.campusrun.client.data.run.track.NativeCheckpointRules
+import com.campusrun.client.data.run.track.ScriptedCheckpointRules
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.GeoMath
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.location.RunCheckpoint
+import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -11,6 +16,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CheckpointTrackerTest {
+    @Before
+    fun installCheckpointRules() {
+        // No `.so` under a test JVM: the checkpoint rule is core's, so a test installs the double
+        // that answers the same way. `cargo test` has the assertions about the rule itself.
+        CheckpointRules.default = ScriptedCheckpointRules
+    }
+
+    @After
+    fun restoreCheckpointRules() {
+        CheckpointRules.default = NativeCheckpointRules
+    }
+
     /** One metre of latitude at the test latitude, in degrees. */
     private val degPerMeterLat = 1.0 / 111_320.0
 

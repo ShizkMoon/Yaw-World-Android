@@ -38,6 +38,7 @@ public final class CoreApiClient {
         Pointer campus_api_call_traced(Pointer input);
         Pointer campus_login(Pointer input);
         Pointer campus_home_sid(Pointer input);
+        Pointer campus_entity_decode(Pointer input);
         void campus_free(Pointer p);
     }
 
@@ -329,6 +330,39 @@ public final class CoreApiClient {
     }
 
     /** One core export, with the UTF-8 marshalling both directions need. */
+    /**
+     * The rows of an answered call's `data` member, read by the core.
+     *
+     * `records` and `zonelist` have answered both shapes — a bare array and a page object whose
+     * rows live under `list` or `records` — and every caller used to re-derive that for itself:
+     * this runner accepted both, the Kotlin client accepted only the bare one, and a paged answer
+     * was rows on one side and "no runs" on the other. `core/src/entity.rs` is that decision now,
+     * and it also keeps "the member was absent" apart from "the member was an empty array", which
+     * is the difference between a contract change and a student who has not run.
+     *
+     * @param shape `"rows"`, `"object"` or `"any"`.
+     * @throws ApiException when the shape does not match the endpoint's contract.
+     */
+    JSONArray entityRows(String endpoint, String shape, Object data) {
+        JSONObject input = new JSONObject(true);
+        input.put("endpoint", endpoint);
+        input.put("shape", shape);
+        if (data != null) {
+            input.put("data", data instanceof String text ? text : JSON.toJSONString(data));
+        }
+        JSONObject answer = call(core::campus_entity_decode, input.toJSONString(), endpoint);
+        String error = answer.getString("error");
+        if (error != null) {
+            throw new ApiException(endpoint + ": core refused the shape request: " + error,
+                    -1, -1, null);
+        }
+        if (!answer.getBooleanValue("ok")) {
+            throw new ApiException(answer.getString("error"), -1, -1, null);
+        }
+        JSONArray rows = answer.getJSONArray("rows");
+        return rows == null ? new JSONArray() : rows;
+    }
+
     private JSONObject call(Function<Pointer, Pointer> export, String input, String path) {
         byte[] bytes = input.getBytes(StandardCharsets.UTF_8);
         Memory memory = new Memory(bytes.length + 1L);

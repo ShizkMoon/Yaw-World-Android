@@ -247,6 +247,42 @@ object NativeCore {
      */
     external fun sourceOverpass(requestJson: String): String
 
+    /**
+     * 把一次回答的 `data` 成员按端点契约的形状读出来。`requestJson` 是
+     * `{"endpoint":"records","shape":"rows"|"object"|"any","data":"<紧凑 JSON>"}`。
+     *
+     * 返回 `{"ok":true,"kind":"object"|"array"|"scalar"|"absent","rows":[..],"rowCount":N}`，
+     * `rows` 在两种带行的形状下都有（无论文档把它放在 `data` 本身还是 `list`/`records` 里）；
+     * 契约不符返回 `{"ok":false,"error":".."}`。
+     *
+     * **空答案与错形状是两件事**：`"[]"` 是「没有记录」，形状不符是「契约变了」。合并这两者
+     * 就会把契约变更报成「这个学生没跑过步」。
+     */
+    external fun entityDecode(requestJson: String): String
+
+    /**
+     * 一次网关调用签名用的会话文档，由 `core/src/session.rs` 的 `Session` 自己拼。
+     * `requestJson` 是 `{"uid","token","unid","sid","account","server","device":[九个值]}`，
+     * `device` 的顺序见 `core/src/session.rs` 的 `DEVICE_FIELDS`（个数不符会被拒）。
+     *
+     * 返回 `Session` 文档，或 `{"error":".."}`。**这份文档的形状归 core**：客户端以前用两个
+     * 手抄的 data class 逐字段镜像 core 的结构体，任一边加字段都会静默丢掉，症状是服务端绑不上
+     * 的那个请求头。
+     */
+    external fun sessionDocument(requestJson: String): String
+
+    /**
+     * 跑步中的检查点判定：哪些点已过、下一个是哪个。
+     * `requestJson` 是 `{"op":"begin"|"update"|"next"|"rebuild"|"reset","state":[..],"points":[..],
+     * "fix":{"lat","lng"},"sequential":..,"radius":..}`，返回 `{"ok":true,"points":[..],"passed":N,
+     * "total":N,"next":<点>|null,"newlyPassed":[..]}` 或 `{"error":".."}`。
+     *
+     * 规则在 `core/src/session/checkpoints.rs`：25 m 闭区间、顺序跑一次只认第一个未过的点、
+     * 随机跑认任意半径内的点、已过点不再变回未过。**这份规则以前在 Kotlin 里有两份**——
+     * `CheckpointTracker` 与 `RunSessionState.nextCheckpoint` 各写一遍。
+     */
+    external fun checkpoints(requestJson: String): String
+
     /** Core library version: `<crate 版本>+<核心源文件集 sha256 前 12 位>`，见 [expectedCoreVersion]。 */
     external fun version(): String
 
@@ -260,7 +296,7 @@ object NativeCore {
      * （`verifyCoreChecksums` 在打包前校验），这个常量钉源码。只重编 `.so` 而不改这里，或者改了
      * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
      */
-    const val expectedCoreVersion = "0.1.0+4feb42bd9aec"
+    const val expectedCoreVersion = "0.1.0+277ba5d324f2"
 
     /**
      * 断言当前加载的 core 就是本仓库编出来的那一份。

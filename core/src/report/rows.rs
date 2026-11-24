@@ -30,7 +30,11 @@ fn one() -> i32 {
 }
 
 /// A GCJ-02 coordinate. `GeoMath` / `GeoPoint` in the client, `runner.track.GeoPoint` in Java.
-#[derive(Debug, Clone, Copy, PartialEq)]
+///
+/// `Serialize`/`Deserialize` because it crosses the FFI as `{"latitude":..,"longitude":..}` — the
+/// checkpoint tracker in `session/checkpoints.rs` takes its points this way, and these are the field
+/// names the client's own `GeoPoint` writes.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GeoPoint {
     pub latitude: f64,
     pub longitude: f64,

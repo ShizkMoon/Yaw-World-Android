@@ -224,11 +224,28 @@ class SchoolOverlayStyleTest {
         val sources = features()
         val feature = JsonParser.parseString(sources.getValue(OfflineMapStyle.SCHOOL_RING))
             .asJsonObject.getAsJsonArray("features")[0].asJsonObject
-        val position = feature.getAsJsonObject("geometry")
-            .getAsJsonArray("coordinates")[0].asJsonArray
+        val geometry = feature.getAsJsonObject("geometry")
+        // A ring is dashed by geometry — this MapLibre build drops any layer carrying
+        // `line-dasharray` — so it arrives as a MultiLineString: `coordinates[segment][position]`.
+        assertEquals("MultiLineString", geometry.get("type").asString)
+        val position = geometry.getAsJsonArray("coordinates")[0].asJsonArray[0].asJsonArray
         // Running Track's first vertex: lat 22.47679758, lon 113.41233331.
         assertEquals(113.41233331, position[0].asDouble, 1e-9)
         assertEquals(22.47679758, position[1].asDouble, 1e-9)
+    }
+
+    @Test
+    fun aDashedRingIsSeveralRunsRatherThanOneClosedLine() {
+        // The dash is real geometry now, so the ring must arrive as more than one run: a single
+        // closed line would be the solid outline this replaced.
+        val sources = features()
+        val feature = JsonParser.parseString(sources.getValue(OfflineMapStyle.SCHOOL_RING))
+            .asJsonObject.getAsJsonArray("features")[0].asJsonObject
+        val segments = feature.getAsJsonObject("geometry").getAsJsonArray("coordinates")
+        assertTrue("a dashed ring needs several runs, got ${segments.size()}", segments.size() > 1)
+        segments.forEach { segment ->
+            assertTrue("every run is drawable", segment.asJsonArray.size() >= 2)
+        }
     }
 
     @Test

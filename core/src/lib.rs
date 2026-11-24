@@ -10,6 +10,7 @@ pub mod api;
 pub mod collect;
 mod crypto;
 pub mod data;
+pub mod entity;
 mod envelope;
 mod ffi;
 mod geo;

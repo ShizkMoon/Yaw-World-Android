@@ -1,6 +1,9 @@
 package com.campusrun.client.data.run.session
 
 import com.campusrun.client.MainDispatcherRule
+import com.campusrun.client.data.run.track.CheckpointRules
+import com.campusrun.client.data.run.track.NativeCheckpointRules
+import com.campusrun.client.data.run.track.ScriptedCheckpointRules
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.CoordinateTransforms
 import com.campusrun.client.data.location.DefaultLocationProvider
@@ -27,6 +30,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -43,6 +48,18 @@ import com.campusrun.client.data.location.FakePermissionGate
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RunSessionControllerTest {
+    @Before
+    fun installCheckpointRules() {
+        // No `.so` under a test JVM: the checkpoint rule is core's, so a test installs the double
+        // that answers the same way. `cargo test` has the assertions about the rule itself.
+        CheckpointRules.default = ScriptedCheckpointRules
+    }
+
+    @After
+    fun restoreCheckpointRules() {
+        CheckpointRules.default = NativeCheckpointRules
+    }
+
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 

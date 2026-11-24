@@ -1,7 +1,7 @@
 package com.campusrun.client.data.api
 
 import com.campusrun.client.data.session.SessionRepository
-import com.google.gson.Gson
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.IOException
@@ -50,8 +50,6 @@ class CoreGateway(
     private val device: DeviceIdentity,
     private val server: String,
 ) : SportsWorldApi {
-    private val gson = Gson()
-
     // --- read side -------------------------------------------------------------
 
     override suspend fun userInfo(): ApiReply = call("userInfo")
@@ -252,71 +250,59 @@ class CoreGateway(
     )
 
     /**
-     * The session document `core/src/session.rs` reads, built from the saved session and this
-     * install's device fields.
+     * The session document a gateway call signs with, built by `core/src/session.rs`.
+     *
+     * The device block goes over as its nine values in `core/src/session.rs`'s `DEVICE_FIELDS`
+     * order, and core builds the rest. This class used to spell the whole document out field by
+     * field against two private mirrors of core's structs (`CoreDevice` / `CoreSession`); a field
+     * added on either side was silently dropped, and the failure surfaced as a header the server
+     * bound nothing to. Now the shape is core's, and this only says which values.
      *
      * `sid` stays 0: the semester id is not part of a login, and the rows that need one take it
-     * from their body (`semesterSummary` sends `{sid}`). Logged out, this is the anonymous
-     * session core expects for `checkGeeUse`/`geevalidate`: `uid` -1, empty token.
+     * from their body (`semesterSummary` sends `{sid}`). Logged out, this is the anonymous session
+     * core expects for `checkGeeUse`/`geevalidate`: `uid` -1, empty token.
      */
     private fun sessionDocument(anonymous: Boolean = false): String {
-        val device = CoreDevice(
-            deviceName = device.deviceName,
-            osVersion = device.osVersion,
-            appVersion = device.appVersion,
-            deviceId = device.deviceId,
-            cpuModel = device.cpuModel,
-            logicPixel = device.logicPixel,
-            physicPixel = device.physicPixel,
-            appInstallTime = device.appInstallTime,
-            appUpdateTime = device.appUpdateTime,
-        )
         val current = sessions.session.value
-        val wire = if (anonymous || current == null) {
-            CoreSession(
-                uid = -1,
-                token = "",
-                unid = 0,
-                sid = 0,
-                account = "",
-                server = server.ifBlank { null },
-                device = device,
+        val request = JsonObject().apply {
+            add(
+                "device",
+                JsonArray().apply {
+                    // Same order as `DEVICE_FIELDS`; core refuses a list of any other length.
+                    add(device.deviceName)
+                    add(device.osVersion)
+                    add(device.appVersion)
+                    add(device.deviceId)
+                    add(device.cpuModel)
+                    add(device.logicPixel)
+                    add(device.physicPixel)
+                    add(device.appInstallTime)
+                    add(device.appUpdateTime)
+                },
             )
-        } else {
-            CoreSession(
-                uid = current.uid,
-                token = current.token,
-                unid = current.unid.toIntOrNull() ?: 0,
-                sid = 0,
-                account = current.account,
-                server = current.server.ifBlank { server }.ifBlank { null },
-                device = device,
-            )
+            if (anonymous || current == null) {
+                addProperty("uid", -1)
+                addProperty("token", "")
+                addProperty("unid", 0)
+                addProperty("sid", 0)
+                addProperty("account", "")
+                addProperty("server", server.ifBlank { null })
+            } else {
+                addProperty("uid", current.uid)
+                addProperty("token", current.token)
+                addProperty("unid", current.unid.toIntOrNull() ?: 0)
+                addProperty("sid", 0)
+                addProperty("account", current.account)
+                addProperty("server", current.server.ifBlank { server }.ifBlank { null })
+            }
         }
-        return gson.toJson(wire)
+        val answer = coreAnswer(NativeCore.sessionDocument(request.toString()))
+        val error = answer.string("error")
+        if (error != null) {
+            // Core refused the values, so nothing may be signed: an empty document would be sent
+            // as an unauthenticated call, which is a different request from the one intended.
+            throw GatewayFailure("session", error)
+        }
+        return answer.toString()
     }
-
-    /** `core/src/session.rs`'s `DeviceProfile`, field for field. */
-    private data class CoreDevice(
-        val deviceName: String,
-        val osVersion: String,
-        val appVersion: String,
-        val deviceId: String,
-        val cpuModel: String,
-        val logicPixel: String,
-        val physicPixel: String,
-        val appInstallTime: String,
-        val appUpdateTime: String,
-    )
-
-    /** `core/src/session.rs`'s `Session`; `server` null means core's default gateway. */
-    private data class CoreSession(
-        val uid: Int,
-        val token: String,
-        val unid: Int,
-        val sid: Int,
-        val account: String,
-        val server: String?,
-        val device: CoreDevice,
-    )
 }
