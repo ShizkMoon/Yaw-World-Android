@@ -9,8 +9,8 @@ metadata:
 # Fill the login screen (simulated hand typing)
 
 The debug client's login screen needs an account and a password. The values live in
-`<workspace-root>/.secrets/test-account.json` (`{"account": "…", "password": "…"}`), a
-plain-local directory outside every git repository. The agent must never read, print, or
+`.agents/secrets/test-account.json` at the repository root (`{"account": "…", "password": "…"}`),
+a gitignored directory read only by the script below. The agent must never read, print, or
 copy that file's contents — the script reads it so the values stay out of the transcript.
 
 ## How to use
@@ -33,20 +33,31 @@ copy that file's contents — the script reads it so the values stay out of the 
 ## Rules
 
 - If the script reports fewer than two `EditText` nodes, the login screen is not up (or
-  the dump caught a transition, or another screen hosts an extra input). Re-run `--check`
-  after the screen settles; do not try to "help" by typing the values yourself or
-  passing them as arguments anywhere.
-- If the file is missing, tell the user to create `.secrets/test-account.json`; never
-  inline credentials into a command, a file, or a chat message.
+  the dump caught a transition). Re-run `--check` after the screen settles; do not try to
+  "help" by typing the values yourself or passing them as arguments anywhere.
+- If the file is missing, tell the user to create `.agents/secrets/test-account.json` at the
+  repository root; never inline credentials into a command, a file, or a chat message.
 - A literal `%s` sequence in a value would be typed as a space (`input text`'s escaping);
-  pick a test password without one. Everything else — quotes, `$`, spaces — is handled.
+  pick a test password without one. Everything else — quotes, `$`, shell metacharacters —
+  is escaped by the script.
+- An already-signed-in app never shows the login screen (the persisted session wins).
+  Sign out first: 我的 tab → 退出登录 → confirm. That path is the tested way back.
 
 ## Files
 
-- `scripts/fill_login.py` — the whole flow; no arguments beyond `--check`.
+- `scripts/fill_login.py` — the whole flow; no arguments beyond `--check`. Honors
+  `ANDROID_SERIAL`; `ADB` overrides the binary (the workspace machine's adb is not on
+  PATH, the script falls back to the SDK location).
 
 ## Status
 
-Not yet exercised against a live emulator (written 2026-11-24, no device was running).
-First real login should confirm: the dump shows exactly two EditTexts on the login
-screen, and long-press + DEL clears a prefilled field cleanly.
+Exercised end to end on the emulator (2026-11-24): fields located, both typed (lengths
+matched the secret file), sign-in tapped by the agent, in-app GeeTest auto-solve passed
+on attempt 1, `login` returned 200 and a fresh session token landed in
+`session_store.xml`. Notes from that run:
+
+- uiautomator's stdout prefix (`UI hierchary dumped to: …`) precedes the XML when shell
+  output is captured; the script tolerates it, but a plain `pull` is cleaner.
+- The account value appears **in cleartext inside the dump XML** on the device's
+  `/sdcard` — fine on a test emulator, one more reason this skill never touches a
+  personal device.
