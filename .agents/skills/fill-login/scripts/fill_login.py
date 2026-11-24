@@ -74,15 +74,49 @@ def adb(*args):
     return res.stdout
 
 
-def load_credentials():
-    """Read the secret file. Never log or echo anything from it."""
+def load_credentials(gender=None):
+    """Read the secret file and pick one credential pair. Never log or echo a value.
+
+    Two shapes are accepted:
+
+    - legacy: ``{"account": "…", "password": "…"}``
+    - pool:   ``{"pool": [{"own": bool, "gender": "male"|"female",
+                           "account": "…", "password": "…"}, …]}``
+
+    With a pool, ``gender`` selects the matching entry (the gender-branch checks need a
+    female account while the primary one is male). Without ``gender`` a single-entry pool
+    works; a multi-entry pool must be told which one to use rather than guessing.
+    """
     with open(SECRETS, encoding="utf-8") as fh:
         root = json.load(fh)
-    account = root.get("account")
-    password = root.get("password")
-    if not account or not password:
-        raise RuntimeError("test-account.json must carry non-empty 'account' and 'password'")
-    return account, password
+
+    pool = root.get("pool")
+    if not isinstance(pool, list) or not pool:
+        account = root.get("account")
+        password = root.get("password")
+        if not account or not password:
+            raise RuntimeError(
+                "test-account.json must carry 'account'/'password' or a non-empty 'pool'"
+            )
+        return account, password
+
+    entries = [e for e in pool if isinstance(e, dict) and e.get("account") and e.get("password")]
+    if not entries:
+        raise RuntimeError("test-account.json 'pool' has no entry with account + password")
+
+    if gender:
+        entries = [e for e in entries if str(e.get("gender", "")).lower() == gender.lower()]
+        if not entries:
+            raise RuntimeError(f"test-account.json 'pool' has no {gender} entry")
+
+    if len(entries) > 1:
+        raise RuntimeError(
+            f"test-account.json 'pool' has {len(entries)} usable entries; pass --gender to choose"
+        )
+
+    entry = entries[0]
+    print(f"ok    credential: gender={entry.get('gender', '?')} own={bool(entry.get('own'))}")
+    return entry["account"], entry["password"]
 
 
 def dump_tree():
@@ -192,6 +226,11 @@ def main():
         action="store_true",
         help="fill the fields only; leave the sign-in tap to a human",
     )
+    parser.add_argument(
+        "--gender",
+        choices=("male", "female"),
+        help="pool entry to use (required when the secret file carries more than one)",
+    )
     args = parser.parse_args()
 
     if not os.path.isfile(SECRETS):
@@ -220,7 +259,7 @@ def main():
         print("check only - nothing typed")
         return 0
 
-    account, password = load_credentials()
+    account, password = load_credentials(gender=args.gender)
     type_into(*fields[0], account, "account")
     type_into(*fields[1], password, "password")
 

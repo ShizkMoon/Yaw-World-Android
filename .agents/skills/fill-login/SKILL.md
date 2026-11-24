@@ -9,9 +9,19 @@ metadata:
 # Fill the login screen (simulated hand typing)
 
 The debug client's login screen needs an account and a password. The values live in
-`.agents/secrets/test-account.json` at the repository root (`{"account": "…", "password": "…"}`),
-a gitignored directory read only by the script below. The agent must never read, print, or
-copy that file's contents — the script reads it so the values stay out of the transcript.
+`.agents/secrets/test-account.json` at the repository root, a gitignored directory read only
+by the script below. Two shapes are accepted:
+
+```json
+{"account": "…", "password": "…"}                                  // legacy, single account
+{"pool": [{"own": true, "gender": "male", "account": "…", "password": "…"}, …]}  // pool
+```
+
+With a `pool`, pass `--gender male|female` to pick the entry (the daily-limit checks need a
+female volunteer while the primary account is male). A single-entry pool needs no flag; a
+multi-entry pool without `--gender` errors instead of guessing. The agent must never read,
+print, or copy the file's contents — the script reads it so the values stay out of the
+transcript.
 
 ## How to use
 
@@ -22,8 +32,9 @@ copy that file's contents — the script reads it so the values stay out of the 
    content, and types the value through `adb shell input text`:
 
    ```bash
-   python .agents/skills/fill-login/scripts/fill_login.py           # fill both fields
-   python .agents/skills/fill-login/scripts/fill_login.py --check   # inspect only, type nothing
+   python .agents/skills/fill-login/scripts/fill_login.py                    # fill both fields
+   python .agents/skills/fill-login/scripts/fill_login.py --gender female    # pick the female pool entry
+   python .agents/skills/fill-login/scripts/fill_login.py --check            # inspect only, type nothing
    ```
 
    Output reports field positions and text **lengths only**, never the values.
