@@ -64,6 +64,9 @@ analysis/device-logs/
 # GeeTest solver: per-attempt measurements, screenshots and bridge reports (never commit)
 tools/geetest/out/
 
+# fill-login skill: 模拟器联调账密，只被 .agents/skills/fill-login 的脚本读取，绝不入库
+.agents/secrets/
+
 # runner: local secrets, session state and per-run HTTP dumps (never commit)
 runner/secrets.local.properties
 runner/state/

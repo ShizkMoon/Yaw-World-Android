@@ -20,10 +20,11 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 
-# Repo layout: .agents/skills/fill-login/scripts/ -> repo root -> workspace root, where
-# .secrets/ lives (the workspace root is not a git repository).
-WS_ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", ".."))
-SECRETS = os.path.join(WS_ROOT, ".secrets", "test-account.json")
+# Credentials live beside the skill: repo-root/.agents/secrets/test-account.json, gitignored
+# (the .agents/secrets/ rule), read only by this script — never by the agent. Layout:
+# scripts/ -> fill-login/ -> skills/ -> .agents/, so up three levels lands on .agents/.
+AGENTS_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+SECRETS = os.path.join(AGENTS_DIR, "secrets", "test-account.json")
 
 PKG = "com.campusrun.client.debug"
 DUMP_REMOTE = "/sdcard/fill_login_dump.xml"
@@ -43,15 +44,23 @@ def device_arg(ch):
     return ch
 
 
+ADB = os.environ.get(
+    "ADB",
+    # This machine's SDK adb is not on PATH (see the workspace manual); fall back to the
+    # standard SDK location before giving up.
+    r"C:\Users\Administrator\AppData\Local\Android\Sdk\platform-tools\adb.exe",
+)
+
+
 def adb(*args):
     """Run adb, capture stdout, raise with stderr on failure."""
-    cmd = ["adb"]
+    cmd = [ADB]
     if os.environ.get("ANDROID_SERIAL"):
         cmd += ["-s", os.environ["ANDROID_SERIAL"]]
     cmd += list(args)
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
     if res.returncode != 0:
-        raise RuntimeError(f"adb {' '.join(args[:2])}… failed: {res.stderr.strip()[:200]}")
+        raise RuntimeError(f"adb {' '.join(args[:2])} failed: {res.stderr.strip()[:200]}")
     return res.stdout
 
 
@@ -98,7 +107,7 @@ def find_fields():
                 y = (int(coords[1]) + int(coords[3])) // 2
                 fields.append((y, x))
     fields.sort()  # top-to-bottom: account field first, password second
-    return [(x, y) for _, x in fields]
+    return [(x, y) for y, x in fields]
 
 
 def type_into(x, y, value, label):
@@ -136,7 +145,7 @@ def main():
         print(f"ok    field{i} ({'account' if i == 0 else 'password'}): at ({x}, {y})")
 
     if args.check:
-        print("check only — nothing typed")
+        print("check only - nothing typed")
         return 0
 
     account, password = load_credentials()
