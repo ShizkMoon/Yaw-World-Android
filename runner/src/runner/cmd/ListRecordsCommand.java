@@ -54,17 +54,9 @@ public final class ListRecordsCommand {
             var response = api.postEncrypted(Endpoints.RUN_RECORDS, body.toJSONString(),
                     "run-records-" + page);
             JSONObject envelope = ApiClient.requireOk(response);
-            Object data = envelope.get("data");
-            JSONArray rows = data instanceof JSONArray array ? array : new JSONArray();
-            if (data instanceof JSONObject object) {
-                rows = object.getJSONArray("list");
-                if (rows == null) {
-                    rows = object.getJSONArray("records");
-                }
-                if (rows == null) {
-                    rows = new JSONArray();
-                }
-            }
+            // Where the rows live (`data` itself, or `list`/`records` inside it) is core's
+            // answer; this command used to probe the three keys by hand.
+            JSONArray rows = api.entityRows("records", "rows", envelope.get("data"));
             System.out.println("page " + page + " rows=" + rows.size() + " sid=" + sid
                     + " type=" + type + " file=" + response.file().getFileName());
             for (int i = 0; i < rows.size(); i++) {

@@ -1,9 +1,13 @@
 package com.campusrun.client.data.run.track
 
+import com.campusrun.client.data.api.NativeCore
+import com.campusrun.client.data.api.textAt
 import com.campusrun.client.data.location.CoordinateSystem
-import com.campusrun.client.data.location.GeoMath
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.location.RunCheckpoint
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 
 /**
  * Pass radius for a checkpoint, in metres — the **only** `25.0` literal for this rule.
@@ -58,27 +62,6 @@ data class CheckpointState(
 }
 
 /**
- * The point a runner is working towards, out of [checkpoints].
- *
- * Sequential: the first unpassed point — the only one that *can* be passed next, which is what
- * `RunSequencePImpl` asks the server about. Random/unknown: the nearest unpassed point, which is
- * what 「下一个」 means when any point is legal.
- *
- * This lives here, next to [CheckpointState], because it is a property of a checkpoint list and not
- * of either holder: [CheckpointTracker] (live, mutable) and `RunSessionState` (the persisted
- * snapshot) each used to carry a byte-for-byte copy of it, which is one edit away from the live
- * screen and the saved session disagreeing about which point is next.
- */
-fun nextCheckpointOf(checkpoints: List<CheckpointState>, sequential: Boolean): CheckpointState? =
-    if (sequential) {
-        checkpoints.firstOrNull { !it.passed }
-    } else {
-        checkpoints.filter { !it.passed }.minByOrNull { state ->
-            if (state.distanceMeters.isNaN()) Double.MAX_VALUE else state.distanceMeters
-        }
-    }
-
-/**
  * Marks checkpoints as passed once the runner is within [radiusMeters] of the point.
  *
  * A server-supplied radius on [RunCheckpoint] wins; otherwise [CHECKPOINT_RADIUS_METERS] applies.
@@ -89,14 +72,26 @@ fun nextCheckpointOf(checkpoints: List<CheckpointState>, sequential: Boolean): C
  * only accepts the first unpassed point (`RunSequencePImpl`), while `policy=0` (random) accepts
  * any unpassed point within the radius (`RunRandomPImpl.java:338-360`). Both judge with the same
  * `<= 25.0` rule as the official client.
+ *
+ * **The rule itself is core's** (`core/src/session/checkpoints.rs`, reached through
+ * [NativeCheckpointRules]). This class is the holder: it keeps the point list in the shape the
+ * screens and the persisted session already use, and asks the rules who passed and who is next.
+ * The reason for the split is that the rule had a second copy — `RunSessionState.nextCheckpoint`
+ * spelled the "nearest or first unpassed" choice out again — and two copies of a rule with a `<=`
+ * in it is one edit away from the live screen and the saved record disagreeing.
+ *
+ * [rules] is injectable so a JVM test can run without the `.so`, exactly as
+ * [com.campusrun.client.data.run.session.RunCollectorEngine] is for the decision engine. The
+ * assertions about the rule live in `cargo test`; what stays testable here is the holder.
  */
 class CheckpointTracker(
     checkpoints: List<RunCheckpoint>,
     private val defaultRadiusMeters: Double = CHECKPOINT_RADIUS_METERS,
     /** `true` when the server said `policy=1`: the points must be reached in array order. */
     val sequential: Boolean = false,
+    private val rules: CheckpointRules = CheckpointRules.default,
 ) {
-    private val states: MutableList<CheckpointState> = checkpoints.mapIndexed { index, checkpoint ->
+    private var states: List<CheckpointState> = checkpoints.mapIndexed { index, checkpoint ->
         val radius = checkpoint.radiusMeters.takeIf { it > 0.0 } ?: defaultRadiusMeters
         CheckpointState(
             id = checkpoint.id,
@@ -105,7 +100,7 @@ class CheckpointTracker(
             radiusMeters = radius,
             order = index + 1,
         )
-    }.toMutableList()
+    }
 
     val all: List<CheckpointState> get() = states
 
@@ -125,44 +120,33 @@ class CheckpointTracker(
         if (states.isEmpty()) return emptyList()
         if (!point.isValid) return emptyList()
         val gcj = point.asSystem(CoordinateSystem.GCJ02)
-        val newlyPassed = mutableListOf<CheckpointState>()
-        // One fix admits at most one sequential point: this is the state the fix is judged against,
-        // so two overlapping points cannot both fall to the same sample.
-        val candidate = firstUnpassedIndex()
-        states.forEachIndexed { index, state ->
-            val distance = GeoMath.distanceMeters(gcj, state.point)
-            // Sequential runs admit one point at a time; a random run admits any of them.
-            val eligible = !sequential || index == candidate
-            // Closed interval on purpose: the official client passes at exactly 25.0 m (`<= 25.0d`).
-            val passed = state.passed || (eligible && distance <= state.radiusMeters)
-            val updated = state.copy(distanceMeters = distance, passed = passed)
-            states[index] = updated
-            if (passed && !state.passed) newlyPassed.add(updated)
-        }
-        return newlyPassed
+        val answer = rules.judge(
+            states = states,
+            fix = gcj,
+            sequential = sequential,
+            defaultRadiusMeters = defaultRadiusMeters,
+        )
+        states = answer.states
+        return answer.newlyPassed
     }
 
     /**
      * Sequential: the first unpassed point (the only one that can be passed next).
      * Random/unknown: the nearest unpassed point, which is what "下一个" meant before.
      */
-    fun nextCheckpoint(): CheckpointState? = nextCheckpointOf(states, sequential)
-
-    /** Index of the first unpassed point, or -1 when every point is done (no index matches). */
-    private fun firstUnpassedIndex(): Int = states.indexOfFirst { !it.passed }
+    fun nextCheckpoint(): CheckpointState? = rules.next(states, sequential)
 
     fun reset() {
-        states.indices.forEach { index ->
-            states[index] = states[index].copy(passed = false, distanceMeters = Double.NaN)
-        }
+        states = states.map { it.copy(passed = false, distanceMeters = Double.NaN) }
     }
 
     /**
      * A tracker for the same zone whose pass state was not thrown away.
      *
      * The zone reloads on every page resume (`refreshZone`), and a rebuild that started from zero
-     * would silently un-pass points the runner already reached. Pass flags move by [CheckpointState.id];
-     * a point the server no longer sends simply disappears, which is the server's call.
+     * would silently un-pass points the runner already reached. Pass flags move by
+     * [CheckpointState.id]; a point the server no longer sends simply disappears, which is the
+     * server's call.
      */
     fun rebuilt(
         checkpoints: List<RunCheckpoint>,
@@ -170,22 +154,162 @@ class CheckpointTracker(
     ): CheckpointTracker {
         val passedIds = states.filter { it.passed }.mapTo(mutableSetOf()) { it.id }
         val distances = states.associate { it.id to it.distanceMeters }
-        return CheckpointTracker(checkpoints, defaultRadiusMeters, sequential).also { fresh ->
-            fresh.states.indices.forEach { index ->
-                val current = fresh.states[index]
-                distances[current.id]?.let { distance ->
-                    fresh.states[index] = current.copy(distanceMeters = distance)
-                }
-                if (current.id in passedIds) {
-                    fresh.states[index] = fresh.states[index].copy(passed = true)
+        return CheckpointTracker(checkpoints, defaultRadiusMeters, sequential, rules)
+            .also { fresh ->
+                fresh.states = fresh.states.map { current ->
+                    var next = current
+                    distances[current.id]?.let { distance ->
+                        next = next.copy(distanceMeters = distance)
+                    }
+                    if (current.id in passedIds) next = next.copy(passed = true)
+                    next
                 }
             }
-        }
     }
 
     companion object {
         /** A checkpoint list that is empty is not an error: the zone simply has no checkpoints. */
         fun empty(sequential: Boolean = false): CheckpointTracker =
             CheckpointTracker(emptyList(), sequential = sequential)
+    }
+}
+
+/** What one fix changed, as the rules report it. */
+data class CheckpointJudgement(
+    val states: List<CheckpointState>,
+    val newlyPassed: List<CheckpointState>,
+)
+
+/**
+ * The two questions the run asks of its checkpoint list.
+ *
+ * One interface, because they share the input (the list and the rule) and a caller that swaps one
+ * almost always wants the other. [NativeCheckpointRules] is the production answer; a JVM test
+ * substitutes its own so it does not need the `.so`.
+ */
+interface CheckpointRules {
+    /** Every point re-judged against [fix], and which ones just passed. */
+    fun judge(
+        states: List<CheckpointState>,
+        fix: GeoPoint,
+        sequential: Boolean,
+        defaultRadiusMeters: Double,
+    ): CheckpointJudgement
+
+    /** The point the runner is working towards, or `null` when every point is passed. */
+    fun next(states: List<CheckpointState>, sequential: Boolean): CheckpointState?
+
+    companion object {
+        /**
+         * What a tracker uses when its caller does not name one.
+         *
+         * A `var` so a JVM test can install its own answer once per class in a `@Before`: there is
+         * no `.so` under a test JVM, and a test that had to name the substitute at every one of the
+         * two dozen construction sites would be a test about plumbing. The production value is
+         * [NativeCheckpointRules] and nothing in `src/main` changes it.
+         */
+        var default: CheckpointRules = NativeCheckpointRules
+    }
+}
+
+/**
+ * [CheckpointRules] answered by core (`campus_checkpoints`, `core/src/session/checkpoints.rs`).
+ *
+ * The whole list goes over on each call, because the rule is stateless from this side's point of
+ * view: the flags it needs are in the list it is handed, and the answer carries them back. That is
+ * one JSON document per fix, the same order of cost as the decision engine's own call.
+ */
+object NativeCheckpointRules : CheckpointRules {
+    override fun judge(
+        states: List<CheckpointState>,
+        fix: GeoPoint,
+        sequential: Boolean,
+        defaultRadiusMeters: Double,
+    ): CheckpointJudgement {
+        val answer = call(
+            JsonObject().apply {
+                addProperty("op", "update")
+                add("state", statesJson(states))
+                addProperty("sequential", sequential)
+                addProperty("radius", defaultRadiusMeters)
+                add(
+                    "fix",
+                    JsonObject().apply {
+                        addProperty("lat", fix.latitude)
+                        addProperty("lng", fix.longitude)
+                    },
+                )
+            },
+        )
+        return CheckpointJudgement(
+            states = statesOf(answer),
+            newlyPassed = statesOf(answer, "newlyPassed"),
+        )
+    }
+
+    override fun next(states: List<CheckpointState>, sequential: Boolean): CheckpointState? {
+        val answer = call(
+            JsonObject().apply {
+                addProperty("op", "next")
+                add("state", statesJson(states))
+                addProperty("sequential", sequential)
+            },
+        )
+        return answer.get("next")?.takeIf { it.isJsonObject }?.asJsonObject?.let(::stateOf)
+    }
+
+    private fun call(request: JsonObject): JsonObject {
+        val answer = runCatching { NativeCore.checkpoints(request.toString()) }
+            .getOrElse { error ->
+                // No `.so` and no test substitute: refuse rather than invent a verdict. A run that
+                // silently passed nothing would look like a runner who never reached a checkpoint.
+                throw IllegalStateException(
+                    "检查点判定不可用：${error.message ?: error.javaClass.simpleName}",
+                    error,
+                )
+            }
+        return JsonParser.parseString(answer).takeIf { it.isJsonObject }?.asJsonObject
+            ?: throw IllegalStateException("检查点判定没有回答")
+    }
+
+    private fun statesJson(states: List<CheckpointState>): JsonArray = JsonArray().apply {
+        states.forEach { state ->
+            add(
+                JsonObject().apply {
+                    addProperty("id", state.id)
+                    addProperty("name", state.name)
+                    addProperty("lat", state.point.latitude)
+                    addProperty("lng", state.point.longitude)
+                    addProperty("radius", state.radiusMeters)
+                    addProperty("passed", state.passed)
+                    addProperty("order", state.order)
+                    // A point never measured has no distance; core reads a missing one as `NaN`.
+                    if (state.distanceMeters.isFinite()) {
+                        addProperty("distance", state.distanceMeters)
+                    }
+                },
+            )
+        }
+    }
+
+    private fun statesOf(answer: JsonObject, key: String = "points"): List<CheckpointState> =
+        answer.get(key)?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { element ->
+            element.takeIf { it.isJsonObject }?.asJsonObject?.let(::stateOf)
+        }.orEmpty()
+
+    private fun stateOf(obj: JsonObject): CheckpointState? {
+        val lat = obj.get("lat")?.takeIf { it.isJsonPrimitive }?.asDouble ?: return null
+        val lng = obj.get("lng")?.takeIf { it.isJsonPrimitive }?.asDouble ?: return null
+        return CheckpointState(
+            id = obj.get("id")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+            name = obj.textAt("name"),
+            point = GeoPoint(lat, lng, CoordinateSystem.GCJ02),
+            radiusMeters = obj.get("radius")?.takeIf { it.isJsonPrimitive }?.asDouble
+                ?: CHECKPOINT_RADIUS_METERS,
+            passed = obj.get("passed")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false,
+            distanceMeters = obj.get("distance")?.takeIf { it.isJsonPrimitive }?.asDouble
+                ?: Double.NaN,
+            order = obj.get("order")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+        )
     }
 }

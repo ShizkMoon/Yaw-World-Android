@@ -583,4 +583,38 @@ mod bridge {
         let input = input_str(&mut env, &request);
         jstr(&mut env, &crate::ffi::source_overpass_json(&input))
     }
+    /// Read an answered call's `data` member as the shape an endpoint contracts for.
+    /// Java signature: String entityDecode(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_entityDecode(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::entity_decode_json(&input))
+    }
+
+    /// The session document a gateway call signs with, built by `session.rs`.
+    /// Java signature: String sessionDocument(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_sessionDocument(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::session_document_json(&input))
+    }
+    /// The live run's checkpoint progress: which points are passed, and which one is next.
+    /// Java signature: String checkpoints(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_checkpoints(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::checkpoints_json(&input))
+    }
 }

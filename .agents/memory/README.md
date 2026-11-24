@@ -42,6 +42,7 @@
 | [[record-generate-then-upload]] | 记录页生成只画不写、上传才落盘；改输入即丢预览；每次生成把时间窗后移 1 秒换种子 |
 | [[make-track-generation-humanlike]] | 远期 TODO：轨迹拟真分三批——脏 GPS/步频贴速度/停顿 → 疲劳/路线物理 → 长度误差改比例制 |
 | [[three-geo-datums]] | 围栏/点位 GCJ-02 + BD-09 双写，轨迹 GCJ-02，GeoJSON 是 `[lon, lat]` |
+| [[maplibre-drops-dasharray-layers]] | MapLibre 11.13.0 丢弃带 `line-dasharray` 的整层；虚线要用几何切段画 |
 | [[third-party-http-stays-okhttp]] | 第三方数据在 core 的 `source/` 层，不进端点表；core 只发单个请求，回退/截止时间/限速留 Kotlin |
 | [[point-request-throttle]] | 同一账号 5 分钟最多 3 次取点，第 4 次 10603 |
 | [[core-artifact-contract]] | 三份 `.so` 是入库产物：`SHA256SUMS` 钉字节，`campus_version()` 钉源码 |

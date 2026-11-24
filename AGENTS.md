@@ -233,7 +233,7 @@ core 内部按职责分五层：
 2. **`.so` 是手工 `cargo ndk` 编好入库的**（`jniLibs/<abi>/`），gradle 里没有编译它的 task。**已解决（批次 B-1，2026-11-24）**：产物契约落在三处——`client/app/src/main/jniLibs/SHA256SUMS` 列出每个 ABI 的 sha256，`verifyCoreChecksums`（`preBuild` 依赖）在缺文件或哈希不符时直接构建失败，`NativeCore.expectedCoreVersion` 钉住「这份 `.so` 是哪套源码编的」。**重编 `.so` 后必须同时改 `SHA256SUMS` 与这个常量**，漏一个启动就 `IllegalStateException`。
 3. **Kotlin 单测按相对路径读 core 的语料**（`File("core/fixtures/run_report_corpus.json")`）。拆了就断，而复制一份又制造第二个真相源——正确做法是语料跟着 core 走，客户端只消费。
 4. **Kotlin 侧仍是包体链的参考实现**（`RunReportBuilder.buildInKotlin` 既是设备上的生产回落路径，也是 JVM 测试的执行路径）。批次 B-5 把它降到 test-only 或直接删除，生产回落随之消失。跨仓库后，契约载体必须是**语料 + `gen_corpus`**，不能是另一边的 Kotlin 代码。
-5. **`CoreGateway` 手写了一份 core 的会话模型**（`CoreDevice` / `CoreSession` 逐字段镜像 `session.rs` 的 `DeviceProfile` / `Session`）。这是「core 独占线上格式」唯一被违反的地方，靠 JSON 形状维持，两边各改一处就静默漂移。批次 B-3（`EntityCodec` 的 Rust 版）把解码收进 core，这份镜像一并撤销。
+5. **已解决（批次 B-3，2026-11-24）**：`CoreGateway` 曾用 `CoreDevice` / `CoreSession` 逐字段手抄 `session.rs`，靠 JSON 形状维持，两边各改一处就静默漂移。现在会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对会被拒并报字段名）；正文的容器形状判定（`data` 是对象还是数组、行在 `list` 还是 `records`）由 `campus_entity_decode` 回答，runner 与客户端共用同一份。**没有搬字段表**：`UserInfo` 57 个字段是界面视图模型，搬进 Rust 只是把「两份要对齐的清单」跨了语言。
 
 **runner 是第二个消费者**：它只把 29 行里的 10 行路由给 core（`CoreApiClient.ENDPOINTS`），其余走自己那份 `ApiClient.prepare` + `TokenSigner`。core 独立后 runner 也要吃同一份产物契约。
 
@@ -311,7 +311,7 @@ export PATH="/d/Program Files/mingw64/bin:/d/Program Files/rust/cargo/bin:$PATH"
 cd core
 # demoliisher 的机器：必须带工具链名，否则落到不可用的 MSVC 默认链
 rustup run stable-x86_64-pc-windows-gnu cargo test
-# 2026-11-24 基线：307 / 309 passed。2 个失败是 report::rows 与
+# 2026-11-24 基线（demoliisher / GNU）：383 passed + 8 api_pipeline + 2 collector_corpus。2 个失败是 report::rows 与
 # ffi::transport_tests 的 haversine 位级用例——MinGW libm 与 MSVC CRT 的三角函数
 # 差 2 ULP。那两个用例的判据是「与 JVM oracle 逐位相同」，只在 MSVC 目标上成立，
 # 所以 GNU 目标上的失败是环境差异，不是代码缺陷。
@@ -322,6 +322,8 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t armeabi-v7a -t
 ```
 
 「没实跑过就不能写通过」这条没变，只是从「跑不了」变成「跑一遍再写」。**`cargo test` 的结论要写明是哪台机器、哪个工具链目标**——两台机器的 C 运行时不同，位级用例的结论不可互换。
+
+**`--features jni-bridge` 不能漏。** 它不是默认 feature（`core/Cargo.toml` 里 `default = []`），漏了编出来的 `.so` 一个 `Java_com_campusrun_client_data_api_NativeCore_*` 符号都没有，装上去启动就 `UnsatisfiedLinkError: No implementation found for ...NativeCore.version()`。2026-11-24 在 B-3 上踩过一次：`.so` 字节变了、`SHA256SUMS` 也更新了、`cargo test` 全绿，只有真机启动才暴露。**编完用 `strings libcampusrun_core.so | grep -c Java_com_campusrun` 数一下符号**（当前 43 个），比装上去试快。
 
 重编 `.so` 之后必须同步 `client/app/src/main/jniLibs/SHA256SUMS` 与 `NativeCore.expectedCoreVersion`：前者由 `preBuild` 的 `verifyCoreChecksums` 校验，后者由 `assertCoreVersion()` 在启动时比对，漏一个就直接报错（见 §2.6 挡路点 2）。**`expectedCoreVersion` 的哈希只由 `core/src/` 的内容决定，与编译器、行尾无关**——`build.rs` 在算之前把 CRLF 归一成 LF，否则 Windows 的 `core.autocrlf=true` checkout 会算出另一个哈希，产出一个启动即崩的库。
 

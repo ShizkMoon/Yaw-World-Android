@@ -7,7 +7,7 @@ import com.campusrun.client.data.run.track.SavedRun
 import com.campusrun.client.data.run.track.SpeedPerTenSec
 import com.campusrun.client.data.run.track.StepsPerTenSec
 import com.campusrun.client.data.run.track.TrackSample
-import com.campusrun.client.data.run.track.nextCheckpointOf
+import com.campusrun.client.data.run.track.CheckpointRules
 
 /** Where a run session is in its lifecycle. Mirrors `RunStatus`, minus the UI concerns. */
 enum class RunSessionStatus {
@@ -99,9 +99,15 @@ data class RunSessionState(
 
     val checkpointsPassed: Int get() = checkpoints.count { it.passed }
 
-    /** The point the runner is working towards; see [nextCheckpointOf] for the two rules. */
+    /**
+     * The point the runner is working towards; see [CheckpointRules] for the two rules.
+     *
+     * The answer comes from core, not from a second copy of the rule here: this used to call a
+     * local `nextCheckpointOf`, which made the same choice `CheckpointTracker` made, and two
+     * copies of a rule with a `<=` in it drift.
+     */
     val nextCheckpoint: CheckpointState?
-        get() = nextCheckpointOf(checkpoints, sequential)
+        get() = CheckpointRules.default.next(checkpoints, sequential)
 
     companion object {
         const val SCHEMA_VERSION = 1

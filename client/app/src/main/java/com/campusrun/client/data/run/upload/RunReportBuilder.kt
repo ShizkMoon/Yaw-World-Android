@@ -328,6 +328,10 @@ object RunReportBuilder {
      * core 不可用时（JVM 单测里没有 `.so`、加载失败、或 10 秒两列行无法投影成 core 的窗口）
      * 回落到 [buildInKotlin]——那条链留在仓库里就是给 core 当 oracle 用的，
      * `RunReportCorpusParityTest`（JVM，语料）与 `CoreRunPacketParityTest`（真机，双路）两头钉住。
+     *
+     * TODO(B-5)：这条回落要删。删掉之后 `build` 返回 `RunReport?`，由 [RunUploadRepository]
+     * 变成 `UploadResult.Failed`（与 `collect/` 的「引擎不可用就不起跑」一致），同时那 100 个
+     * 经 `build()` 走 Kotlin 链的 JVM 测试要改成直接调 oracle。
      */
     fun build(input: RunReportInput, rrid: String): RunReport =
         CoreRunPacket.build(input, rrid) ?: buildInKotlin(input, rrid)
