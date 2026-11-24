@@ -4,10 +4,6 @@ import com.campusrun.client.data.api.NativeCore
 import com.campusrun.client.data.api.coreAnswer
 import com.campusrun.client.data.api.coreRequest
 import com.campusrun.client.data.api.textAt
-import com.google.gson.JsonNull
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
-import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -15,17 +11,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
-import okhttp3.Request
 
-/** 一次逆地理：坐标进，`省+市+区` 出；失败空串。实现可以是网络，也可以是测试里的假 provider。 */
+/** 一次逆地理：坐标进，`市` 出；失败空串。实现可以是网络，也可以是测试里的假 provider。 */
 fun interface AddressProvider {
     suspend fun reverse(latitude: Double, longitude: Double): String
 }
 
 /**
- * `SportRecord.address` 的拼装与坐标门限，官方口径的两条纯函数。
+ * `SportRecord.address` 的坐标门限。
  *
  * 官方只有一条来源：高德定位回调里的逆地理结果，`map/gaode/OooO.java:19-29`
  *
@@ -37,6 +30,9 @@ fun interface AddressProvider {
  *
  * 三段直接首尾拼接、没有分隔符；失败时 `OooOO0O.java:60-71` 不写记录，上传读到的是空串
  * （`RunUploadHelper.java:277-281`）。所以「取不到就写 `""`」是官方的失败态，不是兜底发明。
+ *
+ * 真机记录里 `address` 存的是「中山市」，只有一个市名：省 + 市 + 区三段拼起来与服务端存的
+ * 形态不符（DIFF 报告第 13 条）。所以只取市，取哪一段的规则在 core（`data::geocode`）。
  */
 object AddressText {
     /**
@@ -45,84 +41,61 @@ object AddressText {
      */
     fun usableCoordinate(latitude: Double, longitude: Double): Boolean =
         latitude > 1.0 && longitude > 1.0 && !latitude.isNaN() && !longitude.isNaN()
-
-    /**
-     * 高德 `regeocode` 响应 → **市**，一段。
-     *
-     * 真机记录里 `address` 存的是「中山市」，只有一个市名：省 + 市 + 区三段拼起来与服务端存的
-     * 形态不符（DIFF 报告第 13 条）。所以只取 `city`；高德的直辖市把名字放在 `province` 里、
-     * `city` 留空，那时退 `province`。
-     *
-     * 取字段的规则在 core（`data::geocode::amap_parts`）：`status != "1"` 或 `regeocode` 缺失即
-     * 失败（与官方 `errorCode != 0` 同义），失败时三段都是空串。
-     */
-    fun fromAmap(root: JsonObject?): String {
-        val parts = addressOf("amap", root)
-        return parts.textAt("city").ifEmpty { parts.textAt("province") }
-    }
-
-    /**
-     * OpenStreetMap Nominatim `reverse` 响应 → **市**，一段。
-     *
-     * Nominatim 的 `address` 是按层级命名的键表，同一层级在不同地方用不同的键（市可能是 `city`
-     * 也可能是 `municipality`，县是 `county`，镇是 `town`）。core 的
-     * `data::geocode::nominatim_city` 按常见度取第一个非空的市级键，都没有时退 `display_name`
-     * 的第一段。返回形态与 [fromAmap] 一致。
-     */
-    fun fromNominatim(root: JsonObject?): String = addressOf("nominatim", root).textAt("city")
-
-    /** 一份响应 → core 拆出的三段；`null`（没取到响应）同样交给 core，它答三段空串。 */
-    private fun addressOf(source: String, root: JsonObject?): JsonObject =
-        coreAnswer(
-            NativeCore.address(
-                coreRequest {
-                    addProperty("source", source)
-                    add("response", root ?: JsonNull.INSTANCE)
-                },
-            ),
-        )
 }
 
 /**
  * 高德 Web 服务 `v3/geocode/regeo`：字段与 SDK 回调同名（`province/city/district`），拼法与官方
  * 逐字相同。key 从 BuildConfig 读，没配就不要实例化这个 provider。
+ *
+ * 请求本身（URL、`lng,lat` 的顺序、`%.6f`）与响应解析都在 core 的 `source::geocode` 与
+ * `data::geocode`。这里只剩协程：core 是阻塞库，调用必须离开 Main。
  */
 class AmapAddressProvider(
     private val key: String,
-    private val client: OkHttpClient,
+    private val timeoutMillis: Long,
 ) : AddressProvider {
     override suspend fun reverse(latitude: Double, longitude: Double): String {
         if (key.isEmpty()) return ""
-        val url = ReverseGeocoder.AMAP_REVERSE_URL.toHttpUrl().newBuilder()
-            .addQueryParameter("key", key)
-            .addQueryParameter("location", String.format(Locale.ROOT, "%.6f,%.6f", longitude, latitude))
-            .build()
-        return AddressText.fromAmap(fetchJson(client, url.toString(), userAgent = null))
+        return withContext(Dispatchers.IO) {
+            coreAnswer(
+                NativeCore.sourceAmap(
+                    coreRequest {
+                        addProperty("lat", latitude)
+                        addProperty("lng", longitude)
+                        addProperty("key", key)
+                        addProperty("timeoutMillis", timeoutMillis)
+                    },
+                ),
+            ).textAt("city")
+        }
     }
 }
 
 /**
  * OpenStreetMap Nominatim `reverse`。它有使用条款：必须带可识别的 User-Agent，且同一来源每秒
  * 最多一次请求，所以这里串一个进程级的节流器。
+ *
+ * User-Agent 与请求构造在 core；每秒一次的闸门留在这里，因为它是进程级状态，一次 FFI 调用装不下。
  */
 class NominatimAddressProvider(
-    private val client: OkHttpClient,
+    private val timeoutMillis: Long,
 ) : AddressProvider {
     override suspend fun reverse(latitude: Double, longitude: Double): String {
         REQUEST_SLOT.await()
-        val url = ReverseGeocoder.NOMINATIM_REVERSE_URL.toHttpUrl().newBuilder()
-            .addQueryParameter("format", "jsonv2")
-            .addQueryParameter("lat", String.format(Locale.ROOT, "%.6f", latitude))
-            .addQueryParameter("lon", String.format(Locale.ROOT, "%.6f", longitude))
-            .addQueryParameter("accept-language", "zh-CN")
-            .build()
-        return AddressText.fromNominatim(fetchJson(client, url.toString(), USER_AGENT))
+        return withContext(Dispatchers.IO) {
+            coreAnswer(
+                NativeCore.sourceNominatim(
+                    coreRequest {
+                        addProperty("lat", latitude)
+                        addProperty("lng", longitude)
+                        addProperty("timeoutMillis", timeoutMillis)
+                    },
+                ),
+            ).textAt("city")
+        }
     }
 
     private companion object {
-        /** Nominatim 的条款要求可识别的 UA；不带任何账号信息。 */
-        const val USER_AGENT = "campusrun-android/0.5.0 (reverse geocode)"
-
         /** 一秒一次的礼貌间隔，跨实例共享。 */
         val REQUEST_SLOT = RequestSlot(minIntervalMillis = 1_000L)
     }
@@ -141,28 +114,6 @@ internal class RequestSlot(private val minIntervalMillis: Long) {
         }
     }
 }
-
-/** 建请求、拿 JSON；非 2xx、空体、解析失败都是 `null`（调用方把它当「这次没有地址」）。 */
-private suspend fun fetchJson(client: OkHttpClient, url: String, userAgent: String?): JsonObject? =
-    withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url(url)
-            .header("Accept", "application/json")
-            .apply { if (userAgent != null) header("User-Agent", userAgent) }
-            .get()
-            .build()
-        try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
-                val body = response.body?.string() ?: return@withContext null
-                JsonParser.parseString(body).takeIf { it.isJsonObject }?.asJsonObject
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
-        }
-    }
 
 /**
  * 逆地理一个坐标，按固定的先后顺序试两个来源：
@@ -214,9 +165,6 @@ class ReverseGeocoder(
         ((deadlineNanos - System.nanoTime()) / 1_000_000L).coerceAtLeast(0L)
 
     companion object {
-        const val AMAP_REVERSE_URL = "https://restapi.amap.com/v3/geocode/regeo"
-        const val NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
-
         /** 单次逆地理的墙钟上限（官方是本地 SDK，没有这个上限；这里远低于它「不阻塞上传」的容限）。 */
         const val DEFAULT_TIMEOUT_MILLIS = 4_000L
 
@@ -225,13 +173,10 @@ class ReverseGeocoder(
          * 少一次必然失败的请求。
          */
         fun create(amapKey: String, timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): ReverseGeocoder {
-            // One short budget for every phase: the caller's contract is "answer inside this
-            // window or give up", because the address is optional and an upload must not wait.
-            val client = ThirdPartyHttp.geocoder(timeoutMillis)
             val trimmed = amapKey.trim()
             return ReverseGeocoder(
-                amap = if (trimmed.isEmpty()) null else AmapAddressProvider(trimmed, client),
-                nominatim = NominatimAddressProvider(client),
+                amap = if (trimmed.isEmpty()) null else AmapAddressProvider(trimmed, timeoutMillis),
+                nominatim = NominatimAddressProvider(timeoutMillis),
                 timeoutMillis = timeoutMillis,
             )
         }

@@ -164,9 +164,17 @@ client/     Android 客户端（Kotlin + Compose + MapLibre）
 runner/     无头 Java CLI，e2e harness
 ```
 
-### 2.2 网络层在 Rust，第三方 HTTP 正在搬进去
+### 2.2 两条网络路径都在 Rust，Kotlin 不再发 HTTP
 
-官方协议网络层已整体搬进 Rust core（`CoreGateway`），Kotlin 侧不再有 Retrofit / 签名 / 信封。第三方 HTTP（OSM 底图、高德逆地理、jsDelivr 清单/几何）**今天是 Kotlin 的 OkHttp**，按 §2.6 的分层搬进 core 的 `source/` 层。搬迁完成前，三处客户端共用连接池、超时各自声明，理由写在 `data/location/ThirdPartyHttp.kt` 的表里（Overpass 90 s / CDN 45 s / 逆地理 4 s）。
+官方协议网络层已整体搬进 Rust core（`CoreGateway`），Kotlin 侧不再有 Retrofit / 签名 / 信封。第三方 HTTP（OSM 底图、高德与 Nominatim 逆地理、jsDelivr 清单与几何）**2026-11-24 起也在 core 的 `source/` 层**：`client/app/src/main` 里已没有 `import okhttp3`，`ThirdPartyHttp.kt` 已删。
+
+**`source/` 与 `api/` 不共享任何东西**：不走端点表、不走 23 个公共头、不走 `tokenSign` / `headerSign`、不走 `{d,h,k,p,t}` 信封。它只共享传输层 `core/src/http.rs` 的 `HttpClient` trait，所以测试里换一个 mock 就能断言请求形状。
+
+**三个超时仍然是三个预算**：Overpass 90 s / CDN 45 s / 逆地理 4 s，写在 `core/src/source/mod.rs` 的 `Budgets`。合成一个数字要么把正常的 Overpass 查询断掉，要么让一次逆地理拖住上传一分半。
+
+**一个分工原则：core 只发单个请求，编排留在 Kotlin。** 高德→Nominatim 的回退顺序、两个来源共享的截止时间、Nominatim 的每秒一次限速，三样都在 `ReverseGeocoder`：前两样要一个时钟，第三样是进程级状态，一次 FFI 调用装不下。所以是 `campus_source_amap` 与 `campus_source_nominatim` 两个独立导出，不是一个带回退的 `geocode`。
+
+**已知局限**：core 的 `rustls` 用内置 `webpki-roots`，不读系统证书库（OkHttp 读）。主流 CA 都在里面，但企业代理或自定义 CA 会失败。遇到那种网络要给 core 加可注入的根证书集，不要开一条跳过校验的快捷方式。
 
 ### 2.3 地理坐标有三套基准
 

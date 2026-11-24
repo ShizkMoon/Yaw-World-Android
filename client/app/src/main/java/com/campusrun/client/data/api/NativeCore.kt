@@ -203,11 +203,55 @@ object NativeCore {
     /** 删一条缓存；删不存在的是 `{"ok":true}`。 */
     external fun cacheDelete(requestJson: String): String
 
+    /**
+     * 一次高德逆地理。`requestJson` 是 `{"lat","lng","key","timeoutMillis"?}`，返回
+     * `{"ok":true,"city":".."}`（高德答不出地名时 `city` 是空串）或 `{"ok":false,"failure":".."}`。
+     *
+     * **只发一个请求，不做回退。** 回退顺序（先高德后 Nominatim）、共享的四秒截止时间、以及
+     * Nominatim 的每秒一次限速都在调用方：前两者要一个时钟，后者是进程级状态，一次 FFI 调用
+     * 装不下。理由见 `core/src/source/geocode.rs` 的模块注释。
+     */
+    external fun sourceAmap(requestJson: String): String
+
+    /**
+     * 一次 Nominatim 逆地理。`requestJson` 是 `{"lat","lng","timeoutMillis"?}`，返回形态同
+     * [sourceAmap]。每秒一次的礼貌间隔由调用方掐，这里叫了就发。
+     */
+    external fun sourceNominatim(requestJson: String): String
+
+    /**
+     * `campus-nav` 的校内路网清单。`requestJson` 是 `{"url"?,"timeoutMillis"?}`，返回
+     * `{"ok":true,"entries":[{"digest","label","url"}]}`，或
+     * `{"ok":false,"reason":"empty"|"unreachable","failure"?}`。
+     *
+     * `empty` 与 `unreachable` 分开是有意的：前者是发布坏了（不能当成「所有学校都下线了」），
+     * 后者只是这一次没连上。两者都让调用方下次重试，但界面上说的话不同。
+     */
+    external fun sourceCatalog(requestJson: String): String
+
+    /**
+     * 一所学校的 GeoJSON，原样取回文本。`requestJson` 是 `{"url","timeoutMillis"?}`，返回
+     * `{"ok":true,"geojson":"<文档>"}` 或 `{"ok":false,"failure":".."}`。
+     *
+     * 只下载不解析：解析是 [schoolRoads]，分开之后调用方可以缓存原文而不必解析两次。
+     */
+    external fun sourceGeojson(requestJson: String): String
+
+    /**
+     * 一次 Overpass 查询，按镜像顺序试到有一个回答。`requestJson` 是
+     * `{"query","endpoints"?,"timeoutMillis"?}`，返回 `{"ok":true,"body":"..","endpoint":".."}`
+     * 或 `{"ok":false,"failure":".."}`。
+     *
+     * 拿到第一个正文就返回，不管它能不能画：「这份回复没有路」是调用方的判断
+     * （`CampusBasemapBuilder`），再问一个镜像要多花一整个预算。
+     */
+    external fun sourceOverpass(requestJson: String): String
+
     /** Core library version: `<crate 版本>+<核心源文件集 sha256 前 12 位>`，见 [expectedCoreVersion]。 */
     external fun version(): String
 
     /**
-     * 入库的 `libcampusrun_core.so` 应当报告的 core 版本，形如 `0.1.0+7f079d283a23`：crate 包版本
+     * 入库的 `libcampusrun_core.so` 应当报告的 core 版本，形如 `0.1.0+4feb42bd9aec`：crate 包版本
      * 拼上核心源文件集的 sha256 前 12 位，由 `core/build.rs` 在编译期注入（`core/src/ffi.rs` 的
      * `CORE_VERSION`，C ABI 的 `campus_version()` 与 JNI 的 `version()` 是同一个常量）。
      *
@@ -216,7 +260,7 @@ object NativeCore {
      * （`verifyCoreChecksums` 在打包前校验），这个常量钉源码。只重编 `.so` 而不改这里，或者改了
      * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
      */
-    const val expectedCoreVersion = "0.1.0+7f079d283a23"
+    const val expectedCoreVersion = "0.1.0+4feb42bd9aec"
 
     /**
      * 断言当前加载的 core 就是本仓库编出来的那一份。

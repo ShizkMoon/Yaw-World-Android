@@ -18,6 +18,7 @@ pub mod http;
 mod jni;
 mod report;
 pub mod session;
+pub mod source;
 mod track;
 
 pub use crypto::*;
