@@ -1,14 +1,16 @@
 package com.campusrun.client.data.location
 
 import com.campusrun.client.data.api.ErrorMessages
+import com.campusrun.client.data.api.NativeCore
+import com.campusrun.client.data.api.coreAnswer
+import com.campusrun.client.data.api.coreRequest
+import com.campusrun.client.data.api.textAt
 import com.campusrun.client.data.diagnostics.DiagnosticsLog
 import com.google.gson.JsonObject
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 
 /**
  * The road network for one school, fetched once and kept on disk.
@@ -76,7 +78,6 @@ class FileSchoolRoadsCache(directory: File) : SchoolRoadsCache {
  */
 class RemoteSchoolRoadsRepository(
     private val cache: SchoolRoadsCache,
-    private val client: OkHttpClient = sharedClient,
     /**
      * Where the manifest lives. `campus-nav` publishes it; there is no bundled copy, so this URL is
      * the only way to learn which schools exist. Null disables the feature outright (tests use it
@@ -112,12 +113,41 @@ class RemoteSchoolRoadsRepository(
     suspend fun refreshCatalog(force: Boolean = false) = withContext(Dispatchers.IO) {
         if (catalog != null && !force) return@withContext
         val url = catalogUrl ?: return@withContext
-        val fetched = runCatching { fetch(url, "校内路网清单下载失败") }.getOrNull()
-        if (fetched == null) {
-            DiagnosticsLog.w(TAG, "manifest unreachable: $url")
+        // core keeps "the publish is broken" (empty) apart from "this launch could not reach it"
+        // (unreachable). Both leave the catalog null so the next lookup retries; only the log
+        // line differs, and the difference is what tells a reader which one happened.
+        val answer = coreAnswer(
+            NativeCore.sourceCatalog(coreRequest { addProperty("url", url) }),
+        )
+        if (answer.get("ok")?.asBoolean != true) {
+            val reason = answer.textAt("reason")
+            DiagnosticsLog.w(
+                TAG,
+                if (reason == "empty") {
+                    "manifest parsed into no schools; ignoring it"
+                } else {
+                    "manifest unreachable: $url (${answer.textAt("failure")})"
+                },
+            )
             return@withContext
         }
-        val parsed = SchoolRoadsCatalog.load(fetched)
+        // core already parsed and validated the manifest, so the answer *is* the catalog.
+        // Feeding it back through `SchoolRoadsCatalog.parse` would hand `catalog` a document
+        // whose entries live under `entries`, not `schools` — it would answer "no schools"
+        // for a perfectly good publish, which is exactly the bug this line used to have.
+        val entries = answer.get("entries")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?: return@withContext
+        val parsed = SchoolRoadsCatalog.Catalog(
+            entries.mapNotNull { element ->
+                val entry = element.takeIf { it.isJsonObject }?.asJsonObject
+                    ?: return@mapNotNull null
+                SchoolRoadsSource(
+                    digest = entry.textAt("digest"),
+                    label = entry.textAt("label"),
+                    url = entry.textAt("url"),
+                )
+            },
+        )
         if (parsed.isEmpty) {
             DiagnosticsLog.w(TAG, "manifest parsed into no schools; ignoring it")
             return@withContext
@@ -194,26 +224,25 @@ class RemoteSchoolRoadsRepository(
         }
     }
 
+    /**
+     * One GET, sent by core.
+     *
+     * The Accept header, the User-Agent and the 45-second budget are in `source::cdn`. The URL is
+     * used exactly as the manifest gave it: absolute and complete, nothing appended.
+     */
     private fun fetch(url: String, failure: String = "校内路网下载失败"): String {
-        val request = Request.Builder()
-            .url(url)
-            .header("Accept", "application/geo+json, application/json")
-            .header("User-Agent", USER_AGENT)
-            .build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IllegalStateException("$failure（HTTP ${response.code}）")
-            }
-            return response.body?.string() ?: throw IllegalStateException("$failure（空响应）")
+        val answer = coreAnswer(
+            NativeCore.sourceGeojson(coreRequest { addProperty("url", url) }),
+        )
+        if (answer.get("ok")?.asBoolean != true) {
+            val detail = answer.textAt("failure")
+            throw IllegalStateException(if (detail.isEmpty()) failure else "$failure（$detail）")
         }
+        return answer.textAt("geojson")
     }
 
     companion object {
         private const val TAG = "SchoolRoads"
-        private const val USER_AGENT = "campus-run-client/0.5 (school-roads; +https://github.com/demoliisher)"
-
-        /** A small static document off a CDN; see [ThirdPartyHttp] for why this budget is its own. */
-        private val sharedClient: OkHttpClient by lazy { ThirdPartyHttp.cdn() }
     }
 }
 

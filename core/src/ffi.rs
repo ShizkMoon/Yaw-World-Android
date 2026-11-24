@@ -1864,6 +1864,242 @@ fn cstr(s: &str) -> *mut c_char {
 fn err(msg: &str) -> String {
     json!({ "error": msg }).to_string()
 }
+
+// ---------------------------------------------------------------------------------------------
+// The source layer (`core/src/source/`): third-party HTTP.
+//
+// Unlike `campus_data_*`, these functions **send a request**. They take the same JSON-in /
+// JSON-out shape and the same `{"error":...}` for a refused input, but a transport failure is a
+// normal answer, not an error object: `{"ok":false,"failure":"..."}`. That split matters to the
+// caller — "the input was wrong" is a bug in the app, "the CDN timed out" is a Tuesday.
+//
+// Every entry point builds its own `UreqHttpClient`; there is no global client and no connection
+// pool shared across calls. `ureq` pools per `Agent` and this crate has no long-lived one, so a
+// call costs a fresh TLS handshake. That is the same shape the Kotlin layer had (one client per
+// budget) and it keeps this layer free of process-wide state, which is what makes it testable.
+// ---------------------------------------------------------------------------------------------
+
+/// One 高德 reverse-geocode request.
+/// Input JSON: {"lat":22.479294,"lng":113.416801,"key":"..","timeoutMillis":4000?}
+/// Output JSON: {"ok":true,"city":"中山市"} — `city` is `""` when 高德 could not name the
+/// place — or {"ok":false,"failure":".."} when the request did not arrive.
+///
+/// **One request, no fallback.** The order (高德 then Nominatim), the shared four-second
+/// deadline and Nominatim's one-per-second gate are the caller's; see
+/// `core/src/source/geocode.rs` for why each of them needs state an FFI call cannot hold.
+#[no_mangle]
+pub extern "C" fn campus_source_amap(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&source_amap_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_source_amap.
+pub fn source_amap_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let latitude = match number_of(&request, "lat") {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let longitude = match number_of(&request, "lng") {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let key = match request["key"].as_str() {
+        Some(key) if !key.trim().is_empty() => key,
+        _ => return err("missing key"),
+    };
+    let budget = millis_or(&request, "timeoutMillis", 4_000);
+    let client = crate::http::UreqHttpClient::new();
+    match crate::source::geocode::amap_reverse(&client, key, latitude, longitude, budget) {
+        Ok(city) => json!({ "ok": true, "city": city }).to_string(),
+        Err(failure) => json!({ "ok": false, "failure": failure.to_string() }).to_string(),
+    }
+}
+
+/// One Nominatim reverse-geocode request.
+/// Input JSON: {"lat":22.479294,"lng":113.416801,"timeoutMillis":4000?}
+/// Output JSON: {"ok":true,"city":"中山市"} — `city` is `""` when Nominatim could not name
+/// the place — or {"ok":false,"failure":".."} when the request did not arrive.
+///
+/// The caller owns the one-per-second gate; this function sends when called.
+#[no_mangle]
+pub extern "C" fn campus_source_nominatim(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&source_nominatim_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_source_nominatim.
+pub fn source_nominatim_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let latitude = match number_of(&request, "lat") {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let longitude = match number_of(&request, "lng") {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let budget = millis_or(&request, "timeoutMillis", 4_000);
+    let client = crate::http::UreqHttpClient::new();
+    match crate::source::geocode::nominatim_reverse(&client, latitude, longitude, budget) {
+        Ok(city) => json!({ "ok": true, "city": city }).to_string(),
+        Err(failure) => json!({ "ok": false, "failure": failure.to_string() }).to_string(),
+    }
+}
+/// The `campus-nav` manifest.
+/// Input JSON: {"url":".."?,"timeoutMillis":45000?}
+/// Output JSON: {"ok":true,"entries":[{"digest","label","url"}]} on a publish with at least one
+/// school; {"ok":false,"reason":"empty"|"unreachable","failure":".."} otherwise.
+///
+/// `empty` and `unreachable` are different on purpose: the first is a broken publish, the second is
+/// one bad launch. Both leave the caller retrying, but a screen says different things.
+#[no_mangle]
+pub extern "C" fn campus_source_catalog(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&source_catalog_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_source_catalog.
+pub fn source_catalog_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let url = request["url"]
+        .as_str()
+        .unwrap_or(crate::source::cdn::MANIFEST_URL);
+    let budget = millis_or(&request, "timeoutMillis", 45_000);
+    let client = crate::http::UreqHttpClient::new();
+    match crate::source::cdn::fetch_catalog(&client, url, budget) {
+        crate::source::cdn::CatalogFetch::Published(catalog) => match serde_json::to_value(&catalog) {
+            Ok(mut value) => {
+                value["ok"] = json!(true);
+                value.to_string()
+            }
+            Err(cause) => err(&format!("catalog: {cause}")),
+        },
+        crate::source::cdn::CatalogFetch::EmptyPublish => {
+            json!({ "ok": false, "reason": "empty" }).to_string()
+        }
+        crate::source::cdn::CatalogFetch::Unreachable(failure) => json!({
+            "ok": false,
+            "reason": "unreachable",
+            "failure": failure.to_string(),
+        })
+        .to_string(),
+    }
+}
+
+/// One school's GeoJSON, downloaded as text.
+/// Input JSON: {"url":"..","timeoutMillis":45000?}
+/// Output JSON: {"ok":true,"geojson":"<document>"} or {"ok":false,"failure":".."}.
+///
+/// The text goes back verbatim; parsing it is `campus_data_school_roads`, a separate call. Keeping
+/// them apart means a caller can cache the document without parsing it twice.
+#[no_mangle]
+pub extern "C" fn campus_source_geojson(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&source_geojson_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_source_geojson.
+pub fn source_geojson_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let url = match request["url"].as_str() {
+        Some(url) if !url.is_empty() => url,
+        _ => return err("missing url"),
+    };
+    let budget = millis_or(&request, "timeoutMillis", 45_000);
+    let client = crate::http::UreqHttpClient::new();
+    match crate::source::cdn::fetch_geojson(&client, url, budget) {
+        Ok(text) => json!({ "ok": true, "geojson": text }).to_string(),
+        Err(failure) => json!({ "ok": false, "failure": failure.to_string() }).to_string(),
+    }
+}
+
+/// One Overpass query, tried against the mirrors in order.
+/// Input JSON: {"query":"..","endpoints":[".."]?,"timeoutMillis":90000?}
+/// Output JSON: {"ok":true,"body":"..","endpoint":".."} or {"ok":false,"failure":".."}.
+///
+/// Returns the first body, whether or not it is drawable: "this reply has no roads" is the caller's
+/// judgement (see `CampusBasemapBuilder`), and asking a second mirror costs another full budget.
+#[no_mangle]
+pub extern "C" fn campus_source_overpass(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&source_overpass_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_source_overpass.
+pub fn source_overpass_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let query = match request["query"].as_str() {
+        Some(query) if !query.trim().is_empty() => query,
+        _ => return err("missing query"),
+    };
+    let endpoints: Vec<String> = match request["endpoints"].as_array() {
+        Some(list) => list
+            .iter()
+            .filter_map(|entry| entry.as_str().map(str::to_owned))
+            .collect(),
+        None => crate::source::overpass::ENDPOINTS
+            .iter()
+            .map(|endpoint| (*endpoint).to_owned())
+            .collect(),
+    };
+    let borrowed: Vec<&str> = endpoints.iter().map(String::as_str).collect();
+    let budget = millis_or(&request, "timeoutMillis", 90_000);
+    let client = crate::http::UreqHttpClient::new();
+    match crate::source::overpass::first_answering(&client, &borrowed, query, budget) {
+        Ok((body, endpoint)) => json!({
+            "ok": true,
+            "body": body,
+            "endpoint": endpoint,
+        })
+        .to_string(),
+        Err(failure) => json!({ "ok": false, "failure": failure.to_string() }).to_string(),
+    }
+}
+
+/// A `timeoutMillis` field, or the given default when it is absent, zero or not a number.
+fn millis_or(request: &serde_json::Value, key: &str, default_millis: u64) -> std::time::Duration {
+    match request[key].as_u64() {
+        Some(millis) if millis > 0 => std::time::Duration::from_millis(millis),
+        _ => std::time::Duration::from_millis(default_millis),
+    }
+}
+
 #[cfg(test)]
 mod ffi_tests {
     use super::*;

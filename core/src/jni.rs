@@ -524,4 +524,63 @@ mod bridge {
     ) -> jstring {
         jstr(&mut env, crate::ffi::CORE_VERSION)
     }
+    /// One 高德 reverse-geocode request.
+    /// Java signature: String sourceAmap(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_sourceAmap(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::source_amap_json(&input))
+    }
+
+    /// One Nominatim reverse-geocode request.
+    /// Java signature: String sourceNominatim(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_sourceNominatim(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::source_nominatim_json(&input))
+    }
+
+    /// The campus-nav manifest.
+    /// Java signature: String sourceCatalog(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_sourceCatalog(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::source_catalog_json(&input))
+    }
+
+    /// One school's GeoJSON, as text.
+    /// Java signature: String sourceGeojson(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_sourceGeojson(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::source_geojson_json(&input))
+    }
+
+    /// One Overpass query, mirrors in order.
+    /// Java signature: String sourceOverpass(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_sourceOverpass(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::source_overpass_json(&input))
+    }
 }

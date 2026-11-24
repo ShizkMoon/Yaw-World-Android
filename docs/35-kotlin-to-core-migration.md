@@ -82,6 +82,18 @@ Kotlin 剩三样，都不含业务判断：
 
 OSM 底图与 Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几何。三个超时预算原样搬： Overpass 90 s / CDN 45 s / 逆地理 4 s，理由见 `.agents/memory/rejected-merge-all-okhttp-timeouts.md`。搬完后 Kotlin 的 `ThirdPartyHttp.kt` 与三处调用点删除。
 
+**已完成**（2026-11-24）。`core/src/source/` 四个文件（`mod.rs`、`geocode.rs`、`overpass.rs`、`cdn.rs`），26 个 `#[test]`；`campus_source_*` 四个 C ABI 与四个 JNI 导出。`ThirdPartyHttp.kt` 已删，`client/app/src/main` 里 `import okhttp3` 归零。
+
+**一个原则：core 只发单个请求，编排留在 Kotlin。** 三个理由，每个都是「一次 FFI 调用装不下」：
+
+- **回退顺序**（高德 → Nominatim）是界面要报的东西（哪个来源答的），放在调用方才能让屏幕说清楚；
+- **共享截止时间**要一个时钟。拆成两次 FFI 调用、各自只看自己那个窗口，预算会静默地翻倍——慢的高德加慢的 Nominatim 会拖住上传 8 s，而 4 s 这个数字就是为了阻止这个；
+- **Nominatim 的每秒一次限速**是进程级状态（上次什么时候问的），一个每上传调一次的函数存不住，放 `static` 又会让同一进程里两个调用方共享一个它们没约定的闸门。
+
+所以 `campus_source_amap` 与 `campus_source_nominatim` 是两个独立导出，`ReverseGeocoder` 保留 `withTimeoutOrNull` 的共享截止时间与 `RequestSlot` 的每秒一次闸门。测试已验证这条：`ReverseGeocoderTest` 六个用例（含“两个都挂住也只花一个预算”）不改一行仍然全绿。
+
+**一个实测结论**：core 的 `rustls` 用内置的 `webpki-roots`，不读系统证书库（OkHttp 读）。三个真实端点在桌面与模拟器上都通：模拟器上 `SourceBridgeTest` 五个用例全过，证明四个 JNI 符号在入库的 arm64 `.so` 里存在、签名对得上、返回值形状正确。企业代理或自定义 CA 的网络会失败，那是这条路线的已知局限。
+
 ### 3.4 B-3 `EntityCodec` 的 Rust 版
 
 响应正文到实体的解码收进 core。这一步顺带解决 `CoreGateway` 手写镜像 `session.rs` 的 `CoreDevice` / `CoreSession`（`AGENTS.md` §2.6 挡路点 5）：解码归 core 之后，那份靠 JSON 形状维持的镜像就没有存在理由。
@@ -111,7 +123,7 @@ OSM 底图与 Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几�
 | --- | --- |
 | B-1 | `jniLibs/SHA256SUMS` 覆盖每个 ABI，`verifyCoreChecksums` 在哈希不符时让构建失败，`expectedCoreVersion` 与 `.so` 自报版本一致 |
 | B-2a | 同一 fixture 下，core 的缓存键、路网几何、digest、卡路里输出与 Kotlin 旧实现逐字段相等；随后 Kotlin 实现与对应 JVM 测试删除 |
-| B-2b | 三处请求由 core 发出，超时仍是 90 / 45 / 4 s；网络错、非 200、正文坏掉的失败路径与今天一致；`ThirdPartyHttp.kt` 删除 |
+| B-2b | 三处请求由 core 发出，超时仍是 90 / 45 / 4 s；网络错、非 200、正文坏掉的失败路径与今天一致；`ThirdPartyHttp.kt` 删除。**已完成**：26 个 `#[test]` + 设备上五个 `SourceBridgeTest` 用例 |
 | B-3 | 正文在 core 内解码；`CoreDevice` / `CoreSession` 镜像删除；runner 复用同一解码，10 行路由复查通过 |
 | B-4 | 状态转换有测试；Kotlin 不再计算判定窗口与下一打卡点 |
 | B-5 | `buildInKotlin` 不在 `src/main`；原先经 `build()` 走它的测试清零或改写；`RunReportBuilder.kt` 只剩调用 core 的薄壳 |
@@ -136,7 +148,14 @@ OSM 底图与 Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几�
 
 验证：本机（`demoliisher`，`core.autocrlf=true`）重编 `x86_64`，`.so` 内的版本串是 `0.1.0+7f079d283a23`，与钉死的值一致。
 
-验证基线：`testDebugUnitTest` 818 项 / 88 类 / 0 失败 / 2 跳过（2026-11-24 实跑）。core 侧 `cargo test` **已实跑**：309 个 lib 测试中 307 通过，2 个失败（`report::rows` 与 `ffi::transport_tests` 的 haversine 位级用例）——原因是本机用 `stable-x86_64-pc-windows-gnu`（MinGW libm 与 MSVC CRT 的三角函数差 2 ULP），不是代码缺陷；那两个用例的判据本来就是「与 JVM oracle 逐位相同」，只在 MSVC 目标上成立。另有 8 + 2 个集成测试（`tests/api_pipeline.rs`、`tests/collector_corpus.rs`）。
+验证基线（2026-11-24，B-2b 之后）：
+
+- `testDebugUnitTest`：**818 项 / 88 类 / 0 失败 / 2 跳过**，与 B-2b 之前逐项相同（这次没动 JVM 测试）。
+- `cargo test`：**333 通过 / 2 失败**（B-2b 新增 26 个 `source::` 用例）。两个失败仍是 `report::rows` 与 `ffi::transport_tests` 的 haversine 位级用例，原因是本机用 `stable-x86_64-pc-windows-gnu`（MinGW libm 与 MSVC CRT 的三角函数差 2 ULP），不是代码缺陷；那两个用例的判据本来就是「与 JVM oracle 逐位相同」，只在 MSVC 目标上成立。另有 8 + 2 个集成测试（`tests/api_pipeline.rs`、`tests/collector_corpus.rs`）。
+- `assembleDebug`：通过（`verifyCoreChecksums` 对三个 ABI 的新 sha256 全部匹配）。
+- **模拟器实测**（`campusrun_test`，Pixel 7 / API 36 / arm64）：`SourceBridgeTest` 五个用例全过；Live 模式启动后 `logcat` 无 `UnsatisfiedLinkError`、无 `assertCoreVersion` 失败、无崩溃，跑步页正常渲染校区与打卡点。
+
+> 环境：`demoliisher` 的机器原先没有 cargo。2026-11-24 装到 `D:\Program Files\rust`（`RUSTUP_HOME` / `CARGO_HOME` 同处），MSVC 工具链因缺 `lib/x64`（VS 18 未装 CRT 库）不可用，改用 `stable-x86_64-pc-windows-gnu` + `D:\Program Files\mingw64` 的 gcc 15.2；NDK r27c 装在 SDK 下，`cargo-ndk` 3.5.4 用 GNU 工具链编。
 
 > 环境：`demoliisher` 的机器原先没有 cargo。2026-11-24 装到 `D:\Program Files\rust`（`RUSTUP_HOME` / `CARGO_HOME` 同处），MSVC 工具链因缺 `lib/x64`（VS 18 未装 CRT 库）不可用，改用 `stable-x86_64-pc-windows-gnu` + `D:\Program Files\mingw64` 的 gcc 15.2；NDK r27c 装在 SDK 下，`cargo-ndk` 3.5.4 用 GNU 工具链编。
 
@@ -154,8 +173,9 @@ OSM 底图与 Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几�
 
 ## 7. 已知风险
 
-- **工具链按机器不同**（`.agents/memory/cargo-toolchain-is-installed.md`）：`ShizkMoon` 的机器装了 cargo，core 侧改动可以直接 `cargo test`；`demoliisher` 的机器没有，那里只能如实标注未验证。**先确认自己在哪台机器上**，不要因为路径不存在就当成「旧设备」。
+- **工具链按机器不同**（`.agents/memory/cargo-toolchain-is-installed.md`）：两台机器都能 `cargo test`，但 `demoliisher` 只能用 GNU 目标，而 GNU 目标上那两个 haversine 位级用例必然失败。**报 `cargo test` 结论时必须写明哪台机器、哪个目标**，否则「2 个失败」会被下一个人读成回归。
 - **`.so` 手工入库 + 三个 ABI**：每批都要重编三份，漏一个就是设备上的 `UnsatisfiedLinkError`。 B-1 的校验任务就是为这个准备的，别绕过它。
 - **`jni` feature 渗漏**：`data/` 与 `source/` 的公共 API 不能出现 `jni` 类型，否则跨平台目标在第一步就断了。
 - **语料相对路径**（`File("core/fixtures/run_report_corpus.json")`）在 B-1 之后仍然存在，真正拆仓库时才断。
 - **runner 是第二个消费者**：它只把 10 行路由给 core，其余走自己的 `ApiClient`。 B-3 之后要复查它是否还在解一份独立的实体。
+- **第三方 HTTPS 的根证书由 core 自带**（`rustls` + `webpki-roots`），不读系统证书库。主流 CA 都在里面，但**企业代理或用户自定义的 CA 会失败**（OkHttp 不会）。遇到那种网络要给 core 加一个可注入的根证书集，而不是开一条快捷方式跳过校验。

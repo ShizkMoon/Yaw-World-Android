@@ -1,13 +1,14 @@
 package com.campusrun.client.data.location
 
+import com.campusrun.client.data.api.NativeCore
+import com.campusrun.client.data.api.coreAnswer
+import com.campusrun.client.data.api.coreRequest
+import com.campusrun.client.data.api.textAt
 import com.campusrun.client.data.diagnostics.DiagnosticsLog
+import com.google.gson.JsonArray
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * OSM Overpass + the same filtering/transform rules as `tools/osm/campus-roads.py`.
@@ -20,7 +21,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
  */
 class RemoteCampusBasemapRepository(
     private val cache: CampusBasemapCache,
-    private val client: OkHttpClient = sharedClient,
     private val endpoints: List<String> = ENDPOINTS,
     private val marginMeters: Double = MARGIN_METERS,
     /** Wall clock, injected so the "empty answer expires after a week" rule is testable. */
@@ -136,21 +136,28 @@ class RemoteCampusBasemapRepository(
             .get("fetchedAtMillis")?.takeIf { it.isJsonPrimitive }?.asLong
     }.getOrNull()
 
+    /**
+     * One Overpass POST, sent by core.
+     *
+     * The form encoding, the User-Agent and the mirror list are in `source::overpass`; the
+     * 90-second budget is a parameter so a caller can shorten it without a second copy of the
+     * request. A failure is an exception here because every caller in this file already treats
+     * it as "this mirror did not answer, try the next one".
+     */
     private fun fetch(endpoint: String, query: String): String {
-        val request = Request.Builder()
-            .url(endpoint)
-            .header("User-Agent", USER_AGENT)
-            .post(
-                ("data=" + java.net.URLEncoder.encode(query, "UTF-8"))
-                    .toRequestBody(FORM_MEDIA_TYPE),
-            )
-            .build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IllegalStateException("OSM 返回 HTTP ${response.code}")
-            return response.body?.string().orEmpty().ifBlank {
-                throw IllegalStateException("OSM 返回了空响应")
-            }
+        val answer = coreAnswer(
+            NativeCore.sourceOverpass(
+                coreRequest {
+                    addProperty("query", query)
+                    add("endpoints", JsonArray().apply { add(endpoint) })
+                },
+            ),
+        )
+        if (answer.get("ok")?.asBoolean != true) {
+            val failure = answer.textAt("failure")
+            throw IllegalStateException(if (failure.isEmpty()) "OSM 返回了空响应" else "OSM 请求失败（$failure）")
         }
+        return answer.textAt("body")
     }
 
     private fun isInChina(frame: CampusRoads.Frame): Boolean {
@@ -178,13 +185,5 @@ class RemoteCampusBasemapRepository(
         /** Geometry this far outside the fence still keeps its shape when clipped at the edge. */
         const val MARGIN_METERS = 250.0
 
-        /** Overpass asks bots to identify themselves; an anonymous UA is throttled or refused. */
-        const val USER_AGENT = "campus-run-client/0.2 (basemap; +https://github.com/ShizkMoon)"
-
-        private val FORM_MEDIA_TYPE =
-            "application/x-www-form-urlencoded; charset=utf-8".toMediaType()
-
-        /** A slow query by nature; see [ThirdPartyHttp] for why this budget is its own. */
-        private val sharedClient: OkHttpClient by lazy { ThirdPartyHttp.overpass() }
     }
 }
