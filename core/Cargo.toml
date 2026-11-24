@@ -30,7 +30,16 @@ rsa = "0.9"
 # `rustls` is the default provider (`ring`), so a C compiler is needed at build time; on this
 # machine that is C:\msys64\ucrt64\bin on PATH (gcc 16). Without it `ring` fails in cc-rs.
 ureq = { version = "3.5", default-features = false, features = ["rustls", "gzip"] }
+# NFKC for the school-name digest (`data/school_key.rs`). The normalization is a published
+# contract: every digest in the `campus-nav` manifest was computed over this fold, so it is
+# taken from the Unicode tables rather than hand-rolled.
+unicode-normalization = "0.1"
 jni = { version = "0.21", optional = true }
+
+[build-dependencies]
+# `build.rs` hashes the core source set to stamp the version. `sha2` is already a runtime
+# dependency, so this adds no new crate to the tree and no new lockfile entry.
+sha2 = "0.10"
 
 [features]
 default = []

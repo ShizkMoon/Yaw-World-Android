@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.security.MessageDigest
 
 plugins {
     id("com.android.application")
@@ -124,6 +125,90 @@ android {
         }
     }
 }
+
+// The three `libcampusrun_core.so` files are checked-in artifacts: nothing in this build compiles
+// them, so a stale copy would otherwise sail into the APK unnoticed. `src/main/jniLibs/SHA256SUMS`
+// lists the sha256 of each one and this task is the tripwire: a mismatch, a missing file or an
+// unlisted ABI fails the build before packaging. Only `libcampusrun_core.so` is checked; other
+// libraries that happen to sit in jniLibs locally (libnetseckit, gitignored) are not this repo's
+// artifact.
+//
+// Rebuilding the core stays a manual step:
+//   cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../client/app/src/main/jniLibs \
+//       build --release --features jni-bridge
+// After it, rewrite SHA256SUMS and bump `NativeCore.expectedCoreVersion` to the new
+// `campus_version()` string.
+val coreLibraryName = "libcampusrun_core.so"
+val coreLibsDir = layout.projectDirectory.dir("src/main/jniLibs").asFile
+val coreSumsFile = File(coreLibsDir, "SHA256SUMS")
+val coreSoFiles = fileTree(coreLibsDir) { include("*/$coreLibraryName") }
+
+fun sha256Of(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buffer = ByteArray(size = 64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+val verifyCoreChecksums = tasks.register("verifyCoreChecksums") {
+    group = "verification"
+    description = "Compares jniLibs/*/$coreLibraryName against jniLibs/SHA256SUMS."
+    inputs.file(coreSumsFile)
+    inputs.files(coreSoFiles)
+    doLast {
+        val listed = LinkedHashMap<String, String>()
+        coreSumsFile.readLines().forEach { line ->
+            val trimmed = line.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) return@forEach
+            val parts = trimmed.split(Regex("\\s+"), limit = 2)
+            if (parts.size != 2) {
+                throw GradleException("jniLibs/SHA256SUMS: unparsable line: $line")
+            }
+            // `sha256sum` writes `<hash>  <path>`; a `*` after the separator means binary mode.
+            listed[parts[1].removePrefix("*")] = parts[0].lowercase()
+        }
+
+        val problems = mutableListOf<String>()
+        listed.forEach { (rel, want) ->
+            val file = File(coreLibsDir, rel)
+            if (!file.isFile) {
+                problems += "$rel: listed in SHA256SUMS but missing on disk"
+            } else {
+                val got = sha256Of(file)
+                if (got != want) {
+                    problems += "$rel: sha256 mismatch (SHA256SUMS $want, on disk $got)"
+                }
+            }
+        }
+        coreSoFiles.files
+            .map { it.relativeTo(coreLibsDir).invariantSeparatorsPath }
+            .filter { it !in listed.keys }
+            .forEach { problems += "$it: present in jniLibs but not listed in SHA256SUMS" }
+
+        if (problems.isNotEmpty()) {
+            throw GradleException(
+                buildString {
+                    appendLine("jniLibs core .so does not match jniLibs/SHA256SUMS:")
+                    problems.forEach { appendLine("  - $it") }
+                    append(
+                        "Rebuild the core, then rewrite SHA256SUMS and NativeCore.expectedCoreVersion " +
+                            "(see docs/28-core-and-runner-architecture.md).",
+                    )
+                },
+            )
+        }
+        logger.lifecycle("verifyCoreChecksums: ${listed.size} core .so match SHA256SUMS")
+    }
+}
+
+// Packaging must not run on an unverified artifact.
+tasks.named("preBuild") { dependsOn(verifyCoreChecksums) }
 
 kotlin {
     compilerOptions {

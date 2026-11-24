@@ -330,6 +330,191 @@ mod bridge {
         jstr(&mut env, &crate::collect::finish_json(&input))
     }
 
+    /// The school-name digest the `campus-nav` manifest is keyed by.
+    /// `requestJson` is `{"name":".."}`; answers `{"normalized","digest"}`. Same
+    /// implementation as the C ABI's `campus_data_school_key`.
+    /// Java signature: String schoolKey(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_schoolKey(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::school_key_json(&input))
+    }
+
+    /// Parse the published school → road-network manifest.
+    /// `requestJson` is `{"manifest":"<document>"| null}`; answers `{"entries":[..]}`.
+    /// Java signature: String schoolCatalog(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_schoolCatalog(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::school_catalog_json(&input))
+    }
+
+    /// One school's road network out of its GeoJSON.
+    /// `requestJson` is `{"geojson","digest","label","url"}`; answers `{"ok":true,..}` or
+    /// `{"ok":false}` when nothing drawable survives.
+    /// Java signature: String schoolRoads(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_schoolRoads(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::school_roads_json(&input))
+    }
+
+    /// A reverse-geocoding response → the segments the packet's `address` is built from.
+    /// `requestJson` is `{"source":"amap"|"nominatim","response":{..}}`; answers
+    /// `{"province","city","district"}`.
+    /// Java signature: String address(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_address(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::address_json(&input))
+    }
+
+    /// The cache key for a coordinate's reverse-geocoded address.
+    /// `requestJson` is `{"lat","lng"}`; answers `{"key":"geo-22479-113417"}` or `{"key":null}`.
+    /// Java signature: String geocodeKey(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_geocodeKey(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::geocode_key_json(&input))
+    }
+
+    /// The packet's kilocalories from the whole-run average pace.
+    /// `requestJson` is `{"profileWeightKg","male","distanceMeters","durationSeconds"}`;
+    /// answers `{"kcal":N}`.
+    /// Java signature: String calorie(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_calorie(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::calorie_json(&input))
+    }
+
+    /// The official live calorie chain, one MET per whole 10-second window.
+    /// `requestJson` is `{"distances":[..],"durationSeconds","profileWeightKg","male"}`;
+    /// answers `{"kcal":N}`.
+    /// Java signature: String calorieSegments(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_calorieSegments(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::calorie_segments_json(&input))
+    }
+
+    /// The body weight the arithmetic uses, with the official 67 kg / 54 kg fallback.
+    /// `requestJson` is `{"profileWeightKg","male"}`; answers `{"weightKg":N}`.
+    /// Java signature: String weight(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_weight(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::weight_json(&input))
+    }
+
+    /// The basemap cache's key for a campus frame.
+    /// `requestJson` is `{"frame":{"south","west","north","east"}}`; answers `{"key":..}`.
+    /// Java signature: String frameKey(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_frameKey(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::frame_key_json(&input))
+    }
+
+    /// Read one cache entry from the directory the caller names.
+    /// `requestJson` is `{"root","policy","maxBytes","maxEntries","key","ttlSecs"?,"nowSecs"?}`;
+    /// answers `{"state","text","dataBase64"}`.
+    /// Java signature: String cacheRead(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_cacheRead(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::cache_read_json(&input))
+    }
+
+    /// Write one cache entry, then evict the oldest beyond `maxEntries`.
+    /// `requestJson` is the same document plus `"text"` or `"dataBase64"`; answers `{"ok":true}`.
+    /// Java signature: String cacheWrite(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_cacheWrite(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::cache_write_json(&input))
+    }
+
+    /// Whether a cache entry is fresh, stale or missing, without reading its bytes.
+    /// Java signature: String cacheState(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_cacheState(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::cache_state_json(&input))
+    }
+
+    /// The keys currently on disk, sorted.
+    /// Java signature: String cacheKeys(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_cacheKeys(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::cache_keys_json(&input))
+    }
+
+    /// Remove one cache entry.
+    /// Java signature: String cacheDelete(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_cacheDelete(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::cache_delete_json(&input))
+    }
+
     /// Version string.
     /// Java signature: String version()
     #[no_mangle]
@@ -337,6 +522,6 @@ mod bridge {
         mut env: JNIEnv,
         _class: JClass,
     ) -> jstring {
-        jstr(&mut env, "0.1.0")
+        jstr(&mut env, crate::ffi::CORE_VERSION)
     }
 }

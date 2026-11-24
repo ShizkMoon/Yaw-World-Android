@@ -130,6 +130,106 @@ object NativeCore {
     /** 收尾：返回最终快照（`distanceMeters` 与跑步钟就是落库记录引用的那两个数）。 */
     external fun collectorFinish(requestJson: String): String
 
-    /** Core library version. */
+    // ---- 数据层（`core/src/data/`） -----------------------------------------
+    //
+    // 客户端的 `data/` 纯逻辑：校名归一化与 digest、路网清单与几何解析、逆地理响应取段、
+    // 按 key 读写的文件缓存。仍然是一份 JSON 进、一份 JSON 出；路径（缓存根）由调用方给，
+    // core 不读平台钟、不选目录。文档不成形时返回 `{"error":..}`，调用方先查字段再取值。
+
+    /**
+     * 校名 → digest。`requestJson` 是 `{"name":..}`，返回 `{"normalized","digest"}`：
+     * 归一化（NFKC → 去空白与标点 → 小写）是清单的键契约，改它等于让已发布的条目全部失效。
+     */
+    external fun schoolKey(requestJson: String): String
+
+    /**
+     * `campus-nav` 发布的校名 → 路网清单。`requestJson` 是 `{"manifest":<文档>|null}`，
+     * 返回 `{"entries":[{"digest","label","url"}]}`；坏文档是空清单，不是异常。
+     */
+    external fun schoolCatalog(requestJson: String): String
+
+    /**
+     * 单校 GeoJSON → 路网。`requestJson` 是 `{"geojson","digest","label","url"}`，返回
+     * `{"ok":true,"digest","label","sourceUrl","roads":[{"name","points","excluded"}],
+     * "rings":[..],"areas":[{"name","points"}],"frame":{south,west,north,east}|null}`；
+     * `points` 是 `[lat,lng]` 的 GCJ-02。画不出任何要素时返回 `{"ok":false}`。
+     */
+    external fun schoolRoads(requestJson: String): String
+
+    /**
+     * 逆地理响应 → 地址段。`requestJson` 是 `{"source":"amap"|"nominatim","response":{..}}`，
+     * 返回 `{"province","city","district"}`；高德三段都有，Nominatim 只有 `city`，
+     * 取不到时是空串（官方记录的失败态）。
+     */
+    external fun address(requestJson: String): String
+
+    /** 缓存的坐标键：`{"lat","lng"}` → `{"key":"geo-22479-113417"}` 或 `{"key":null}`。 */
+    external fun geocodeKey(requestJson: String): String
+
+    /**
+     * 报文里的千卡（整段平均配速那条）。`requestJson` 是 `{"profileWeightKg","male",
+     * "distanceMeters","durationSeconds"}`，返回 `{"kcal":N}`。
+     */
+    external fun calorie(requestJson: String): String
+
+    /**
+     * 官方实时链路：每整 10 秒一个 MET。`requestJson` 是 `{"distances":[..],
+     * "durationSeconds","profileWeightKg","male"}`，返回 `{"kcal":N}`。
+     */
+    external fun calorieSegments(requestJson: String): String
+
+    /** 算千卡用的体重，带官方兜底（男 67 kg / 女 54 kg）：`{"profileWeightKg","male"}` → `{"weightKg":N}`。 */
+    external fun weight(requestJson: String): String
+
+    /** 底图缓存的键：`{"frame":{"south","west","north","east"}}` → `{"key":..}`。 */
+    external fun frameKey(requestJson: String): String
+
+    /**
+     * 读一条缓存。`requestJson` 是 `{"root","policy":"slug"|"digest","maxBytes","maxEntries",
+     * "key","ttlSecs"?,"nowSecs"?}`，返回 `{"state":"fresh"|"stale"|"missing","text",
+     * "dataBase64"}`：命中时两个值字段只填一个，非 UTF-8 的值走 `dataBase64`。
+     */
+    external fun cacheRead(requestJson: String): String
+
+    /** 写一条缓存并淘汰到 `maxEntries` 以内：同一份文档再加 `"text"` 或 `"dataBase64"`，返回 `{"ok":true}`。 */
+    external fun cacheWrite(requestJson: String): String
+
+    /** 只问状态不读字节：输入同 [cacheRead]，返回 `{"state":..}`。 */
+    external fun cacheState(requestJson: String): String
+
+    /** 盘上的键：`{"root","policy","maxBytes","maxEntries"}` → `{"keys":[..]}`，已排序。 */
+    external fun cacheKeys(requestJson: String): String
+
+    /** 删一条缓存；删不存在的是 `{"ok":true}`。 */
+    external fun cacheDelete(requestJson: String): String
+
+    /** Core library version: `<crate 版本>+<核心源文件集 sha256 前 12 位>`，见 [expectedCoreVersion]。 */
     external fun version(): String
+
+    /**
+     * 入库的 `libcampusrun_core.so` 应当报告的 core 版本，形如 `0.1.0+7f079d283a23`：crate 包版本
+     * 拼上核心源文件集的 sha256 前 12 位，由 `core/build.rs` 在编译期注入（`core/src/ffi.rs` 的
+     * `CORE_VERSION`，C ABI 的 `campus_version()` 与 JNI 的 `version()` 是同一个常量）。
+     *
+     * 为什么需要这个常量：三份 `.so` 是**入库产物**，Gradle 里没有任何 task 会重新编译它们，所以
+     * 「APK 里的 core 是哪份源码编出来的」要靠两个钉子共同回答。`jniLibs/SHA256SUMS` 钉字节
+     * （`verifyCoreChecksums` 在打包前校验），这个常量钉源码。只重编 `.so` 而不改这里，或者改了
+     * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
+     */
+    const val expectedCoreVersion = "0.1.0+7f079d283a23"
+
+    /**
+     * 断言当前加载的 core 就是本仓库编出来的那一份。
+     *
+     * 不等只有三种原因：`.so` 没按当前源码重编、只重编了部分 ABI、常量没跟着更新。抛
+     * `IllegalStateException`，带上两侧的值——这属于装配错误，不该被降级成一条日志。
+     */
+    fun assertCoreVersion() {
+        val actual = version()
+        check(actual == expectedCoreVersion) {
+            "core 版本不符：期望 $expectedCoreVersion，实际 $actual。" +
+                "按 docs/28-core-and-runner-architecture.md 的产物契约重编 .so，再同步 " +
+                "jniLibs/SHA256SUMS 与本常量。"
+        }
+    }
 }

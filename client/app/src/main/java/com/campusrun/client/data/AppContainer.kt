@@ -93,6 +93,10 @@ class AppContainer(context: Context) {
      * holds no HTTP client, no header block and no cipher of its own.
      */
     private val api: SportsWorldApi? = if (isLive) {
+        // `SHA256SUMS` proves the committed `.so` bytes are the ones on disk; it says nothing about
+        // whether those bytes were built from the source this APK expects. This compares the
+        // library's own version string against `NativeCore.expectedCoreVersion`.
+        NativeCore.assertCoreVersion()
         DiagnosticsStore.append(
             DiagnosticsStore.LEVEL_INFO,
             "Launch",
