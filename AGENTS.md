@@ -251,7 +251,7 @@ core 内部按职责分五层：
 
 **为什么**：贡献者的电脑环境互不相同，同一个仓库里会同时存在好几套真实、但不互通的实测值。不标账号时，后来的人（和 AI）只会看到「两套路径对不上」，然后把它解释成**同一台机器换过配置**——即「旧设备」「过期信息」，于是删掉或忽略掉仍然有效的那一套。实际是**两台机器**，两套都有效。
 
-具体会怎么误导：`cargo-toolchain-is-installed.md` 记的是 `ShizkMoon` 机器上 `agent-src/tools/` 下的工具链，而本节表格是 `demoliisher` 机器的 `D:\Program Files\`。若不标账号，读到 `agent-src` 路径不存在就会判定「这条记忆过期了」，进而得出「本机没装 cargo」——而真相是当前这台机器确实没装，另一台装了。两个结论都对，混在一起就都错。
+具体会怎么误导：`cargo-toolchain-is-installed.md` 记的是 `ShizkMoon` 机器上 `agent-src/tools/` 下的工具链，而本节表格是 `demoliisher` 机器的 `D:\Program Files\`。若不标账号，读到 `agent-src` 路径不存在就会判定「这条记忆过期了」，进而得出「本机没装 cargo」——而真相是那台机器装在 `agent-src/tools/`，这台机器装在 `D:\Program Files\rust`，**两套都有效，只是路径不同**。两个结论混在一起就都错。（2026-11-24 之前 `demoliisher` 的机器确实没有工具链，所以这条举例当时还成立；那天补齐之后，它变成了「同一个结论在两台机器上路径不同」，更有说服力。）
 
 写法：
 
@@ -285,20 +285,37 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
 
 `core/` 是 `campusrun-core`，`rust-version = "1.88"`。构建 `.so` 用 `cargo ndk -t … -o ../client/app/src/main/jniLibs build --release --features jni-bridge` （`--release` 必须写在 `build` 之后）。
 
-**工具链在 `ShizkMoon` 的机器上已装**（2026-11-24 实测）：cargo 1.100.0 / rustc 1.100.0 / cargo-ndk 4.1.2 都在 PATH，`aarch64-linux-android`、`armv7-linux-androideabi`、`x86_64-linux-android` 三个 target 已装。`demoliisher` 的机器上**没有**这套工具链，core 测试在那里跑不了。`ANDROID_NDK_HOME` 在那台机器上也是空的，cargo-ndk 找不到 NDK，每次都要显式给：
+**两台机器现在都能跑 core 测试与重编 `.so`**（2026-11-24 实测）。
+
+`ShizkMoon` 的机器：cargo 1.100.0 / rustc 1.100.0 / cargo-ndk 4.1.2 都在 PATH，三个 Android target 已装。`ANDROID_NDK_HOME` 是空的，cargo-ndk 找不到 NDK，每次都要显式给 `C:/Users/Administrator/agent-src/tools/android-sdk/ndk/android-ndk-r27c`。
+
+`demoliisher` 的机器（2026-11-24 补齐，此前没有）：工具链装在 `D:\Program Files\rust`，`RUSTUP_HOME` / `CARGO_HOME` 同处，都**不在 PATH**，用之前要显式设：
+
+```bash
+export RUSTUP_HOME='D:\Program Files\rust\rustup'
+export CARGO_HOME='D:\Program Files\rust\cargo'
+export PATH="/d/Program Files/mingw64/bin:/d/Program Files/rust/cargo/bin:$PATH"
+```
+
+这台机器上**只能用 GNU 工具链**（`rustup run stable-x86_64-pc-windows-gnu cargo …`）：VS 18 Community 只装了编译器，没有 `VC/Tools/MSVC/*/lib/x64`（缺 `msvcrt.lib`），MSVC 目标链接即失败。GNU 目标靠本机 `D:\Program Files\mingw64` 的 gcc 15.2 提供 C 编译器，`ring` 因此能编。NDK r27c 装在 SDK 下（`C:\Users\Administrator\AppData\Local\Android\Sdk\ndk\27.2.12479018`），`cargo-ndk` 3.5.4。
 
 ```bash
 cd core
-cargo test                     # 2026-11-24 基线：251 + 8 + 2 passed
+# demoliisher 的机器：必须带工具链名，否则落到不可用的 MSVC 默认链
+rustup run stable-x86_64-pc-windows-gnu cargo test
+# 2026-11-24 基线：307 / 309 passed。2 个失败是 report::rows 与
+# ffi::transport_tests 的 haversine 位级用例——MinGW libm 与 MSVC CRT 的三角函数
+# 差 2 ULP。那两个用例的判据是「与 JVM oracle 逐位相同」，只在 MSVC 目标上成立，
+# 所以 GNU 目标上的失败是环境差异，不是代码缺陷。
 
-export ANDROID_NDK_HOME='C:/Users/Administrator/agent-src/tools/android-sdk/ndk/android-ndk-r27c'
-cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
+export ANDROID_NDK_HOME='C:\Users\Administrator\AppData\Local\Android\Sdk\ndk\27.2.12479018'
+rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
   -o ../client/app/src/main/jniLibs build --release --features jni-bridge
 ```
 
-「没实跑过就不能写通过」这条没变，只是从「跑不了」变成「跑一遍再写」。
+「没实跑过就不能写通过」这条没变，只是从「跑不了」变成「跑一遍再写」。**`cargo test` 的结论要写明是哪台机器、哪个工具链目标**——两台机器的 C 运行时不同，位级用例的结论不可互换。
 
-重编 `.so` 之后必须同步 `client/app/src/main/jniLibs/SHA256SUMS` 与 `NativeCore.expectedCoreVersion`：前者由 `preBuild` 的 `verifyCoreChecksums` 校验，后者由 `assertCoreVersion()` 在启动时比对，漏一个就直接报错（见 §2.6 挡路点 2）。
+重编 `.so` 之后必须同步 `client/app/src/main/jniLibs/SHA256SUMS` 与 `NativeCore.expectedCoreVersion`：前者由 `preBuild` 的 `verifyCoreChecksums` 校验，后者由 `assertCoreVersion()` 在启动时比对，漏一个就直接报错（见 §2.6 挡路点 2）。**`expectedCoreVersion` 的哈希只由 `core/src/` 的内容决定，与编译器、行尾无关**——`build.rs` 在算之前把 CRLF 归一成 LF，否则 Windows 的 `core.autocrlf=true` checkout 会算出另一个哈希，产出一个启动即崩的库。
 
 ### 3.4 模拟器联调
 
@@ -313,6 +330,24 @@ cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
 ./runner/run.sh build       # 编译 runner + tools/unidbg 的 SignService
 ./runner/run.sh selftest    # TrackParityTest + ApiParityTest
 ```
+
+### 3.6 构建 daemon 的内存治理（demoliisher 的机器，32GB 内存）
+
+Gradle 与 Kotlin 构建守护进程空闲时也常驻内存（实测各 ~1.4GB / ~1.9GB，堆上限 `-Xmx3g` 来自 `client/gradle.properties`），本仓库里只有 `client/` 会触发它们：跑一次 client 构建（命令行、Studio sync、gradlew）会起一个 Gradle daemon，Gradle 版本或 JVM 不匹配现有 daemon 时还会再起一个；构建第一次编到 Kotlin 源码时会另 fork 一个 Kotlin 编译 daemon。runner 用裸 `javac` 构建（`runner/run.sh`），不产生任何 daemon。daemon 空闲 3h（Gradle）/ 2h（Kotlin）会自灭，但自灭前一直占着内存，**AI 应主动管理它们的去留**。
+
+**判断标准只有一条：接下来还会不会构建 client。** 连续迭代 client（改码→编译→装模拟器）时留着 daemon，这是它们唯一的价值时刻；转去做别的（写文档、跑 runner、分析协议）、开模拟器或 Studio 前内存紧、收工或会话结束时都清掉。**杀错的代价几乎为零**（下次构建自动重建，只慢 10–60s），所以拿不准就清。
+
+操作（Gradle 不在 PATH，JDK 要显式设 `JAVA_HOME`）：
+
+```bash
+export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
+"/d/Program Files/Gradle/gradle-8.14.4/bin/gradle.bat" --status   # 只读探测，不会拉起 daemon，安全
+"/d/Program Files/Gradle/gradle-8.14.4/bin/gradle.bat" --stop     # 只杀与当前版本匹配的 daemon；换过 Gradle 版本时各跑各的 --stop
+```
+
+Kotlin daemon 不归 `--stop` 管，按 PID 杀（进程名都是 java，认命令行里含 `KotlinCompileDaemon` 的那几个）。
+
+VS Code 的 Java 扩展包（`vscjava.vscode-java-pack` 及其依赖）已于 2026-11-24 卸载：它做项目导入时会再拉起自己的一整套 Gradle daemon。**不要装回来。**
 
 ---
 

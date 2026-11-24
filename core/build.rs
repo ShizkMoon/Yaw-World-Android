@@ -22,12 +22,19 @@ fn main() {
     for rel in &files {
         let bytes = std::fs::read(src.join(rel))
             .unwrap_or_else(|e| panic!("build.rs: cannot read {}: {e}", rel));
+        // Line endings are **not** part of the source. A checkout with `core.autocrlf=true`
+        // (Windows) has CRLF on disk, one with `false` has LF, and both are the same commit. Hashing
+        // the raw bytes would make `CORE_VERSION` — and therefore the startup check in
+        // `NativeCore.assertCoreVersion` — depend on how the tree happened to be checked out, so a
+        // `.so` built on Windows would refuse to start against a pin computed on Linux. Normalise
+        // first; the digest then describes the source, which is what the string claims to describe.
+        let normalized = normalize_line_endings(bytes);
         // Path, separator, length, bytes: a rename or a byte swap changes the digest, so two
         // different trees cannot hash to the same value by reordering files.
         hasher.update(rel.as_bytes());
         hasher.update([0u8]);
-        hasher.update((bytes.len() as u64).to_le_bytes());
-        hasher.update(&bytes);
+        hasher.update((normalized.len() as u64).to_le_bytes());
+        hasher.update(&normalized);
     }
 
     let mut hex = String::with_capacity(64);
@@ -43,6 +50,25 @@ fn main() {
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=CARGO_PKG_VERSION");
+}
+
+/// `bytes` with every CRLF turned into LF, and a lone CR left alone (it is not a line ending this
+/// project produces, and rewriting it would hide a genuinely different file).
+///
+/// This is the one place the digest is allowed to see a platform difference, and it removes it
+/// rather than tolerating it: the two checkouts hash the same because the two files *are* the same.
+fn normalize_line_endings(bytes: Vec<u8>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'\r' && bytes.get(index + 1) == Some(&b'\n') {
+            index += 1;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    out
 }
 
 /// Push every `*.rs` under `dir` as a `/`-separated path relative to `root`, sorted by the caller.
