@@ -4,7 +4,6 @@ import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.location.SchoolRoads
-import com.campusrun.client.data.location.SchoolRoadsParser
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,11 +22,44 @@ class SchoolOverlayStyleTest {
 
     private val frame = CampusRoads.Frame(south = 22.469, west = 113.411, north = 22.480, east = 113.418)
 
-    private val document: String =
-        javaClass.classLoader!!.getResource("school/published-campus.map.json")!!.readText()
-
-    private val school: SchoolRoads =
-        SchoolRoadsParser.parse(document, "digest", "GDPU ZS", "ref")!!
+    /**
+     * 四层各自的样本：两条普通路、一条 gate 路、一条环、一个广场。
+     *
+     * 从 `campus-nav` 的 GeoJSON 解析出这个形状是 core 的事（`data::school_roads`，由
+     * `cargo test` 钉住），这里直接构造，测的是「这个形状画出来是不是四层」。
+     */
+    private val school: SchoolRoads = SchoolRoads(
+        digest = "digest",
+        label = "Demo University Main Campus",
+        sourceUrl = "ref",
+        roads = listOf(
+            SchoolRoads.Way("Main Road", listOf(p(22.470, 113.412), p(22.471, 113.413))),
+            SchoolRoads.Way("Lane", listOf(p(22.472, 113.412), p(22.4725, 113.413))),
+            SchoolRoads.Way(
+                name = "Gate",
+                points = listOf(p(22.4695, 113.413), p(22.4695, 113.414)),
+                excluded = true,
+            ),
+        ),
+        rings = listOf(
+            SchoolRoads.Way(
+                name = "Running Track",
+                points = listOf(
+                    p(22.47679758, 113.41233331),
+                    p(22.477, 113.414),
+                    p(22.4765, 113.4145),
+                    p(22.47679758, 113.41233331),
+                ),
+            ),
+        ),
+        areas = listOf(
+            SchoolRoads.Area(
+                name = "Plaza",
+                points = listOf(p(22.470, 113.414), p(22.470, 113.415), p(22.4705, 113.415)),
+            ),
+        ),
+        frame = frame,
+    )
 
     private fun p(lat: Double, lon: Double) = GeoPoint(lat, lon, CoordinateSystem.GCJ02)
 
@@ -41,16 +73,16 @@ class SchoolOverlayStyleTest {
         )
 
     @Test
-    fun theFourSchoolLayersCarryTheDocumentsOwnSplit() {
+    fun theFourSchoolLayersCarryTheNetworksOwnSplit() {
         val sources = features()
-        // 25 LineStrings: 22 plain roads and 3 gate roads; 2 rings (track, roundabout); 1 plaza.
-        assertEquals(22, count(sources.getValue(OfflineMapStyle.SCHOOL_ROAD)))
-        assertEquals(2, count(sources.getValue(OfflineMapStyle.SCHOOL_RING)))
+        // 三条线要素：两条普通路、一条 `random_exclude` 的 gate 路；另有一个环、一个广场。
+        assertEquals(2, count(sources.getValue(OfflineMapStyle.SCHOOL_ROAD)))
+        assertEquals(1, count(sources.getValue(OfflineMapStyle.SCHOOL_RING)))
         assertEquals(1, count(sources.getValue(OfflineMapStyle.SCHOOL_AREA)))
-        assertEquals(3, count(sources.getValue(OfflineMapStyle.SCHOOL_GATE)))
+        assertEquals(1, count(sources.getValue(OfflineMapStyle.SCHOOL_GATE)))
         // Every way is drawn exactly once across the two line layers.
         assertEquals(
-            25,
+            3,
             count(sources.getValue(OfflineMapStyle.SCHOOL_ROAD)) +
                 count(sources.getValue(OfflineMapStyle.SCHOOL_GATE)),
         )
@@ -198,6 +230,7 @@ class SchoolOverlayStyleTest {
         assertEquals(113.41233331, position[0].asDouble, 1e-9)
         assertEquals(22.47679758, position[1].asDouble, 1e-9)
     }
+
     @Test
     fun aPolygonWithNoNameStillDraws() {
         val unnamed = SchoolRoads(

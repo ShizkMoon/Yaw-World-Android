@@ -1,6 +1,5 @@
 package com.campusrun.client.data.location
 
-import com.google.gson.JsonParser
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -9,104 +8,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * `SportRecord.address`：真机记录里存的是**市**一段（「中山市」），不是省市区三段拼接；
- * 失败写空串。两个来源（高德 Web、Nominatim）的 JSON → 字符串部分是纯函数，全在这里测；
- * 网络本身用假 provider 注入到 [ReverseGeocoder] 里测，不打真实接口。
+ * `SportRecord.address` 的坐标门限：官方是 `lat > 1 && lng > 1`，否则直接空串，两个来源同一条。
+ *
+ * 两个来源的响应该拆成哪一段（`data::geocode`）已经在 core 里，由 `cargo test` 钉住；这里只留
+ * 还留在这个仓库里的那半：门限本身与 [ReverseGeocoder] 的取源顺序。
  */
-class AddressTextTest {
-    private fun json(text: String) = JsonParser.parseString(text).asJsonObject
-
-    @Test
-    fun amapTakesTheCitySegment() {
-        val root = json(
-            """
-            {"status":"1","info":"OK","regeocode":{"addressComponent":
-              {"province":"广东省","city":"深圳市","district":"南山区","citycode":"0755"}}}
-            """.trimIndent(),
-        )
-        assertEquals("深圳市", AddressText.fromAmap(root))
-    }
-
-    @Test
-    fun amapTakesTheCityVerbatimEvenInAMunicipality() {
-        // 只取 city 一段：直辖市 city 与 province 同值时仍是一个「北京市」，不再拼成三段。
-        val root = json(
-            """
-            {"status":"1","regeocode":{"addressComponent":
-              {"province":"北京市","city":"北京市","district":"海淀区"}}}
-            """.trimIndent(),
-        )
-        assertEquals("北京市", AddressText.fromAmap(root))
-    }
-
-    @Test
-    fun amapFailureStatesBecomeAnEmptyString() {
-        assertEquals("", AddressText.fromAmap(null))
-        // `status != "1"`：key 无效 / 配额用尽都是这个形状（官方 errorCode != 0）。
-        assertEquals("", AddressText.fromAmap(json("""{"status":"0","info":"INVALID_USER_KEY"}""")))
-        assertEquals("", AddressText.fromAmap(json("""{"status":"1"}""")))
-        assertEquals("", AddressText.fromAmap(json("""{"status":"1","regeocode":{}}""")))
-        // 三个字段全缺：拼出来是空串，不是 "null"。
-        assertEquals(
-            "",
-            AddressText.fromAmap(json("""{"status":"1","regeocode":{"addressComponent":{}}}""")),
-        )
-    }
-
-    @Test
-    fun nominatimTakesTheCitySegment() {
-        val root = json(
-            """
-            {"display_name":"南山区, 深圳市, 广东省, 中国","address":
-              {"state":"广东省","city":"深圳市","county":"南山区","country":"中国"}}
-            """.trimIndent(),
-        )
-        assertEquals("深圳市", AddressText.fromNominatim(root))
-    }
-
-    @Test
-    fun nominatimFallsBackThroughTheAlternateCityKeys() {
-        // 县城没有 `city`，`county` 顶上；地级市常在 `municipality`。
-        assertEquals(
-            "英德市",
-            AddressText.fromNominatim(
-                json(
-                    """
-                    {"address":{"state":"广东省","county":"英德市","town":"浛洸镇"}}
-                    """.trimIndent(),
-                ),
-            ),
-        )
-        assertEquals(
-            "深圳市",
-            AddressText.fromNominatim(
-                json("""{"address":{"province":"广东省","municipality":"深圳市","district":"南山区"}}"""),
-            ),
-        )
-    }
-
-    @Test
-    fun nominatimReturnsTheCityOnceWhenTheStateRepeatsIt() {
-        val root = json(
-            """
-            {"address":{"state":"北京市","city":"北京市","county":"海淀区"}}
-            """.trimIndent(),
-        )
-        assertEquals("北京市", AddressText.fromNominatim(root))
-    }
-
-    @Test
-    fun nominatimFallsBackToTheFirstDisplayNameSegment() {
-        assertEquals(
-            "南山区",
-            AddressText.fromNominatim(
-                json("""{"display_name":"南山区, 深圳市, 广东省, 中国","address":{}}"""),
-            ),
-        )
-        assertEquals("", AddressText.fromNominatim(json("""{"address":{}}""")))
-        assertEquals("", AddressText.fromNominatim(null))
-    }
-
+class AddressGateTest {
     @Test
     fun theCoordinateGateMatchesTheOfficialOne() {
         assertTrue(AddressText.usableCoordinate(22.479294, 113.416801))

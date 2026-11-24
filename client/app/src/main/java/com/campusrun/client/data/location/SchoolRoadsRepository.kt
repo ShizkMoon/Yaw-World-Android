@@ -55,9 +55,7 @@ class FileSchoolRoadsCache(directory: File) : SchoolRoadsCache {
         maxBytes = SchoolRoadsCache.MAX_BYTES,
         maxEntries = MAX_SCHOOLS,
         // Only a hex digest reaches the filesystem; anything else is a miss, never a path.
-        fileNameFor = { digest ->
-            digest.takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
-        },
+        policy = KeyPolicy.Digest,
     )
 
     override fun read(digest: String): String? = files.read(digest)
