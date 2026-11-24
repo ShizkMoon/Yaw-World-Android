@@ -7,10 +7,17 @@
 use serde_json::json;
 use std::ffi::{c_char, CStr, CString};
 
+/// Version string: `<package version>+<12 hex of the core source hash>`, injected by `build.rs`.
+///
+/// The JNI bridge returns this same constant. Two literals would let the C ABI and Kotlin disagree
+/// about which source set the loaded `.so` was compiled from, which is the whole point of the
+/// string: the `.so` is a checked-in artifact that no build task regenerates.
+pub const CORE_VERSION: &str = env!("CORE_VERSION");
+
 /// Version string.
 #[no_mangle]
 pub extern "C" fn campus_version() -> *mut c_char {
-    cstr("0.1.0")
+    cstr(CORE_VERSION)
 }
 
 /// Free a string returned by this library.
@@ -1211,6 +1218,633 @@ pub extern "C" fn campus_collector_finish(input: *const c_char) -> *mut c_char {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// The data layer (`core/src/data/`): pure data semantics over caller-owned paths.
+//
+// Every export here takes and returns the same UTF-8 JSON document shape as the rest of this file:
+// `str_of` in, `cstr` out, and `{"error":...}` for an input the layer refused before doing any
+// work. A document that parsed but produced nothing (a GeoJSON with no drawable feature) is not an
+// error: it answers `{"ok":false}`, because "this is not a road network" is an answer.
+// ---------------------------------------------------------------------------------------------
+
+/// The school-name digest the `campus-nav` manifest is keyed by.
+/// Input JSON: {"name":"某大学（主校区）"}
+/// Output JSON: {"normalized":"...","digest":"<64 lowercase hex, or empty>"}
+#[no_mangle]
+pub extern "C" fn campus_data_school_key(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&school_key_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_data_school_key.
+pub fn school_key_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let name = match request["name"].as_str() {
+        Some(name) => name,
+        None => return err("missing name"),
+    };
+    json!({
+        "normalized": crate::data::school_key::normalize(name),
+        "digest": crate::data::school_key::digest_of(name),
+    })
+    .to_string()
+}
+
+/// Parse the published school → road-network manifest.
+/// Input JSON: {"manifest":"<document>"|null}
+/// Output JSON: {"entries":[{"digest","label","url"}]}, an empty list for a broken document.
+#[no_mangle]
+pub extern "C" fn campus_data_school_catalog(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&school_catalog_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_data_school_catalog.
+pub fn school_catalog_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let manifest = request["manifest"].as_str();
+    match serde_json::to_value(crate::data::school_roads::Catalog::parse(manifest)) {
+        Ok(value) => value.to_string(),
+        Err(cause) => err(&format!("catalog: {cause}")),
+    }
+}
+
+/// One school's road network, out of the GeoJSON `campus-nav` publishes.
+/// Input JSON: {"geojson":"<document>","digest":"..","label":"..","url":".."}
+/// Output JSON: {"ok":true,"digest","label","sourceUrl","roads":[{name,points,excluded}],
+/// "rings":[..],"areas":[{name,points}],"frame":{south,west,north,east}|null}, or {"ok":false}
+/// when nothing drawable survives. Points are `[lat, lng]`, GCJ-02.
+#[no_mangle]
+pub extern "C" fn campus_data_school_roads(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&school_roads_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_data_school_roads.
+pub fn school_roads_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let geojson = match request["geojson"].as_str() {
+        Some(text) => text,
+        None => return err("missing geojson"),
+    };
+    let network = crate::data::school_roads::parse(
+        geojson,
+        request["digest"].as_str().unwrap_or(""),
+        request["label"].as_str().unwrap_or(""),
+        request["url"].as_str().unwrap_or(""),
+    );
+    let Some(network) = network else {
+        return json!({ "ok": false }).to_string();
+    };
+    match serde_json::to_value(&network) {
+        Ok(mut value) => {
+            value["ok"] = json!(true);
+            value.to_string()
+        }
+        Err(cause) => err(&format!("school roads: {cause}")),
+    }
+}
+
+/// A reverse-geocoding response → the segments `SportRecord.address` is built from.
+/// Input JSON: {"source":"amap"|"nominatim","response":{...}|null}
+/// Output JSON: {"province":"..","city":"..","district":".."}, where `city` is the stored
+/// segment;
+/// 高德 contributes all three, Nominatim only the city, and a failed lookup answers `""`.
+#[no_mangle]
+pub extern "C" fn campus_data_address(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&address_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_data_address.
+pub fn address_json(input: &str) -> String {
+    use crate::data::geocode;
+
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let source = match request["source"].as_str() {
+        Some(label) => label,
+        None => return err("missing source"),
+    };
+    let response = request.get("response").filter(|value| !value.is_null());
+    match source {
+        "amap" => match geocode::amap_parts(response) {
+            Some(parts) => json!({
+                "province": parts.province,
+                "city": parts.city,
+                "district": parts.district,
+            })
+            .to_string(),
+            None => json!({ "province": "", "city": "", "district": "" }).to_string(),
+        },
+        "nominatim" => json!({
+            "province": "",
+            "city": geocode::nominatim_city(response),
+            "district": "",
+        })
+        .to_string(),
+        other => err(&format!("unknown source: {other}")),
+    }
+}
+
+/// The cache key for a coordinate's reverse-geocoded address.
+/// Input JSON: {"lat":22.479294,"lng":113.416801}
+/// Output JSON: {"key":"geo-22479-113417"} or {"key":null} for a coordinate the official gate
+/// rejects (`lat > 1 && lng > 1`).
+#[no_mangle]
+pub extern "C" fn campus_data_geocode_key(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&geocode_key_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_data_geocode_key.
+pub fn geocode_key_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let latitude = match number_of(&request, "lat") {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let longitude = match number_of(&request, "lng") {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    json!({ "key": crate::data::geocode::cache_key(latitude, longitude) }).to_string()
+}
+
+/// The packet's kilocalories, from the whole-run average pace.
+/// Input JSON: {"profileWeightKg":0.0,"male":true,"distanceMeters":6168.0,"durationSeconds":2609}
+/// Output JSON: {"kcal":427}. Use campus_data_calorie_segments for the official live path.
+#[no_mangle]
+pub extern "C" fn campus_data_calorie(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&calorie_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_data_calorie.
+pub fn calorie_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let weight = match number_of(&request, "profileWeightKg") {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let male = match boolean_of(&request, "male") {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let distance = match number_of(&request, "distanceMeters") {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let duration = match seconds_of(&request, "durationSeconds") {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    json!({ "kcal": crate::data::calorie::calorie(weight, male, distance, duration) }).to_string()
+}
+
+/// The official live calorie chain: one MET per whole 10-second window, summed, truncated once.
+/// Input JSON: {"distances":[25.0,...],"durationSeconds":100,"profileWeightKg":67.0,"male":true}
+/// Here `distances` is `speed_json`'s per-window increments in metres, in running order.
+/// Output JSON: {"kcal":16}, or 0 when there is no row at all.
+#[no_mangle]
+pub extern "C" fn campus_data_calorie_segments(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&calorie_segments_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_data_calorie_segments.
+pub fn calorie_segments_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let rows = match request["distances"].as_array() {
+        Some(rows) => rows,
+        None => return err("missing distances"),
+    };
+    let mut distances = Vec::with_capacity(rows.len());
+    for row in rows {
+        match row.as_f64() {
+            Some(distance) => distances.push(distance),
+            None => return err("distances must be numbers"),
+        }
+    }
+    let weight = match number_of(&request, "profileWeightKg") {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let male = match boolean_of(&request, "male") {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let duration = match seconds_of(&request, "durationSeconds") {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    json!({
+        "kcal": crate::data::calorie::calories_by_ten_second_segments(
+            &distances,
+            duration,
+            weight,
+            male,
+        ),
+    })
+    .to_string()
+}
+
+/// The body weight the arithmetic uses: the profile's, or the official 67 kg / 54 kg fallback.
+/// Input JSON: {"profileWeightKg":0.0,"male":false}
+/// Output JSON: {"weightKg":54.0}
+#[no_mangle]
+pub extern "C" fn campus_data_weight(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&weight_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_data_weight.
+pub fn weight_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let weight = match number_of(&request, "profileWeightKg") {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let male = match boolean_of(&request, "male") {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    json!({ "weightKg": crate::data::calorie::weight_of(weight, male) }).to_string()
+}
+
+/// The basemap cache's key for a campus frame: the box rounded to three decimals (~100 m).
+/// Input JSON: {"frame":{"south":..,"west":..,"north":..,"east":..}}
+/// Output JSON: {"key":"campus_22475-113412-22489-113420"}
+#[no_mangle]
+pub extern "C" fn campus_data_frame_key(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&frame_key_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_data_frame_key.
+pub fn frame_key_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let frame = match frame_of(&request) {
+        Ok(frame) => frame,
+        Err(message) => return err(&message),
+    };
+    json!({ "key": crate::data::cache::frame_key(frame) }).to_string()
+}
+
+/// Read one cache entry.
+/// Input JSON: {"root":"<dir>","policy":"slug"|"digest","maxBytes":409600,"maxEntries":8,
+/// "key":"..","ttlSecs"?..,"nowSecs"?..}
+/// Output JSON: {"state":"fresh"|"stale"|"missing","text":<string|null>,
+/// "dataBase64":<string|null>}, with exactly one of the two value fields filled on a hit, and
+/// `dataBase64` carries a value that is not valid UTF-8 instead of calling it missing.
+#[no_mangle]
+pub extern "C" fn campus_data_cache_read(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&cache_read_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_data_cache_read.
+pub fn cache_read_json(input: &str) -> String {
+    use crate::data::cache::EntryState;
+    use base64::Engine as _;
+
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let cache = match cache_of(&request) {
+        Ok(cache) => cache,
+        Err(message) => return err(&message),
+    };
+    let key = match request["key"].as_str() {
+        Some(key) => key,
+        None => return err("missing key"),
+    };
+    let freshness = match freshness_of(&request) {
+        Ok(freshness) => freshness,
+        Err(message) => return err(&message),
+    };
+    match cache.read(key, freshness) {
+        Some(bytes) => {
+            let mut out = json!({
+                "state": EntryState::Fresh.label(),
+                "text": serde_json::Value::Null,
+                "dataBase64": serde_json::Value::Null,
+            });
+            match String::from_utf8(bytes) {
+                Ok(text) => out["text"] = json!(text),
+                Err(cause) => {
+                    out["dataBase64"] =
+                        json!(base64::engine::general_purpose::STANDARD.encode(cause.into_bytes()))
+                }
+            }
+            out.to_string()
+        }
+        None => json!({
+            "state": cache.entry_state(key, freshness).label(),
+            "text": serde_json::Value::Null,
+            "dataBase64": serde_json::Value::Null,
+        })
+        .to_string(),
+    }
+}
+
+/// Write one cache entry, then evict the oldest beyond `maxEntries`.
+/// Input JSON: {"root":..,"policy":..,"maxBytes":..,"maxEntries":..,"key":"..",
+/// "text":"<document>"} or {"dataBase64":".."} instead of `text`.
+/// Output JSON: {"ok":true}. A key the policy rejects writes nothing and is still `{"ok":true}`.
+#[no_mangle]
+pub extern "C" fn campus_data_cache_write(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&cache_write_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_data_cache_write.
+pub fn cache_write_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let cache = match cache_of(&request) {
+        Ok(cache) => cache,
+        Err(message) => return err(&message),
+    };
+    let key = match request["key"].as_str() {
+        Some(key) => key,
+        None => return err("missing key"),
+    };
+    let bytes = match value_of(&request) {
+        Ok(bytes) => bytes,
+        Err(message) => return err(&message),
+    };
+    match cache.write(key, &bytes) {
+        Ok(()) => json!({ "ok": true }).to_string(),
+        Err(cause) => err(&format!("write {}: {cause}", cache.root().display())),
+    }
+}
+
+/// Whether a cache entry is fresh, stale or missing, without reading its bytes.
+/// Input JSON: same as campus_data_cache_read.
+/// Output JSON: {"state":"fresh"|"stale"|"missing"}
+#[no_mangle]
+pub extern "C" fn campus_data_cache_state(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&cache_state_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_data_cache_state.
+pub fn cache_state_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let cache = match cache_of(&request) {
+        Ok(cache) => cache,
+        Err(message) => return err(&message),
+    };
+    let key = match request["key"].as_str() {
+        Some(key) => key,
+        None => return err("missing key"),
+    };
+    let freshness = match freshness_of(&request) {
+        Ok(freshness) => freshness,
+        Err(message) => return err(&message),
+    };
+    json!({ "state": cache.entry_state(key, freshness).label() }).to_string()
+}
+
+/// The keys currently on disk, sorted.
+/// Input JSON: {"root":..,"policy":..,"maxBytes":..,"maxEntries":..}
+/// Output JSON: {"keys":["..",..]}. The `slug` policy drops `_`, so a basemap entry reads back as
+/// `campus30250-120113-30263-120129` while the key that wrote it had an underscore.
+#[no_mangle]
+pub extern "C" fn campus_data_cache_keys(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&cache_keys_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_data_cache_keys.
+pub fn cache_keys_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let cache = match cache_of(&request) {
+        Ok(cache) => cache,
+        Err(message) => return err(&message),
+    };
+    json!({ "keys": cache.keys() }).to_string()
+}
+
+/// Remove one cache entry. Removing what is not there is `{"ok":true}`.
+/// Input JSON: {"root":..,"policy":..,"maxBytes":..,"maxEntries":..,"key":".."}
+/// Output JSON: {"ok":true}
+#[no_mangle]
+pub extern "C" fn campus_data_cache_delete(input: *const c_char) -> *mut c_char {
+    unsafe {
+        match str_of(input) {
+            Some(s) => cstr(&cache_delete_json(s)),
+            None => cstr(&err("invalid input")),
+        }
+    }
+}
+
+/// Body of campus_data_cache_delete.
+pub fn cache_delete_json(input: &str) -> String {
+    let request = match parse_str(input) {
+        Ok(value) => value,
+        Err(message) => return err(&message),
+    };
+    let cache = match cache_of(&request) {
+        Ok(cache) => cache,
+        Err(message) => return err(&message),
+    };
+    let key = match request["key"].as_str() {
+        Some(key) => key,
+        None => return err("missing key"),
+    };
+    match cache.delete(key) {
+        Ok(()) => json!({ "ok": true }).to_string(),
+        Err(cause) => err(&format!("delete {}: {cause}", cache.root().display())),
+    }
+}
+
+/// Parse a request body; a body that is not JSON is the error sentence.
+fn parse_str(input: &str) -> Result<serde_json::Value, String> {
+    serde_json::from_str(input).map_err(|cause| format!("invalid input: {cause}"))
+}
+
+fn number_of(request: &serde_json::Value, key: &str) -> Result<f64, String> {
+    match request[key].as_f64() {
+        Some(value) => Ok(value),
+        None => Err(format!("missing {key}")),
+    }
+}
+
+/// `true`/`false`, required: a missing sex flag would silently select the 54 kg fallback.
+fn boolean_of(request: &serde_json::Value, key: &str) -> Result<bool, String> {
+    match request[key].as_bool() {
+        Some(value) => Ok(value),
+        None => Err(format!("missing {key}")),
+    }
+}
+
+/// A whole number of seconds. JSON has one number type, so `100` and `100.0` both arrive here and
+/// both answer `100`.
+fn seconds_of(request: &serde_json::Value, key: &str) -> Result<u64, String> {
+    let value = number_of(request, key)?;
+    if !value.is_finite() || value < 0.0 {
+        return Err(format!("{key} must be a non-negative number"));
+    }
+    Ok(value.trunc() as u64)
+}
+
+fn frame_of(request: &serde_json::Value) -> Result<crate::data::Frame, String> {
+    let frame = &request["frame"];
+    Ok(crate::data::Frame {
+        south: number_of(frame, "south")?,
+        west: number_of(frame, "west")?,
+        north: number_of(frame, "north")?,
+        east: number_of(frame, "east")?,
+    })
+}
+
+/// `{"root","policy","maxBytes","maxEntries"}` → a cache, or the sentence explaining what is
+/// missing.
+///
+/// The bounds are required rather than defaulted: the client keeps them per cache (400 KiB and 8
+/// campuses for the basemap, 512 KiB and 16 schools for the road network), and one cache's bound
+/// silently applied to another is worse than a refused call.
+fn cache_of(request: &serde_json::Value) -> Result<crate::data::cache::FileCache, String> {
+    use crate::data::cache::{FileCache, KeyPolicy};
+
+    let root = match request["root"].as_str() {
+        Some(root) if !root.is_empty() => root,
+        _ => return Err("missing root".to_string()),
+    };
+    let policy = match request["policy"].as_str() {
+        Some(label) => match KeyPolicy::parse(label) {
+            Some(policy) => policy,
+            None => return Err(format!("unknown policy: {label}")),
+        },
+        None => return Err("missing policy".to_string()),
+    };
+    let max_bytes = request["maxBytes"].as_u64().ok_or("missing maxBytes")?;
+    let max_entries = request["maxEntries"].as_u64().ok_or("missing maxEntries")?;
+    let max_entries = usize::try_from(max_entries).map_err(|_| "maxEntries is too large")?;
+    Ok(FileCache::new(root, max_bytes, max_entries, policy))
+}
+
+/// `ttlSecs` and `nowSecs` travel together or not at all.
+///
+/// A TTL without a clock cannot be judged, and nothing in this crate reads a platform clock, so the
+/// caller supplies both. No `ttlSecs` means "believe the entry forever", which is what the basemap
+/// and the road network do today.
+fn freshness_of(
+    request: &serde_json::Value,
+) -> Result<Option<crate::data::cache::Freshness>, String> {
+    let Some(ttl_secs) = request["ttlSecs"].as_u64() else {
+        return Ok(None);
+    };
+    match request["nowSecs"].as_u64() {
+        Some(now_secs) => Ok(Some(crate::data::cache::Freshness { ttl_secs, now_secs })),
+        None => Err("missing nowSecs: a ttl needs the caller's clock".to_string()),
+    }
+}
+
+/// The value a cache write stores: `text` as UTF-8, or `dataBase64` when the caller has bytes.
+fn value_of(request: &serde_json::Value) -> Result<Vec<u8>, String> {
+    use base64::Engine as _;
+
+    if let Some(text) = request["text"].as_str() {
+        return Ok(text.as_bytes().to_vec());
+    }
+    if let Some(encoded) = request["dataBase64"].as_str() {
+        return base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .map_err(|cause| format!("dataBase64: {cause}"));
+    }
+    Err("missing text or dataBase64".to_string())
+}
+
 fn parse(p: *const c_char) -> Option<serde_json::Value> {
     let s = str_of(p)?;
     serde_json::from_str(s).ok()
@@ -1581,6 +2215,293 @@ mod transport_tests {
             serde_json::from_str::<serde_json::Value>(&geo_distance_json(r#"{"from":[1,2]}"#))
                 .expect("json")["error"],
             json!("missing to")
+        );
+    }
+}
+
+/// The `campus_data_*` exports, called the way a C caller calls them.
+///
+/// The module-level functions are covered next to the semantics they implement; what is checked
+/// here is the wiring: a null pointer is refused, a good document comes back as JSON, and the
+/// cache's bytes make the round trip through the pointer layer.
+#[cfg(test)]
+mod data_ffi_tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    fn call(export: extern "C" fn(*const c_char) -> *mut c_char, input: &str) -> serde_json::Value {
+        let text = CString::new(input).expect("no interior nul");
+        let pointer = export(text.as_ptr());
+        assert!(!pointer.is_null(), "a data export must always answer JSON");
+        let out = unsafe { CStr::from_ptr(pointer) }
+            .to_str()
+            .expect("utf-8")
+            .to_string();
+        campus_free(pointer);
+        serde_json::from_str(&out).expect("json")
+    }
+
+    /// A directory under the system temp dir, removed when the test ends.
+    struct ScratchDir(PathBuf);
+
+    impl ScratchDir {
+        fn new(tag: &str) -> ScratchDir {
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "campusrun-data-ffi-{}-{tag}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed),
+            ));
+            let _ = fs::remove_dir_all(&path);
+            ScratchDir(path)
+        }
+    }
+
+    impl Drop for ScratchDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn cache_request(root: PathBuf) -> String {
+        json!({
+            "root": root.to_string_lossy(),
+            "policy": "slug",
+            "maxBytes": 409_600,
+            "maxEntries": 8,
+        })
+        .to_string()
+    }
+
+    /// The cache request above, plus a key: the document every cache export but `keys` takes.
+    fn with_key(request: &str, key: &str) -> String {
+        let mut document: serde_json::Value = serde_json::from_str(request).expect("json");
+        document["key"] = json!(key);
+        document.to_string()
+    }
+
+    #[test]
+    fn the_school_key_export_carries_the_pinned_digest() {
+        let out = call(
+            campus_data_school_key,
+            r#"{"name":"Demo University（Main Campus）"}"#,
+        );
+        assert_eq!(out["normalized"], json!("demouniversitymaincampus"));
+        assert_eq!(
+            out["digest"],
+            json!("ae9c70ecca7d708f0f23b53f6349336e914f1a957d9d785b8ed348a867a8992b")
+        );
+        let refused = call(campus_data_school_key, r#"{"normalised":"typo"}"#);
+        assert_eq!(refused["error"], json!("missing name"));
+        let garbage = call(campus_data_school_key, "not json");
+        assert!(garbage["error"]
+            .as_str()
+            .expect("error")
+            .contains("invalid input"));
+    }
+
+    /// A one-road, one-ring document. It travels as the *value* of `geojson`, so its newlines are
+    /// inside a JSON string and the outer document builds with `json!` rather than by hand.
+    const GEOJSON: &str = r#"{"type":"FeatureCollection","features":[
+      {"type":"Feature","properties":{"desc":"Road"},
+       "geometry":{"type":"LineString","coordinates":[[113.41,22.47],[113.42,22.48]]}},
+      {"type":"Feature","properties":{"desc":"Track","traverse":"ring"},
+       "geometry":{"type":"Polygon","coordinates":[[[113.43,22.47],[113.44,22.47],[113.44,22.48],[113.43,22.47]]]}}]}"#;
+
+    #[test]
+    fn a_road_network_export_counts_what_it_found() {
+        let out = call(
+            campus_data_school_roads,
+            &json!({
+                "geojson": GEOJSON,
+                "digest": "d",
+                "label": "Demo",
+                "url": "https://example.invalid/map.geojson",
+            })
+            .to_string(),
+        );
+        assert_eq!(out["ok"], json!(true));
+        assert_eq!(out["roads"].as_array().expect("roads").len(), 1);
+        assert_eq!(out["rings"].as_array().expect("rings").len(), 1);
+        assert_eq!(out["roads"][0]["points"][0], json!([22.47, 113.41]));
+        assert_eq!(
+            out["sourceUrl"],
+            json!("https://example.invalid/map.geojson")
+        );
+        assert_eq!(
+            out["frame"],
+            json!({"south": 22.47, "west": 113.41, "north": 22.48, "east": 113.44})
+        );
+    }
+
+    #[test]
+    fn a_document_with_nothing_drawable_is_ok_false_not_an_error() {
+        let out = call(
+            campus_data_school_roads,
+            &json!({ "geojson": r#"{"type":"FeatureCollection","features":[]}"# }).to_string(),
+        );
+        assert_eq!(out["ok"], json!(false));
+        assert!(out["error"].is_null());
+    }
+
+    #[test]
+    fn an_amap_address_answers_the_city_segment() {
+        let out = call(
+            campus_data_address,
+            r#"{"source":"amap","response":{"status":"1","regeocode":{"addressComponent":
+                 {"province":"广东省","city":"深圳市","district":"南山区"}}}}"#,
+        );
+        assert_eq!(out["city"], json!("深圳市"));
+        assert_eq!(out["province"], json!("广东省"));
+        assert_eq!(out["district"], json!("南山区"));
+
+        let nominatim = call(
+            campus_data_address,
+            r#"{"source":"nominatim","response":{"address":{"county":"英德市"}}}"#,
+        );
+        assert_eq!(nominatim["city"], json!("英德市"));
+        assert_eq!(nominatim["province"], json!(""));
+
+        let unknown = call(campus_data_address, r#"{"source":"baidu"}"#);
+        assert_eq!(unknown["error"], json!("unknown source: baidu"));
+    }
+
+    #[test]
+    fn the_calorie_exports_match_the_packet_fixture() {
+        let segments = call(
+            campus_data_calorie_segments,
+            r#"{"distances":[25.0,25.0,25.0,25.0,25.0,25.0,25.0,25.0,25.0,25.0],
+                "durationSeconds":100,"profileWeightKg":67.0,"male":true}"#,
+        );
+        assert_eq!(segments["kcal"], json!(16));
+        // `100.0` and `100` are the same duration: JSON has one number type.
+        let float_duration = call(
+            campus_data_calorie_segments,
+            r#"{"distances":[25.0,25.0,25.0,25.0,25.0,25.0,25.0,25.0,25.0,25.0],
+                "durationSeconds":100.0,"profileWeightKg":67.0,"male":true}"#,
+        );
+        assert_eq!(float_duration["kcal"], json!(16));
+
+        let whole_run = call(
+            campus_data_calorie,
+            r#"{"profileWeightKg":67.0,"male":true,"distanceMeters":6168.0,"durationSeconds":2609}"#,
+        );
+        assert_eq!(whole_run["kcal"], json!(427));
+
+        let weight = call(
+            campus_data_weight,
+            r#"{"profileWeightKg":0.0,"male":false}"#,
+        );
+        assert_eq!(weight["weightKg"], json!(54.0));
+
+        let refused = call(
+            campus_data_calorie_segments,
+            r#"{"durationSeconds":100,"profileWeightKg":67.0,"male":true}"#,
+        );
+        assert_eq!(refused["error"], json!("missing distances"));
+        // A missing sex flag is refused instead of silently selecting 54 kg.
+        let no_sex = call(
+            campus_data_calorie_segments,
+            r#"{"distances":[25.0],"durationSeconds":10,"profileWeightKg":67.0}"#,
+        );
+        assert_eq!(no_sex["error"], json!("missing male"));
+    }
+
+    #[test]
+    fn a_cache_entry_makes_the_round_trip_through_the_exports() {
+        let dir = ScratchDir::new("roundtrip");
+        let request = cache_request(dir.0.clone());
+        let document = "{\"roads\":[]}";
+
+        let written = call(
+            campus_data_cache_write,
+            &json!({
+                "root": dir.0.to_string_lossy(),
+                "policy": "slug",
+                "maxBytes": 409_600,
+                "maxEntries": 8,
+                "key": "campus-22475-113412-22489-113420",
+                "text": document,
+            })
+            .to_string(),
+        );
+        assert_eq!(written["ok"], json!(true));
+
+        let read = call(
+            campus_data_cache_read,
+            &with_key(&request, "campus-22475-113412-22489-113420"),
+        );
+        assert_eq!(read["state"], json!("fresh"));
+        assert_eq!(read["text"], json!(document));
+        assert!(read["dataBase64"].is_null());
+
+        let keys = call(campus_data_cache_keys, &request);
+        assert_eq!(keys["keys"], json!(["campus-22475-113412-22489-113420"]));
+
+        // A ttl with a clock past the entry's age turns the same entry stale.
+        let stale = call(
+            campus_data_cache_read,
+            &json!({
+                "root": dir.0.to_string_lossy(),
+                "policy": "slug",
+                "maxBytes": 409_600,
+                "maxEntries": 8,
+                "key": "campus-22475-113412-22489-113420",
+                "ttlSecs": 60,
+                "nowSecs": 4_102_444_800u64,
+            })
+            .to_string(),
+        );
+        assert_eq!(stale["state"], json!("stale"));
+        assert!(stale["text"].is_null());
+
+        let deleted = call(
+            campus_data_cache_delete,
+            &json!({
+                "root": dir.0.to_string_lossy(),
+                "policy": "slug",
+                "maxBytes": 409_600,
+                "maxEntries": 8,
+                "key": "campus-22475-113412-22489-113420",
+            })
+            .to_string(),
+        );
+        assert_eq!(deleted["ok"], json!(true));
+        let gone = call(
+            campus_data_cache_state,
+            &with_key(&request, "campus-22475-113412-22489-113420"),
+        );
+        assert_eq!(gone["state"], json!("missing"));
+    }
+
+    #[test]
+    fn a_cache_request_without_its_bounds_is_refused() {
+        let refused = call(
+            campus_data_cache_keys,
+            r#"{"root":"C:/tmp/x","policy":"slug"}"#,
+        );
+        assert_eq!(refused["error"], json!("missing maxBytes"));
+        let unknown = call(
+            campus_data_cache_keys,
+            r#"{"root":"C:/tmp/x","policy":"basemap","maxBytes":1,"maxEntries":1}"#,
+        );
+        assert_eq!(unknown["error"], json!("unknown policy: basemap"));
+        let no_root = call(
+            campus_data_cache_keys,
+            r#"{"policy":"slug","maxBytes":1,"maxEntries":1}"#,
+        );
+        assert_eq!(no_root["error"], json!("missing root"));
+        // A ttl without a clock cannot be judged.
+        let no_clock = call(
+            campus_data_cache_state,
+            r#"{"root":"C:/tmp/x","policy":"slug","maxBytes":1,"maxEntries":1,
+                "key":"campus-1-2-3-4","ttlSecs":60}"#,
+        );
+        assert_eq!(
+            no_clock["error"],
+            json!("missing nowSecs: a ttl needs the caller's clock")
         );
     }
 }
