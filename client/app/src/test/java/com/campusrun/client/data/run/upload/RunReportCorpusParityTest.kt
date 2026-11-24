@@ -43,7 +43,7 @@ class RunReportCorpusParityTest {
             val case = element.asJsonObject
             val name = case["name"].asString
             val input = inputOf(case.getAsJsonObject("input"))
-            val report = RunReportBuilder.build(input, case["rrid"].asString)
+            val report = RunReportBuilder.build(input, case["rrid"].asString)!!
             val expected = case.getAsJsonObject("expected")
 
             assertEquals("$name: distance", expected["distanceMeters"].asDouble, input.distanceMeters, 0.0)

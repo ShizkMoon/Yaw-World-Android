@@ -116,13 +116,16 @@ OSM 底图与 Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几�
 
 `RunReportBuilder.buildInKotlin` 降为 test-only 或直接删除，生产回落路径消失；`.so` 装不上就拒绝上传，与 `collect/` 现有处理一致。工程量的重点不在移文件，而在改那批经 `build()` 走 `buildInKotlin` 的 JVM 测试——它们在回落删掉的当天会全红。
 
-**未开始。** 2026-11-24 量过实际边界，比「删 1114 行」大得多：
+**已完成**（2026-11-24）：
 
-- `buildInKotlin` 的依赖闭包是 **17 个函数**（`rowsOf`、`envelope`、`signFields`、`bodyOf`、`calorieOf`、`segmentsOf`、`lapsOf`、`fivePointContainer`…），而 `src/main` 里真正被外部调用的只有 `signMaterial` / `signMaterialDigest` 两个（`RunUploadRepository` 的诊断行）。所以这不是删一段代码，是把 `RunReportBuilder` 整个对象拆成两半。
-- 把 `build()` 改成返回 `RunReport?` 会让 **136 个编译错误**（71 处 `RunReportBuilder.build(...)` 调用点拿返回值当非空用），涉及 100 个测试。
-- 产品决策已定（2026-11-24，owner）：**core 不可用就拒绝上传**，`RunUploadRepository` 返回 `UploadResult.Failed`，与 `collect/` 的「引擎不可用就不起跑」一致。
+- **删除**：`buildInKotlin` 及其依赖闭包（rowsOf、envelope、signFields、bodyOf、calorieOf、segmentsOf、lapsOf、tenSecondRowsOf、countedStepsMeters、全部数学辅助）从 `src/main` 整体退场；`CalorieMath.kt` 整文件删除（它是 oracle 的发动机，oracle 没了它就没有调用者）。`RunReportBuilder.kt` 从 1294 行减到 225 行：三个数据类 + `build()` 薄壳 + `signMaterial` / `signMaterialDigest`（诊断行）。
+- **`build()` 返回 `RunReport?`**：core 加载失败、10 秒两列投影不成窗口、core 拒绝输入，都返回 `null`。`RunUploadRepository` 把 `null` 变成 `UploadResult.Failed("上报引擎不可用，成绩无法生成")`，一行 trace `build ok=false reason=core-unavailable`，不发任何网络请求。与 `collect/` 的「引擎不可用就不起跑」同一条规则。
+- **JVM 测试改走真 core**：`client/app/build.gradle.kts` 给测试 JVM 的 `java.library.path` 塞 `core/target/debug/campusrun_core.dll`（Windows GNU 工具链，`cargo build` 产物；探针验证过 `NativeCore.version()` 返回与入库 `.so` 相同的 `0.1.0+277ba5d324f2`）。`CoreRunPacket` 的 `available` 探针照常工作，没有第二实现。797 个 JVM 测试跑的就是手机上那一份 Rust。
+- **`CoreRunPacket.windowsOf` 修了一个真缺陷**：`id = 0`（没排号的存档行）以前被原样写进 `windows`，core 对 `Some(0)` 写 0、只对缺键补行号——与旧 Kotlin 链「`id > 0` 才用」的规则不一致。现在 `id <= 0` 省略键，由 core 补行号。
+- **测试的去向**：直接调数学辅助的用例（rowPace、storedSpeed、totalAscent、legacy calorie 的分支值）删除——公式钉在 `cargo test`（`core/src/report/`、`core/src/data/calorie.rs`）；走包体的契约用例改经 `build()`（补 `!!`）继续钉字节；oracle 双路对测（`CoreRunPacketParityTest`）改写成设备侧 core 一致性用例（幂等、31 字段签名序、空序列、ART 位级）；新增 `RunReportCaloriePacketTest`（JVM 接线：签名与正文同值）与 RepositoryTest 的 core-unavailable 用例。`RunReportBuilderTest` 的 gzip 字节金标删除（deflate 每 runtime 不同，明文金标保留）。
+- **验收**：`buildInKotlin` 不在 `src/main`；JVM 全量 797 passed / 0 failed / 2 skipped；`cargo test` 383 + 8 + 2（2 个已知 MinGW 2-ULP 环境差异不变）；runner `javac` 干净；模拟器上 app 启动正常、`CoreRunPacketParityTest` 3/3 过、`CoreRunPacketRequestTest`（JVM 语料往返）全绿。
 
-要单开一轮做，不能和 B-3/B-4 混在一个提交里。
+当初量出的「136 处编译错误」最终没有发生成灾：`!!` 是机械补的，真正花时间的是 6 处 fixture 的两列 10 秒行等长性（core 的窗口模型要求两列成对，旧链各自算）与 `id=0` 投影规则的修正——这两个都是「测试输入形状 vs 生产采样器契约」的差异，不是行为回归。
 
 ---
 
@@ -144,7 +147,7 @@ OSM 底图与 Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几�
 | B-2b | 三处请求由 core 发出，超时仍是 90 / 45 / 4 s；网络错、非 200、正文坏掉的失败路径与今天一致；`ThirdPartyHttp.kt` 删除。**已完成**：26 个 `#[test]` + 设备上五个 `SourceBridgeTest` 用例 |
 | B-3 | 正文在 core 内解码；`CoreDevice` / `CoreSession` 镜像删除；runner 复用同一解码，10 行路由复查通过。**已完成**：`core/src/entity.rs` 的容器形状判定 + `campus_session_document`；runner 的 `ListRecordsCommand` 走 `campus_entity_decode`；10 行路由逐个核对过行名 |
 | B-4 | 状态转换有测试；Kotlin 不再计算判定窗口与下一打卡点。**部分完成**：打卡点判定与「下一个是谁」已进 `core/src/session/checkpoints.rs`（14 个 `#[test]`）；判定窗口早在 `collect/sampler.rs`；`RunSessionController` 的平台耦合部分不搬，理由见 §3.5 |
-| B-5 | `buildInKotlin` 不在 `src/main`；原先经 `build()` 走它的测试清零或改写；`RunReportBuilder.kt` 只剩调用 core 的薄壳 |
+| B-5 | **已完成**：`buildInKotlin` 不在 `src/main`；经 `build()` 的测试改走桌面 DLL 打真 core 或清零；`RunReportBuilder.kt` 225 行薄壳 |
 
 ---
 
@@ -159,7 +162,7 @@ OSM 底图与 Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几�
 - **B-2b 已完成**（`5b069f4`）：`core/src/source/` 四个文件、26 个 `#[test]`、四个 `campus_source_*` 导出；`ThirdPartyHttp.kt` 删除。
 - **B-3 已完成**（2026-11-24）：`core/src/entity.rs` 的容器形状判定（13 个 `#[test]`）与 `campus_session_document`（10 个 C ABI 层测试）；`CoreDevice` / `CoreSession` 镜像删除；runner 的 `ListRecordsCommand` 改走 `campus_entity_decode`。
 - **B-4 部分完成**（2026-11-24）：`core/src/session/checkpoints.rs`（14 个 `#[test]` + 10 个 C ABI 层测试）；`CheckpointTracker` 与 `RunSessionState` 都不再自己算「下一个打卡点」。
-- **B-5 未开始**：`buildInKotlin` 1114 行仍在 `src/main` 且仍是生产回落。实测边界见 §3.6——依赖闭包 17 个函数、改签名会炸 136 处编译错误，要单开一轮。
+- **B-5 已完成**（2026-11-24）：`buildInKotlin` 退出 `src/main`，`build()` 无回落，core 不可用即拒绝上传；JVM 测试走桌面 DLL 打真 core。详见 §3.6。
 - **重编 `.so` 必须带 `--features jni-bridge`**：漏了就没有任何 JNI 符号，装上去启动即 `UnsatisfiedLinkError`。2026-11-24 踩过一次，见 `AGENTS.md` §3.3。
 
 ### 5.1 一个已修的跨平台缺陷（2026-11-24）

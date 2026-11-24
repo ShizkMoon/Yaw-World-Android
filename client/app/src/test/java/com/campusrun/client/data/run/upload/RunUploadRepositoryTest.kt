@@ -4,6 +4,7 @@ import com.campusrun.client.data.diagnostics.DiagnosticsStore
 import com.campusrun.client.data.diagnostics.LogCollector
 import com.campusrun.client.data.location.CoordinateSystem
 import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.run.track.SpeedPerTenSec
 import com.campusrun.client.data.run.track.TrackSample
 import com.google.gson.JsonParser
 import java.io.File
@@ -269,7 +270,7 @@ class RunUploadRepositoryTest {
         repository(gateway).upload(input())
 
         val lines = traceLines()
-        val built = RunReportBuilder.build(input(), rrid = RunUploadRepository.PRE_UPLOAD_RRID)
+        val built = RunReportBuilder.build(input(), rrid = RunUploadRepository.PRE_UPLOAD_RRID)!!
         assertEquals(4, lines.size)
         // Grouped in fours: the store masks any digit run of 7+, so a contiguous uuid or digest
         // would come back as `***` about a third of the time (see `traceBuild`).
@@ -364,6 +365,30 @@ class RunUploadRepositoryTest {
 
         assertEquals(first, second)
         assertTrue(first.contains("signDigest="))
+    }
+
+    /**
+     * The one failure the gateway cannot produce: core refuses to build a packet. Ten-second
+     * columns that disagree (a speed row the step rows do not know about) are exactly what
+     * `CoreRunPacket.windowsOf` refuses, and the repository must turn that `null` into a terminal
+     * `UploadResult.Failed` — no ticket, no PUT, no save, one trace line saying why.
+     */
+    @Test
+    fun anUnbuildablePacketFailsBeforeAnyRequestGoesOut() = runTest {
+        val gateway = FakeGateway(serverClockSkewMillis = 4 * 60_000L)
+        val broken = input().copy(
+            speedPerTenSec = listOf(SpeedPerTenSec(distance = 23.5, beginTime = start, endTime = start + 10_000, flag = start)),
+        )
+
+        val result = repository(gateway).upload(broken)
+
+        assertTrue(result is UploadResult.Failed)
+        assertEquals(RunUploadRepository.BUILD_UNAVAILABLE_MESSAGE, (result as UploadResult.Failed).reason)
+        assertEquals("the chain stopped before the ticket", listOf("time"), gateway.verbs())
+        assertEquals(
+            "[UPLOAD-TRACE] build ok=false reason=core-unavailable",
+            traceLines().single(),
+        )
     }
 
     private fun traceLines(): List<String> =

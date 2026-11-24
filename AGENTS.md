@@ -232,7 +232,7 @@ core 内部按职责分五层：
 1. **JNI 符号名把 Kotlin 包名钉进了 ABI**（`Java_com_campusrun_client_data_api_NativeCore_*`， 35 个）。改包名不会编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
 2. **`.so` 是手工 `cargo ndk` 编好入库的**（`jniLibs/<abi>/`），gradle 里没有编译它的 task。**已解决（批次 B-1，2026-11-24）**：产物契约落在三处——`client/app/src/main/jniLibs/SHA256SUMS` 列出每个 ABI 的 sha256，`verifyCoreChecksums`（`preBuild` 依赖）在缺文件或哈希不符时直接构建失败，`NativeCore.expectedCoreVersion` 钉住「这份 `.so` 是哪套源码编的」。**重编 `.so` 后必须同时改 `SHA256SUMS` 与这个常量**，漏一个启动就 `IllegalStateException`。
 3. **Kotlin 单测按相对路径读 core 的语料**（`File("core/fixtures/run_report_corpus.json")`）。拆了就断，而复制一份又制造第二个真相源——正确做法是语料跟着 core 走，客户端只消费。
-4. **Kotlin 侧仍是包体链的参考实现**（`RunReportBuilder.buildInKotlin` 既是设备上的生产回落路径，也是 JVM 测试的执行路径）。批次 B-5 把它降到 test-only 或直接删除，生产回落随之消失。跨仓库后，契约载体必须是**语料 + `gen_corpus`**，不能是另一边的 Kotlin 代码。
+4. **已解决（批次 B-5，2026-11-24）**：`RunReportBuilder.buildInKotlin` 已从 `src/main` 删除，生产回落消失，`build()` 无 core 即拒绝上传（`UploadResult.Failed`）。JVM 测试通过 `core/target/debug/campusrun_core.dll`（`build.gradle.kts` 塞进测试 JVM 的 `java.library.path`）直接打真 core，不再有 Kotlin 参考实现。契约载体是**语料 + `gen_corpus`**。
 5. **已解决（批次 B-3，2026-11-24）**：`CoreGateway` 曾用 `CoreDevice` / `CoreSession` 逐字段手抄 `session.rs`，靠 JSON 形状维持，两边各改一处就静默漂移。现在会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对会被拒并报字段名）；正文的容器形状判定（`data` 是对象还是数组、行在 `list` 还是 `records`）由 `campus_entity_decode` 回答，runner 与客户端共用同一份。**没有搬字段表**：`UserInfo` 57 个字段是界面视图模型，搬进 Rust 只是把「两份要对齐的清单」跨了语言。
 
 **runner 是第二个消费者**：它只把 29 行里的 10 行路由给 core（`CoreApiClient.ENDPOINTS`），其余走自己那份 `ApiClient.prepare` + `TokenSigner`。core 独立后 runner 也要吃同一份产物契约。
@@ -430,7 +430,7 @@ ls docs/*.md | xargs -n1 basename
 
 **三条被否掉的方案**（不要重新提）：
 
-1. **把 `buildInKotlin` 移到 test**。JVM 单测没有 `.so`，`build()` 必然回落到它，十几个测试经 `build()` 走这条路——而它同时是设备上的**生产回落路径**，不是 oracle 专用代码。（这条已于 2026-11-24 由 owner 反转：生产回落本来就是要撤掉的东西，见 §5.3。历史论证留在 `.agents/memory/rejected-buildinkotlin-to-test.md`。）
+1. **把 `buildInKotlin` 移到 test**。JVM 单测没有 `.so`，`build()` 必然回落到它，十几个测试经 `build()` 走这条路——而它同时是设备上的**生产回落路径**，不是 oracle 专用代码。（这条已于 2026-11-24 由 owner 反转并在批次 B-5 落地：整段删除，`build()` 无回落，测试改走桌面 DLL 打真 core。历史论证留在 `.agents/memory/rejected-buildinkotlin-to-test.md`。）
 2. **把 `RunZoneCache` 并进 `KeyedFileCache`**。它的条目存在同一账号文件里、整体读成列表而不是按键查，硬塞要两边改形。
 3. **把三个 OkHttp 的超时合成一个**。Overpass 一次校区查询天然慢（90 s）、CDN 上 12 KB 文档 45 s、逆地理跑在上传路径上必须让路（4 s）。合成一个数不是掐死 Overpass，就是让逆地理卡住上传一分半。
 
@@ -442,7 +442,7 @@ ls docs/*.md | xargs -n1 basename
 
 三条已经拍板：
 
-- **`buildInKotlin` 的生产回落路径要撤销**（降为 test-only 或删除）。5.2 里「不能移出 main」那条否决因此失效——2026-11-24 owner 显式反转，理由与旧前提一起记在 `.agents/memory/rejected-buildinkotlin-to-test.md`。
+- **`buildInKotlin` 的生产回落路径要撤销**（降为 test-only 或删除）。5.2 里「不能移出 main」那条否决因此失效——2026-11-24 owner 显式反转，理由与旧前提一起记在 `.agents/memory/rejected-buildinkotlin-to-test.md`。**已落地（批次 B-5）**：整段删除，`RunReportBuilder.kt` 只剩 225 行薄壳，`build()` 无 core 即 `UploadResult.Failed`。
 - **Kotlin 薄壳不写 JVM 测试**。业务断言落 `cargo test`，JSON 形状靠 androidTest / 联调。
 - **产物契约（批次 B-1）**：三份 `.so` 仍是手工编好入库的，Gradle **不编译**它们（core 独立后产物跟 core 走）。钉两处：`jniLibs/SHA256SUMS` + `verifyCoreChecksums`（`preBuild` 依赖）钉字节， `.so` 自报的 `<crate 版本>+<源码集哈希>` 与 `NativeCore.expectedCoreVersion` 钉源码，Live 装配时 `assertCoreVersion()` 比对。形状与理由见 `.agents/memory/core-artifact-contract.md`。
 

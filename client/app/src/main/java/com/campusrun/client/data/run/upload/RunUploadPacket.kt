@@ -174,7 +174,8 @@ object RunUploadPacket {
     private const val FLAG_OFFSET_MILLIS = 3_175L
 
     /**
-     * Everything `RunReportBuilder.build` needs, read back out of the stored run.
+     * Everything the packet builder (`RunReportBuilder.build` → core) needs, read back out of
+     * the stored run.
      *
      * [weightKg] / [male] arrive from `api/v70400/user/info`. They are not part of the stored
      * snapshot on purpose: they are profile facts, not rule facts, and the official client also

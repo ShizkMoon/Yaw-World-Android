@@ -35,7 +35,8 @@ internal object UploadPacketSummary {
     const val TAG_VERDICT = "UploadPacket:verdict"
 
     /**
-     * Every body field the export prints, in the order `RunReportBuilder.bodyOf()` writes them.
+     * Every body field the export prints, in the order the packet's body writes them
+     * (`core/src/report/packet.rs` 的 `body_of`).
      * It covers the rule inputs (`selDistance`, `policy`, `selRunTime`), the run's own totals, and
      * the verdict `CreditRunPIml.getSportRecord` signs from the status machine rather than fixing
      * at the history builder's `true`/`0`/`0`.

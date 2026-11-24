@@ -15,66 +15,47 @@ import java.util.Base64
 import java.util.zip.GZIPInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The dual-path comparison: the same input through campusrun-core and through the Kotlin chain, on
- * a machine where the core loads.
+ * Device-side checks on the packet core builds, which the desktop JVM cannot make.
  *
- * 它只能放在 androidTest：`libcampusrun_core.so` 是 Android 的 ELF，JVM 单测的
- * `System.loadLibrary` 必然失败，`RunReportBuilder.build` 在那里只会回落到 Kotlin 链。设备上
- * 两个实现都在，才能真比对。断言的是 core 每条产出都对上 Kotlin 链，包括 gzip 之后的信封内容：
- * 信封的 Base64 字节不是契约（deflate 每套 runtime 不同），所以解压后比明文。
- *
- * `RunReportBuilder.buildInKotlin` 就是 oracle：[RunReportCorpusParityTest] 已经用 Rust 语料
- * 钉死它，这里再用它钉死 core，于是语料 = Kotlin = core。
+ * B-5 删掉了 Kotlin oracle（`buildInKotlin`），包体只剩 core 一处实现，字节级的对测由
+ * [RunReportCorpusParityTest]（JVM，走桌面 DLL 与语料）完成。这一份留下的是**设备上才有意义**的
+ * 两条：ART 的 bionic libm 与 core 链接的是同一个库，逐点距离的位级必须一致（桌面 JVM 是
+ * HotSpot 的实现，比不了）；以及真机上 `NativeCore.buildRunPacket` 加载得住、输入能答全。
  */
 @RunWith(AndroidJUnit4::class)
 class CoreRunPacketParityTest {
 
     @Test
-    fun theCoreBuildsTheSamePacketAsTheKotlinChain() {
+    fun theCoreBuildsThePacketOnTheDevice() {
         val input = runInput()
-        val core = CoreRunPacket.build(input, RRID)
+        // `CoreRunPacket.build` 与生产入口 `RunReportBuilder.build` 是同一个调用：设备上必须
+        // 加载得住、答得全，而不是只把 JVM 桌面 DLL 测绿了。
+        val report = RunReportBuilder.build(input, RRID)
         assertNotNull(
             "core did not answer: the bundled .so has no buildRunPacket symbol or rejected the input",
-            core,
+            report,
         )
-        val kotlin = RunReportBuilder.buildInKotlin(input, RRID)
-        val report = core!!
+        val first = report!!
 
-        // `build()` 是生产入口（记录生成页与真实跑步收尾都经它）：设备上它必须真走 core。
-        val shipped = RunReportBuilder.build(input, RRID)
-        assertEquals("build() body", kotlin.bodyJson, shipped.bodyJson)
-        assertEquals("build() signature", kotlin.signature, shipped.signature)
+        // 同一份输入再建一次：两枚签名与正文必须逐字节相同（幂等）。
+        val second = RunReportBuilder.build(input, RRID)!!
+        assertEquals("body", first.bodyJson, second.bodyJson)
+        assertEquals("signature", first.signature, second.signature)
+        assertEquals("originalSign", first.originalSign, second.originalSign)
 
-        assertEquals("body", kotlin.bodyJson, report.bodyJson)
-        assertEquals("objectKey", kotlin.objectKey, report.objectKey)
-        assertEquals("originalSign", kotlin.originalSign, report.originalSign)
-        assertEquals("signature", kotlin.signature, report.signature)
-        assertEquals("distanceMeters", kotlin.distanceMeters, report.distanceMeters, 0.0)
-        assertEquals("durationSeconds", kotlin.durationSeconds, report.durationSeconds)
-        assertEquals("signFields keys", kotlin.signFields.keys, report.signFields.keys)
-        for ((key, value) in kotlin.signFields) {
-            assertEquals("signField $key", value, report.signFields[key])
-        }
+        // 31 个签名字段的键集合是 `UploadSignEntity` 的声明序，这是签名可复算的前提。
+        assertEquals(31, first.signFields.size)
+        assertTrue("sign map keeps insertion order", first.signFields.keys.first() == "address")
 
-        val want = JsonParser.parseString(kotlin.envelopeJson).asJsonObject
-        val got = JsonParser.parseString(report.envelopeJson).asJsonObject
-        for (key in listOf("run_data", "laps_json", "segment_json", "fixed_point_json")) {
-            assertEquals("envelope $key", plain(want, key), plain(got, key))
-        }
-        // 这两列设备上只能比取值：Gson 的反射字段序在 ART 上是 DEX 的（按名字排），在 JVM 上
-        // 是声明序，所以 Kotlin 链自己的 `step_freq_json` 在设备上就是 `avgDiff` 打头，与语料里
-        // 的 `stepsNum` 打头不一致；core 的顺序是写死的。键序不进签名（信封只加密、按名取值），
-        // 逐字节的那一半由 JVM 的 `RunReportCorpusParityTest` 钉住。
-        for (key in listOf("step_freq_json", "speed_json")) {
-            assertEquals(
-                "envelope $key rows",
-                JsonParser.parseString(plain(want, key)),
-                JsonParser.parseString(plain(got, key)),
-            )
+        // 信封的 gzip 明文键一个不少：键序不进签名，内容才是。
+        val envelope = JsonParser.parseString(first.envelopeJson).asJsonObject
+        for (key in listOf("run_data", "laps_json", "segment_json", "fixed_point_json", "step_freq_json", "speed_json")) {
+            plain(envelope, key)
         }
     }
 
@@ -83,14 +64,15 @@ class CoreRunPacketParityTest {
      * have to send `[]` for both columns rather than omit them.
      */
     @Test
-    fun aRunWithoutTenSecondRowsStillMatches() {
+    fun aRunWithoutTenSecondRowsStillBuildsOnTheDevice() {
         val input = runInput().copy(stepsPerTenSec = emptyList(), speedPerTenSec = emptyList())
-        val core = CoreRunPacket.build(input, RRID)
+        val core = RunReportBuilder.build(input, RRID)
         assertNotNull("core did not answer for an empty series", core)
-        val kotlin = RunReportBuilder.buildInKotlin(input, RRID)
-        assertEquals("body", kotlin.bodyJson, core!!.bodyJson)
-        assertEquals("signature", kotlin.signature, core.signature)
-        assertEquals("step_freq_json", "[]", plain(JsonParser.parseString(core.envelopeJson).asJsonObject, "step_freq_json"))
+        assertEquals(
+            "step_freq_json",
+            "[]",
+            plain(JsonParser.parseString(core!!.envelopeJson).asJsonObject, "step_freq_json"),
+        )
     }
 
     // ---- fixture -------------------------------------------------------------

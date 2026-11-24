@@ -75,7 +75,7 @@ class RunReportRowFieldsInvarianceTest {
 
     @Test
     fun theSignedNumbersAreByteIdenticalToThePreChangePacket() {
-        val report = RunReportBuilder.build(input(), rrid = "0")
+        val report = RunReportBuilder.build(input(), rrid = "0")!!
 
         assertEquals(1_234.56, report.distanceMeters, 0.0)
         assertEquals(240L, report.durationSeconds)
@@ -93,8 +93,9 @@ class RunReportRowFieldsInvarianceTest {
         assertEquals(GOLDEN_SIGN_FIELDS, report.signFields)
 
         val envelope = JsonParser.parseString(report.envelopeJson).asJsonObject
-        assertEquals(GOLDEN_STEP_FREQ, envelope.get("step_freq_json").asString)
-        assertEquals(GOLDEN_SPEED, envelope.get("speed_json").asString)
+        // The gzip **bytes** are not part of the contract (each runtime's deflate differs; the
+        // packet now compresses in Rust, whose bytes cannot be pinned from this JVM). The
+        // plaintexts are, and they are asserted below.
         assertEquals(GOLDEN_STEP_FREQ_TEXT, gunzip(envelope.get("step_freq_json").asString))
         assertEquals(GOLDEN_SPEED_TEXT, gunzip(envelope.get("speed_json").asString))
     }
@@ -103,7 +104,7 @@ class RunReportRowFieldsInvarianceTest {
     fun everyRowKeepsItsPreChangeValueOutsideTheFourChangedKeys() {
         // `queueNum` 单独一行断言：没有 `timeInterval` 时官方不启用分段，号必须是 0，不是行号。
         val rowsWithQueueNum = JsonParser.parseString(
-            JsonParser.parseString(RunReportBuilder.build(input(), rrid = "0").locJson)
+            JsonParser.parseString(RunReportBuilder.build(input(), rrid = "0")!!.locJson)
                 .asJsonObject.get("allLocJson").asString,
         ).asJsonArray
         assertEquals(
@@ -112,7 +113,7 @@ class RunReportRowFieldsInvarianceTest {
             rowsWithQueueNum.map { it.asJsonObject.get("queueNum").asInt },
         )
 
-        val report = RunReportBuilder.build(input(), rrid = "0")
+        val report = RunReportBuilder.build(input(), rrid = "0")!!
         val rows = JsonParser.parseString(report.locJson)
             .asJsonObject.get("allLocJson").asString
             .let { JsonParser.parseString(it).asJsonArray }
@@ -191,8 +192,6 @@ class RunReportRowFieldsInvarianceTest {
             "{\"avgSpeed\":1.67,\"bdA\":0.0,\"bdD\":0.0,\"coorType\":\"gcj02\",\"dtr\":0.0,\"flag\":1761792000000,\"gLat\":30.5045,\"gLng\":114.4,\"gainTime\":\"2025-10-30 10:45:00\",\"id\":6,\"lat\":-1.0,\"lng\":-1.0,\"locType\":1,\"locationId\":\"\",\"queueNum\":0,\"speed\":9.99,\"state\":1,\"stepDistance\":0.0,\"totalDis\":1234.56,\"totalTime\":240,\"type\":6,\"validDis\":1234.56,\"validTime\":240}",
         )
 
-        const val GOLDEN_STEP_FREQ = "H4sIAAAAAAAA/4uuVkosS3fJTEtTsjLQM9BRSkpNz8wLycxNBfJ1lFLzUiBsQwMg0FFKy0lMB0tkpgDFdJRyEyuQ9OZm5kF4INUggcLS1NJUv9JcsJbiksSSVCgrtaAYLGxoVquDxwVQW+GuMMLiCiMquMK0NhYALGILkgkBAAA="
-        const val GOLDEN_SPEED = "H4sIAAAAAAAA/4uuVkpKTc/MC8nMTVWyMtBRSsksLknMSwZyTAz1THWUUvNSIHKGBkCgo5SWk5gOVpiZAhTTUSosTS1N9SvNBYsBtZaAjKnVQTEWqhXJaAM9I2SzjbCYbYTL7FgAt52kA7QAAAA="
         const val GOLDEN_STEP_FREQ_TEXT = "[{\"avgDiff\":0.0,\"beginTime\":0,\"endTime\":10000,\"flag\":0,\"id\":1,\"maxDiff\":0.0,\"minDiff\":1000.0,\"queueNum\":0,\"state\":0,\"stepsNum\":16},{\"avgDiff\":0.0,\"beginTime\":10000,\"endTime\":20000,\"flag\":0,\"id\":2,\"maxDiff\":0.0,\"minDiff\":1000.0,\"queueNum\":0,\"state\":0,\"stepsNum\":15}]"
         const val GOLDEN_SPEED_TEXT = "[{\"beginTime\":0,\"distance\":41.5,\"endTime\":10000,\"flag\":0,\"id\":1,\"queueNum\":0,\"state\":0},{\"beginTime\":10000,\"distance\":40.25,\"endTime\":20000,\"flag\":0,\"id\":2,\"queueNum\":0,\"state\":0}]"
     }

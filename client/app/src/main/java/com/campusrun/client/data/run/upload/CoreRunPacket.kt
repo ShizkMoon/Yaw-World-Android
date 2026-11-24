@@ -10,14 +10,14 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
 /**
- * 同一份上传包体，改由 campusrun-core 生成。
+ * 同一份上传包体，由 campusrun-core 生成——这是唯一的实现。
  *
- * `RunReportBuilder.build` 先走这里：把 [RunReportInput] 序列化成 core 的 `ReportInput`
- * （`core/src/report/mod.rs` 的 serde 形状，camelCase），调 `NativeCore.buildRunPacket`，
- * 再把返回的 body / envelope / 签名读回 [RunReport]。core 不可用时（JVM 单测里没有 `.so`、
- * 加载失败、或输入无法表达成 core 的形状）返回 `null`，调用方回落到 Kotlin 链——那条链现在
- * 只做 oracle：`RunReportCorpusParityTest` 拿语料钉死它的字节，`CoreRunPacketParityTest`
- * （androidTest，真机上有 `.so` 时跑）拿同一条链钉死 core 的包体。
+ * 把 [RunReportInput] 序列化成 core 的 `ReportInput`（`core/src/report/mod.rs` 的 serde 形状，
+ * camelCase），调 `NativeCore.buildRunPacket`，再把返回的 body / envelope / 签名读回
+ * [RunReport]。core 不可用（库加载失败）或输入无法表达成 core 的形状时返回 `null`——
+ * **没有 Kotlin 回落**：`buildInKotlin` 已在 B-5 删除，调用方（[RunUploadRepository]）把
+ * `null` 变成 `UploadResult.Failed`。JVM 单测靠 `core/target/debug/campusrun_core.dll`
+ * （`client/app/build.gradle.kts` 把它放进测试 JVM 的 `java.library.path`）走同一个真 core。
  *
  * 序列化只写 core 需要的键，键名与 `core/src/report/corpus.rs` 写语料时用的完全一致；语料省略
  * 而这里显式写出的只有 `flagMillis` 与每个窗口的 `id` / `flag`（见 [requestJson]）。`windows` 是
@@ -29,9 +29,9 @@ internal object CoreRunPacket {
     private const val TAG = "CoreRunPacket"
 
     /**
-     * `System.loadLibrary` 在 JVM 单测里必然失败，而且类初始化失败只会发生一次（第二次是
-     * `NoClassDefFoundError`）。用一次 `version()` 探针把结论缓存下来：`runCatching` 收的是
-     * `Throwable`，两种错误都落在里面。
+     * 用一次 `version()` 探针把「库能不能加载」缓存下来：类初始化失败只会发生一次（第二次是
+     * `NoClassDefFoundError`），`runCatching` 收的是 `Throwable`，两种错误都落在里面。
+     * 设备上是 `jniLibs` 的 `.so`；JVM 单测是 Gradle 塞进 `java.library.path` 的桌面 DLL。
      */
     private val available: Boolean by lazy {
         runCatching { NativeCore.version() }
@@ -42,7 +42,8 @@ internal object CoreRunPacket {
     }
 
     /**
-     * 生成一次上传的包体，或 `null`（core 不可用 / core 拒绝了这份输入）。
+     * 生成一次上传的包体，或 `null`（core 不可用 / core 拒绝了这份输入）。调用方必须把 `null`
+     * 当成一次真实的失败，而不是「换个引擎再试」的信号。
      *
      * 拒绝不是一个静默的空包：`error` 一定会进诊断日志，带着 core 自己的句子。
      */
@@ -50,7 +51,7 @@ internal object CoreRunPacket {
         if (!available) return null
         val request = requestJson(input, rrid)
         if (request == null) {
-            DiagnosticsLog.w(TAG, "10-second rows cannot be expressed as core windows, using Kotlin")
+            DiagnosticsLog.w(TAG, "10-second rows cannot be expressed as core windows; refusing to build")
             return null
         }
         val answer = runCatching { NativeCore.buildRunPacket(request) }.getOrElse { error ->
@@ -81,7 +82,7 @@ internal object CoreRunPacket {
      * 两者并不相等——不写出去，`step_freq_json` 的 `id` 列就会与存档行不一致。
      *
      * `null` 只有一个原因：10 秒两列行没法写成 core 的窗口列表（见 [windowsOf]）。那种输入
-     * core 只能造出与存档行不一致的表，宁可回落 Kotlin 也不发一份「差不多的包」。
+     * core 只能造出与存档行不一致的表，宁可整个失败也不发一份「差不多的包」。
      */
     fun requestJson(input: RunReportInput, rrid: String): String? {
         val windows = windowsOf(input) ?: return null
@@ -138,7 +139,7 @@ internal object CoreRunPacket {
      *
      * 精度与海拔在平台没报时是 `NaN`。JSON 没有 NaN，Gson 也拒绝写它，所以缺测就**省略键**：
      * serde 的 `Option` 缺省是 `None`，core 的 `ReportSample::accuracy` 把它变成 `NaN`（行里写
-     * `radius = -1`）、`bd_a_of` 把它变成 `0.0`——与 Kotlin 链对同一份缺测的处理逐位相同。
+     * `radius = -1`）、`bd_a_of` 把它变成 `0.0`——与官方对缺测的写法逐位相同。
      */
     private fun sampleJson(sample: TrackSample): JsonObject = JsonObject().apply {
         addProperty("lat", sample.point.latitude)
@@ -150,7 +151,7 @@ internal object CoreRunPacket {
         addProperty("rowType", sample.rowType)
         addProperty("startsNewSegment", sample.startsNewSegment)
         // 定位源与屏幕状态也要过去：core 按 `locType` 决定 `bdG` 与坐标的小数位，按 `rowState`
-        // 写行的 `state`。这两列缺了，core 造出来的行就和 Kotlin 链从同一批采样造出来的不一样。
+        // 写行的 `state`。这两列缺了，core 造出来的行就与存档里的行不一样。
         addProperty("locType", sample.locType)
         addProperty("rowState", sample.rowState)
         // 步距逐行写：`ReportSample::step_distance` 没有 skip 属性，语料里每行都有这个键，两边
@@ -170,11 +171,11 @@ internal object CoreRunPacket {
 
     /**
      * `step_freq_json` / `speed_json` 的两列行 → core 的 `windows`：一行一个 10 秒窗口，
-     * `stepsNum` 取步频列，`distance` 取配速列，`id` / `flag` 原样带过去——core 对这两个键缺省时
-     * 写行号与 `flagMillis`，而客户端存的是自己的 `id` 列与逐行 `flag`，只有带过去包体才会与
-     * Kotlin 链从同一批行造出来的包逐字节相同（`GOLDEN_STEP_FREQ_TEXT` 钉的就是 `id=0`）。
+     * `stepsNum` 取步频列，`distance` 取配速列。`id` 只有 >0 才写出去（没排号的行让 core 补行号）；
+     * `flag` 原样带过去。存档行从未被赋过 id（线上恒 0），所以缺省分支才是常态。
      *
-     * 这个投影**只在能量出同一份行时才成立**，两条都是硬条件，任一条不成立就返回 `null`：
+     * 这个投影**只在能量出同一份行时才成立**，两条都是硬条件，任一条不成立就返回 `null`
+     * （→ 上传失败，见文件头）:
      *
      * - 两列必须等长：core 的窗口同时写两行，少一行或多一行都无法表示；
      * - 同一窗口的 `beginTime` / `endTime` / `flag` / `id` 必须两列一致：core 一个窗口只写一组值。
@@ -199,7 +200,10 @@ internal object CoreRunPacket {
                     addProperty("stepsNum", step.stepsNum)
                     addProperty("beginTime", step.beginTime)
                     addProperty("endTime", step.endTime)
-                    addProperty("id", step.id)
+                    // `id = 0` 是「还没排号」的行：与旧 Kotlin 链同一条规则——>0 用行自己的，
+                    // 否则省略键，让 core 补行号（`window.id.unwrap_or(index + 1)`）。存档行从未
+                    // 被赋过 id（线上恒 0），所以缺省分支才是常态。
+                    if (step.id > 0) addProperty("id", step.id)
                     addProperty("flag", step.flag)
                 },
             )
@@ -211,9 +215,8 @@ internal object CoreRunPacket {
      * core 的答案 → [RunReport]。`signFields` 是 core 按 `UploadSignEntity` 的声明顺序写的对象，
      * Gson 的 `JsonObject` 保留插入顺序，所以签名用的顺序原样带过来。
      *
-     * `distanceMeters` 用输入值，不用 core 回的那个 int：Kotlin 链的 [RunReport.distanceMeters]
-     * 一直是 `input.distanceMeters`，两边必须同型同值，否则调用方读到的「本次距离」会从
-     * `8423.7` 变成 `8423`。
+     * `distanceMeters` 用输入值，不用 core 回的那个 int：[RunReport.distanceMeters] 一直是
+     * `input.distanceMeters`，调用方读到的「本次距离」不能从 `8423.7` 变成 `8423`。
      */
     private fun reportOf(packet: JsonObject, input: RunReportInput): RunReport {
         val fields = LinkedHashMap<String, String>()

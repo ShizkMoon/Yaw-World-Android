@@ -48,7 +48,16 @@ class RunUploadRepository(
             }
         }
 
+        // The packet comes from core, and core alone. No engine, no upload — the same rule the
+        // run session applies (`RunSessionController`: 判定引擎不可用就不起跑). The old Kotlin
+        // fallback (`buildInKotlin`) is gone: a second implementation of the same wire format is
+        // how packets drift, and a failed build must be a visible failure, not a silent engine
+        // switch.
         val report = RunReportBuilder.build(input, rrid)
+        if (report == null) {
+            trace("build ok=false reason=core-unavailable")
+            return UploadResult.Failed(BUILD_UNAVAILABLE_MESSAGE)
+        }
         UploadPacketSummary.record(input, report)
 
         // One line per step, all under [TRACE_TAG]: the 2026-11-01 export could only say "200,
@@ -240,6 +249,13 @@ class RunUploadRepository(
         const val TICKET_MESSAGE = "获取上传凭证失败"
         const val PUT_MESSAGE = "轨迹上传失败"
         const val PARSE_MESSAGE = "上传结果解析失败"
+
+        /**
+         * The sentence when the core cannot build a packet at all — the `.so` failed to load, or
+         * the core refused the input. Terminal by nature: retrying re-runs the same load, and the
+         * run's row is parked as failed rather than sent nowhere.
+         */
+        const val BUILD_UNAVAILABLE_MESSAGE = "上报引擎不可用，成绩无法生成"
 
         /** What refused the packet, for the diagnostics line beside the server's sentence. */
         const val SUBJECT_CLOCK = "时间校准"
