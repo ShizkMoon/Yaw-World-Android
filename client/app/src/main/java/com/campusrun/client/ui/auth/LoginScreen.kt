@@ -65,6 +65,10 @@ fun LoginScreen(
     isLive: Boolean,
     onDemoLogin: () -> Unit,
     onLiveSignIn: (String, String) -> Unit,
+    // Debug-build login prefill (test-account.json, see AppContainer.testAccount); null in
+    // release and whenever the file is absent. The fields stay editable and the sign-in click
+    // is never issued by this prefill.
+    prefill: Pair<String, String>? = null,
 ) {
     val isSigningIn = authState.isBusy()
     val captchaStatus = when (authState) {
@@ -72,8 +76,8 @@ fun LoginScreen(
         AuthState.VerifyingCaptcha -> "正在验证" to "请在验证码窗口完成验证"
         else -> null
     }
-    var account by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var account by remember { mutableStateOf(prefill?.first.orEmpty()) }
+    var password by remember { mutableStateOf(prefill?.second.orEmpty()) }
     var showPassword by remember { mutableStateOf(false) }
     val canSubmit = account.isNotBlank() && password.isNotBlank() && !isSigningIn
 
