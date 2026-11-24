@@ -1,4 +1,4 @@
-//! Third-party HTTP: OSM / Overpass, 高德 and Nominatim reverse geocoding, jsDelivr.
+//! Third-party HTTP: 高德 and Nominatim reverse geocoding, jsDelivr.
 //!
 //! **This layer is not the gateway.** Nothing here goes through the 29-row endpoint table, the 23
 //! common headers, `tokenSign` / `headerSign`, or the `{d,h,k,p,t}` envelope. Those describe the
@@ -11,19 +11,18 @@
 //! the test asserts the shape, which is cheaper and more precise than standing up a local server
 //! and hoping the proxy settings match.
 //!
-//! ## The three budgets are three budgets
+//! ## The budgets are separate budgets
 //!
 //! They were never one number, and the reason is not fastidiousness:
 //!
 //! | caller | budget | why |
 //! | --- | --- | --- |
-//! | Overpass | 90 s | an area query over a whole campus is slow by nature; a cold mirror answers in tens of seconds |
 //! | jsDelivr | 45 s | a 12 KB document on a CDN — generous only because a mobile link is not a CDN |
 //! | reverse geocode | 4 s | it runs inside the upload path and must never hold the upload up |
 //!
-//! Folding them into one number would either time out a legitimate Overpass build or let a reverse
-//! geocode stall an upload for a minute and a half. The numbers live in [`Budgets`], one place, so a
-//! reader can see all three at once — which is the opposite of merging them.
+//! Folding them into one number would let a reverse geocode stall an upload for three-quarters of
+//! a minute. The numbers live in [`Budgets`], one place, so a reader can see them at once — which
+//! is the opposite of merging them.
 //!
 //! ## No clock is read
 //!
@@ -32,17 +31,14 @@
 
 pub mod cdn;
 pub mod geocode;
-pub mod overpass;
 
 use std::time::Duration;
 
 use crate::http::{HttpClient, HttpError, HttpRequest, HttpResponse};
 
-/// The three request budgets, in one place and still three values.
+/// The request budgets, in one place and still separate values.
 #[derive(Debug, Clone, Copy)]
 pub struct Budgets {
-    /// OSM Overpass: an area query over a whole campus.
-    pub overpass: Duration,
     /// jsDelivr: a small static document.
     pub cdn: Duration,
     /// Reverse geocoding: one short call on the upload path.
@@ -52,7 +48,6 @@ pub struct Budgets {
 impl Default for Budgets {
     fn default() -> Self {
         Self {
-            overpass: Duration::from_secs(90),
             cdn: Duration::from_secs(45),
             geocoder: Duration::from_secs(4),
         }
@@ -215,14 +210,12 @@ mod tests {
     }
 
     #[test]
-    fn the_three_budgets_are_ninety_forty_five_and_four_seconds() {
-        // Pinned as three values on purpose: merging them would either kill a legitimate Overpass
-        // build (90 s) or let a reverse geocode hold an upload for a minute and a half (4 s).
+    fn the_budgets_are_forty_five_and_four_seconds() {
+        // Pinned as separate values on purpose: merging them would let a reverse geocode hold an
+        // upload for three-quarters of a minute (4 s vs the CDN's 45 s).
         let budgets = Budgets::app();
-        assert_eq!(budgets.overpass, Duration::from_secs(90));
         assert_eq!(budgets.cdn, Duration::from_secs(45));
         assert_eq!(budgets.geocoder, Duration::from_secs(4));
-        assert_ne!(budgets.overpass, budgets.cdn);
         assert_ne!(budgets.cdn, budgets.geocoder);
     }
 }

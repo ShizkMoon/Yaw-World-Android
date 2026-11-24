@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.location.LocationPermission
 import com.campusrun.client.data.diagnostics.DiagnosticsStore
 import com.campusrun.client.data.location.LocationState
@@ -188,7 +187,6 @@ fun RunScreen(
         onPauseOrDispose { }
     }
 
-    val bundledRoads = remember(context) { CampusRoads.load(context) }
     val mapState = RunMapState(
         runner = (uiState.locationState as? LocationState.Active)?.fix?.gcj02,
         accuracyMeters = uiState.accuracyMeters,
@@ -199,9 +197,6 @@ fun RunScreen(
         track = uiState.samples.filter { it.rowType != TrackSample.TYPE_REJECTED }.map { it.point },
         fences = listOfNotNull(uiState.zone.fence?.boundary ?: uiState.zone.zone?.boundary)
             .filter { it.size >= 3 },
-        roads = uiState.basemap ?: bundledRoads,
-        // When the school's own network is loaded it replaces the basemap's OSM road lines; the
-        // style drops those lines itself, so both can be passed without drawing two road systems.
         schoolRoads = uiState.schoolRoads,
     )
 
@@ -343,7 +338,6 @@ fun RunScreen(
             state = uiState,
             onDismiss = { showStatusSheet = false },
             onRetryZone = viewModel::refreshZone,
-            onReloadBasemap = viewModel::reloadBasemap,
             onSwitchArea = viewModel::switchRunArea,
             onRequestPermission = requestPermission,
             onOpenSettings = openLocationSettings,

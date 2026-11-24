@@ -34,7 +34,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.campusrun.client.data.location.CampusRoads
 import com.campusrun.client.data.location.GeoPoint
 import com.campusrun.client.data.run.track.TrackFabricator
 import com.campusrun.client.data.run.track.UploadState
@@ -63,8 +62,6 @@ import com.campusrun.client.ui.theme.PAGE_GUTTER
 fun RecordGenScreen(viewModel: RecordGenViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    // The same bundled extract the run console draws, and the same process-wide parse.
-    val roads = remember(context) { CampusRoads.load(context) }
     // The shell builds this ViewModel on cold start, so the run area is asked for here instead, on
     // the first composition of the page that shows it. `ensureZone` is latched: re-entering 记录,
     // or a rotation, costs nothing. The school network has its own latch for the same reason.
@@ -95,7 +92,6 @@ fun RecordGenScreen(viewModel: RecordGenViewModel) {
         ) {
             MapCard(
                 state = state,
-                roads = roads,
                 onMapTap = viewModel::addWaypoint,
             )
             ParameterCard(
@@ -154,7 +150,6 @@ private fun RecordTopBar(
 @Composable
 private fun MapCard(
     state: RecordGenUiState,
-    roads: CampusRoads,
     onMapTap: (GeoPoint) -> Unit,
 ) {
     // The previewed route is drawn through the map's own `track` layer, which is the layer the run
@@ -167,7 +162,6 @@ private fun MapCard(
         state.waypoints,
         state.schoolRoads,
         state.preview,
-        roads,
     ) {
         RunMapState(
             runner = null,
@@ -177,7 +171,6 @@ private fun MapCard(
             track = previewTrack,
             fences = state.fences,
             waypoints = state.waypoints,
-            roads = roads,
             schoolRoads = state.schoolRoads,
         )
     }

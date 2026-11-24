@@ -104,21 +104,13 @@ GeoJSON 是 `[lon, lat]`，`GeoPoint` 是纬度在前。**换轴只在一处发�
 
 `OfflineMapStyle.SCHOOL_SOURCE_IDS = [school-road, school-ring, school-area, school-gate]`
 
-- 与 `BASEMAP_SOURCE_IDS`、`RUN_SOURCE_IDS` **分开**：`sourceFeatures` 一次构造全部 source，但只有记录页往 `RunMapLayers.schoolRoads` 里传值。跑步页传 null，四个图层为空，图面与改动前完全一致（`theOverlayDoesNotLeakIntoTheBasemapOrTheRunSources`）。
+- 与 `RUN_SOURCE_IDS` **分开**：`sourceFeatures` 一次构造全部 source，但只有记录页往 `RunMapLayers.schoolRoads` 里传值。跑步页由 `RunViewModel` 的 latch 现取。四个图层与跑圈图层互不掺混（`theOverlayDoesNotLeakIntoTheRunSources`）。
 - **门侧路段只画一次**：`school-road` 里 `filterNot { it.excluded }`，`school-gate` 只放被排除的。同一条线画两遍会把「永不选用」这个区别盖掉。
-- 图层顺序：底图 → 广场填充 → 道路 → 环 → 门侧虚线 → 围栏 → 跑区 → 打卡点。路网永远在跑区与点位之下，它是背景，不是结论。
+- 图层顺序：背景 → 广场填充 → 道路 → 环 → 门侧虚线 → 围栏 → 跑区 → 打卡点。路网永远在跑区与点位之下，它是背景，不是结论。
 
-### 5.1 跑步页：路网替代 OSM 道路线
+### 5.1 底图已删（2026-11-25）
 
-跑步页原来画的是底图自己的 `highway=*`。那是同一片地面的另一种画法——OSM 描的是路缘，路网是寻路中心线——两套叠在一起会读成「一张画错的地图」。所以 `sourceFeatures` 在收到 `schoolRoads` 时把 `basemap-road` / `basemap-service` / `basemap-footpath` 三个 source 清空：
-
-| 底图层 | 有路网时 | 原因 |
-| --- | --- | --- |
-| 道路 / 服务道 / 步道 | **不画** | 与路网重复，且线更粗、位置偏路缘 |
-| 建筑 / 水体 / 绿地 / 场地 | 画 | 这些才是「认得出是哪个校园」的部分 |
-| 围栏 / 跑区 / 打卡点 | 画 | 跑步本身的数据 |
-
-没有清单条目的学校保持原样（OSM 道路照画），所以地图永远不会比改动前更空。`RunViewModel` 用和记录页同一个仓库、同一个 latch 取一次；`RunMapView` 把 `schoolRoads` 也放进底图推送的 key，因为「道路线存不存在」取决于它。
+跑步页与记录页的地图数据只剩两个来源：服务端跑圈（围栏 + 打卡点 + 轨迹）与这份校内路网。原第三条来源——内置 `assets/campus-roads.json` 抽取与 Overpass 远程底图（含 `basemap-road` / `basemap-service` / `basemap-footpath` 等七个 source 与 `OfflineMapStyle.basemapFor` 护栏）——已整体删除：单校开发场景下它画的是别的学校，「跟随账号校区」的远程底图没有服务对象。`RunViewModel` 用独立 latch 取一次路网；校名从 session 现取。
 - 门侧虚线单独一层是因为 `random_exclude` 是**语义**：它在图里、能走，但服务端生成点位时永不选。画成和普通路一样，等于把这条约束藏起来。
 
 ## 6. 页面行为

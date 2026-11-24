@@ -5,11 +5,8 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import com.campusrun.client.data.diagnostics.DiagnosticsStore
-import com.campusrun.client.data.location.CampusBasemapRepository
-import com.campusrun.client.data.location.FileCampusBasemapCache
 import com.campusrun.client.data.location.FileRunZoneCache
 import com.campusrun.client.data.location.FileSchoolRoadsCache
-import com.campusrun.client.data.location.RemoteCampusBasemapRepository
 import com.campusrun.client.data.location.RemoteSchoolRoadsRepository
 import com.campusrun.client.data.location.SchoolRoadsDebug
 import com.campusrun.client.data.location.SchoolRoadsRepository
@@ -315,16 +312,6 @@ class AppContainer(context: Context) {
         policyRepository = runPolicyRepository,
         fenceRepository = runFenceRepository,
         selectedUnid = selectedUnid,
-    )
-
-    /**
-     * On-device basemap builder (OSM → GCJ-02), keyed by the fence the server serves.
-     *
-     * This is what makes the map follow the account's campus instead of the one the APK was built
-     * for. It is allowed to fail: the map then shows the run area alone.
-     */
-    val campusBasemapRepository: CampusBasemapRepository = RemoteCampusBasemapRepository(
-        cache = FileCampusBasemapCache(java.io.File(appContext.filesDir, "basemaps")),
     )
 
     /**

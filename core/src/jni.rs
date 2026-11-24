@@ -572,17 +572,6 @@ mod bridge {
         jstr(&mut env, &crate::ffi::source_geojson_json(&input))
     }
 
-    /// One Overpass query, mirrors in order.
-    /// Java signature: String sourceOverpass(String requestJson)
-    #[no_mangle]
-    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_sourceOverpass(
-        mut env: JNIEnv,
-        _class: JClass,
-        request: JString,
-    ) -> jstring {
-        let input = input_str(&mut env, &request);
-        jstr(&mut env, &crate::ffi::source_overpass_json(&input))
-    }
     /// Read an answered call's `data` member as the shape an endpoint contracts for.
     /// Java signature: String entityDecode(String requestJson)
     #[no_mangle]

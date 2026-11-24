@@ -104,7 +104,7 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 - 清单里只留**摘要**：`SchoolKey.digestOf()` 是 SHA-256，单向不可逆，写下来不泄露校名。
 - 测试用**合成校名**（如 `Demo University Main Campus`）钉归一化规则，不用真实校名。
 - fixture 文件名也不要用拼音，用 `published-campus.map.json` 这类中性名。
-- **入库的底图资产（`assets/campus-roads.json`）里的 OSM 名称要清空**：几何是公共数据派生物，名称才是「这是哪所学校」的信息。`CampusRoadsTest.theBundledAssetNamesNoRealPlace` 盯着这条。
+- **地图只剩跑圈与校内路网两个数据源**（2026-11-25 底图整体删除）：`assets/campus-roads.json`、Overpass 远程底图与 OSM 测试语料均已不存在，不要在它们的位置上再加底图。
 - **本文件自身也不能写真实校名**，所以自查命令不把校名抄成模式，而是列出相关文件人工确认：
 
   ```bash
@@ -115,12 +115,7 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
   git ls-files | grep -iE 'guangyao|zhongshan'   # 期望：只剩上游历史遗留，见下
   ```
 
-**已知的历史遗留（不在我们的改动范围，改动会牵动上游测试）**：
-
-- `client/app/src/test/resources/osm/guangyao-zhongshan.overpass.json`（369 KB OSM 抓取，含真实建筑名）
-- `CampusBasemapBuilderTest.kt` / `CampusRoadsTest.kt` 里的 `guangyao` 变量名与注释
-
-要处理这两处需单独开一次提交，并同步改上游测试。
+**（2026-11-25 已清）历史遗留的 Overpass 语料与底图相关测试已随底图删除一并移除。**
 
 ### 1.3 提交粒度与信息
 
@@ -166,11 +161,11 @@ runner/     无头 Java CLI，e2e harness
 
 ### 2.2 两条网络路径都在 Rust，Kotlin 不再发 HTTP
 
-官方协议网络层已整体搬进 Rust core（`CoreGateway`），Kotlin 侧不再有 Retrofit / 签名 / 信封。第三方 HTTP（OSM 底图、高德与 Nominatim 逆地理、jsDelivr 清单与几何）**2026-11-24 起也在 core 的 `source/` 层**：`client/app/src/main` 里已没有 `import okhttp3`，`ThirdPartyHttp.kt` 已删。
+官方协议网络层已整体搬进 Rust core（`CoreGateway`），Kotlin 侧不再有 Retrofit / 签名 / 信封。第三方 HTTP（高德与 Nominatim 逆地理、jsDelivr 清单与几何）**2026-11-24 起也在 core 的 `source/` 层**：`client/app/src/main` 里已没有 `import okhttp3`，`ThirdPartyHttp.kt` 已删。**OSM/Overpass 底图链路已于 2026-11-25 整体删除**（含 `source::overpass`、`campus_source_overpass` FFI 与 `sourceOverpass` JNI）。
 
 **`source/` 与 `api/` 不共享任何东西**：不走端点表、不走 23 个公共头、不走 `tokenSign` / `headerSign`、不走 `{d,h,k,p,t}` 信封。它只共享传输层 `core/src/http.rs` 的 `HttpClient` trait，所以测试里换一个 mock 就能断言请求形状。
 
-**三个超时仍然是三个预算**：Overpass 90 s / CDN 45 s / 逆地理 4 s，写在 `core/src/source/mod.rs` 的 `Budgets`。合成一个数字要么把正常的 Overpass 查询断掉，要么让一次逆地理拖住上传一分半。
+**两个超时仍然是两个预算**：CDN 45 s / 逆地理 4 s，写在 `core/src/source/mod.rs` 的 `Budgets`。合成一个数字会让一次逆地理拖住清单抓取大半分钟（Overpass 90 s 预算随底图删除已移除）。
 
 **一个分工原则：core 只发单个请求，编排留在 Kotlin。** 高德→Nominatim 的回退顺序、两个来源共享的截止时间、Nominatim 的每秒一次限速，三样都在 `ReverseGeocoder`：前两样要一个时钟，第三样是进程级状态，一次 FFI 调用装不下。所以是 `campus_source_amap` 与 `campus_source_nominatim` 两个独立导出，不是一个带回退的 `geocode`。
 
@@ -205,7 +200,7 @@ core 内部按职责分五层：
 | 层 | 放什么 | 硬约束 |
 | --- | --- | --- |
 | `api/` | 官方协议：29 行端点表（路径/方法/`@ApiCrypto` 四标志）、23 个公共头、`tokenSign`、`headerSign`、包体信封、发送、响应三分支（`{r,s,v}` 白盒 / Base64 JSON / 明文）、轨迹生成与上传包体（`core/src/report/`） | 线上字节的唯一真相。`CoreGateway` 的方法体只有行名 |
-| `source/` | 第三方 HTTP：OSM / Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几何 | 无信封、无签名、无 `{d,h,k,p,t}`，**不进端点表、不进信封模型**；走 core 自己的 `HttpClient` trait（`core/src/http.rs`），测试里可 mock |
+| `source/` | 第三方 HTTP：高德与 Nominatim 逆地理、jsDelivr 清单与几何 | 无信封、无签名、无 `{d,h,k,p,t}`，**不进端点表、不进信封模型**；走 core 自己的 `HttpClient` trait（`core/src/http.rs`），测试里可 mock |
 | `data/` | 纯数据语义：缓存（`cache.rs`）、路网实体与清单查表（`school_roads.rs`）、校名归一化与 digest（`school_key.rs`）、卡路里（`calorie.rs`）、逆地理响应解析与缓存键（`geocode.rs`） | 不碰网络，不认识 Kotlin 类型，**不读时钟**（"now" 由调用方传入）。**有意没有 `geojson` 模块**：绘图半在 Kotlin 的 `data/map/GeoJsonFeatures.kt`，core 只留唯一一处 `[lon, lat]` → 纬度在前的换轴，在 `school_roads::point_of` |
 | `collect/` | 判定引擎（`core/src/collect/`，见 `docs/32`） | 只有一份实现，Kotlin 不再判收点、建行、算窗口 |
 | `session/` | 会话状态机（起跑 → 取点 → 判定 → 结束 → 上传） | 待建；状态在 core 内流转 |
@@ -400,7 +395,7 @@ ls docs/*.md | xargs -n1 basename
 
 ### 4.5 已删除但文档里还提到的东西
 
-`CampusMap`（手绘 Canvas 地图）在 `0d936e1` 被 MapLibre 取代，支撑它的 `MapProjection.kt`、 `CampusRoads.bounds()/roadBounds/areaBounds/forFence/namedAreas/greenAreas/allPoints` 已于 2026-11-23 删除。看到旧文档提到它们，那是历史记录，不要照着恢复。
+`CampusMap`（手绘 Canvas 地图）在 `0d936e1` 被 MapLibre 取代，支撑它的 `MapProjection.kt`、 `CampusRoads.bounds()/roadBounds/areaBounds/forFence/namedAreas/greenAreas/allPoints` 已于 2026-11-23 删除。**`CampusRoads` 本体与整条底图链（`assets/campus-roads.json`、`CampusBasemap*`、`RemoteCampusBasemapRepository`、`RunRoadsCoordinator`、core 的 `source::overpass`）已于 2026-11-25 删除**； campus frame 现在是独立的 `GeoFrame`（`data/location/GeoFrame.kt`）。看到旧文档提到它们，那是历史记录，不要照着恢复。
 
 ---
 

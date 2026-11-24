@@ -238,16 +238,6 @@ object NativeCore {
     external fun sourceGeojson(requestJson: String): String
 
     /**
-     * 一次 Overpass 查询，按镜像顺序试到有一个回答。`requestJson` 是
-     * `{"query","endpoints"?,"timeoutMillis"?}`，返回 `{"ok":true,"body":"..","endpoint":".."}`
-     * 或 `{"ok":false,"failure":".."}`。
-     *
-     * 拿到第一个正文就返回，不管它能不能画：「这份回复没有路」是调用方的判断
-     * （`CampusBasemapBuilder`），再问一个镜像要多花一整个预算。
-     */
-    external fun sourceOverpass(requestJson: String): String
-
-    /**
      * 把一次回答的 `data` 成员按端点契约的形状读出来。`requestJson` 是
      * `{"endpoint":"records","shape":"rows"|"object"|"any","data":"<紧凑 JSON>"}`。
      *
