@@ -504,24 +504,6 @@ class RemoteProfileRepository(
     }
 }
 
-/** Demo profile: fixed fictional student, semester numbers derived from the local track store. */
-class DemoProfileRepository(
-    private val user: ProfileUser,
-    private val localStats: () -> Pair<Double, Int>,
-) : ProfileRepository {
-    override suspend fun load(): Result<ProfileSnapshot> {
-        val (km, runs) = localStats()
-        val summary = SemesterSummary.of(
-            distanceKm = km,
-            goalKm = 60.0,
-            runCount = runs,
-            // 演示账户把本地里程全部算作计入里程，次数同理。
-            validCount = runs,
-        ).copy(validKm = km, semesterName = "演示学期")
-        return Result.success(ProfileSnapshot(user = user, semester = summary))
-    }
-}
-
 /**
  * The profile facts `save/record` signs into every packet: the body weight and which fallback
  * applies, and the campus/account ids the upload context needs.

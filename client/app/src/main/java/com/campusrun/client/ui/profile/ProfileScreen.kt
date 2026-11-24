@@ -78,7 +78,6 @@ private const val INK_DIVIDER = 0.14f
 @Composable
 fun ProfileScreen(
     user: CampusUser,
-    isLive: Boolean,
     profileViewModel: ProfileViewModel,
     selectedTeacher: Teacher?,
     onChooseTeacher: () -> Unit,
@@ -113,7 +112,6 @@ fun ProfileScreen(
             item {
                 IdentityPanel(
                     user = profileUser,
-                    isLive = isLive,
                     isLoading = state.isLoading && snapshot == null,
                     loadError = state.error,
                     userError = snapshot?.userError,
@@ -145,7 +143,6 @@ fun ProfileScreen(
                     teacherError = snapshot?.teacherError,
                     onChooseTeacher = onChooseTeacher,
                     onSignOut = { showSignOutDialog = true },
-                    isLive = isLive,
                 )
             }
         }
@@ -154,15 +151,9 @@ fun ProfileScreen(
     if (showSignOutDialog) {
         AlertDialog(
             onDismissRequest = { showSignOutDialog = false },
-            title = { Text(if (isLive) "退出登录？" else "退出演示账号？") },
+            title = { Text("退出登录？") },
             text = {
-                Text(
-                    if (isLive) {
-                        "会清除本机保存的登录态和老师绑定；本机跑步记录会保留。"
-                    } else {
-                        "会清除演示登录态；本机跑步记录会保留。"
-                    },
-                )
+                Text("会清除本机保存的登录态和老师绑定；本机跑步记录会保留。")
             },
             confirmButton = {
                 Button(
@@ -204,7 +195,6 @@ private fun ProfileTopBar() {
 @Composable
 private fun IdentityPanel(
     user: ProfileUser,
-    isLive: Boolean,
     isLoading: Boolean,
     loadError: String?,
     userError: String?,
@@ -295,7 +285,7 @@ private fun IdentityPanel(
 
             // 刷新资料 is this card's normal-case action; while the card is already showing the
             // failure and its 重试, a second button for the same request would be one too many.
-            if (isLive && loadError == null) {
+            if (loadError == null) {
                 Spacer(Modifier.height(6.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(
@@ -380,7 +370,6 @@ private fun ProfileActions(
     teacherError: String?,
     onChooseTeacher: () -> Unit,
     onSignOut: () -> Unit,
-    isLive: Boolean,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -407,7 +396,7 @@ private fun ProfileActions(
             HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             ProfileActionRow(
                 icon = Icons.Rounded.Logout,
-                title = if (isLive) "退出登录" else "退出演示账号",
+                title = "退出登录",
                 contentColor = MaterialTheme.colorScheme.error,
                 onClick = onSignOut,
                 modifier = Modifier.testTag("sign_out"),

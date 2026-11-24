@@ -24,15 +24,11 @@ import com.campusrun.client.data.api.DeviceIdentity
 import com.campusrun.client.data.api.NativeCore
 import com.campusrun.client.data.api.SportsWorldApi
 import com.campusrun.client.data.auth.AuthRepository
-import com.campusrun.client.data.auth.DemoAuthRepository
 import com.campusrun.client.data.auth.RemoteAuthRepository
 import com.campusrun.client.data.location.AndroidLocationSource
-import com.campusrun.client.data.location.AssetCampusZoneRepository
 import com.campusrun.client.data.location.CampusZoneRepository
 import com.campusrun.client.data.location.CheckpointRepository
 import com.campusrun.client.data.location.DefaultLocationProvider
-import com.campusrun.client.data.location.DemoCheckpointRepository
-import com.campusrun.client.data.location.DemoRunFenceRepository
 import com.campusrun.client.data.location.RemoteCampusZoneRepository
 import com.campusrun.client.data.location.RemoteCheckpointRepository
 import com.campusrun.client.data.location.RemoteRunFenceRepository
@@ -40,14 +36,12 @@ import com.campusrun.client.data.location.ReverseGeocoder
 import com.campusrun.client.data.location.RunFenceRepository
 import com.campusrun.client.data.location.RunZoneCache
 import com.campusrun.client.data.location.RuntimePermissionGate
-import com.campusrun.client.data.profile.DemoProfileRepository
 import com.campusrun.client.data.profile.ProfileRepository
 import com.campusrun.client.data.profile.ProfileSnapshot
 import com.campusrun.client.data.profile.ProfileUser
 import com.campusrun.client.data.profile.RemoteProfileRepository
 import com.campusrun.client.data.profile.RunProfileRepository
 import com.campusrun.client.data.profile.TeacherCount
-import com.campusrun.client.data.run.DemoRunPolicyRepository
 import com.campusrun.client.data.run.RemoteRunPolicyRepository
 import com.campusrun.client.data.run.RunPolicyRepository
 import com.campusrun.client.data.run.sensor.AndroidRunSensorRecorder
@@ -61,7 +55,6 @@ import com.campusrun.client.data.run.upload.RunUploadRepository
 import com.campusrun.client.data.run.upload.UploadContext
 import com.campusrun.client.data.run.upload.UploadPermissions
 import com.campusrun.client.data.session.SessionStore
-import com.campusrun.client.data.teacher.DemoTeacherRepository
 import com.campusrun.client.data.teacher.PreferencesTeacherBindingStorage
 import com.campusrun.client.data.teacher.RemoteTeacherRepository
 import com.campusrun.client.data.teacher.SelectedTeacherStore
@@ -74,12 +67,20 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * Live mode is selected only by an explicitly supplied Base URL. With no URL the app stays in
- * local demo mode; a configured URL never silently falls back to demo on network failure.
+ * One channel: the server. A build without a base URL refuses to start (see the `init`
+ * block) rather than recording runs nothing will ever receive.
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
-    val isLive: Boolean = BuildConfig.SPORTS_WORLD_API_BASE_URL.isNotBlank()
+
+    init {
+        // There is one channel now. A build with no base URL is a build that cannot reach the
+        // server at all, and saying so at startup beats a run that silently records nothing.
+        check(BuildConfig.SPORTS_WORLD_API_BASE_URL.isNotBlank()) {
+            "未配置 SPORTS_WORLD_API_BASE_URL：客户端只有 Live 一条通道。" +
+                "用 -PSPORTS_WORLD_API_BASE_URL=https://run.gxapp.iydsj.com 重新构建。"
+        }
+    }
 
     val sessionStore = SessionStore(appContext)
     val deviceIdentity = DeviceIdentity(appContext)
@@ -92,7 +93,7 @@ class AppContainer(context: Context) {
      * The whole network layer. Every call goes to `NativeCore.apiCall` with a row name; the app
      * holds no HTTP client, no header block and no cipher of its own.
      */
-    private val api: SportsWorldApi? = if (isLive) {
+    private val api: CoreGateway = run {
         // `SHA256SUMS` proves the committed `.so` bytes are the ones on disk; it says nothing about
         // whether those bytes were built from the source this APK expects. This compares the
         // library's own version string against `NativeCore.expectedCoreVersion`.
@@ -100,28 +101,23 @@ class AppContainer(context: Context) {
         DiagnosticsStore.append(
             DiagnosticsStore.LEVEL_INFO,
             "Launch",
-            "Live 渠道装配完成 · 网络层=core（" + NativeCore.version() + "）",
+            "网络层装配完成 · core（" + NativeCore.version() + "）",
         )
         CoreGateway(
             sessions = sessionStore,
             device = deviceIdentity,
             server = BuildConfig.SPORTS_WORLD_API_BASE_URL,
         )
-    } else {
-        null
     }
 
-    val authRepository: AuthRepository = api?.let {
-        RemoteAuthRepository(
-            api = it,
-            sessionStore = sessionStore,
-            server = BuildConfig.SPORTS_WORLD_API_BASE_URL,
-            overrides = overrides,
-        )
-    } ?: DemoAuthRepository()
+    val authRepository: AuthRepository = RemoteAuthRepository(
+        api = api,
+        sessionStore = sessionStore,
+        server = BuildConfig.SPORTS_WORLD_API_BASE_URL,
+        overrides = overrides,
+    )
 
-    val teacherRepository: TeacherRepository = api?.let(::RemoteTeacherRepository)
-        ?: DemoTeacherRepository()
+    val teacherRepository: TeacherRepository = RemoteTeacherRepository(api)
 
     /** Every finished run is written here; the upload queue later rewrites its snapshot in place. */
     val trackStore = TrackStore(appContext)
@@ -170,12 +166,12 @@ class AppContainer(context: Context) {
     private val reverseGeocoder: ReverseGeocoder = ReverseGeocoder.create(BuildConfig.AMAP_WEB_KEY)
 
     /**
-     * Retryable `save/record` queue. Null in demo mode, where there is no server to send to; live
-     * mode gets one app-lifetime queue so a failed upload survives the run screen.
+     * Retryable `save/record` queue: one app-lifetime instance, so a failed upload survives the
+     * run screen.
      */
-    val runUploadQueue: RunUploadQueue? = api?.let { live ->
+    val runUploadQueue: RunUploadQueue = run {
         val repository = RunUploadRepository(requireNotNull(runUploadGateway) { "gateway requires api" })
-        val runProfile = RunProfileRepository(live)
+        val runProfile = RunProfileRepository(api)
         RunUploadQueue(
             uploader = { input -> repository.upload(input) },
             store = trackStore,
@@ -236,13 +232,11 @@ class AppContainer(context: Context) {
      * rows. One round on cold start, one on every network return, each paced at one record per
      * five seconds — never a loop, never concurrent.
      */
-    val pendingUploadRecovery: PendingUploadRecovery? = runUploadQueue?.let { queue ->
-        PendingUploadRecovery(
-            store = { trackStore.read() },
-            queue = queue,
-            scope = recoveryScope,
-        )
-    }
+    val pendingUploadRecovery: PendingUploadRecovery = PendingUploadRecovery(
+        store = { trackStore.read() },
+        queue = runUploadQueue,
+        scope = recoveryScope,
+    )
 
     init {
         // "Cold start" only means something once there is an account: a row's upload context is
@@ -251,7 +245,7 @@ class AppContainer(context: Context) {
         // the first frame for a returning user and on the first frame after login otherwise.
         recoveryScope.launch {
             sessionStore.session.filterNotNull().first()
-            pendingUploadRecovery?.onAppStarted()
+            pendingUploadRecovery.onAppStarted()
         }
         registerNetworkRecovery()
     }
@@ -294,43 +288,34 @@ class AppContainer(context: Context) {
     }
 
     /**
-     * Run-area polygons (`POST api/v1/getGeoFenceForRun`). Live mode asks the server; demo mode
-     * reuses the bundled fictional rings so the map still has a shape.
+     * Run-area polygons (`POST api/v1/getGeoFenceForRun`). A failure is reported as one: there is
+     * no bundled ring to fall back to, because a fake fence makes a run look legal.
      */
-    val runFenceRepository: RunFenceRepository = api?.let(::RemoteRunFenceRepository)
-        ?: DemoRunFenceRepository(AssetCampusZoneRepository(appContext))
+    val runFenceRepository: RunFenceRepository = RemoteRunFenceRepository(api)
 
     /**
      * Run-mode policy (`POST api/v70103/runModePolicy`) — the only source of `policy` and
      * `minDistance`; there is no local default.
      */
-    val runPolicyRepository: RunPolicyRepository = api?.let(::RemoteRunPolicyRepository)
-        ?: DemoRunPolicyRepository()
+    val runPolicyRepository: RunPolicyRepository = RemoteRunPolicyRepository(api)
 
     /**
-     * Campus zones. Live mode draws them from the geofences above — `campus/zonelist` carries no
-     * polygon and parsing it as one is what produced 0 zones before. Demo mode reads the bundled
-     * fictional polygons.
+     * Campus zones, drawn from the geofences above — `campus/zonelist` carries no polygon and
+     * parsing it as one is what produced 0 zones before.
      */
-    val campusZoneRepository: CampusZoneRepository = if (isLive) {
-        RemoteCampusZoneRepository(runFenceRepository)
-    } else {
-        AssetCampusZoneRepository(appContext)
-    }
+    val campusZoneRepository: CampusZoneRepository = RemoteCampusZoneRepository(runFenceRepository)
 
     /**
      * Checkpoints for the run area. Live mode walks the real chain: policy → fence → points.
      * There is no bundled fallback: a failed chain is an error the screen states, because fake
      * points made a run look recorded when it never left the device.
      */
-    val checkpointRepository: CheckpointRepository = api?.let { live ->
-        RemoteCheckpointRepository(
-            api = live,
-            policyRepository = runPolicyRepository,
-            fenceRepository = runFenceRepository,
-            selectedUnid = selectedUnid,
-        )
-    } ?: DemoCheckpointRepository(appContext)
+    val checkpointRepository: CheckpointRepository = RemoteCheckpointRepository(
+        api = api,
+        policyRepository = runPolicyRepository,
+        fenceRepository = runFenceRepository,
+        selectedUnid = selectedUnid,
+    )
 
     /**
      * On-device basemap builder (OSM → GCJ-02), keyed by the fence the server serves.
@@ -349,8 +334,7 @@ class AppContainer(context: Context) {
      * and is the **only** copy — the app bundles neither the manifest nor any geometry, so a school
      * is added by a pull request there and nothing here goes stale. The manifest is fetched on the
      * first lookup and each network is cached per school. A school the manifest does not know
-     * reports that plainly and the page keeps working on the basemap alone — which is also what a
-     * demo account sees, because its campus is fictional.
+     * reports that plainly and the page keeps working on the basemap alone.
      */
     val schoolRoadsRepository: RemoteSchoolRoadsRepository = RemoteSchoolRoadsRepository(
         cache = FileSchoolRoadsCache(java.io.File(appContext.filesDir, "school-roads")),
@@ -394,28 +378,20 @@ class AppContainer(context: Context) {
                 studentNo = fallbackStudentNo,
             ),
         )
-        return api?.let { live ->
-            RemoteProfileRepository(
-                api = live,
-                uid = { sessionStore.session.value?.uid?.toString() },
-                fallback = fallback,
-                // The same cached `student/get/class` read the 老师 page shows: the 我的 tab quotes
-                // that list instead of issuing a second, possibly divergent one.
-                teacherCount = {
-                    val teachers = teacherRepository.search("").getOrThrow()
-                    Result.success(
-                        TeacherCount(
-                            total = teachers.size,
-                            bound = teachers.count { it.isBound },
-                        ),
-                    )
-                },
-            )
-        } ?: DemoProfileRepository(
-            user = fallback.user,
-            localStats = {
-                val runs = trackStore.read()
-                runs.sumOf { it.distanceMeters } / 1000.0 to runs.size
+        return RemoteProfileRepository(
+            api = api,
+            uid = { sessionStore.session.value?.uid?.toString() },
+            fallback = fallback,
+            // The same cached `student/get/class` read the 老师 page shows: the 我的 tab quotes
+            // that list instead of issuing a second, possibly divergent one.
+            teacherCount = {
+                val teachers = teacherRepository.search("").getOrThrow()
+                Result.success(
+                    TeacherCount(
+                        total = teachers.size,
+                        bound = teachers.count { it.isBound },
+                    ),
+                )
             },
         )
     }

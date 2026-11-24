@@ -71,7 +71,7 @@ object RunSessions {
     }
 
     private fun uploadSinkFor(container: AppContainer): RunUploadSink {
-        val queue = container.runUploadQueue ?: return RunUploadSink.NONE
+        val queue = container.runUploadQueue
         return QueueRunUploadSink(
             queue = queue,
             sessionStore = container.sessionStore,

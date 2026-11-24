@@ -280,13 +280,13 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
 ```
 
 - **首次**拉依赖需要代理：`-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897`（https 同理）。依赖进缓存后 `--offline` 可用。
-- Live 渠道要带参数（**不要用演示模式联调**）：
+- **必须**带参数（演示模式已删，2026-11-24）：
 
   ```bash
   ... assembleDebug -PSPORTS_WORLD_API_BASE_URL=https://run.gxapp.iydsj.com
   ```
 
-不带该参数就是演示渠道；`BuildConfig.SPORTS_WORLD_API_BASE_URL` 有值即实连。
+不带该参数编出来的包**启动就报错**（`AppContainer` 的 `init` 里的 `check`）——宁可不能启动，也不要录一场永远送不出去的跑。
 - 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉 README 里过期的数字。2026-11-23 基线：**859 项 / 92 个类，0 失败，2 跳过**。
 
 ### 3.3 Rust core
@@ -327,7 +327,8 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t armeabi-v7a -t
 
 ### 3.4 模拟器联调
 
-- **一律 Live 模式**，不要演示模式。演示账号的校名是虚构的，不在任何清单里，按学校加载路网这类功能在演示模式下验证不了。
+- **只有 Live 一条渠道**（2026-11-24 起，演示模式已删）。安装的包必须是带 `-PSPORTS_WORLD_API_BASE_URL` 编的，否则启动就报错。
+- **认清包名**：debug 包是 `com.campusrun.client.debug`（`applicationIdSuffix`），不是 `com.campusrun.client`。查设备上装了什么用 `adb shell pm list packages | grep campusrun`，不要拿一个残留包名去 `dumpsys` 并把它的属性读成新包的。
 - 装完 debug 包后**停在登录页等用户手动登录**（含 GeeTest 滑块）。**不要替用户输入凭据。**
 - `adb push` 到 `/sdcard/...` 时必须加 `MSYS_NO_PATHCONV=1`，否则 Git Bash 会把路径改写成 `C:/Program Files/Git/sdcard/...`。
 

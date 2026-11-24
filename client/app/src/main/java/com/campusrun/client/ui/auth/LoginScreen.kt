@@ -62,8 +62,6 @@ import com.campusrun.client.ui.components.StatusPill
 fun LoginScreen(
     authState: AuthState,
     errorMessage: String?,
-    isLive: Boolean,
-    onDemoLogin: () -> Unit,
     onLiveSignIn: (String, String) -> Unit,
 ) {
     val isSigningIn = authState.isBusy()
@@ -120,17 +118,9 @@ fun LoginScreen(
                     )
                 }
                 StatusPill(
-                    text = if (isLive) "Live" else "演示",
-                    containerColor = if (isLive) {
-                        MaterialTheme.colorScheme.tertiaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    contentColor = if (isLive) {
-                        MaterialTheme.colorScheme.onTertiaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    text = "Live",
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 )
             }
 
@@ -149,45 +139,19 @@ fun LoginScreen(
 
             Spacer(Modifier.height(46.dp))
 
-            if (isLive) {
-                LiveLoginForm(
-                    account = account,
-                    onAccountChange = { account = it },
-                    password = password,
-                    onPasswordChange = { password = it },
-                    showPassword = showPassword,
-                    onTogglePassword = { showPassword = !showPassword },
-                    enabled = !isSigningIn,
-                    onSubmit = { if (canSubmit) onLiveSignIn(account, password) },
-                )
-            }
+            LiveLoginForm(
+                account = account,
+                onAccountChange = { account = it },
+                password = password,
+                onPasswordChange = { password = it },
+                showPassword = showPassword,
+                onTogglePassword = { showPassword = !showPassword },
+                enabled = !isSigningIn,
+                onSubmit = { if (canSubmit) onLiveSignIn(account, password) },
+            )
+            Spacer(Modifier.height(12.dp))
 
-            Spacer(Modifier.height(16.dp))
-
-            if (captchaStatus != null) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
-                        Text(
-                            text = captchaStatus.first,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                        Text(
-                            text = captchaStatus.second,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-
-            ModeNotice(isLive = isLive)
+            ModeNotice()
 
             if (errorMessage != null) {
                 Spacer(Modifier.height(12.dp))
@@ -206,17 +170,13 @@ fun LoginScreen(
             }
             Button(
                 onClick = {
-                    DiagnosticsLog.i("LoginScreen", "login button clicked isLive=$isLive")
-                    if (isLive) {
-                        onLiveSignIn(account, password)
-                    } else {
-                        onDemoLogin()
-                    }
+                    DiagnosticsLog.i("LoginScreen", "login button clicked")
+                    onLiveSignIn(account, password)
                 },
-                enabled = if (isLive) canSubmit else !isSigningIn,
+                enabled = canSubmit,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag(if (isLive) "live_login" else "demo_login"),
+                    .testTag("live_login"),
             ) {
                 if (isSigningIn) {
                     CircularProgressIndicator(
@@ -227,7 +187,7 @@ fun LoginScreen(
                     Spacer(Modifier.width(8.dp))
                 } else {
                     Icon(
-                        imageVector = if (isLive) Icons.Rounded.Lock else Icons.Rounded.DirectionsRun,
+                        imageVector = Icons.Rounded.Lock,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -241,8 +201,7 @@ fun LoginScreen(
                             else -> "正在登录"
                         }
 
-                        isLive -> "登录"
-                        else -> "进入演示模式"
+                        else -> "登录"
                     },
                 )
             }
@@ -382,7 +341,7 @@ private fun LiveLoginForm(
 }
 
 @Composable
-private fun ModeNotice(isLive: Boolean) {
+private fun ModeNotice() {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -404,7 +363,7 @@ private fun ModeNotice(isLive: Boolean) {
                 // pipeline to whoever wrote it ("needsDecryption", "API Base URL") — a failure is
                 // an error banner, and a success needs no explanation at all.
                 Text(
-                    text = if (isLive) "登录到学校账号" else "本地演示模式",
+                    text = "登录到学校账号",
                     style = MaterialTheme.typography.titleMedium,
                 )
             }

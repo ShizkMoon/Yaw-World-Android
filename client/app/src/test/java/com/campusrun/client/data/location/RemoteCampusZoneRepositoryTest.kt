@@ -76,16 +76,22 @@ class RemoteCampusZoneRepositoryTest {
     }
 
     @Test
-    fun zonelistShapeStillCarriesNoPolygonAndIsNotInvented() {
-        // Kept as documentation of the contract that caused the defect: identity only, 0 zones.
-        val zones = CampusZoneParser.parseCampusList(
-            """{"error":10000,"message":"成功","data":[
-              {"name":"广东***","unid":18401,"allowChange":true},
-              {"name":"广东***","unid":18402,"allowChange":true}
-            ]}""",
-        )
+    fun anIdentityOnlyPayloadIsNotInventedIntoPolygons() = runTest {
+        // The defect this pins: `GET api/v61101/campus/zonelist` answers campus *identities*
+        // (`name`/`unid`/`allowChange`) with no ring at all, and parsing it as geometry produced
+        // 0 zones — which is why the run screen had nothing to draw (docs/27 §4.2). Zone geometry
+        // comes from `getGeoFenceForRun` through [RunFenceParser] instead.
+        //
+        // The parser that used to read this shape is gone with the demo mode. What survives is the
+        // fact worth keeping: a body with no `geoFences` array has no polygon in it, so the fence
+        // repository is the only source, and an empty fence set stays a failure rather than
+        // becoming "this campus has no area".
+        val emptyFences = RemoteCampusZoneRepository(
+            FakeFenceRepository(Result.success(RunFenceSet(updateTime = 0L, fences = emptyList()))),
+        ).loadZones()
 
-        assertTrue(zones.isEmpty())
+        assertTrue(emptyFences.isFailure)
+        assertEquals("服务端没有返回跑区围栏", emptyFences.exceptionOrNull()?.message)
     }
 
     private class FakeFenceRepository(private val result: Result<RunFenceSet>) : RunFenceRepository {

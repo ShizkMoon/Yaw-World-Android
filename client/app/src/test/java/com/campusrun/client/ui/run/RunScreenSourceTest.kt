@@ -563,21 +563,25 @@ class RunScreenSourceTest {
     }
 
     /**
-     * P0-2: the demo build has no queue (`AppContainer.runUploadQueue` is null), so "待上传（会自动
-     * 重试）" was a promise nothing could keep. It must say the record stayed on the phone, and the
-     * retry affordance must not exist.
+     * P0-2: a state with no upload support has no queue behind it, so "待上传（会自动重试）" was a
+     * promise nothing could keep. It must say the record stayed on the phone, and the retry
+     * affordance must not exist.
+     *
+     * The demo build this was written for is gone (2026-11-24), but `uploadSupported = false` is
+     * still a reachable state — a test harness that injects no queue, and a device where the
+     * upload gateway could not be built. The rule it pins is about that state, not about demo mode.
      */
     @Test
-    fun aDemoBuildSaysTheRecordIsLocalInsteadOfPretendingToQueueIt() {
-        val demo = uploadPresentation(RunUiState(samples = listOf(trackSample())))
-        assertEquals(UploadKind.LOCAL_ONLY, demo.kind)
-        assertEquals(UploadCopy.STATUS_LOCAL_ONLY, demo.text)
+    fun aRunWithNoUploadChannelSaysTheRecordIsLocalInsteadOfPretendingToQueueIt() {
+        val local = uploadPresentation(RunUiState(samples = listOf(trackSample())))
+        assertEquals(UploadKind.LOCAL_ONLY, local.kind)
+        assertEquals(UploadCopy.STATUS_LOCAL_ONLY, local.text)
         // One line only: no second sentence under the label.
-        assertEquals(null, demo.message)
-        assertFalse(demo.isError)
-        assertFalse("a demo build has nothing to retry", demo.showRetry)
-        assertFalse(demo.text.contains("待上传"))
-        assertFalse(demo.text.contains("重试"))
+        assertEquals(null, local.message)
+        assertFalse(local.isError)
+        assertFalse("nothing to retry without a queue", local.showRetry)
+        assertFalse(local.text.contains("待上传"))
+        assertFalse(local.text.contains("重试"))
     }
 
     /**

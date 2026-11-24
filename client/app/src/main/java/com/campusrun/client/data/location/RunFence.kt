@@ -79,19 +79,6 @@ class RemoteRunFenceRepository(
     }
 }
 
-/** Demo source: ring drawn from the bundled fictional campus, so the map still has a shape. */
-class DemoRunFenceRepository(
-    private val zones: CampusZoneRepository,
-) : RunFenceRepository {
-    override suspend fun load(): Result<RunFenceSet> = zones.loadZones().map { zones ->
-        RunFenceSet(
-            updateTime = 0L,
-            fences = zones.map { zone ->
-                RunFence(id = zone.id, name = zone.name, boundary = zone.boundary)
-            },
-        )
-    }
-}
 
 /**
  * `data` of `getGeoFenceForRun` → [RunFenceSet].

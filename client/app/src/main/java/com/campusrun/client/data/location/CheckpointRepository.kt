@@ -5,7 +5,6 @@ import com.campusrun.client.data.api.ApiEnvelopes
 import com.campusrun.client.data.api.ApiErrorText
 import com.campusrun.client.data.api.ApiException
 import com.campusrun.client.data.api.SportsWorldApi
-import com.campusrun.client.data.run.DemoRunPolicyRepository
 import com.campusrun.client.data.run.RunMode
 import com.campusrun.client.data.run.RunPolicy
 import com.campusrun.client.data.run.RunPolicyRepository
@@ -270,37 +269,6 @@ class RemoteCheckpointRepository(
 
 }
 
-/** Demo source: bundled fictional polygons, a sequential demo policy, no network. */
-class DemoCheckpointRepository(
-    context: Context,
-    private val zones: CampusZoneRepository = AssetCampusZoneRepository(context),
-    private val policies: RunPolicyRepository = DemoRunPolicyRepository(),
-) : CheckpointRepository {
-    override var policy: RunPolicy? = null
-        private set
-
-    override suspend fun load(anchor: GeoPoint?): Result<RunZoneData> {
-        val demoPolicy = policies.fetch(selectUnid = -1).getOrNull()
-        policy = demoPolicy
-        return zones.loadZones().map { list ->
-            val zone = when {
-                anchor == null -> list.firstOrNull()
-                else -> when (val match = CampusLocator.locate(anchor, list)) {
-                    is ZoneMatch.Inside -> match.zone
-                    is ZoneMatch.Outside -> match.zone
-                    else -> list.firstOrNull()
-                }
-            }
-            RunZoneData(
-                zone = zone,
-                checkpoints = zone?.checkpoints.orEmpty(),
-                isDemo = true,
-                policy = demoPolicy ?: RunPolicy.EMPTY,
-                fence = zone?.let { RunFence(id = it.id, name = it.name, boundary = it.boundary) },
-            )
-        }
-    }
-}
 
 /**
  * `POST api/v560/get/1/distance/{d}` → checkpoints.
