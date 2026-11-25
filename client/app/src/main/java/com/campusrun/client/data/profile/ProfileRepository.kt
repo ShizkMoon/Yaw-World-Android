@@ -63,10 +63,13 @@ data class ProfileUser(
     val enrollmentYear: String? = null,
     val realName: String? = null,
     val uid: String? = null,
-    /** `UserInfo.weight` in kg; null when the profile has none. Drives the packet's `calorie`. */
+    /**
+     * `UserInfo.weight` in kg; null when the profile has none. Drives the packet's `calorie`.
+     * Never shown on the tab: the value is student-entered and drifts from any real measurement,
+     * so the packet keeps signing with it (as the official client does) but the page does not
+     * present it as a fact (2026-11-26).
+     */
     val weightKg: Double? = null,
-    /** `UserInfo.height` in cm; null when the profile has none. The tab's 身高体重 row. */
-    val heightCm: Double? = null,
     /** `UserInfo.sex == 1`. Picks 67 kg vs 54 kg when [weightKg] is null, as `o0000O0O` does. */
     val male: Boolean = false,
     /**
@@ -156,7 +159,6 @@ object ProfileMapping {
         realName = user.name?.takeIf(String::isNotBlank),
         uid = user.uid?.takeIf(String::isNotBlank) ?: fallback.uid,
         weightKg = user.weight.toDouble().takeIf { it > 0.0 } ?: fallback.weightKg,
-        heightCm = user.height.toDouble().takeIf { it > 0.0 } ?: fallback.heightCm,
         male = user.sex == MALE_SEX,
         sex = user.sex.takeIf { it != ProfileUser.SEX_UNSET } ?: fallback.sex,
     )
@@ -173,7 +175,6 @@ object ProfileMapping {
         uid = entity.uid?.takeIf(String::isNotBlank) ?: fallback.uid,
         // The base model carries neither body metrics nor sex, so the launch's values survive.
         weightKg = fallback.weightKg,
-        heightCm = fallback.heightCm,
         male = fallback.male,
         sex = fallback.sex,
     )

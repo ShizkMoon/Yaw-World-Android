@@ -303,24 +303,17 @@ private fun ProfileDetails(
     userError: String?,
 ) {
     // The 2026-11-25 field layout: every meaningful `user/info` field is an expanded row, in the
-    // order a student reads them — account id, campus, college, year, body metrics. The server
-    // sends no usable 学号/专业 (the wire `username` is the account name, and no major field
-    // exists), so none is invented here. The uid is the server's own value, unmasked.
-    fun heightWeightRow(): Pair<String, String>? {
-        val height = user.heightCm?.takeIf { it > 0.0 }
-            ?.let { String.format(Locale.ROOT, "%.1f cm", it) }
-        val weight = user.weightKg?.takeIf { it > 0.0 }
-            ?.let { String.format(Locale.ROOT, "%.1f kg", it) }
-        val value = listOfNotNull(height, weight).joinToString(" · ")
-        return value.takeIf(String::isNotBlank)?.let { "身高体重" to it }
-    }
-
+    // order a student reads them — account id, campus, college, year. The server sends no usable
+    // 学号/专业 (the wire `username` is the account name, and no major field exists), so none is
+    // invented here. The uid is the server's own value, unmasked. 身高体重 is not a row: the
+    // values are student-entered and drift from any real measurement (2026-11-26), so the page
+    // does not present them as facts; the weight still signs the packet's calorie figure where it
+    // is data, not display.
     val rows = listOfNotNull(
         user.uid?.takeIf(String::isNotBlank)?.let { "uid" to it },
         user.campus?.takeIf(String::isNotBlank)?.let { "校区" to it },
         user.department?.takeIf(String::isNotBlank)?.let { "学院" to it },
         user.enrollmentYear?.takeIf(String::isNotBlank)?.let { "年级" to "$it 级" },
-        heightWeightRow(),
     )
 
     if (rows.isEmpty()) {
