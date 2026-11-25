@@ -149,7 +149,11 @@ class CoreGateway(
             reply = reply,
             elapsedMs = elapsedMs,
         )
-        val wire = document.getAsJsonObject("session")?.let { session ->
+        // A refused login answers with `data: null`, and core then reports `session: null`.
+        // `getAsJsonObject("session")` would cast that JsonNull and throw a ClassCastException,
+        // which in turn replaced the server's own sentence (10175 手机号或密码错误) with a Gson
+        // message in the UI. Reading the member defensively keeps the refusal path intact.
+        val wire = (document.get("session") as? JsonObject)?.let { session ->
             LoginSession(
                 uid = session.int("uid") ?: -1,
                 token = session.string("token").orEmpty(),

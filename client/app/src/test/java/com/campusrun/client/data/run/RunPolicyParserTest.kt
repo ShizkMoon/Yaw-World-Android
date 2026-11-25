@@ -67,6 +67,24 @@ class RunPolicyParserTest {
     }
 
     @Test
+    fun theDailyBoundsAreReadFromTheRulesNotDerivedFromMinDistance() {
+        // `minDistance` is the lower bound (the point request's {d}); `dayGoal` is the school's
+        // per-day cap, sent per account (male 8000 / female 5000 at the captured school). Neither
+        // can be derived from the other, so both have to survive parsing as the server sent them.
+        val policy = RunPolicyParser.parseEnvelope(ENVELOPE_DAILY_BOUNDS)
+
+        assertEquals(1_500, policy.minDistanceMeters)
+        assertEquals(8_000.0, policy.dayGoalMeters, 0.0)
+    }
+
+    @Test
+    fun aRuleWithoutDayGoalReadsAsZeroInsteadOfAGuess() {
+        val policy = RunPolicyParser.parseEnvelope(ENVELOPE_POLICY_1)
+
+        assertEquals(0.0, policy.dayGoalMeters, 0.0)
+    }
+
+    @Test
     fun aBusinessErrorKeepsTheServerMessageWordForWord() {
         try {
             RunPolicyParser.parseEnvelope(
@@ -158,6 +176,16 @@ class RunPolicyParserTest {
             {"id":77,"valid":true,"select":true,"name":"东区操场","fenceIds":[1421,1422]},
             {"id":78,"valid":false,"select":false,"name":"北区","fenceIds":[]}
           ],
+          "geoFence":{"updateTime":1733276813000}
+        }}
+        """
+
+        const val ENVELOPE_DAILY_BOUNDS = """
+        {"error":10000,"message":"成功","data":{
+          "policy":1,
+          "runRuleModel":{"minDistance":1500,"minRunTime":360,"dayGoal":8000.0,
+                          "validTime":[{"start":"06:00:00","end":"21:00:00"}]},
+          "runAreaModels":[{"id":1421,"valid":true,"select":true,"name":"学校","fenceIds":[1421]}],
           "geoFence":{"updateTime":1733276813000}
         }}
         """
