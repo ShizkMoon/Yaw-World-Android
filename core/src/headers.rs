@@ -458,7 +458,7 @@ mod tests {
         );
     }
 
-    /// The pre-computed `sign` values of docs/25 §3.3, used verbatim by the five-point body.
+    /// The pre-computed `sign` values of `.agents/knowledge/run-session-contract.md` §3.3, used verbatim by the five-point body.
     /// `client/.../CheckpointRepository.kt` asks core for exactly this string.
     #[test]
     fn path_sign_matches_the_run_chain_vectors() {

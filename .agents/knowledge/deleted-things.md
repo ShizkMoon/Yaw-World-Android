@@ -1,0 +1,35 @@
+---
+name: deleted-things
+description: 已删除的东西清单：底图链、CampusMap、演示模式、OEM 皮肤层、归档目录——旧文档提到别照着恢复
+updated: 2026-11-26
+---
+
+# 已删除的东西（旧文档提到别照着恢复）
+
+## 底图整条链（2026-11-25 删）
+
+client 地图的数据来源只有两个：**服务端跑圈**（围栏 / 打卡点 / 轨迹）与 **campus-nav 校内路网**。已删：内置 `assets/campus-roads.json`、Overpass 远程底图整条链（core 的 `source::overpass`、`campus_source_overpass` FFI、`sourceOverpass` JNI、`Budgets.overpass` 90 s）、两份 Overpass 测试语料、`CampusRoads` 本体、`CampusBasemap*` 四件套、`RemoteCampusBasemapRepository`、`RunRoadsCoordinator`（路网 latch 内联进 `RunViewModel`，它只剩这一件事）。campus frame 提取为独立 `GeoFrame`（`data/location/GeoFrame.kt`）。
+
+**为什么**：内置底图对应一所虚拟校（虚构名「江城大学·东湖校区」，几何落点杭州），对实际开发没有服务对象（用户与仓库主都是 GDPU 学生，开发围绕自己的学校）；「跟随账号校区」的 Overpass 远程底图在单校场景下没有第二个消费者。两条底图链 + 概念护栏（`basemapFor` 跨校区拒画）+ ODbL 署名，维护成本全在为不存在的行为付费。当时被否掉的选项：只删 Overpass 留内置资产（虚拟校资产无用，留着就是下一个被排查对象）；保留 `CampusRoads` 类只删数据（除 Frame/sameCampus 外全部成员唯一用途就是底图，留空壳不如删净）；保留 OSM 署名徽章（ODbL 义务来自 OSM 几何，几何没了署名也没了）。
+
+`CampusRoads.Frame` / `sameCampus` / `SAME_CAMPUS_METERS` 不是底图专用：围栏缓存判「同一校区」、`SchoolRoads` 带自己的 frame、`RunMapView` 相机兜底都靠它，所以提取成了 `GeoFrame`。
+
+## `CampusMap` 手绘 Canvas 地图（2026-11-23 删，被 MapLibre 取代）
+
+支撑它的 `MapProjection.kt`（154 行）加测试（116 行）、`SchoolRoads.isEmpty`、`OfflineMapStyle.basemapFor` 里一段恒为 false 的分支一并删除。
+
+## 演示模式（2026-11-24 删）
+
+客户端只有 Live 一条渠道。已删：七个 `Demo*Repository`、`AssetCampusZoneRepository`、`CampusZoneParser`、`assets/campus-zones.json`、`AppContainer.isLive` 及全部 UI 分支、`AuthViewModel.enterDemo()`、`LoginScreen.onDemoLogin`、`CampusZoneParserTest`（9 例）、`MainFlowTest` 与 `TransitionMotionTest`（9 个 instrumentation 用例，全建在 `demo_login` 上，**当前没有自动化替代品**，那些路径靠真机联调；要恢复得先给测试注入假 `AuthRepository`，而不是重新引入 demo 模式）。还留着的 `DEMO` 字样不是漏网：`RunOrigin.DEMO` 是记录来源枚举，测试里的 `DemoPoints` 是测试替身。
+
+## OEM 皮肤层（2026-11-25 删）
+
+见 [[client-architecture]]。
+
+## 归档目录
+
+仓库不保留 `archive/` 类目录（`docs/` 与 `client/docs/` 已于 2026-11-26 整体删除，历史 archive 亦然）。`.gitignore` 的 `**/archive/` 规则钉住，别再加回来。归档文档的结论已吸收进记忆 / 知识库后删除原文件。
+
+## 重构删除的死代码（2026-11-23，约 500 行）
+
+联调现场（`.w/` 29 个文件含真实围栏坐标与打卡点名、`tools/.pair.json`、`tools/.fp*.out|err` 含真实 token）、资产真实地名（`campus-roads.json` 107 个 OSM 名称清空成虚构演示校名）、死代码（`MapProjection.kt` 整份、`CampusRoads` 七个零调用成员、`core/test_encrypt.rs`）。

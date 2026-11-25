@@ -1,6 +1,6 @@
 # Task 13 — 转场物理修正 + 长按结束 + 审查项落地
 
-Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。基线：task 12 已交付（`MotionBudget`、40dp 次级槽、地图 reduce-motion、截图 16–35），但**以下三组改动一条都没进代码**—— task 12 的 worker 在追加消息送达前就结束了，本轮全部重做。先读： `.agents/design/tasks/12-motion-continuity.md`（§0 动效论点、§6b 追加需求）、`ui/CampusRunApp.kt`、 `ui/run/components/{RunControls,RunDialogs,RunScreen,RunFormat}.kt`、`ui/theme/Motion.kt`、 `screenshots/32-transition-tab.png`、`screenshots/33-transition-forward.png`、`docs/2026-10-31-motion.md`。
+Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。基线：task 12 已交付（`MotionBudget`、40dp 次级槽、地图 reduce-motion、截图 16–35），但**以下三组改动一条都没进代码**—— task 12 的 worker 在追加消息送达前就结束了，本轮全部重做。先读： `.agents/design/tasks/12-motion-continuity.md`（§0 动效论点、§6b 追加需求）、`ui/CampusRunApp.kt`、 `ui/run/components/{RunControls,RunDialogs,RunScreen,RunFormat}.kt`、`ui/theme/Motion.kt`、 `screenshots/32-transition-tab.png`、`screenshots/33-transition-forward.png`、`历史文档（已删）。
 
 ## 0. 先说清楚现在为什么"不顺、没有前后关系"（已核实，按这个改）
 
@@ -55,11 +55,11 @@ Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。基线：ta
    - `34-run-start-mid.png`、`35-reduce-motion-run.png` 保留重拍；
    - `36-longpress-hold.png`：按住约 300ms 的一帧，能看到扫光与「松开结束」；
    - `37-run-running-nonav.png`：跑动中无底导、地图变高。
-5. `docs/2026-10-31-motion.md` 更新：转场方向表、遮罩取值、长按参数表、底导隐藏规则。
+5. `历史文档（已删） 更新：转场方向表、遮罩取值、长按参数表、底导隐藏规则。
 
 ## 5. 文件所有权
 
-`ui/CampusRunApp.kt`、`ui/theme/Motion.kt`、`ui/run/**`、`ui/map/RunMapView.kt`（仅相机）、 `ui/profile/HistoryScreen.kt`、`ui/profile/ProfileScreen.kt`（仅加不透明底）、`ui/teacher/TeacherScreen.kt`（仅加不透明底）、 `app/src/test/**`、`app/src/androidTest/**`、`client/docs/2026-10-31-motion.md`、`client/screenshots/**`。**不要动**：`data/**`、`build.gradle.kts`、`AndroidManifest.xml`、`ui/map/OfflineMapStyle.kt`、`.agents/design/**`。
+`ui/CampusRunApp.kt`、`ui/theme/Motion.kt`、`ui/run/**`、`ui/map/RunMapView.kt`（仅相机）、 `ui/profile/HistoryScreen.kt`、`ui/profile/ProfileScreen.kt`（仅加不透明底）、`ui/teacher/TeacherScreen.kt`（仅加不透明底）、 `app/src/test/**`、`app/src/androidTest/**`、`client/历史文档（已删）、`client/screenshots/**`。**不要动**：`data/**`、`build.gradle.kts`、`AndroidManifest.xml`、`ui/map/OfflineMapStyle.kt`、`.agents/design/**`。
 
 ## 6. 约束
 

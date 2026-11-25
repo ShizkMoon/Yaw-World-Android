@@ -1,7 +1,7 @@
 /*
  * GeeTest v4 slider auto-solver, evaluated inside the bundled gt4-index.html page.
  *
- * Responsibility split (see docs/18-geetest-automation.md):
+ * Responsibility split (see `.agents/knowledge/geetest-automation.md`):
  *   - JS owns image work: read background/slice `background-image`, rebuild them in canvases,
  *     match the slice's silhouette against the background's dark fills on the slice's own row,
  *     and report the slider handle geometry.

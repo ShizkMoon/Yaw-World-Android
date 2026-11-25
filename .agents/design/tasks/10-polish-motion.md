@@ -1,6 +1,6 @@
 # Task 10 — 收口：动效、起跑原因、几处「模板感」来源
 
-Read `client/docs/2026-10-31-ux-review.md` (P1-3, P1-8, P2-1/3/5/7) and `.agents/design/run-shell-spec.md` §6… Product principle: 高级感来自删和顺，不来自加。Do not add elements; remove or refine.
+Read `client/历史文档（已删） (P1-3, P1-8, P2-1/3/5/7) and `.agents/design/run-shell-spec.md` §6… Product principle: 高级感来自删和顺，不来自加。Do not add elements; remove or refine.
 
 ## 1. State motion (P1-3) — the single biggest template tell
 `MotionScheme.expressive()` is wired in `Theme.kt` but nothing uses it. Add motion to the run screen **without changing layout height** (the zero-scroll contract and `RunScreenSourceTest` must stay green):

@@ -106,7 +106,7 @@ Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`（Android，K
 - `app/src/main/java/com/campusrun/client/ui/profile/HistoryScreen.kt`（仅 TopAppBar 容器色/高度对齐）
 - `app/src/main/java/com/campusrun/client/ui/teacher/TeacherScreen.kt`（仅 TopAppBar 容器色/高度对齐 + `animateItem`）
 - `app/src/test/java/com/campusrun/client/ui/**`、`app/src/androidTest/java/com/campusrun/client/MainFlowTest.kt`
-- `client/docs/2026-10-31-motion.md`（新）、`client/screenshots/**`（重拍 16–31，新增转场帧）
+- `client/历史文档（已删）（新）、`client/screenshots/**`（重拍 16–31，新增转场帧）
 
 **不要动**：`data/**`、`build.gradle.kts`、`AndroidManifest.xml`、`ui/map/OfflineMapStyle.kt`、文案常量（`UploadCopy`、`RunFormat` 的字符串）、`.agents/design/run-shell-spec.md`。
 
@@ -123,7 +123,7 @@ Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`（Android，K
    - `33-transition-forward.png`（进「跑步记录」中途一帧）
    - `34-run-start-mid.png`（开始跑步后 ~250ms 的一帧）
    - `35-reduce-motion-run.png`（`adb shell settings put global animator_duration_scale 0` 后跑起来的截图，证明地图不缓动也不崩）用 `adb exec-out screencap -p` 或 `screenrecord` + `ffmpeg -vf fps=8` 抽帧，不要用示意图。
-6. `client/docs/2026-10-31-motion.md`：一张表列出「元素 / 触发 / 时长 / 曲线 / 是否影响布局」，以及 reduce-motion 行为。
+6. `client/历史文档（已删）：一张表列出「元素 / 触发 / 时长 / 曲线 / 是否影响布局」，以及 reduce-motion 行为。
 7. 报告里明确：动效期间有没有掉帧证据（`adb shell dumpsys gfxinfo com.campusrun.client` 的 janky frames 或 `SurfaceFlinger` 数据），没有就说没有，不要编。
 
 ## 6b. 追加需求（产品负责人原话）

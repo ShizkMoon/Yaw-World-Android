@@ -45,7 +45,7 @@ interface RunRepository {
 /**
  * Mapping from the recovered entities to the client's own structures.
  *
- * Units (docs/16 §5.1): `totalDis` is metres and `totalTime` is seconds; the original passes
+ * Units (`.agents/knowledge/api-endpoint-contracts.md` §5.1): `totalDis` is metres and `totalTime` is seconds; the original passes
  * `RunHistoryBean.totalTime` to the same `dateUtil.OooOO0(long)` duration formatter it uses for
  * track durations. [secondsToMillis] keeps a tolerance for an already-millisecond value so a
  * contract change shows as a wrong-but-plausible duration rather than a 1000× error.

@@ -55,14 +55,14 @@ interface SportsWorldApi {
     suspend fun campusZoneList(unid: String): ApiReply
 
     /**
-     * Dead on the live server (404, docs/27). Kept for contract parity only: no production
+     * Dead on the live server (404, `.agents/knowledge/client-architecture.md`). Kept for contract parity only: no production
      * repository calls it any more, because it used to be answered with bundled fake points.
      */
     suspend fun destinationRunPoints(body: String): ApiReply
 
     /**
      * Run-mode policy. Body `{runMode, ruleUpdateTime, geoFenceUpdateTime, selectUnid,
-     * operateType}`; `runMode=1` is the scored campus run (docs/27 §1.2).
+     * operateType}`; `runMode=1` is the scored campus run (`.agents/knowledge/client-architecture.md` §1.2).
      */
     suspend fun runModePolicy(body: String): ApiReply
 

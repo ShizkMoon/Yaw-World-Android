@@ -3,7 +3,7 @@
 Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client. Read first: `.agents/design/run-shell-spec.md` (the contract), `client/README.md`, `ui/CampusRunApp.kt`, `ui/run/RunScreen.kt`, `ui/profile/*.kt`, `ui/teacher/TeacherScreen.kt`, and the screenshots in `/tmp/campusrun-shots/` plus any newer ones under `client/screenshots/`. Reference method: 《别让我思考》 (Krug) — first-viewport comprehension, one primary action, no dead ends, obvious > self-evident.
 
 ## Scope
-Review ONLY; do not modify product files. You may write a report file at `client/docs/2026-10-31-ux-review.md` if useful, and you may keep scratch files under /tmp.
+Review ONLY; do not modify product files. You may write a report file at `client/历史文档（已删） if useful, and you may keep scratch files under /tmp.
 
 ## What to produce
 1. A prioritized list (P0/P1/P2) of usability defects with: screen, what the user sees, what they cannot figure out, the evidence (screenshot region or code line), and a concrete fix.

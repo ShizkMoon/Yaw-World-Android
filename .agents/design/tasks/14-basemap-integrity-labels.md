@@ -1,6 +1,6 @@
 # Task 14 — 底图完整性与点位标注跟随地图
 
-Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。先读：`data/location/CampusBasemap.kt`、`data/location/CampusRoads.kt`、`data/map/OfflineMapStyle.kt`、 `ui/map/RunMapView.kt`、`ui/run/RunViewModel.kt`（`ensureBasemap` / `ensureRoads`）、 `tools/osm/campus-roads.py`、`docs/` 里底图相关记录。
+Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。先读：`data/location/CampusBasemap.kt`、`data/location/CampusRoads.kt`、`data/map/OfflineMapStyle.kt`、 `ui/map/RunMapView.kt`、`ui/run/RunViewModel.kt`（`ensureBasemap` / `ensureRoads`）、 `tools/osm/campus-roads.py`、底图相关记录（已删，结论见 knowledge deleted-things）。
 
 ## 用户原话
 
@@ -60,7 +60,7 @@ Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。先读：`d
 要求：
 1. 改用 `LocationRequest.Builder(PRIORITY_HIGH_ACCURACY, 1000).setMinUpdateIntervalMillis(1000) .setMaxUpdateAgeMillis(2000)`（API 31+），低版本走 `LocationRequest.create()` 兼容分支。
 2. 运行期间持 `PARTIAL_WAKE_LOCK`（manifest 加 `WAKE_LOCK`），`pause/finish/onDestroy` 释放；漏释放就是耗电问题，用 `finally` 兜底。
-3. **实测证据（必须）**：真机 `0586D49041A00540` 上开跑 → `adb shell input keyevent 26` 息屏 → 等 ≥3 分钟 → 亮屏 → 截图证明：计时连续、采样点数量增长、通知栏还在、没有断档。若 MIUI 仍然杀后台，记录现象并给出用户侧设置指引（自启动 / 省电策略「无限制」），写进 `client/docs/2026-10-31-motion.md` 或新建 `docs/2026-10-31-background-run.md`。模拟器上也要跑一遍（`emulator-5554`）作为对照。
+3. **实测证据（必须）**：真机 `0586D49041A00540` 上开跑 → `adb shell input keyevent 26` 息屏 → 等 ≥3 分钟 → 亮屏 → 截图证明：计时连续、采样点数量增长、通知栏还在、没有断档。若 MIUI 仍然杀后台，记录现象并给出用户侧设置指引（自启动 / 省电策略「无限制」），写进 `client/历史文档（已删） 或新建 `历史文档（已删）。模拟器上也要跑一遍（`emulator-5554`）作为对照。
 
 ## C. 验收
 
@@ -71,7 +71,7 @@ Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。先读：`d
 
 ## D. 文件所有权
 
-`data/location/CampusBasemap.kt`、`data/location/CampusRoads.kt`、`data/map/OfflineMapStyle.kt`、 `ui/map/RunMapView.kt`、`ui/run/RunViewModel.kt`（仅 `ensureBasemap/ensureRoads`）、 `ui/run/components/RunStatus.kt`（仅状态表底图行）、`app/src/test/**`、`client/screenshots/**`、`client/docs/**`。**不要动**：`data/run/session/**`、`ui/CampusRunApp.kt`、`ui/run/components/RunControls.kt`、`build.gradle.kts`、manifest。
+`data/location/CampusBasemap.kt`、`data/location/CampusRoads.kt`、`data/map/OfflineMapStyle.kt`、 `ui/map/RunMapView.kt`、`ui/run/RunViewModel.kt`（仅 `ensureBasemap/ensureRoads`）、 `ui/run/components/RunStatus.kt`（仅状态表底图行）、`app/src/test/**`、`client/screenshots/**`、历史任务稿目录（已删）。**不要动**：`data/run/session/**`、`ui/CampusRunApp.kt`、`ui/run/components/RunControls.kt`、`build.gradle.kts`、manifest。
 
 ## E. 约束
 

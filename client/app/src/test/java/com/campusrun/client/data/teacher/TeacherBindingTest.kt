@@ -18,7 +18,7 @@ import org.junit.Test
 /**
  * Bind/unbind are verified, not assumed.
  *
- * `api/v67/student/choose/class`'s body was never captured (docs/26 §0.1), so the repository may
+ * `api/v67/student/choose/class`'s body was never captured (`.agents/knowledge/api-endpoint-contracts.md` §0.1), so the repository may
  * not treat a `200` as a binding: it re-reads `student/get/class` and only reports success when the
  * server flags that teacher `myTeacher`. These tests drive that loop through the [TeacherRepository]
  * seam and count requests, so "returned an error" cannot stand in for "nothing was sent".

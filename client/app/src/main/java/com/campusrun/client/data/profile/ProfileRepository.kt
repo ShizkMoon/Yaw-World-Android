@@ -135,7 +135,7 @@ data class SemesterSummary(
  * Mapping from the recovered entity classes to the tab's view model. Pure functions on purpose:
  * the unit tests pin the mapping without a server, and the repository only does I/O.
  *
- * Field provenance (docs/16 §9, `entity.database.UserInfo` / `entity.mine.BaseUserInfoEntity`):
+ * Field provenance (`.agents/knowledge/api-endpoint-contracts.md` §9, `entity.database.UserInfo` / `entity.mine.BaseUserInfoEntity`):
  *  - display name: `nickname` → `nick` → `name` (UserInfo), `name` (BaseUserInfoEntity);
  *  - real name: `name` (UserInfo only);
  *  - school/campus: `campusName` in both;
@@ -185,14 +185,14 @@ object ProfileMapping {
      *
      * The card counts the graded distance only: `distanceKm` and `validKm` both come from
      * `semesterValidDis / 1000.0`, and the progress bar divides that by the goal. `semesterDis` (all
-     * kilometres this semester, valid or not) is deliberately dropped. docs/16 §3.2 and docs/24
+     * kilometres this semester, valid or not) is deliberately dropped. `.agents/knowledge/api-endpoint-contracts.md` §3.2 and `.agents/knowledge/api-endpoint-contracts.md`
      * `recordssummary/semester` agree on the two fields, and the graded one is what the school
      * scores.
      *
-     * Unit caveat: docs/16 §3.2 records the field names as static-only, so "metres" rests on the
+     * Unit caveat: `.agents/knowledge/api-endpoint-contracts.md` §3.2 records the field names as static-only, so "metres" rests on the
      * sibling convention (`semesterValidDis` ≤ `semesterDis`, same as `RunHistoryBean.totalDis`
      * which the adapter renders as a distance). A km-scale value would render 60 000 km instead of
-     * 60 km — visible, not silent, and listed as unconfirmed in docs/22.
+     * 60 km — visible, not silent, and listed as unconfirmed in `.agents/knowledge/client-data-mappings.md`.
      */
     fun semester(
         info: SingleSemesterRunInfo,

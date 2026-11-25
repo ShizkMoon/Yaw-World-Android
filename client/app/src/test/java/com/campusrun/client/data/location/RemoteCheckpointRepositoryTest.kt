@@ -301,7 +301,7 @@ class RemoteCheckpointRepositoryTest {
 
         fun errorResponse(code: Int): ApiReply = replyOf("", status = code)
 
-        /** docs/25 §3.3 vector: the sign of the exact path the point request goes to. */
+        /** `.agents/knowledge/run-session-contract.md` §3.3 vector: the sign of the exact path the point request goes to. */
         const val SIGN_1500 = "aaea477fee58402c79f9f4d1bbcff3c5"
     }
 }

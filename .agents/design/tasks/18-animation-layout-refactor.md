@@ -2,7 +2,7 @@
 
 Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。
 
-先读（按顺序）：`ui/theme/Motion.kt`、`ui/CampusRunApp.kt`、`ui/run/RunScreen.kt`、 `ui/run/components/RunHeader.kt`、`ui/run/components/RunMetrics.kt`、 `ui/run/components/RunControls.kt`、`ui/run/components/RunStatus.kt`、 `ui/map/RunMapView.kt`（重点看 `textureMode` 那一行和它的注释）、 `ui/components/Common.kt`、`ui/profile/ProfileScreen.kt`、`util/BuildLabels.kt`、 `docs/2026-10-31-task14-basemap.md` §3–4、`.agents/design/tasks/13-transition-physics-longpress.md`。
+先读（按顺序）：`ui/theme/Motion.kt`、`ui/CampusRunApp.kt`、`ui/run/RunScreen.kt`、 `ui/run/components/RunHeader.kt`、`ui/run/components/RunMetrics.kt`、 `ui/run/components/RunControls.kt`、`ui/run/components/RunStatus.kt`、 `ui/map/RunMapView.kt`（重点看 `textureMode` 那一行和它的注释）、 `ui/components/Common.kt`、`ui/profile/ProfileScreen.kt`、`util/BuildLabels.kt`、 `历史文档（已删） §3–4、`.agents/design/tasks/13-transition-physics-longpress.md`。
 
 ---
 
@@ -199,7 +199,7 @@ FitoTrack 长按 2000ms、OpenTracks 1000ms，我们是 450ms。一次 450ms 的
    - `47-profile.png` — 页脚无版本串
    - `48-transition-strip.png` — 我的 → 历史的 8 帧横向条带（见 B3）
    - `49-motion-frames.png` — tab 切换的 6 帧条带，能看出地图参与了淡出
-5. `client/docs/2026-10-31-motion-refactor.md`：
+5. `client/历史文档（已删）：
    - 六个规格的参数表与「为什么这个动效用这个规格」一句话；
    - gfxinfo 改前改后的数字；
    - 明确写出 SurfaceView → textureMode 的取舍；
@@ -226,7 +226,7 @@ FitoTrack 长按 2000ms、OpenTracks 1000ms，我们是 450ms。一次 450ms 的
 
 ## F. 文件所有权
 
-允许改： `ui/theme/Motion.kt`、`ui/CampusRunApp.kt`、`ui/run/**`、`ui/map/RunMapView.kt`（仅 B2 那几行）、 `ui/components/Common.kt`、`ui/profile/ProfileScreen.kt`、`ui/profile/HistoryScreen.kt`（仅小字）、 `ui/auth/LoginScreen.kt`（仅 C5 说明文字）、`util/BuildLabels.kt`、`app/src/test/**`、 `client/screenshots/**`、`client/docs/**`、`app/src/androidTest/**`。
+允许改： `ui/theme/Motion.kt`、`ui/CampusRunApp.kt`、`ui/run/**`、`ui/map/RunMapView.kt`（仅 B2 那几行）、 `ui/components/Common.kt`、`ui/profile/ProfileScreen.kt`、`ui/profile/HistoryScreen.kt`（仅小字）、 `ui/auth/LoginScreen.kt`（仅 C5 说明文字）、`util/BuildLabels.kt`、`app/src/test/**`、 `client/screenshots/**`、历史任务稿目录（已删）、`app/src/androidTest/**`。
 
 **不要动**： `data/**`（除 `data/model/**` 的纯文案常量）、`ui/run/RunViewModel.kt` 的业务方法、 `data/location/**`、`build.gradle.kts`、`AndroidManifest.xml`、签名相关。
 

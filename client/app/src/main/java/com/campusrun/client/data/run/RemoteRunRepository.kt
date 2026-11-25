@@ -19,10 +19,10 @@ import kotlinx.coroutines.sync.withLock
  * Live run history.
  *
  *  - `POST api/v70230/runnings/records` → `BasicBean<List<RunHistoryBean>>`.
- *    Body `{pageNum,pageSize,sid,type}` confirmed (docs/16 §5.1): `pageSize` is 20 in the original,
+ *    Body `{pageNum,pageSize,sid,type}` confirmed (`.agents/knowledge/api-endpoint-contracts.md` §5.1): `pageSize` is 20 in the original,
  *    `sid` 0 = all semesters, `type` 1 = 全部 / 2 = 按月 / 3 = 按周.
  *  - `POST api/v70320/runnings/get_one_record` → `BasicBean<RunHistoryDetailBean>`.
- *    Body `{uuid,rrid,calculateBadge}` confirmed (docs/16 §5.2).
+ *    Body `{uuid,rrid,calculateBadge}` confirmed (`.agents/knowledge/api-endpoint-contracts.md` §5.2).
  *
  * Simulated runs are kept on-device only. Uploading them would require UploadFormatEntity,
  * GPS track data and signRunRecord2, none of which this skeleton produces.

@@ -16,7 +16,7 @@ Note: `client/README.md`'s intro is now wrong in four ways (「底部固定三�
 - `client/README.md`: fix the three stale claims about "只保存在本机 / 不上传" and the "底部三个入口" description; update the 已实现 table to the current shell (两栏：跑步 / 我的；老师与跑步记录在二级页； MapLibre 离线底图；前台服务后台记录；跑完按官方链路上传). Keep it factual, no marketing.
 - Root `README.md`: the client-facing claims are stale in these places and must be rewritten to the shipped app (two tabs; teacher under 我的/跑步记录 under 我的; MapLibre offline basemap — `ui/run/CampusMap.kt` is deleted; finished runs are uploaded over gate→OBS→save/record in live builds). Known stale lines (verify by reading, line numbers will shift): 4 「底部固定三个入口」, 7 「自绘 Canvas（见 ui/run/CampusMap.kt）」, 82 「自绘地图」, 95–97 「底图自绘」 paragraph, 133 「只保存在本机 … 不上传」, 174 「记录只在本机」, 239–241 「刻意不调用 save/record」, 300 「上传链路不实现」, 372 「run/ RunScreen + CampusMap」. Keep the reverse-engineering content untouched.
 - Ask: the design contract lives at `.agents/design/run-shell-spec.md`; mention it in `client/README.md` under a "设计契约" line so the next editor finds it.
-- `client/docs/2026-10-31-release.md`: new file — version, what changed since 0.1, verification table (command → result), known limits (x86 ABI has no libnetseckit so live mode unavailable there; GeeTest `emitSenseData` not implemented; signing is the debug keystore).
+- `client/历史文档（已删）: new file — version, what changed since 0.1, verification table (command → result), known limits (x86 ABI has no libnetseckit so live mode unavailable there; GeeTest `emitSenseData` not implemented; signing is the debug keystore).
 
 ## 3. Bump
 - `app/build.gradle.kts`: `versionCode = 2`, `versionName = "0.2.0"` (drop the `-live` suffix; channel is now a build-time property, not the version). Do not add a signingConfig.
@@ -28,7 +28,7 @@ Note: `client/README.md`'s intro is now wrong in four ways (「底部固定三�
 - Verify each with `apksigner verify --print-certs` and `unzip -l | grep libnetseckit`; report which ABIs carry the native lib and the resulting size of each APK.
 
 ## Ownership
-Docs (`client/README.md`, root `README.md`, `client/docs/**`), `app/build.gradle.kts` (version only), `screenshots/**`, and `client/build/release/**`. Do not change product code; if a P0 is found during verification, report it instead of fixing it.
+Docs (`client/README.md`, root `README.md`, 历史任务稿目录（已删）), `app/build.gradle.kts` (version only), `screenshots/**`, and `client/build/release/**`. Do not change product code; if a P0 is found during verification, report it instead of fixing it.
 
 ## Report
 Table: check → command → result (PASS/FAIL/NOT RUN) → evidence path. Then leftover risks as a list.

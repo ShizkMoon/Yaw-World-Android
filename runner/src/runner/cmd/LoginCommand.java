@@ -30,7 +30,7 @@ import java.util.UUID;
  *    `RemoteAuthRepository.kt:73` does with `if (!geeUse)`.
  * 2. With `data:false` the command writes the attempt (uuid, captchaId, the fields a solver has to
  *    produce) to `runner/state/login-attempt.json` and stops with exit code 2. Solving the slider is
- *    `docs/18-geetest-automation.md`'s job; no drag path is synthesised here.
+ *    ``.agents/knowledge/geetest-automation.md``'s job; no drag path is synthesised here.
  * 3. `runner login --gee <result.json>` takes that solver output, posts
  *    `api/v70270/security/geevalidate` with the *same* uuid, and only then logs in.
  * 4. `POST api/v70100/login` with `Basic base64(user:pass)`, body
@@ -138,7 +138,7 @@ public final class LoginCommand {
             System.out.println("attempt=" + attemptFile);
             if (geeFile == null) {
                 System.out.println("next: solve the slider for that uuid"
-                        + " (docs/18-geetest-automation.md), save the v4 result JSON, then run"
+                        + " (`.agents/knowledge/geetest-automation.md`), save the v4 result JSON, then run"
                         + " `runner login --gee <result.json>`");
                 return 2;
             }
@@ -156,7 +156,7 @@ public final class LoginCommand {
                 // A GeeTest v4 result is bound to its uuid and lives for minutes; the server
                 // answers 10003 when the pass token was already spent or has gone stale.
                 System.out.println("error=10003 is the slider window: solve again for uuid=" + uuid
-                        + " and post that result right away (docs/18-geetest-automation.md)");
+                        + " and post that result right away (`.agents/knowledge/geetest-automation.md`)");
             }
             return 1;
         }

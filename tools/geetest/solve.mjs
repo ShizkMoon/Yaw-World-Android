@@ -4,7 +4,7 @@
 // attempt to runner/state/login-attempt.json. That attempt carries the uuid the slider result has
 // to be bound to. This script loads the app's own `gt4-index.html` + `gt4.js` (extracted from
 // apk/base.apk, GeeTest SDK 1.9.9) in a real Chromium page, shows the challenge, locates the notch
-// with the page-side algorithm from docs/18-geetest-automation.md §3, drags the slider with real
+// with the page-side algorithm from `.agents/knowledge/geetest-automation.md` §3, drags the slider with real
 // pointer input, and writes the SDK's `getValidate()` output to runner/state/geetest-result.json.
 //
 // Why a real page and a real mouse: the SDK drops untrusted events, and the notch is only
@@ -237,7 +237,7 @@ async function measure() {
 }
 
 /**
- * Closed-loop drag, per docs/18 §4: step = 55% of what is left, clamped to [2, 55] CSS px, and
+ * Closed-loop drag, per `.agents/knowledge/geetest-automation.md` §4: step = 55% of what is left, clamped to [2, 55] CSS px, and
  * release once the slice is within 2.5 CSS px of the notch. The slice's live x is read back on
  * every step because the SDK shifts it when the press lands, so a distance computed up front
  * overshoots; the slider ignores leftward motion, so the step cap is what stops the pointer from
@@ -463,7 +463,7 @@ if (!solved) {
 const v = solved.validate;
 const result = {
   uuid,
-  // Names `runner login --gee` reads (docs/14-login-contract.md §5: the geevalidate body is camelCase).
+  // Names `runner login --gee` reads (`.agents/knowledge/login-flow-contract.md` §5: the geevalidate body is camelCase).
   lotNumber: v.lot_number,
   captchaOutput: v.captcha_output,
   passToken: v.pass_token,

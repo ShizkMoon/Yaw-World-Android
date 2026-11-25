@@ -30,7 +30,7 @@
 //! `stepDistance` stays `0.0` because Android has no receiver step-distance API — deriving one from
 //! the step counter would be a new number, not a measurement.
 //!
-//! See `docs/32-run-collector-engine.md` for the column-by-column disposition of the gaps the
+//! See ``.agents/knowledge/collect-engine.md`` for the column-by-column disposition of the gaps the
 //! Kotlin layer had.
 
 pub mod sampler;

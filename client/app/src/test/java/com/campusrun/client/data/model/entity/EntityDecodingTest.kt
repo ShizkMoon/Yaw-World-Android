@@ -10,7 +10,7 @@ import org.junit.Test
 
 /**
  * Decoding pins for the four entity families the client reads, built from the field tables in
- * `docs/16-endpoint-coverage.md` §9 (recovered from `entity.database.UserInfo`,
+ * ``.agents/knowledge/api-endpoint-contracts.md`` §9 (recovered from `entity.database.UserInfo`,
  * `entity.mine.BaseUserInfoEntity`, `entity.homepage.SemesterInfo`, `entity.SingleSemesterRunInfo`,
  * `entity.TeaClassResModel`, `entity.sport.RunHistoryBean`).
  *
@@ -32,7 +32,7 @@ class EntityDecodingTest {
 
     // ---- UserInfo ---------------------------------------------------------
 
-    /** All 57 fields from docs/16 §9, with the values chosen so a wrong mapping is visible. */
+    /** All 57 fields from `.agents/knowledge/api-endpoint-contracts.md` §9, with the values chosen so a wrong mapping is visible. */
     private val userInfoJson = """
         {
           "accountBinding": 2,

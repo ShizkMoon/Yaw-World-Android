@@ -111,7 +111,7 @@ object TrackFabricator {
     /** `type = 2` 行的占比：真机 13/1241 = 1.05%，形态与被接收的行一致。 */
     private const val TYPE_TWO_SHARE = 0.010
 
-    /** Official sampling cadence of the live recorder (`docs/17`). */
+    /** Official sampling cadence of the live recorder (``.agents/knowledge/run-session-contract.md``). */
     const val SAMPLE_INTERVAL_MILLIS = 5_000L
 
     /** Route length below which a lap cannot be walked: 100 m, the upload gate's own floor. */

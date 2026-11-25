@@ -17,7 +17,7 @@ import org.junit.Test
 /**
  * `api/v70230/runnings/records` → `List<RunHistoryBean>` and the card mapping.
  *
- * Units under test (docs/16 §5.1): `totalDis` metres, `totalTime` seconds. The bean used here is
+ * Units under test (`.agents/knowledge/api-endpoint-contracts.md` §5.1): `totalDis` metres, `totalTime` seconds. The bean used here is
  * built from the §9 field table; the test that matters most is
  * [recordKeepsDistanceInMetresAndDurationInSeconds] — the previous parser guessed both.
  */

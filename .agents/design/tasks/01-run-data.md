@@ -1,6 +1,6 @@
 # Task 01 — run data: collect what `save/record` needs, and make uploads retryable
 
-Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client (Android app). Read first: `.agents/design/run-shell-spec.md` (context only — you do not touch UI), `app/src/main/java/com/campusrun/client/data/run/upload/RunReportBuilder.kt`, `data/run/upload/RunUploadRepository.kt`, `data/run/track/TrackStore.kt`, `data/run/track/RunTrack.kt`, `data/run/RunPolicy.kt`, `data/location/CheckpointRepository.kt`, `docs/25-run-session-contract.md`, `docs/17-location-and-run-contract.md`.
+Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client (Android app). Read first: `.agents/design/run-shell-spec.md` (context only — you do not touch UI), `app/src/main/java/com/campusrun/client/data/run/upload/RunReportBuilder.kt`, `data/run/upload/RunUploadRepository.kt`, `data/run/track/TrackStore.kt`, `data/run/track/RunTrack.kt`, `data/run/RunPolicy.kt`, `data/location/CheckpointRepository.kt`, `历史文档（已删）, `历史文档（已删）.
 
 ## Target (ownership — edit only these)
 - `app/src/main/java/com/campusrun/client/data/run/track/**` (TrackStore, SavedRun, RunTrack, CheckpointTracker if needed)
@@ -23,7 +23,7 @@ Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client (Android app). 
    - is app-scoped (created in `AppContainer`), deduplicates by run id, and has no dependency on a ViewModel;
    - offers `enqueue(run, context)` and `retry(runId)` for the UI to call.
    - Expose it as `AppContainer.runUploadQueue`.
-4. **Correction to the clock gate.** `RunUploadRepository.upload` currently refuses when `|Δ| <= 5 min` — but the evidence (`docs/25` §6.1, `analysis/findings/2026-10-30-run-session.md:577-595`) says the blocking condition is `|Δ| > 5 min`; `<= 5 min` is the success path. Fix the comparison and add a unit test for each side of the boundary. Do not change any other upload step.
+4. **Correction to the clock gate.** `RunUploadRepository.upload` currently refuses when `|Δ| <= 5 min` — but the evidence (`历史文档（已删） §6.1, `analysis/findings/2026-10-30-run-session.md:577-595`) says the blocking condition is `|Δ| > 5 min`; `<= 5 min` is the success path. Fix the comparison and add a unit test for each side of the boundary. Do not change any other upload step.
 5. **`stepsPerTenSec` / `speedPerTenSec`** stay `[]` unless the dex evidence proves how they are sampled: state the reason in a comment instead of guessing.
 
 ## Constraints

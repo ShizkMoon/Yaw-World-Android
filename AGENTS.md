@@ -5,7 +5,7 @@
 
 仓库结构与文档索引以 [`README.md`](README.md) 为准，不在这里重复。
 
-> 长期记忆（跨会话复用的事实、决策、被否掉的方案）在 [`.agents/memory/`](.agents/memory/)，索引见 [`.agents/memory/README.md`](.agents/memory/README.md)。**新事实先写进 memory，再把会改变行为的结论提炼到本文件。** 收尾前的记忆滚动复查见 §7。
+> 长期事实分两处：**最新的技术事实**在 [`.agents/knowledge/`](.agents/knowledge/)（索引见其 README，只留现状不带决策历史，长期目标是唯一技术细节来源）；**决策日志**在 [`.agents/memory/`](.agents/memory/)（一一日一文件，记决策的变动与来由）。**新事实先写进 knowledge（改了决策再在 memory 当天日志记一笔），再把会改变行为的结论提炼到本文件。** 收尾前的知识滚动复查见 §7。
 
 ---
 
@@ -128,15 +128,15 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 
 #### 1.3.1 只动 AI 工作流的改动：不提交，攒着
 
-**如果一次会话只改了 AI 工作流相关的东西——`AGENTS.md`、`.agents/`（含 `memory/`）——那就不提交、也不推送**，把改动留在工作区，等下一次有真实改动时一并提交推送。
+**如果一次会话只改了 AI 工作流相关的东西——`AGENTS.md`、`.agents/`（含 `knowledge/` 与 `memory/`）——那就不提交、也不推送**，把改动留在工作区，等下一次有真实改动时一并提交推送。
 
-- **豁免的前提是「只」。** 同一次会话里还改了 `docs/`、`README.md`、代码、测试、构建脚本或资产，就已经不是「只动 AI 工作流」：**`AGENTS.md` 与 `.agents/` 的改动必须和它们进同一笔提交**。不要拆成单独一条，也不要留在工作区等下一批——它们本来就是被那笔改动引发、为解释那笔改动而写的。
-- **`docs/` 与 `README.md` 是交付物**，永远照常提交。它们出现在会话里，正是上一条「一并提交」的触发条件，不是「docs 自己单独提交、记忆继续攒着」。
-- 判断标准是「有没有改到会被人运行或阅读的东西」：代码、测试、构建脚本、资产、`docs/`、`README.md` 都算。
+- **豁免的前提是「只」。** 同一次会话里还改了 `README.md`、代码、测试、构建脚本或资产，就已经不是「只动 AI 工作流」：**`AGENTS.md` 与 `.agents/` 的改动必须和它们进同一笔提交**。不要拆成单独一条，也不要留在工作区等下一批——它们本来就是被那笔改动引发、为解释那笔改动而写的。
+- **`README.md` 是交付物**，永远照常提交。它出现在会话里，正是上一条「一并提交」的触发条件。
+- 判断标准是「有没有改到会被人运行或阅读的东西」：代码、测试、构建脚本、资产、`README.md` 都算。
 - 攒着的时候**不要 `git add`**，让它们保持未暂存，避免下一个人接手时误以为已提交。
-- 一并提交时，正文里要写清这一笔除了代码/文档还带了哪些记忆更新。
+- 一并提交时，正文里要写清这一笔除了代码/文档还带了哪些知识库与日志更新。
 
-**为什么**：`AGENTS.md` 与 `.agents/memory/` 是给 agent 看的工作底稿，不是交付物。它们单独成一次提交会把历史切碎，也会让「这一笔改了什么功能」变得难查；而它们本身又必须紧跟实际改动，所以最自然的落点是和引发它们的那次改动放在一起。
+**为什么**：`AGENTS.md` 与 `.agents/` 是给 agent 看的工作底稿，不是交付物。它们单独成一次提交会把历史切碎，也会让「这一笔改了什么功能」变得难查；而它们本身又必须紧跟实际改动，所以最自然的落点是和引发它们的那次改动放在一起。
 
 ### 1.4 不要擅自扩范围
 
@@ -149,16 +149,16 @@ owner 明确交代过的边界要守住。例：记录页/跑步页那次只要�
 **区分「过程产物」和「结果」**（这条边界决定一个文件进不进仓库）：
 
 - **过程产物**：分析对象本身与逆向现场——APK、根目录元数据（`manifest.json` 之类）、脱壳 dump、抓包、探针输出。只在本地（`apk/` 与 `.gitignore` 钉住的其他目录）出现，不进仓库。
-- **结果**：从过程产物里得出的可读结论——`docs/`、`analysis/findings/`、端点 catalog、recon 摘要。照常入库，是贡献者与仓库主共享的全部。
+- **结果**：从过程产物里得出的可读结论——`.agents/knowledge/` 的条目、`analysis/findings/`、端点 catalog、recon 摘要。照常入库，是贡献者与仓库主共享的全部。
 - 判断标准：**它是不是有人重读的结论，而不是某次分析的现场**。拿不准就放 `apk/` 或既有忽略目录，一条 finding 里引用它即可。
 
-分析对象（7.3.93 与 7.4.01）的版本、大小、APK SHA-256 与签名证书 SHA-256 钉在 `.agents/memory/reverse-eng-not-a-contributor-job.md`，用于核对自取的 APK 与当初分析的对象是否同一份。注意别混淆：`client/app/src/main/jniLibs/SHA256SUMS` 是 core `.so` 的产物契约（见 §2.6 挡路点 2），与本条无关。
+分析对象（7.3.93 与 7.4.01）的版本、大小、APK SHA-256 与签名证书 SHA-256 钉在 `.agents/knowledge/reverse-scope.md`，用于核对自取的 APK 与当初分析的对象是否同一份。注意别混淆：`client/app/src/main/jniLibs/SHA256SUMS` 是 core `.so` 的产物契约（见 §2.6 挡路点 2），与本条无关。
 
 ---
 
 ## 2. 架构速查
 
-细节见 `docs/28-core-and-runner-architecture.md`，这里只写「改代码前必须知道的」。
+细节见 knowledge 条目（[[core-migration-target]]、[[core-abi-surface]]、[[collect-engine]]），这里只写「改代码前必须知道的」。
 
 ### 2.1 四层
 
@@ -203,7 +203,7 @@ runner/     无头 Java CLI，e2e harness
 
 ### 2.6 core 与 Kotlin 的边界：core 是功能完整的核心，Kotlin 只剩前端
 
-owner 在 2026-11-24 钉下目标形态：**Rust core 本身是一个功能完整的核心，能够跨平台； Kotlin 只承担前端相关的部分**。core 后续还可能单独挪到别的仓库开发，所以这条边界要当成契约维护，不是代码风格偏好。迁移分批进行，批次与验收标准见 [`docs/35-kotlin-to-core-migration.md`](docs/35-kotlin-to-core-migration.md)。
+owner 在 2026-11-24 钉下目标形态：**Rust core 本身是一个功能完整的核心，能够跨平台； Kotlin 只承担前端相关的部分**。core 后续还可能单独挪到别的仓库开发，所以这条边界要当成契约维护，不是代码风格偏好。迁移分批进行，边界与验收标准见 [[core-migration-target]]。
 
 迁移期间两侧暂时都有实现，但**新代码一律写进 core**：在 Kotlin 里再实现一份业务逻辑，等于给这一轮的删除清单添一条。
 
@@ -214,7 +214,7 @@ core 内部按职责分五层：
 | `api/` | 官方协议：29 行端点表（路径/方法/`@ApiCrypto` 四标志）、23 个公共头、`tokenSign`、`headerSign`、包体信封、发送、响应三分支（`{r,s,v}` 白盒 / Base64 JSON / 明文）、轨迹生成与上传包体（`core/src/report/`） | 线上字节的唯一真相。`CoreGateway` 的方法体只有行名 |
 | `source/` | 第三方 HTTP：高德与 Nominatim 逆地理、jsDelivr 清单与几何 | 无信封、无签名、无 `{d,h,k,p,t}`，**不进端点表、不进信封模型**；走 core 自己的 `HttpClient` trait（`core/src/http.rs`），测试里可 mock |
 | `data/` | 纯数据语义：缓存（`cache.rs`）、路网实体与清单查表（`school_roads.rs`）、校名归一化与 digest（`school_key.rs`）、卡路里（`calorie.rs`）、逆地理响应解析与缓存键（`geocode.rs`） | 不碰网络，不认识 Kotlin 类型，**不读时钟**（"now" 由调用方传入）。**有意没有 `geojson` 模块**：绘图半在 Kotlin 的 `data/map/GeoJsonFeatures.kt`，core 只留唯一一处 `[lon, lat]` → 纬度在前的换轴，在 `school_roads::point_of` |
-| `collect/` | 判定引擎（`core/src/collect/`，见 `docs/32`） | 只有一份实现，Kotlin 不再判收点、建行、算窗口 |
+| `collect/` | 判定引擎（`core/src/collect/`，规则见 [[collect-engine]]） | 只有一份实现，Kotlin 不再判收点、建行、算窗口 |
 | `session/` | 会话状态机（起跑 → 取点 → 判定 → 结束 → 上传） | 待建；状态在 core 内流转 |
 
 **归 Kotlin 的只剩三样**：Compose UI、平台胶水（传感器 / 位置 / 通知 / 持久化）、JSON 薄壳。薄壳把 core 交回的正文塞进 Gson 模型，不做业务判断。core 算出的 `dataJson` 客户端**不读**—— `ApiReply` 只取 `status` + 一段文本。
@@ -266,7 +266,7 @@ core 内部按职责分五层：
 
 **为什么**：贡献者的电脑环境互不相同，同一个仓库里会同时存在好几套真实、但不互通的实测值。不标账号时，后来的人（和 AI）只会看到「两套路径对不上」，然后把它解释成**同一台机器换过配置**——即「旧设备」「过期信息」，于是删掉或忽略掉仍然有效的那一套。实际是**两台机器**，两套都有效。
 
-具体会怎么误导：`cargo-toolchain-is-installed.md` 记的是 `ShizkMoon` 机器上 `agent-src/tools/` 下的工具链，而本节表格是 `demoliisher` 机器的 `D:\Program Files\`。若不标账号，读到 `agent-src` 路径不存在就会判定「这条记忆过期了」，进而得出「本机没装 cargo」——而真相是那台机器装在 `agent-src/tools/`，这台机器装在 `D:\Program Files\rust`，**两套都有效，只是路径不同**。两个结论混在一起就都错。（2026-11-24 之前 `demoliisher` 的机器确实没有工具链，所以这条举例当时还成立；那天补齐之后，它变成了「同一个结论在两台机器上路径不同」，更有说服力。）
+具体会怎么误导：`.agents/knowledge/cargo-toolchain.md` 记的是 `ShizkMoon` 机器上 `agent-src/tools/` 下的工具链，而本节表格是 `demoliisher` 机器的 `D:\Program Files\`。若不标账号，读到 `agent-src` 路径不存在就会判定「这条过期了」，进而得出「本机没装 cargo」——而真相是那台机器装在 `agent-src/tools/`，这台机器装在 `D:\Program Files\rust`，**两套都有效，只是路径不同**。两个结论混在一起就都错。（2026-11-24 之前 `demoliisher` 的机器确实没有工具链，所以这条举例当时还成立；那天补齐之后，它变成了「同一个结论在两台机器上路径不同」，更有说服力。）
 
 写法：
 
@@ -389,16 +389,6 @@ eviltransform-0.1.1.tar.gz
 
 本机 `core.autocrlf=true`。`core/fixtures/**` 在 `.gitattributes` 里被钉成 `-text`（原样字节），因为那里是逐字节比对的语料 fixture——**不要把这条规则删掉**，否则 autocrlf 的克隆会把它们换成 CRLF 打炸测试。
 
-### 4.3 文档编号会撞车
-
-`docs/` 按编号排，上游随时可能占用你预留的号。写新文档前先 `ls docs/`：
-
-```bash
-ls docs/*.md | xargs -n1 basename
-```
-
-当前已用到 `35`（`34-record-generate-preview-upload.md` 与 `35-kotlin-to-core-migration.md` 都在 2026-11-24 写下）。**下一篇从 36 起**，并同步改 `README.md` 的文档索引（包括「`docs/` 下 N 篇现行文档」那个计数——2026-11-24 是 26 篇）。
-
 ### 4.4 别把工作区文件提交进仓库
 
 工作区根目录（`D:\Projects\sport-world-auto-rec\`）**不是 git 仓库**，它自己的 `AGENTS.md` 是纯本地文件。2026-11-23 曾误把它提交进本仓库并推送，随后用 `--force-with-lease` 回撤（备份分支 `backup/agents-md-mistake`）。
@@ -413,7 +403,7 @@ ls docs/*.md | xargs -n1 basename
 
 ## 5. 重构记录
 
-两轮完成的结构性整理，加一轮进行中的业务下沉。结论记在这里，细节在 `.agents/memory/`。**新改动请沿用这些边界**。
+两轮完成的结构性整理，加一轮进行中的业务下沉。结论记在这里，细节在 `.agents/knowledge/`（决策脉络在 `.agents/memory/` 对应日文件）。**新改动请沿用这些边界**。
 
 ### 5.1 第一轮（2026-11-23）：清理
 
@@ -437,21 +427,21 @@ ls docs/*.md | xargs -n1 basename
 
 **三条被否掉的方案**（不要重新提）：
 
-1. **把 `buildInKotlin` 移到 test**。JVM 单测没有 `.so`，`build()` 必然回落到它，十几个测试经 `build()` 走这条路——而它同时是设备上的**生产回落路径**，不是 oracle 专用代码。（这条已于 2026-11-24 由 owner 反转并在批次 B-5 落地：整段删除，`build()` 无回落，测试改走桌面 DLL 打真 core。历史论证留在 `.agents/memory/rejected-buildinkotlin-to-test.md`。）
+1. **把 `buildInKotlin` 移到 test**。JVM 单测没有 `.so`，`build()` 必然回落到它，十几个测试经 `build()` 走这条路——而它同时是设备上的**生产回落路径**，不是 oracle 专用代码。（这条已于 2026-11-24 由 owner 反转并在批次 B-5 落地：整段删除，`build()` 无回落，测试改走桌面 DLL 打真 core。反转经过见决策日志 `2026-11-23` 与 `2026-11-24`。）
 2. **把 `RunZoneCache` 并进 `KeyedFileCache`**。它的条目存在同一账号文件里、整体读成列表而不是按键查，硬塞要两边改形。
 3. **把三个 OkHttp 的超时合成一个**。Overpass 一次校区查询天然慢（90 s）、CDN 上 12 KB 文档 45 s、逆地理跑在上传路径上必须让路（4 s）。合成一个数不是掐死 Overpass，就是让逆地理卡住上传一分半。
 
 ### 5.3 第三轮（进行中，2026-11-24 起）：业务下沉 core
 
-方向是 **core 变功能完整的跨平台核心、Kotlin 变薄壳**，边界见 §2.6，批次与验收见 `docs/35-kotlin-to-core-migration.md`。
+方向是 **core 变功能完整的跨平台核心、Kotlin 变薄壳**，边界见 §2.6 与 [[core-migration-target]]。
 
-这一轮与 5.2 不同：**不是纯移动**。判定已在 core（`docs/32`），接下来缓存、路网、逆地理、实体解码都要换语言重写，测试也跟着迁移；每批结束要删掉 Kotlin 的旧实现，而不是留着并存。
+这一轮与 5.2 不同：**不是纯移动**。判定已在 core（[[collect-engine]]），接下来缓存、路网、逆地理、实体解码都要换语言重写，测试也跟着迁移；每批结束要删掉 Kotlin 的旧实现，而不是留着并存。
 
 三条已经拍板：
 
-- **`buildInKotlin` 的生产回落路径要撤销**（降为 test-only 或删除）。5.2 里「不能移出 main」那条否决因此失效——2026-11-24 owner 显式反转，理由与旧前提一起记在 `.agents/memory/rejected-buildinkotlin-to-test.md`。**已落地（批次 B-5）**：整段删除，`RunReportBuilder.kt` 只剩 225 行薄壳，`build()` 无 core 即 `UploadResult.Failed`。
+- **`buildInKotlin` 的生产回落路径要撤销**（降为 test-only 或删除）。5.2 里「不能移出 main」那条否决因此失效——2026-11-24 owner 显式反转，经过见决策日志 `2026-11-24`。**已落地（批次 B-5）**：整段删除，`RunReportBuilder.kt` 只剩 225 行薄壳，`build()` 无 core 即 `UploadResult.Failed`。
 - **Kotlin 薄壳不写 JVM 测试**。业务断言落 `cargo test`，JSON 形状靠 androidTest / 联调。
-- **产物契约（批次 B-1）**：三份 `.so` 仍是手工编好入库的，Gradle **不编译**它们（core 独立后产物跟 core 走）。钉两处：`jniLibs/SHA256SUMS` + `verifyCoreChecksums`（`preBuild` 依赖）钉字节， `.so` 自报的 `<crate 版本>+<源码集哈希>` 与 `NativeCore.expectedCoreVersion` 钉源码，Live 装配时 `assertCoreVersion()` 比对。形状与理由见 `.agents/memory/core-artifact-contract.md`。
+- **产物契约（批次 B-1）**：三份 `.so` 仍是手工编好入库的，Gradle **不编译**它们（core 独立后产物跟 core 走）。钉两处：`jniLibs/SHA256SUMS` + `verifyCoreChecksums`（`preBuild` 依赖）钉字节， `.so` 自报的 `<crate 版本>+<源码集哈希>` 与 `NativeCore.expectedCoreVersion` 钉源码，Live 装配时 `assertCoreVersion()` 比对。形状与理由见 knowledge [[core-artifact-contract]]。
 
 ---
 
@@ -469,26 +459,25 @@ ls docs/*.md | xargs -n1 basename
 
 ---
 
-## 7. 记忆滚动复查（每次对话收尾前必须执行）
+## 7. 知识滚动复查（每次对话收尾前必须执行）
 
-`.agents/memory/` 会持续增长，旧记忆会随架构演进过期。**每次对话的任务收尾之前**，除了中途对关键词匹配到的记忆做过的修正之外，还要滚动复查一批最旧的记忆：**按 `created` 排序取最早的【记忆文件总数 / 10】篇（向上取整，排除本轮已修正过的）**，逐篇结合当前事实修正。
+`.agents/knowledge/` 只留最新事实，会随架构演进过期。**每次对话的任务收尾之前**，除了中途对关键词匹配到的知识做过的修正之外，还要滚动复查一批最久未核实的知识：**按 `updated` 排序取最早的【知识文件总数 / 10】篇（向上取整，排除本轮已核实过的）**，逐篇结合当前事实修正。
 
-- 操作细节与脚本见 `.agents/skills/memory-rotate/`（`pick.py` 挑批，`touch-frontmatter.py` 刷新复查日期）。轮换状态记在每篇记忆 frontmatter 的 `created` / `reviewed` 两个日期字段里，**不要另建状态文件**。
-- **修正原则是精简优先**：已无用、大篇幅无效的记忆整篇删除（有用的部分转移到相关记忆或本文件再删），并同步 `.agents/memory/README.md` 索引；过时表述**直接改写或删除，不做「日期 + 新决策」式追加**——读者要的是现状，不是变更日志。
-- 全文无需改动的，只把 `reviewed` 刷成今天即可（下轮轮换就不会再选中它）。
-- 只改了记忆与 `.agents/` 的会话，落点遵循 §1.3.1：不单独提交。
+- 操作细节与脚本见 `.agents/skills/knowledge-rotate/`（`pick.py` 挑批，`touch-frontmatter.py` 刷新核实日期）。轮换状态记在每篇知识 frontmatter 的 `updated` 一个字段里，**不要另建状态文件**。
+- **修正原则是精简优先**：已无用、大篇幅无效的知识整篇删除（有用的部分并进相关知识或本文件再删），并同步 `.agents/knowledge/README.md` 索引；过时表述**直接改写或删除，不做「日期 + 新结论」式追加**——读者要的是现状，不是变更日志。
+- 全文无需改动的，只把 `updated` 刷成今天即可（下轮轮换就不会再选中它）。
+- **复查中发现知识被推翻（决策变动）**：先在 `.agents/memory/` 当天的日志文件记一笔（谁拍的板、推翻了什么），再改写知识正文、刷 `updated`。memory 日志本身**不轮换**：决策历史不会与事实冲突，不存在过期。
+- 只改了知识与 `.agents/` 的会话，落点遵循 §1.3.1：不单独提交。
 
 ---
 
-## 8. 归档文档的处理：吸收进记忆后删除
+## 8. 仓库没有 docs/ 目录（现状）
 
-仓库不再保留 `archive/` 目录（`docs/archive/`、`analysis/findings/archive/` 等）。旧文档既不会再改也基本不会再读，留着只会拖慢 AI 检索；给读者看的只保留 `docs/` 顶层的最新版，旧版无价值。`.gitignore` 的 `**/archive/` 规则钉住这一点，别再加回来。
+2026-11-26 起 `docs/` 与 `client/docs/` 整体删除：两位置 contributor 都是 agent 深度用户，只体验成品与描述需求迭代，仓库闭源、无人类读者；双份文档对 AI 是维护负担。**技术细节的唯一来源是 `.agents/knowledge/`**（索引按主题分组），`analysis/` 只留证据（findings 与 catalog），`README.md` 只留面向使用者的一页（进度、仓库结构、快速开始）。历史文档的结论已全部精读拆解：现行事实进 knowledge 各条目，证据原文仍在 findings。
 
-处理一批归档的流程：
+由此钉住的行为：
 
-1. **逐篇读完再判断**，不要按文件名或目录名猜。用并行 agent 分头精读，读的时候同时看 `.agents/memory/README.md` 与现有记忆正文、现行 `docs/`，避免把已有结论重复写进记忆。
-2. **只沉淀结论与教训**，不抄任务回执（改了哪些文件、多少个测试绿、构建 sha、会话数据）。一条失败路线 / 被否方案浓缩成一条记忆，写清「当时怎么做、为什么失败或被否、现在被什么取代」；已删除的东西写成历史，不要写成还能用。真实校名 / 校区名按 §1.2 脱敏后再写。
-3. **能并进现有记忆的就并**，不要为几条事实各开一个文件；确实独立的主题才新建。新记忆按 `.agents/memory/README.md` 的约定写 frontmatter（`created` 为首次入库日）并补索引。
-4. **清理全部死链**：`git grep` 找出归档目录之外对归档文件名的引用（README、`docs/`、顶层 findings、skills、代码注释都要查），改成指向现行等价文档 / 记忆，或改成不带路径的文字说明。不留任何指向已删文件的路径。
-5. **删除归档**：用 `git rm -r` 删掉整个目录，让删除进入版本库，不要只在工作区 `rm`（那样 git 索引里还留着 tracked 条目）。
-6. 这一批往往同时改了 `docs/` / `README.md` 等交付物，按 §1.3.1 的「豁免前提是只」规则，记忆改动必须和它们进同一笔提交，不单独攒着。
+- **不要再建 `docs/` 目录**，也不要把技术结论写进 `README.md` 正文之外——新事实的落点见文件顶部「新事实先写进 knowledge」。
+- **不要恢复 `archive/` 目录**（`.gitignore` 的 `**/archive/` 规则钉住）。旧文档 / 旧任务回执吸收结论后删除原文件，不留归档。
+- 吸收一批文档的流程仍适用（曾用于 docs 与 archive，以后用于任何批量文本）：逐篇精读 → 只沉淀结论与教训（不抄任务回执）→ 能并进现有知识条目的就并 → `git grep` 清死链 → `git rm` 让删除进版本库。决策脉络记进 `.agents/memory/` 当天日志。真实校名按 §1.2 脱敏。
+- findings 与 catalog 里的「证据 §N」指针继续有效（指向 `analysis/findings/`，未动）；引用旧 docs 编号的历史 findings 是当时快照，**不回写**。

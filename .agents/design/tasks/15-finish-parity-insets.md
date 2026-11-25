@@ -36,7 +36,7 @@ Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。先读：`u
 
 ## E. 文件所有权
 
-`ui/CampusRunApp.kt`、`ui/run/RunScreen.kt`、`ui/run/RunViewModel.kt`（仅新增一次性事件）、 `MainActivity.kt`、`data/run/session/RunNotification.kt`、`data/run/session/RunSessionService.kt`、 `data/run/session/RunSessionCommands.kt`、`app/src/test/**`、`client/screenshots/**`、`client/docs/**`。**不要动**：`data/location/**`、`data/map/**`、`ui/map/**`、`ui/run/components/RunControls.kt`、 `ui/run/components/RunDialogs.kt`、`build.gradle.kts`、manifest。
+`ui/CampusRunApp.kt`、`ui/run/RunScreen.kt`、`ui/run/RunViewModel.kt`（仅新增一次性事件）、 `MainActivity.kt`、`data/run/session/RunNotification.kt`、`data/run/session/RunSessionService.kt`、 `data/run/session/RunSessionCommands.kt`、`app/src/test/**`、`client/screenshots/**`、历史任务稿目录（已删）。**不要动**：`data/location/**`、`data/map/**`、`ui/map/**`、`ui/run/components/RunControls.kt`、 `ui/run/components/RunDialogs.kt`、`build.gradle.kts`、manifest。
 
 ## F. 约束
 

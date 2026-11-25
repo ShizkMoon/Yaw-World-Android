@@ -9,7 +9,7 @@ Kotlin + Jetpack Compose Material 3 客户端，只做两件事：**定点跑**�
 
 未配置 API Base URL 时是可完整点击的本地演示；显式配置 HTTPS Base URL 后自动切换到真实登录与真实接口。配置后网络失败会明确报错，**不会静默回退 Demo**。
 
-设计与取舍见 [`../docs/22-client-minimal.md`](../docs/22-client-minimal.md)。
+设计与取舍见 [`../`.agents/knowledge/client-data-mappings.md``](../`.agents/knowledge/client-data-mappings.md`)。
 
 **设计契约**：[`../.agents/design/run-shell-spec.md`](../.agents/design/run-shell-spec.md) 是导航与跑步页布局、token、文案的唯一权威（两目的地、跑步页零滚动、手腕预算 360×740）。改 `ui/` 之前先读它。
 
@@ -53,7 +53,7 @@ Debug 包名是 `com.campusrun.client.debug`，Release 是 `com.campusrun.client
 - `usesCleartextTraffic=false`，明文 HTTP 不会工作。
 - 配置后 `AppContainer` 装配 `RemoteAuthRepository` / `RemoteTeacherRepository` / `RemoteProfileRepository` / `RemoteCheckpointRepository`（`RemoteRunRepository` 契约仍在，但 UI 不再使用）；任何网络/解析失败都留在 Live 模式并显示错误。
 
-> **验证边界（2026-11-23 更新）**：`headerSign` 由 core 生成。23 个公共头由 `core/src/headers.rs` 拼好，`core/src/envelope.rs` 用移植进 Rust 的 netseckit 通道 101 信封封一遍，客户端只拿到现成的一整块头和现成的信封。线上请求不再经过易盾 SDK； `build-with-sdk.sh` 与 `tools/make-license.sh` 只是设备侧对照实验的工具（实验见 `docs/13-netease-whitebox-and-licence.md`），不参与 Live 构建。服务端接受度**已确认**（2026-10-30 真机 live： `login` / `user/info` / `student/get/class` / `recordssummary` 全 200/10000，见 `../analysis/findings/2026-10-30-client-live-e2e.md` §3）。
+> **验证边界（2026-11-23 更新）**：`headerSign` 由 core 生成。23 个公共头由 `core/src/headers.rs` 拼好，`core/src/envelope.rs` 用移植进 Rust 的 netseckit 通道 101 信封封一遍，客户端只拿到现成的一整块头和现成的信封。线上请求不再经过易盾 SDK； `build-with-sdk.sh` 与 `tools/make-license.sh` 只是设备侧对照实验的工具（实验见 ``.agents/knowledge/netease-licence.md``），不参与 Live 构建。服务端接受度**已确认**（2026-10-30 真机 live： `login` / `user/info` / `student/get/class` / `recordssummary` 全 200/10000，见 `../analysis/findings/2026-10-30-client-live-e2e.md` §3）。
 
 ### 含易盾 SDK 的构建
 
@@ -96,7 +96,7 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
   - 有测试（`CampusRoadsTest.theBundledAssetIsNotSilentlyEmpty` / `…CarriesAreasAndNames` / `…IsScopedToTheFenceItWasGeneratedFor` / `…NamesNoRealPlace`）保证资产不会悄悄变空、丢多边形、换错学校或把真实地名带回来。不引入高德/百度等地图 SDK。
 - 打卡点来自 Live 四步链：`api/v70103/runModePolicy` →（`policy==2` 就此停止）→ `api/v1/getGeoFenceForRun` 取几何 → `api/v560/get/1/distance/{minDistance}` 取点；几何字段只读 `points[].glon/glat`（GCJ-02），`campus/zonelist` **不含多边形、不当几何用**。 Demo 用内置虚构校园区；**判定半径 25 m**（官方客户端 `<= 25.0d`），服务端给了半径就用服务端的。
 - **这条链上真正发请求的三步都已在真实会话下 200/10000**（2026-10-30 09:30）：策略（`policy=0`）、围栏（`id=1421`，37 个顶点）、取点（5 个点）。`minDistance` 实测 **1500**（不是 2000），写死会取错范围。
-- **两处静默假跑已删除**：取点 404/异常时不再回退到内置点位资产；`zonelist` 不再被当成跑区几何。 `destinationRun/points` 带鉴权仍 404（`absent`），且服务端当前不下发 `policy=2`，所以这条分支线上不触发。详见 `../docs/22-client-minimal.md` §1.4、`../docs/25` §2.5/§2.6、`../docs/27-run-mode-availability.md` §4.2。
+- **两处静默假跑已删除**：取点 404/异常时不再回退到内置点位资产；`zonelist` 不再被当成跑区几何。 `destinationRun/points` 带鉴权仍 404（`absent`），且服务端当前不下发 `policy=2`，所以这条分支线上不触发。详见 `../`.agents/knowledge/client-data-mappings.md`` §1.4、`../`.agents/knowledge/run-session-contract.md`` §2.5/§2.6、`../`.agents/knowledge/client-architecture.md`` §4.2。
 - 定位用 `LocationManager`（不接 GMS），GCJ-02；无权限、系统定位关闭、模拟位置各有独立提示，模拟位置与低精度点不计里程、不算打卡。
 - 轨迹与记录先落在本机（`TrackStore`），跑完再按渠道决定去向：
   - **演示构建**：只存本机，界面写「已存本机·未上传」/「本地演示，不会上传」，不会排队、不会重试；
@@ -208,13 +208,13 @@ tokenSign = md5(preSign).lowercaseHex
 
 - 解析候选字段：`teacherResModels`、`classResModels`、`teachers`、`list`。
 - 教师字段：`mid` / `teacherName` / `title` / `department` / `className` 等。
-- 选课确认使用 `{cid, mid}`，键名来自 `ClassReqModel` 的两个字段，等级 **`likely`（最佳假设，不可当契约）**：该类在 entity dex 里没有任何外部构造点，无法证明 native 的 `uploadData` 用了它；键序 `unknown` （构造器实参序是 `mid` 先）。**仍需一次明文抓包确认**（App 自带 `Log.d("----->>>加密前body …")`，不需要 root）。见 `../docs/26-teacher-binding-contract.md` §0.1 与 `../analysis/findings/2026-10-30-uploaddata-native-verify.md`。缺少 `cid`/`mid` 时直接报 TODO，不提交空对象。
+- 选课确认使用 `{cid, mid}`，键名来自 `ClassReqModel` 的两个字段，等级 **`likely`（最佳假设，不可当契约）**：该类在 entity dex 里没有任何外部构造点，无法证明 native 的 `uploadData` 用了它；键序 `unknown` （构造器实参序是 `mid` 先）。**仍需一次明文抓包确认**（App 自带 `Log.d("----->>>加密前body …")`，不需要 root）。见 `../`.agents/knowledge/api-endpoint-contracts.md`` §0.1 与 `../analysis/findings/2026-10-30-uploaddata-native-verify.md`。缺少 `cid`/`mid` 时直接报 TODO，不提交空对象。
 
 ### 跑步（定点跑）
 
 - 跑法：`POST api/v70103/runModePolicy` → `policy`（0 随机 / 1 顺序 / 2 定点），客户端无本地常量、无 fallback。
 - 校园区几何：`POST api/v1/getGeoFenceForRun`（`{updateTime, geoFences:[{id,name,points[37]}]}`），只读 `points[].glon/glat`（GCJ-02）；**`campus/zonelist` 只有 `name/unid/allowChange`，没有多边形**。
-- 打卡点：`POST api/v560/get/1/distance/{minDistance}`，**已实测可用**（`sign` 正确即 200/10000）： `data = {pointsResModels[{lon,lat,isFixed,pointName,glon,glat}], prizeResModel, sportStartTime}`， 3 次样本每次 5 个点；`glon/glat` 是 GCJ-02（优先读），`lon/lat` **不是 WGS-84** （比 `glon/glat` 稳定偏约 962 m，BD-09 量级但常数不一致，见 `docs/24` §3.4.7）；半径字段给就用、没给用 25 m（= 官方客户端判定常量，服务端今天不下发这个字段）。**同一账号 5 分钟内最多取 3 次点**（第 4 次 `10603`）。
+- 打卡点：`POST api/v560/get/1/distance/{minDistance}`，**已实测可用**（`sign` 正确即 200/10000）： `data = {pointsResModels[{lon,lat,isFixed,pointName,glon,glat}], prizeResModel, sportStartTime}`， 3 次样本每次 5 个点；`glon/glat` 是 GCJ-02（优先读），`lon/lat` **不是 WGS-84** （比 `glon/glat` 稳定偏约 962 m，BD-09 量级但常数不一致，见 ``.agents/knowledge/api-endpoint-contracts.md`` §3.4.7）；半径字段给就用、没给用 25 m（= 官方客户端判定常量，服务端今天不下发这个字段）。**同一账号 5 分钟内最多取 3 次点**（第 4 次 `10603`）。
 - `policy==2`（定点跑）**不发取点请求**：`api/v560/get/destinationRun/points` 带鉴权仍 404（`absent`），只显示服务端 `message`；且服务端当前 `runMode 0–9` 只回 `policy ∈ {0,1}`，这条分支线上不会触发。
 - 点位与轨迹先落本机；Live 构建跑完按官方链路提交（见下文「上传链路」），演示构建不发请求。
 - 上传链路按业务 dex 的四步实现，代码在 `data/run/upload/`：
@@ -250,7 +250,7 @@ tokenSign = md5(preSign).lowercaseHex
 - `DeviceId` 仍是每安装一次的随机 32 位 hex，不是官方 OAID/指纹算法。
 - ~~请求体/响应体加密：服务端可能使用易盾/SecretUtils；当前只处理明文 JSON，加密响应标记 `needsDecryption`~~ **已解决（2026-11-23）**：加解密由 core 的纯 Rust 实现承接（同上条）；core 解不开的响应仍标记 `needsDecryption`（`ApiEnvelope.kt:54`）。
 - 绑定/解绑请求体的键序：`{cid, mid}` 与 `{mid, cid}` 都实测成功，服务端不依赖键序； `api/v43/student/cancel/class` 客户端**确定不发 body**（Retrofit 层无参数），服务端是否要求 body 未知。两者都**没有抓包确认**；缺少 `cid`/`mid` 时直接报 TODO，不提交空对象。
-- `api/v560/get/1/distance/{minDistance}` 的**响应形状已由服务端真值确定**（2026-10-30 09:30 真实会话， `sign` 正确即 200/10000）：`data = {pointsResModels[{lon,lat,isFixed,pointName,glon,glat}], prizeResModel, sportStartTime}`， `glon/glat` 是 GCJ-02、`lon/lat` 不是 WGS-84（约 962 m 偏移，BD-09 量级，见 `docs/24` §3.4.7），每次 5 个点（3 次样本），`isFixed=1` 恰好 1 个但位置随机。见 `docs/25` §2.5。`CheckpointParser` 的多候选容错**保留**（成本为零，且服务端字段未来可能变），但已不再是"形状未知"。请求体七字段与 `sign` 算法同时被证有效。注意**同一账号 5 分钟内最多取 3 次点**，第 4 次回 `10603` —— 联调时别连点。
+- `api/v560/get/1/distance/{minDistance}` 的**响应形状已由服务端真值确定**（2026-10-30 09:30 真实会话， `sign` 正确即 200/10000）：`data = {pointsResModels[{lon,lat,isFixed,pointName,glon,glat}], prizeResModel, sportStartTime}`， `glon/glat` 是 GCJ-02、`lon/lat` 不是 WGS-84（约 962 m 偏移，BD-09 量级，见 ``.agents/knowledge/api-endpoint-contracts.md`` §3.4.7），每次 5 个点（3 次样本），`isFixed=1` 恰好 1 个但位置随机。见 ``.agents/knowledge/run-session-contract.md`` §2.5。`CheckpointParser` 的多候选容错**保留**（成本为零，且服务端字段未来可能变），但已不再是"形状未知"。请求体七字段与 `sign` 算法同时被证有效。注意**同一账号 5 分钟内最多取 3 次点**，第 4 次回 `10603` —— 联调时别连点。
 - `api/v560/get/destinationRun/points`：**线上不存在（`absent`）**，不是"待确认"——带真 token + 真 `sign` 复现 404，且服务端当前不下发 `policy=2`（`runMode 0–9` 全扫只回 0/1）。`policy==2` 直接停止，不调用。
 - `api/v55/runnings/recordssummary/semester` 的请求体（学期 id 字段）。
 - `api/v76/user/homePageBaseUserInfo` 的精确字段名（多候选，未用真实账号验证）。
@@ -287,7 +287,7 @@ APK 路径：
 client/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-发布包见 [`build/release/`](build/release/)（`campus-run-0.3.0-live.apk` / `-demo.apk` + `SHA256SUMS`），版本说明见 [`docs/2026-11-01-release-0.3.0.md`](docs/2026-11-01-release-0.3.0.md)。本版重点：**我的 → 关于 → 导出诊断信息** 现在真的带内容（全量日志不依赖 logcat，关键事件同时进两节，空节会写明原因）。
+发布包见 [`build/release/`](build/release/)（`campus-run-0.3.0-live.apk` / `-demo.apk` + `SHA256SUMS`），版本说明见 [`版本发布说明（已删）`](版本发布说明（已删）)。本版重点：**我的 → 关于 → 导出诊断信息** 现在真的带内容（全量日志不依赖 logcat，关键事件同时进两节，空节会写明原因）。
 
 > 构建 Live 包时不要在 `gradle.properties` 里写死 Base URL；Base URL 只从构建参数来。但**仓库里有一处生产主机字面量**：`core/src/session.rs` 的 `DEFAULT_BASE_URL` （`https://run.gxapp.iydsj.com/`），它既是会话的默认网关，也是跑步域请求体签名里 `origin` 的默认值（`core/src/headers.rs` 的 `path_sign`；dex 侧是 `core/Utils.OooO0Oo` 把 origin 拼进待签名串），**不是**客户端硬编码的网络目标——请求实际发往哪由 Base URL 决定。它编在打进 APK 的 `libcampusrun_core.so` 里（`strings` 可见），所以「演示包不含生产地址」这句话不成立；能验证的是演示包的 `BuildConfig.SPORTS_WORLD_API_BASE_URL` 为 `""`。渠道由构建参数决定，不由版本号决定：`-PSPORTS_WORLD_API_BASE_URL=…` 有值即实连，空即演示。
 

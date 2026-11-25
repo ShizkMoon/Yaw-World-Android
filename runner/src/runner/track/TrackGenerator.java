@@ -33,7 +33,7 @@ import java.util.Set;
  * to the row writer, because it depends on hop sizes the generator cannot know in advance.
  */
 public final class TrackGenerator {
-    /** Sampling interval of the live recorder (`docs/17`, `2026-11-02-sampling-interval-5s.md`). */
+    /** Sampling interval of the live recorder (``.agents/knowledge/run-session-contract.md``, `2026-11-02-sampling-interval-5s.md`). */
     public static final long SAMPLE_INTERVAL_MILLIS = 5000L;
 
     /** Official completion gate: a run shorter than this never reaches `save/record`. */

@@ -8,7 +8,7 @@ import kotlin.math.max
  * check-in/destination points that belong to it.
  *
  * Field names mirror `api/v560/running/campusZoneList` and
- * `api/v560/get/destinationRun/points`; see docs/17 for which parts are confirmed and which are
+ * `api/v560/get/destinationRun/points`; see `.agents/knowledge/run-session-contract.md` for which parts are confirmed and which are
  * still inferred.
  */
 data class CampusZone(

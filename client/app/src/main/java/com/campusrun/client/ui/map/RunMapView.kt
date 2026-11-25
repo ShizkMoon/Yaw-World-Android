@@ -103,7 +103,7 @@ fun RunMapView(
     // and the map drawn by the SurfaceView move on two different layers. A TextureView is part of
     // the view hierarchy and fades/slides with the page. It costs one texture copy per frame; on
     // the AOSP emulator's SwiftShader stack it also survives camera clamping (the blank edge in
-    // docs/2026-10-31-task14-basemap.md §3 was the data boundary, not this renderer).
+    // 底图数据边界的历史记录（底图已删，见 deleted-things） §3 was the data boundary, not this renderer).
     // The A/B switch is `BuildConfig.MAP_TEXTURE_MODE` (app/build.gradle.kts): flip it to false and
     // rebuild to compare the renderers on a device. A system property cannot do this — `setprop`
     // writes `android.os.SystemProperties`, while `System.getProperty` reads the ART/JVM property
@@ -235,7 +235,7 @@ fun RunMapView(
 
     // Keep the camera over ground that is actually drawn. The basemap has no tile fallback, so a
     // long pan would park the camera on bare background and read as "the map disappeared"
-    // (docs/2026-10-31-task14-basemap.md). The bound is the bounds of the geometry on screen, so a
+    // (底图数据边界的历史记录（底图已删，见 deleted-things）). The bound is the bounds of the geometry on screen, so a
     // pan stops at the edge of the data; the whole campus stays reachable both ways.
     //
     // It is re-applied whenever the screen comes back to the user, because MapLibre keeps the

@@ -1,0 +1,31 @@
+---
+name: emulator-debugging
+description: 模拟器/真机联调事实：Live 渠道与手动登录、arm-only 白盒、adb 坑、真机验收的注入与 dump 坑、并发 Gradle 隔离
+updated: 2026-11-26
+---
+
+# 模拟器与真机联调
+
+## 渠道与登录
+
+- 客户端只有 **Live 一条渠道**。构建必须带 `-PSPORTS_WORLD_API_BASE_URL=https://run.gxapp.iydsj.com`；不带该参数编出的包启动即在 `AppContainer.init` 的 `check` 处报错。`RunOrigin.DEMO` 是**记录来源枚举**（标记本机未上传），与已删的演示模式无关，别删。
+- 装完 debug 包后**停在登录页等用户手动登录**（含 GeeTest 滑块），**不要替用户输入凭据**。
+- debug 构建只要外部 files 目录里存在**精确文件名** `autologin.json` 就自动 `signIn`；改成 `.real`/`.hold` 后缀不算禁用，禁用必须让这个精确名不存在（冷启动会消耗一次登录窗口）。
+- **Live 只能在 arm 设备验**：`libnetseckit-4.2.4.so` 只打包了 arm64-v8a / armeabi-v7a，x86_64 AVD 上没有，`headerSign` 恒不可用。不要为 x86_64 造假白盒，最多加可读日志说明能力缺失。
+
+## adb 与包名
+
+- `adb push` 到 `/sdcard/...` 必须加 `MSYS_NO_PATHCONV=1`，否则 Git Bash 把路径改写成 `C:/Program Files/Git/sdcard/...`。
+- debug 包名是 `com.campusrun.client.debug`（`applicationIdSuffix`），查设备上装了什么用 `adb shell pm list packages | grep campusrun`，不要拿残留包名去 `dumpsys` 并把属性读成新包的。
+
+## 真机端到端验收的坑
+
+- MIUI freeform 场景的手写笔浮层会把 `input tap` 判为笔触拦掉、只放行拖动；反证是同设备系统设置页 tap 正常。改用 TAB + ENTER 焦点驱动，每步留 `focused=true` 的 bounds 取证。
+- 「开始跑步」按钮热区实测比文本中心低约 22 px：验收脚本不能缓存按钮坐标，每次激活前重新 dump `bounds`。
+- Compose 按钮禁用态在 `uiautomator dump` 里看不出来（merged semantics 的 Child 恒 `enabled=true`、`clickable=false`）；「不可点」一律用行为证据判定，不要只读 XML 属性。
+- Android 16 上 `dumpsys activity activities` 已无 `mResumedActivity`，等价字段是 `topResumedActivity`；`uiautomator dump` 把含双引号的 text 写成单引号属性，文案统计脚本要带单引号分支。
+- `build-with-sdk.sh` 输出路径固定，复跑会覆盖已安装包：先 `cp` 出产物再装，或从设备回取 `base.apk` 校验 sha。
+
+## 多 worker 同一 checkout 并发跑 Gradle
+
+实测出现 exit 137（OOM，测试 JVM 只有 `-Xmx512m`）、exit 143（被 SIGTERM）、load average ≈ 42，以及别人正在改源码中间态导致的编译失败（等对方恢复后重跑即绿，是环境问题不是代码问题）。隔离手段：`-I` init script 把 `project.buildDir` 挪到独立目录（避免 XML 报告被别人 `rm -rf`）、`--max-workers=1`、按方法名逐条 `--tests`。并发还会让「用来构建的代码」与「验证时的代码」不是同一版：复验前核源码 mtime / sha，别拿缓存产物当最新版。

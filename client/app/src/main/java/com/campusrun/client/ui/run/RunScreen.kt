@@ -63,7 +63,7 @@ import com.campusrun.client.ui.theme.PAGE_GUTTER
  *
  * This is FitoTrack's RecordingScaffold arrangement — map takes the remaining height, the recording
  * controls live in a sheet tucked under it — minus that project's code: FitoTrack is GPL-3.0, so
- * only the structure and the interaction rules were taken (see docs/2026-10-31-motion-refactor.md).
+ * only the structure and the interaction rules were taken (see 动效弹簧参数表（见 `ui/theme/Motion.kt` 注释）).
  * The problem line and the 进行中 pill float over the map rather than stacking above it, which is
  * how the old header line, brand bar and red banner together left the map 29% of the screen.
  *

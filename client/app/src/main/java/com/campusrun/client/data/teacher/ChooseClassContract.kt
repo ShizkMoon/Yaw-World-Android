@@ -9,7 +9,7 @@ import com.google.gson.JsonObject
  * The Retrofit layer is confirmed (`net/CommonServer.java:801`: `@POST` + a single
  * `@Body RequestBody`, `application/json;charset=utf-8`), the response is `BasicBean<String>`,
  * and the two ids are named by `ClassReqModel{cid, mid}`. What is **not** known is which keys the
- * native `ChooseCourseActivity.uploadData` actually puts on the wire — docs/26 §0 rates that
+ * native `ChooseCourseActivity.uploadData` actually puts on the wire — `.agents/knowledge/api-endpoint-contracts.md` §0 rates that
  * `likely` and forbids treating it as a contract.
  *
  * **Confirmed on 2026-10-30** with a live account: `POST {"cid":<class>,"mid":<teacher>}` answered

@@ -21,7 +21,7 @@ import org.junit.Test
  * `gmttime` gate → OBS ticket → `PUT` envelope → `save/record`.
  *
  * - A successful `gmttime` whose device clock is off by more than 5 minutes blocks the run with
- *   `请修改为准确的北京时间后再上传` (docs/25 §6.1). Exactly 5 minutes, a failed call, or a null
+ *   `请修改为准确的北京时间后再上传` (`.agents/knowledge/run-session-contract.md` §6.1). Exactly 5 minutes, a failed call, or a null
  *   server time proceeds.
  * - `10304` means the row is already on the server, so it counts as success.
  * - The exact sentence `验证签名失败` makes the client re-post `{uuid, originalSign}` once.

@@ -1,6 +1,6 @@
 # Task 08 — P0 fixes from the UX review: honest upload status + channel-aware copy + header density
 
-Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client. Source of truth: `client/docs/2026-10-31-ux-review.md` (read it first), `.agents/design/run-shell-spec.md`.
+Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client. Source of truth: `client/历史文档（已删） (read it first), `.agents/design/run-shell-spec.md`.
 
 ## Fix these review items
 1. **P0-2 fake upload status.** `RunFormat.kt` (FINISHED upload label) ignores `uploadSupported`.

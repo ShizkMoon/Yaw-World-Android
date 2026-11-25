@@ -29,7 +29,7 @@ sealed interface AuthState {
  * Only [id], [name], [classId], [teacherMid] and [isBound] come from the server
  * (`entity.TeacherResModel` + `ClassResModel`). The remaining slots exist for the demo data and
  * for display defaults; live rows leave [rating]/[sessionCount] at zero and [campus] empty rather
- * than inventing values the endpoint never sends (docs/22 lists this as an unconfirmed area).
+ * than inventing values the endpoint never sends (`.agents/knowledge/client-data-mappings.md` lists this as an unconfirmed area).
  */
 data class Teacher(
     val id: String,
