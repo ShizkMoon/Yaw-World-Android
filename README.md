@@ -66,7 +66,7 @@
 | `docs/13-netease-whitebox-and-licence.md` | 易盾白盒加密的放行条件 | 只认宿主 `sourceDir` 的签名块 + `assets/pic_error_78219.png`，因此 677 KB「许可证 APK」即可在第三方包里拿到真实密文 |
 | `docs/14-login-contract.md` | `POST /api/v70100/login` 真实请求契约 | Basic 认证 + 整体密文 body；`loginType=1` 密码登录必须带同一次尝试的 `uuid`；`11307`/`10003` 两类失败都已解释 |
 | `docs/15-native-salt-and-headersign.md` | 原生 salt 与 `headerSign` 输入格式 | `getSecretKey(5)` 是 `.data` 里的编译期常量，load 时由 `.init_array` 原地解码；主 REST 路径用 native salt，`&wh2016_swcampus` 只用于 lite 路径 |
-| `docs/16-endpoint-coverage.md` | 只读端点手册（P0）+ 六个证据等级 + 字段表 | 89 条端点的判定方法与字段表都在这里；401 回显 path = 路由存在，404 与伪造路径同构 = 不存在 |
+| `docs/16-endpoint-coverage.md` | P0 端点速览 + 六个证据等级 + 实体字段表 | 89 条端点的判定方法、P0 速览与字段表在这里；完整端点契约以 `docs/24` 为准；401 回显 path = 路由存在，404 与伪造路径同构 = 不存在 |
 | `docs/17-location-and-run-contract.md` | 定位与跑步校验契约 + 客户端「定位」模块 | 只有高德 AMap；主坐标 GCJ-02；App 没有手写火星坐标公式；模拟定位照收不丢，交服务端判定 |
 | `docs/18-geetest-automation.md` | GeeTest v4 滑块自动完成 | 纯 JS 不行（`isTrusted=false`），必须原生 `MotionEvent` + WebView；缺口靠 alpha 掩码与暗度相关找，真机 17/17 通过 |
 | `docs/20-android-layer-reverse.md` | 业务层逆向总览（Android / dex） | dex 结构完好但 jadx 只吐 36.7% 的类（缺的是分 dex）；网络栈 4 个拦截器，`ApiCryptoPolicy` 的兜底是死逻辑 |
@@ -93,7 +93,7 @@
 | 目录 | 内容 | 是否入库 |
 | --- | --- | --- |
 | `analysis/api/` | `endpoint-catalog.json`（89 条端点，机器可读）、`endpoint-relations.json`、`live-probe-results.json`（真实账号 16 case）、`probe-specs/`、`probe-out/<时间戳>/` | 入库 |
-| `analysis/findings/` | 按日期的证据记录，80 份，2026-10-29 到 2026-11-18；文档里的「证据 §N」都指这里（另有 `_shots/` 放截图） | 入库 |
+| `analysis/findings/` | 按日期的证据记录，顶层 62 份（2026-10-29 到 2026-11-18），文档里的「证据 §N」都指这里；`archive/` 是 18 篇任务回执（归档原因见其 README）；`_shots/` 放截图 | 入库 |
 | `analysis/dump/` | 脱壳产物：`business.dex`、`entity.dex`、`classes.dex`，netseckit 内存段与 KDF 分析笔记 | 不入库（`analysis/dump/` 整目录在 `.gitignore`） |
 | `analysis/strings/` | dex / `libapp` 字符串表、SDK 前缀、端点、主机清单 | 三个大文件（`classes.strings.txt`、`libapp.strings.txt`、`class-descriptors.txt`）忽略，其余入库 |
 | `analysis/native/` | `lib/`（抽出的 54 个 `.so`，约 108 MB）、`work/`（分析脚本 + `venv/`、`ghidra/`）、`reports/`（readelf、反汇编、Unicorn 模拟、设备探针原始输出） | `reports/` 与脚本入库；`lib/`、`work/venv`、`work/ghidra` 忽略 |

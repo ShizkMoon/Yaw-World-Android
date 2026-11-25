@@ -40,7 +40,6 @@ analysis/api/probe-out/20261030-185519/00-environment.http.txt:0
 analysis/api/probe-out/20261030-185519/01-r4-points-a.http.txt:0
 analysis/api/probe-out/20261030-185519/02-r4-points-b.http.txt:0
 analysis/api/probe-out/20261030-185519/03-r4-points-c.http.txt:0
-analysis/api/probe-out/20261030-185519/99-done.http.txt:0
 ```
 
 `pointsResModels[]` 的实际形状（同目录 `01-r4-points-a.http.txt`）：

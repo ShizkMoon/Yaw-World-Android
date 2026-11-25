@@ -101,3 +101,7 @@ client/app/src/main/jniLibs/*/libnetseckit-4.2.4.so
 # 本地分析数据与第三方源码包
 analysis/api/fence/
 eviltransform-*.tar.gz
+
+# 探针每次跑都会生成的结束标记（只有一行"执行完毕"，无证据价值），
+# 2026-11-25 已从各批次删除，重新采集时别再让它进来。
+analysis/api/probe-out/**/*-done.http.txt
