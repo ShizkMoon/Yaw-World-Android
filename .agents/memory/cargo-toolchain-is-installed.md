@@ -1,3 +1,9 @@
+---
+name: cargo-toolchain-is-installed
+description: 两台机器 cargo 都已装，路径与工具链目标不同；demoliisher 只能 GNU 目标
+created: 2026-11-24
+reviewed: 2026-11-24
+---
 # 两台机器的 cargo 工具链：都已装（2026-11-24 起）
 
 **两台机器都能跑 `cargo test` 与重编三 ABI 的 `.so`，但路径与工具链目标不同，结论不可互换。**

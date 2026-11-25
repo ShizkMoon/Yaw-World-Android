@@ -1,3 +1,9 @@
+---
+name: point-request-throttle
+description: 同一账号 5 分钟最多 3 次取点，第 4 次 10603
+created: 2026-11-23
+reviewed: 2026-11-23
+---
 # 取点限流
 
 同一账号取点位 **5 分钟内最多 3 次**，第 4 次返回 `10603`。

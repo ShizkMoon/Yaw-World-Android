@@ -1,3 +1,9 @@
+---
+name: no-version-bumps
+description: 版本号归 owner，随编译分发决定
+created: 2026-11-23
+reviewed: 2026-11-23
+---
 # 不动版本号
 
 `client/app/build.gradle.kts` 的 `versionCode` / `versionName` **归 owner**，随编译分发决定。

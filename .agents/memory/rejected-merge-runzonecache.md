@@ -1,3 +1,9 @@
+---
+name: rejected-merge-runzonecache
+description: 否决：RunZoneCache 存取形状不同，并进 KeyedFileCache 要两边改形
+created: 2026-11-23
+reviewed: 2026-11-23
+---
 # 否决：把 `RunZoneCache` 并进 `KeyedFileCache`
 
 **曾经提过、核对后否掉。**

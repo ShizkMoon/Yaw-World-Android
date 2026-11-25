@@ -1,3 +1,9 @@
+---
+name: ai-docs-are-not-committed-alone
+description: 只改 AGENTS.md / .agents/ 的会话不提交不推送，等有代码改动一并提
+created: 2026-11-24
+reviewed: 2026-11-24
+---
 # 只动 AI 工作流的改动：不提交、不推送
 
 2026-11-24 owner 定的规矩：**一次会话如果只改了 AI 工作流相关的东西——`AGENTS.md`、 `.agents/`（含 `memory/`）——就不提交也不推送**，改动留在工作区，等下一次有真实改动时一并提交推送。

@@ -3,8 +3,9 @@ name: reverse-eng-not-a-contributor-job
 description: 分析对象 APK 不随仓库走：apk/ 整目录 gitignore，逆向流程归仓库主，贡献者只读 analysis/ 与 docs/ 的结论
 metadata:
   type: project
+created: 2026-11-25
+reviewed: 2026-11-25
 ---
-
 2026-11-25 拍板：**逆向分析是仓库主的工作，贡献者不参与**。仓库不再保留分析对象的落脚点——`apk/` 整目录 gitignore（连同入库的 `.gitkeep` 一起删除），根目录的 `SHA256SUMS`、`fetch-apk.sh` 与 `manifest.json`（分析对象元数据：版本、哈希、签名证书、加固壳）删除。**逆向过程产物只允许出现在本地（`apk/` 与 `.gitignore` 钉住的目录）里**，不进仓库根目录；仓库里留的只有**结果**：`docs/`、`analysis/findings/`、端点 catalog、recon 摘要这些有人重读的结论。贡献者只读结果，需要复现某个证据时自己取 APK、在自己的环境里跑，不经过仓库内的固定路径。
 
 分析对象的元数据钉在这里（原根 `SHA256SUMS` 与 `manifest.json` 的内容，撤掉文件后唯一保留处）：

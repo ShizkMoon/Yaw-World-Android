@@ -1,3 +1,9 @@
+---
+name: rejected-merge-all-okhttp-timeouts
+description: 否决：三个超时是三个预算，不能合成一个
+created: 2026-11-23
+reviewed: 2026-11-23
+---
 # 否决：把三个 OkHttp 的超时合成一个
 
 **曾经提过、核对后否掉。**

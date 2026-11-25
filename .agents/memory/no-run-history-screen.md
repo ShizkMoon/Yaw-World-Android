@@ -1,3 +1,9 @@
+---
+name: no-run-history-screen
+description: RunRepository 全家零构造点，客户端读不了历史，只有 runner 能
+created: 2026-11-24
+reviewed: 2026-11-24
+---
 # 客户端没有历史记录页
 
 `data/run/RunRepository.kt`、`RemoteRunRepository.kt`、`DemoRunRepository.kt`、`RunRecordPrefs.kt` 全部**零构造点**：`AppContainer` 不建它们，`CampusRunApp` 的四条路由（run / record / profile / teacher）没有一条读历史。`loadRecords()` / `loadRecordDetail()` 在 `main` 里没有任何调用者。

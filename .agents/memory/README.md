@@ -18,6 +18,7 @@
 - 链接相关记忆用双方括号包住目标文件名（不带 `.md`），不用相对路径。
 - 日期写绝对日期（`2026-11-23`），不写「上周」「最近」。
 - **不写**：代码结构（代码自己会说）、git 历史（`git log` 会说）、任务进度（会过期）、密钥与任何凭据。
+- frontmatter 带 `name` / `description` / `created` / `reviewed` 四个字段：`created` 是 git 首次提交日期（永不改），`reviewed` 是上次滚动复查日期。轮换规则见 `AGENTS.md` §7 与 `.agents/skills/memory-rotate/`：每次对话收尾前复查最旧的【总数/10】篇，精简优先。
 
 ## 索引
 
@@ -33,6 +34,7 @@
 | [[squash-not-cherry-pick]] | 一批相关提交在历史里只留一条 |
 | [[ai-docs-are-not-committed-alone]] | 只改 AGENTS.md / .agents/ 的会话不提交不推送，等有代码改动一并提 |
 | [[markdown-reflow-shares-one-structure-definition]] | 去折行修的是渲染：GFM 在折行处补空格，中文里就是凭空多出的空格；改写器与检查器还须共用一份结构定义 |
+| [[memory-rotate]]（机制） | 滚动复查：收尾前按 `created` 取最旧【总数/10】篇修正，`reviewed` 承载轮换状态；skill 与脚本在 `.agents/skills/memory-rotate/` |
 
 ### 数据与契约
 
