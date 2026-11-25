@@ -28,6 +28,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -97,7 +98,7 @@ fun ProfileScreen(
     )
 
     Column(modifier = Modifier.fillMaxSize()) {
-        ProfileTopBar()
+        ProfileTopBar(isRefreshing = state.isLoading, onRefresh = profileViewModel::refresh)
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f).testTag("profile_screen"),
             contentPadding = PaddingValues(
@@ -177,17 +178,36 @@ fun ProfileScreen(
 }
 
 /**
- * 我的's own app bar: the page title and nothing else.
+ * 我的's own app bar: the page title and the page-level refresh.
  *
  * It replaces the shell-wide brand bar. There used to be an overflow menu holding 关于 and 退出登录;
  * 关于 is gone with the rest of the engineering surface, and 退出登录 already has its own row in the
  * list below, so the menu would have had exactly one item left.
+ *
+ * The refresh lives here rather than inside the identity card (its home until 2026-11-26): the
+ * action has always refreshed the whole snapshot — user, semester, teacher read and daily bounds —
+ * but a button inside the teal card read as a card-scoped one. Up here it reads as what it is, and
+ * the card drops a row it did not need. While a load is in flight it disables instead of hiding:
+ * the card already shows InlineLoading, and a spinning icon plus a vanishing button would both be
+ * noise for one request.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProfileTopBar() {
+private fun ProfileTopBar(isRefreshing: Boolean, onRefresh: () -> Unit) {
     TopAppBar(
         title = { Text("我的", style = MaterialTheme.typography.titleLarge) },
+        actions = {
+            IconButton(
+                onClick = onRefresh,
+                enabled = !isRefreshing,
+                modifier = Modifier.testTag("refresh_profile"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "刷新资料",
+                )
+            }
+        },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.background,
         ),
@@ -247,11 +267,11 @@ private fun IdentityPanel(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = INK_DIVIDER),
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
 
             when {
                 isLoading -> InlineLoading(
@@ -272,26 +292,6 @@ private fun IdentityPanel(
                     user = user,
                     userError = userError,
                 )
-            }
-
-            // 刷新资料 is this card's normal-case action; while the card is already showing the
-            // failure and its 重试, a second button for the same request would be one too many.
-            if (loadError == null) {
-                Spacer(Modifier.height(6.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(
-                        onClick = onRefresh,
-                        modifier = Modifier.testTag("refresh_profile"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("刷新资料")
-                    }
-                }
             }
         }
     }
@@ -332,7 +332,7 @@ private fun ProfileDetails(
     } else {
         Column(
             modifier = Modifier.testTag("profile_details"),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             rows.forEach { (label, value) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
