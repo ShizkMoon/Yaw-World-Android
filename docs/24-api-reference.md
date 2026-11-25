@@ -89,6 +89,8 @@ Retrofit 里的路径**大多没有前导 `/`**，所以最终 URL = 基址 + `/
 
 **实现建议**：两侧都保留、按 Java 侧优先试。服务端对同一资源的多代路径通常都注册着，但**没有任何一条被验证过**哪一代才是当前返回格式。
 
+端点之间还有 catalog 表达不了的语义关系（同一资源的 `same_resource`、失败回退 `fallback`、替代 `replaces`、前置 `prerequisite`），共 7 条边，逐条带反编译调用点，机器可读版在 `analysis/api/endpoint-relations.json`；上表的两组多版本路径就是其中的 `same_resource` 边。
+
 ### 1.3 响应信封
 
 所有端点返回形状统一（`httpmanager/entity/BasicBean.java:13-20`）：
@@ -149,6 +151,22 @@ HTTP 层错误（非 2xx，`o00OoOO/OooOOOO.java:46-57`）：
 | 其他 | `-999`「未知错误」 | `:77` |
 
 > 实现提示：`400` 在这里**同时表示「超时」和「连不上」**，客户端不能只按码区分，必须看 `message`。这是官方实现的口径，照抄即可。
+
+### 1.4b 401 排查：已排除的本地因素（避免下次重复怀疑）
+
+排查 401 时**先读这一节**。2026-10-30 的对照做法是「同一端点、同一时刻、只改一项」，服务端返回**完全一致**的 401；逐项排除六类本地因素后，唯一与全部证据一致的解释是**服务端会话失效**（原始证据见 `docs/16-endpoint-coverage.md` §8 L705-719，原始日志见 `analysis/findings/2026-10-30-endpoint-probe.md` §2.3）。
+
+| 因素 | 是否成立 | 排除依据 |
+| --- | --- | --- |
+| `headerSign` 缺失 | 否 | `whiteboxReady=true`，header 里 `headerSign` 长 1548 字符 |
+| `tokenSign` salt 选错 | 否 | native 与 fallback 都 401 |
+| `tokenSign` 完全不带 | 否 | 置空仍 401 |
+| `DeviceId` / `CustomDeviceId` 与 token 不匹配 | 否 | 换自定义 DeviceId 仍 401；且这两个字段在主路径里本来就是空串 |
+| header `uid` 与 token 不一致 | 否 | `uid=-1` 仍 401 |
+| Base URL 写错 | 否 | 401 响应里的 `path` 与请求一致（请求确实进了鉴权过滤器） |
+| **服务端会话失效** | **是** | **唯一与全部证据一致的解释** |
+
+> 这些是**负面证据**：只证明「换了这些本地项都没用」，不要把某一行读成「该字段不需要」。真实恢复方式是重新登录拿新会话，而不是继续调签名/设备号。与 §2.3 `headerSign` 的根因分析配合看：白盒签名本身不可 curl 复现，但本轮 401 不是它造成的。
 
 ### 1.5 一次请求的完整生命周期
 
@@ -519,6 +537,8 @@ POST api/v70100/login  (Basic auth)  {loginType:1, device_model, os_version, uui
 
 > ⚠️ 大小写坑：本端点线上是 `bicon`（全小写），`UserInfo` 线上也是小写 `bicon` 而实体写 `bIcon`。解析时两个 key 都要接。`uid` 是 **string**：拼 query 时用 `toString()` 恰好正确，但不要当数字比较；`?uid=` 传整数形字符串服务端接受。
 
+**Flutter mock 的 key 只是客户端自编兜底，与线上无关，不可当服务端契约**：其中同一语义存在三套 key（`runCountLength` / `run_count_length` / `totalRunMeters`，另有 `runCountCalorie`/`runCountConsume` 等对），说明客户端自己在兼容多版本，解析时必须按优先级回退；单位推断（`*Meters` 米、`*Seconds` 秒、`*Calories` 千卡）**未验证**（原始证据见 `docs/16-endpoint-coverage.md` §3.1 L415-426）。
+
 #### 3.2.3 `GET api/v70370/user/homePageExtendedInfo`
 
 个人主页扩展统计（累计里程、卡路里、粉丝、排名、邀请）。Dart 侧同资源走 `v70380`。
@@ -549,6 +569,8 @@ POST api/v70100/login  (Basic auth)  {loginType:1, device_model, os_version, uui
 > **未测原因（2026-10-30）：写操作**——它会改真实账号的校区绑定，本轮一条写请求都没发。
 
 > ⚠️ catalog 里 `run.university_campusid` 的 `params` 写 `unid: "string"`，与 dex 的 `int` 冲突。**以 dex 为准（int）**。这条矛盾已列入本轮报告，没有静默改 catalog。
+
+**空 body 也回 401 → 鉴权早于参数校验**；方法名 `getCheckInterface` 有误导性，它不是「查 id」，而是**绑定校区并返回完整 `UserInfo`**（正文的 `BasicBean<UserInfo>` 泛型印证）；只读客户端只在「首次绑定学校」时需要它，只想读自己校区用已有 token 调 `student/get/class` 更快（原始证据见 `docs/16-endpoint-coverage.md` §3.3 L480,484-486）。
 
 #### 3.2.5 `GET api/v61101/campus/zonelist`
 
@@ -628,6 +650,8 @@ POST api/v70100/login  (Basic auth)  {loginType:1, device_model, os_version, uui
 
 > ⚠️ **这不是「我的老师」**：36 个老师全部 `myTeacher=false`、所有班级 `myClass=false`，它是**全校教师-班级目录**。客户端如果按「我的课」渲染会显示一堆无关班级。 `startTime`/`endTime`/`systemTime` 会返回 null，用 `Long?` 接。该实体**没有**院系、职称、评分字段。
 
+`mid` = 老师 id、`cid` = 班级 id；getter 使用点 `mvi/mine/ChooseTeacherActivity.java:121`（`getTeacherName`）、`mvi/mine/ChooseCourseActivity.java:128-131`（`getMid`/`getCid`/`getClassName`）。这是「绑老师」唯一可用的**读**接口，**没有独立的搜索老师接口**；`ChooseCourseEvt` / `TeacherResModel` / `ClassResModel` 的类体同样不在提取出的 dex 里（原始证据见 `docs/16-endpoint-coverage.md` §4.1 L521-523）。
+
 #### 3.3.2 `POST api/v67/student/choose/class`
 
 选课（写操作）。
@@ -644,6 +668,8 @@ POST api/v70100/login  (Basic auth)  {loginType:1, device_model, os_version, uui
 > **未测原因（2026-10-30）：写操作**——会改真实选课状态，本轮一条写请求都没发。
 
 > **只读客户端不要调这条。** 会改服务端状态，且参数名是猜的——发错字段可能被当成空选课。
+
+**「字段名无依据」的证据细节**：拼 body 的代码不在提取出的 dex 里，全树搜 `put("cid"` / `put("mid"` 只命中 `CommonApiManager$getStudentList$1.java:45` 的 `{"cid": <int>}`（那是老师端名单接口），**没有任何一处拼 `mid`**；所以 `{"cid":…,"mid":…}` 是从实体字段名推断的猜测，不是编译产物里的字符串。又因为「真正选课是教务侧行为」，第三方替用户点选课会改真实教务状态，只读客户端**不得调用**（原始证据见 `docs/16-endpoint-coverage.md` §4.2 L543-549）。
 
 #### 3.3.3 `POST api/v43/student/cancel/class`
 
@@ -668,6 +694,8 @@ POST api/v70100/login  (Basic auth)  {loginType:1, device_model, os_version, uui
 | `cid` | body | int | 是 | `CommonApiManager$getStudentList$1.java:45`（`{"cid": <int>}`） |
 
 响应实体：`entity/mine/StudentBean` — `StudentBean.java`：`goalMethod`(int) + `studentInfo`(`List<StudentResModel>`)。**证据等级**：`static`。**证据**：`net/CommonServer.java:660-664`。**未测原因（2026-10-30）**：老师端端点，非 P0，本轮未在必测清单。
+
+`cid` 是 **confirmed**（`CommonApiManager$getStudentList$1.java:45` 的 `{"cid": <int>}`），并明确**不是** `choose/class` 那个猜测的 body（`{cid,mid}` 只是 `likely`，不可当契约）。只有老师角色账号可用；学生客户端绑老师不需要它（原始证据见 `docs/16-endpoint-coverage.md` §4.4 L572-578）。
 
 #### 3.3.5 `GET api/v18/teacher/get/class`
 
@@ -788,6 +816,8 @@ POST api/v70100/login  (Basic auth)  {loginType:1, device_model, os_version, uui
 
 响应实体：`entity/sport/RunHistoryDetailBean` — `entity/sport/RunHistoryDetailBean.java`（47 字段）
 
+> 请求契约：详情接口本身是**三字段**（`uuid` / `rrid` / `calculateBadge`，来源 `RunHistoryDetailPImpl.java:3141-3143`，confirmed）——`jSONObject.put("uuid", mUuId)` / `put("rrid", mRrId)` / `put("calculateBadge", mNeedShowRunCompleteDialog)`。但 2026-10-30 实测那条 200 只发了 `{"rrid": …}`，走的是**另一个**接口 `requestRunCompleteDialogInfo`（`RunHistoryDetailPImpl.java:3122-3129`，`put` 在 `:3124`，只发 rrid，对应 manager `getRunCompleteInfo` `CommonApiManager.java:391-394`，只在完成弹窗用）。两者目标不同，**别把「只发 rrid 拿到 200」当成详情接口本身的契约**（原始证据见 `docs/16-endpoint-coverage.md` §5.2 L641-655）。
+
 **实测字段表（2026-10-30，`data` 共 **53 个 key**，findings §5）**：
 
 | 字段 | 线上类型 | 本次值 | 说明 |
@@ -820,9 +850,11 @@ POST api/v70100/login  (Basic auth)  {loginType:1, device_model, os_version, uui
 | `groundContactTime` / `verticalOscillation` / `vo2max` | int | 0 | **实体里没有** |
 | `allLocJson` / `segmentJson` / `recordUrl` / `prizeName` / `badgeId` / `badgeURL` / `homeAirdropImage` / `clickLinkNew` / `goalType` / `goalValue` / `themeImg` / `type` / `prize` | null | null | 本次为 null |
 
-**证据等级**：`confirmed`（`v70320`）。**证据**：`net/CommonServer.java:475-479`； `RunHistoryDetailPImpl.java:3124-3143`；实测 `analysis/findings/2026-10-30-live-probe.md` §5，原文 `analysis/api/probe-out/20261030-055732/01-p5-one-record-rrid1.http.txt`（HTTP 200 / 10000）。
+**证据等级**：`confirmed`（`v70320`）。**证据**：`net/CommonServer.java:475-479`； `RunHistoryDetailPImpl.java:3141-3143`；实测 `analysis/findings/2026-10-30-live-probe.md` §5，原文 `analysis/api/probe-out/20261030-055732/01-p5-one-record-rrid1.http.txt`（HTTP 200 / 10000，但那条请求 body 只有 `{"rrid": …}`，走的是上面说的 `requestRunCompleteDialogInfo` 弹窗分支）。
 
-> ⚠️ 两代路径**响应形状未必相同**。先用 `v70320`（Java 侧，已实测）；Dart 侧 `v70260` 未测。请求只要 `{"rrid": <int>}` 就够——实测就是只发 rrid 拿到的 200。
+> ⚠️ 两代路径**响应形状未必相同**。先用 `v70320`（Java 侧，已实测）；Dart 侧 `v70260` 未测。**不要**照抄实测样本里「只发 rrid」的写法去实现详情接口：那是 `requestRunCompleteDialogInfo` 的弹窗请求；详情接口（`get_one_record`）按反编译契约带 `uuid` / `rrid` / `calculateBadge` 三字段。
+
+**完整轨迹点不在这个详情响应里**：轨迹走 OBS 侧文件，详情接口只给汇总字段（原始证据见 `docs/16-endpoint-coverage.md` §5.2 L667 与 `analysis/findings/2026-10-30-run-record-raw.md`）。
 
 #### 3.4.7 `POST /api/v560/get/{key}/distance/{distance}`
 
@@ -873,6 +905,10 @@ OooO0Oo(url) = md5( ("https://run.gxapp.iydsj.com" + url).replace("https","http"
 
 即 `lon/lat` 落在 **BD-09 量级**的偏移上（方位角 169–171°、正南偏东），但比教科书 BD-09 常数再差 35–40 m，而加上标准 BD-09 的旋转项反而更差（38.6 m vs 28.5 m）。**结论：`glon/glat` 就是 GCJ-02（围栏 37 个顶点同系、打卡点在围栏 bbox 内），`lon/lat` 是一个「BD-09 那一套格式、常数略有出入」的另一套坐标，具体来源（哪个 SDK 产出的）静态不可确认。**实践上不要用 `lon/lat` 做任何几何计算。
 
+**`distance` 的单位是米**，代码推导链：`RunStartViewModel.java:165` → `mDistance = runRuleModel.OooO0o()`，`RunRuleModel` 为 null 时取缺省 `2`；本账号真实下发 `minDistance=1500`， `RunStartViewModel.java:419` 把它 `/1000.0` 后拼成「最少要跑 X 公里」（原始证据见 `docs/16-endpoint-coverage.md` §2.3 L322）。
+
+**触发条件**：`RunSequenceStartViewModel.java:215-245` 必须先有 `mValidLatLng`（为空则直接 return，不发请求）；`RunStartViewModel.requestFivePoint`（`:534`）是**空实现**，只置 `mIsValid = true`；真正发请求的是 `RunSequenceStartViewModel` / `RunFreeStartViewModel` / `RunRandomStartViewModel` 三个 StartViewModel（原始证据见 `docs/16-endpoint-coverage.md` §2.3 L343）。
+
 #### 3.4.8 `POST api/v1/getGeoFenceForRun`
 
 电子围栏（跑步可用区域多边形）。
@@ -896,6 +932,8 @@ OooO0Oo(url) = md5( ("https://run.gxapp.iydsj.com" + url).replace("https","http"
 首个顶点**不在末尾重复**。字段名与 `GeoFenceBean2`/`GeoFence`/`Point` 完全一致（**不是** `GeoFencesPointBean` 的 `lat/lng/glat/glng`）。
 
 **证据等级**：`confirmed`。**证据**：`net/CommonServer.java:352-356`；实测 `analysis/findings/2026-10-30-live-probe.md` §9，原文 `analysis/api/probe-out/20261030-055551/08-p9-geofence-run.http.txt`（HTTP 200 / 10000）。
+
+`RunStartViewModel.requestGeoFence(context, gLat, gLon, selectedPoint)`（`:307`，参数名见 `:348` 的调用）用它判断「当前点是否在允许跑步的围栏内」（原始证据见 `docs/16-endpoint-coverage.md` §2.6 L382）。
 
 #### 3.4.9 `POST api/v70103/runModePolicy`
 
@@ -1141,6 +1179,10 @@ OBS 上传失败上报。响应 `String`。**证据等级**：`static`。**证�
 - **替代方案**：**两条都已实测 confirmed**——校区列表用 §3.2.5 `GET api/v61101/campus/zonelist`（4 条），跑区多边形用 §3.4.8 `POST api/v1/getGeoFenceForRun`（37 个点的多边形）。注意 `zonelist` **没有**多边形字段，只能替代「校区列表」那一半。
 - **证据**：`docs/16` §2.1、§0.5。
 
+**「不是 host 写错、不是走别的通道」的四条反证链**（原始证据见 `docs/16-endpoint-coverage.md` §2.1 L263-268 与 `analysis/findings/2026-10-30-endpoint-probe.md`）：① **不是 host 写错**——401 响应里的 `path` 字段与请求路径逐字符一致，说明请求确实进了鉴权过滤器，同一时刻同一 header 集只有路径不同，差异只能来自路由表；② **不是走 discovery/datapoint 通道**——`CommonApiManager$getCampusZoneList$1` 调的是 `CommonServerManager.INSTANCE.getCommonServer()`，即 run host，没有第二条通道；③ **Flutter 侧没有替代**——manager 方法 `CommonApiManager.java:176` 在 manager 之外零调用点，entity 包里也没有 `NearBySchoolBean`，是前后端双死代码；④ 加上「不是整个 v560 没部署」（同命名空间另外两条 `/api/v560/...` 返回 401），四条合起来把差异钉死在具体路径的路由表上。`404` 原始回显 `{"timestamp":1793303493830,"status":404,"error":"Not Found","message":"No message available","path":"/api/v560/running/campusZoneList"}`（原始证据见 `docs/16-endpoint-coverage.md` §2.1 L257-261）。
+
+**同轮 host / 状态码对照矩阵**（原始证据见 `docs/16-endpoint-coverage.md` §2.1 L270-282，完整表在 `analysis/findings/2026-10-30-endpoint-probe.md`）：`run` 域 `campusZoneList` POST/GET 均 404、`destinationRun/points` POST 404、`get/1/distance/2` POST 401、`1/get/five/points` POST 401、`campus/zonelist?unid=1` GET 401、`getGeoFenceForRun` POST 401、伪造路径 `/api/v99999/does/not/exist` POST 404 作对照，`discovery` 域 `message/allUnreadNum` GET 未测（探针 base URL 固定 run 域，见 §3.2.7）。404 与伪造路径 `error/message` 完全同构，401 有 `path` 回显——这就是「404 来自路由层、401 来自鉴权层」的判据。
+
 ### 4.2 `POST api/v560/get/destinationRun/points` —— 路由不存在（`absent`）
 
 > 2026-10-30 已定论两次：未鉴权一轮（8 个路径变体全 404、同轮对照路由 401、伪造路径 404 逐字段同形）+ 带真 token / 真 `sign` 一轮（仍 404，而同轮 g0/g1/g2/g3/k2/k3 全 200）。**不是鉴权、不是缺 `sign`、不是写法。**
@@ -1149,6 +1191,8 @@ OBS 上传失败上报。响应 `String`。**证据等级**：`static`。**证�
 - **可达但必失败**：`CommonApiManager$requestFivePoint$1.java:88-119` 是唯一调用者。`type==1` → 死分支； `type==2` → `requestFivePoint(1, distance)`（即 3.4.7）；**`type ∉ {1,2}` 落到 `getFileEndPoint`**（`:106`）。定点跑 `RunEndStartViewModel.java:53` **确实传 `3`**，所以这条分支客户端真的会走，**且没有回退**—— 失败就是 `"获取终点失败"`。
 - **含义**：定点跑在本服务端**做不了**。而且服务端当前**根本不下发 `policy=2`** （`runModePolicy` 扫 `runMode 0–9` 只回 `{0,1}`、`runAreaModels` 恒 `null`），模式下发与路由存在性两条路都堵死。
 - **证据**：`docs/16` §2.2；`analysis/findings/2026-10-30-run-points-probe.md` §4； `analysis/findings/2026-10-30-run-points-probe-authed.md` §B.2/§C.2/§D。
+
+**同轮 host / 状态码与原始响应对照**（原始证据见 `docs/16-endpoint-coverage.md` §2.1 L268-280、§2.2 L286-294 与 §2.3 L291）：第一条 404 轮未鉴权跑 8 个路径变体全 404，同轮对照路由（`get/1/distance/2`、`1/get/five/points`）401、伪造路径 404 逐字段同形；第二条带真 token + 真 `sign` 复测仍 404，而同轮 g0/g1/g2/g3/k2/k3 全 200；再用 §4.1 的同轮矩阵（只有 `path` 不同）即可排除鉴权、`sign`、写法三类因素。原始响应体 `{"timestamp":…,"status":404,"error":"Not Found","message":"No message available","path":"/api/v560/get/destinationRun/points"}` 与 §4.1 的 `campusZoneList` 404 及伪造路径同构（原始证据见 `docs/16-endpoint-coverage.md` §2.2 L286-295）。
 
 ### 4.3 `POST api/v560/{roomId}/get/five/points` —— 路由存在、业务层拒绝 + 死代码（`business-error`）
 
@@ -1182,7 +1226,7 @@ OBS 上传失败上报。响应 `String`。**证据等级**：`static`。**证�
 | 4b | `POST api/v77/home/page` | 3.6.4 | body `{}` | ✅ confirmed | **学期目标只能从这里拿**（100000.0 米） |
 | 5 | `POST api/v55/runnings/recordssummary/semester` | 3.4.2 | 当前 `sid`（**不能传 0**） | ✅ confirmed | 学期汇总卡空 |
 | 6 | `POST api/v70230/runnings/records` | 3.4.5 | `pageNum/pageSize/sid/type` | ✅ confirmed | 记录列表空 |
-| 7 | `POST api/v70320/runnings/get_one_record` | 3.4.6 | `rrid` | ✅ confirmed | 详情页空 |
+| 7 | `POST api/v70320/runnings/get_one_record` | 3.4.6 | `uuid`/`rrid`/`calculateBadge` 三字段（详情契约，见 §3.4.6） | ✅ confirmed | 详情页空 |
 | 8a | `GET api/v61101/campus/zonelist?unid=` | 3.2.5 | `unid` | ✅ confirmed | 校区列表空 |
 | 8b | `POST api/v1/getGeoFenceForRun` | 3.4.8 | body `{"geoFenceUpdateTime":0}` | ✅ confirmed | 拿不到跑区多边形 |
 | 9 | `POST api/v560/get/{key}/distance/{distance}` | 3.4.7 | 正确 `sign`（离线可算；无需跑步会话） | ✅ 可用（catalog 记 `business-error`：`sign` 正确时 200/10000，`sign=""` 或与 path 不匹配时 10137） | 拿不到五个点，无法起跑 |
@@ -1283,12 +1327,12 @@ curl -s -X POST 'https://run.gxapp.iydsj.com/api/v70230/runnings/records' \
   -H "timeStamp: <ts-ms>" -H "nonce: <uuid-v4>" -H "headerSign: <netease-whitebox-cipher>" \
   --data-binary '<encrypted-body of {"pageNum":1,"pageSize":20,"sid":0,"type":1}>'
 
-# 5) 记录详情（只要 rrid）
+# 5) 记录详情（契约三字段 uuid/rrid/calculateBadge；只发 rrid 的 200 样本走的是 requestRunCompleteDialogInfo 弹窗分支）
 curl -s -X POST 'https://run.gxapp.iydsj.com/api/v70320/runnings/get_one_record' \
   -H 'Content-Type: application/json' \
   -H "uid: <uid>" -H "token: <token>" -H "tokenSign: <md5-hex>" \
   -H "timeStamp: <ts-ms>" -H "nonce: <uuid-v4>" -H "headerSign: <netease-whitebox-cipher>" \
-  --data-binary '<encrypted-body of {"rrid":<rrid>}>'
+  --data-binary '<encrypted-body of {"uuid":"<uuid>","rrid":<rrid>,"calculateBadge":false}>'
 
 # 6) 学期汇总 — sid 必须是当前学期（值来自 get/class 或 home/page），传 0 会得到全零对象
 curl -s -X POST 'https://run.gxapp.iydsj.com/api/v55/runnings/recordssummary/semester' \
