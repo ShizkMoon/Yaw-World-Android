@@ -4,6 +4,7 @@ description: 目标形态：core 是功能完整的跨平台核心，Kotlin 只�
 created: 2026-11-24
 reviewed: 2026-11-24
 ---
+
 # core 变功能完整的跨平台核心，Kotlin 只剩前端
 
 2026-11-24 owner 的指令：**Kotlin 只承担前端相关的部分……Rust Core 本身是一个功能完整的核心，能够跨平台**。

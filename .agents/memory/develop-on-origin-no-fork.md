@@ -3,7 +3,9 @@ name: develop-on-origin-no-fork
 description: owner 已授权直接 push，不再用 fork；仓库无 CI，绿了靠本地
 created: 2026-11-23
 reviewed: 2026-11-25
----# 直接在原仓库开发，不用 fork
+---
+
+# 直接在原仓库开发，不用 fork
 
 2026-11-23 起，本仓库 owner 已授权直接 push。此前 `demoliisher/sports-world-campus-analysis` 这个 fork 已删除，**不要再建**。
 

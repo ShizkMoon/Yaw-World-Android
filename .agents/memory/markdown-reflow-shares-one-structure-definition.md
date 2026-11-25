@@ -4,6 +4,7 @@ description: 去折行的改写器与检查器必须共用一份结构定义
 created: 2026-11-24
 reviewed: 2026-11-24
 ---
+
 # Markdown 去折行：改写器与检查器必须共享同一份「结构」定义
 
 2026-11-24 全仓库 Markdown 去折行（166 个文件被改写）时踩到的坑，完整过程见技能 `.agents/skills/markdown-reflow/`。

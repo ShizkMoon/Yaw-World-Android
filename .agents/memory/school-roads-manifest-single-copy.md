@@ -4,6 +4,7 @@ description: 路网清单只有一份，在 campus-nav，客户端按需拉，�
 created: 2026-11-23
 reviewed: 2026-11-23
 ---
+
 # 校内路网清单只有一份
 
 清单在 `campus-nav` 仓库的 `assets/school-roads.json`，走 jsDelivr 发布；本仓库的客户端**读取**它。

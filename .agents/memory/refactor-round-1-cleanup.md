@@ -2,8 +2,9 @@
 name: refactor-round-1-cleanup
 description: 第一轮重构：删联调现场、清资产地名、删死代码
 created: 2026-11-23
-reviewed: 2026-11-23
+reviewed: 2026-11-25
 ---
+
 # 第一轮重构：清理（2026-11-23，`45e0051`）
 
 三块内容，都不碰生产路径的行为。

@@ -47,7 +47,11 @@ def main() -> None:
                 f"---\nname: {name_field}\ncreated: \nreviewed: {today}\n---\n"
             )
             body = text
-        path.write_text(head + body.lstrip("\r\n"), encoding="utf-8")
+        # 正文开头必须留一个空行与 frontmatter 分隔。不能用 lstrip("\r\n")：
+        # 那会把正文的首个换行也吃掉，导致 `---` 与一级标题贴在一起。
+        # lstrip 只吃空行本身（\r、\n、全角/半角空格），再统一补回一个空行。
+        body = body.lstrip("\r\n \t\u3000")
+        path.write_text(head + "\n\n" + body, encoding="utf-8")
         print(f"{name}: reviewed={today}")
 
 

@@ -3,7 +3,9 @@ name: campusmap-was-removed
 description: CampusMap 手绘地图已删，旧文档提到它别照着恢复
 created: 2026-11-23
 reviewed: 2026-11-25
----# `CampusMap` 已删除，旧文档提到它别照着恢复
+---
+
+# `CampusMap` 已删除，旧文档提到它别照着恢复
 
 `CampusMap`（手绘 Canvas 地图）在 `0d936e1` 被 MapLibre 取代。它留下的支撑代码在 2026-11-23 一并删除：
 

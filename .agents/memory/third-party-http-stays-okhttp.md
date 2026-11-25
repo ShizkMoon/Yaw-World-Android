@@ -4,6 +4,7 @@ description: 第三方数据在 core 的 source/ 层，不进端点表；core �
 created: 2026-11-23
 reviewed: 2026-11-23
 ---
+
 # 第三方数据在 core 的 `source/` 层，不进端点表
 
 2026-11-24 起：OSM / Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几何**已在 Rust core 的 `source/` 层**。文件名沿用旧结论，是为了让既有链接不失效；结论已经变了两次。

@@ -48,14 +48,13 @@
 | `core/` | Rust crate `campusrun-core`（信封、解密、KDF、轨迹），C ABI + JNI | 源码入库，`target/` 忽略 |
 | `client/` | Android 客户端（Kotlin + Compose） | 源码 + 三个 `libcampusrun_core.so` 入库，`build/` 忽略 |
 | `runner/` | 无头 CLI（Java 21），e2e harness | 源码入库，`out/`、`state/`、`logs/`、`secrets.local.properties` 忽略 |
-| `tools/` | `unidbg`（官方 `.so` 的 arm64 模拟器）、`geetest`、`make-license.sh`、`unpack.sh`、`scan.sh` 等 | 源码入库，`lib/`、`tmp/`、`out/` 忽略 |
+| `tools/` | `unidbg`（官方 `.so` 的 arm64 模拟器）、`geetest`、`make-license.sh`、`unpack.sh`、`scan.sh` 等；现行 / 现场 / 归档的定性见 `docs/36` | 源码入库，`lib/`、`tmp/`、`out/` 忽略 |
 | `docs/` | 分析文档；`docs/archive/` 是归档 | 入库 |
 | `.agents/design/` | 客户端导航与布局契约（`run-shell-spec.md`）、任务卡（agent 读的底稿，2026-11-24 自 `.design/` 并入） | 入库 |
-| `patches/` | 二进制补丁与签名素材的说明 | 入库 |
 
 ## 文档索引
 
-`docs/` 下 26 篇现行文档。编号缺 07 与 19：07 曾计划为「广告时序」，随去广告一起废弃；19 未使用。
+`docs/` 下 27 篇现行文档。编号缺 07 与 19：07 曾计划为「广告时序」，随去广告一起废弃；19 未使用。
 
 | 文档 | 讲什么 | 一句话结论 |
 | --- | --- | --- |
@@ -85,6 +84,7 @@
 | `docs/33-record-school-roads.md` | 记录页 / 跑步页按学校叠加 `campus-nav` 校内路网：清单、取数、画法 | 校名 digest 查表 → jsDelivr → 磁盘缓存；地图只画跑圈与这份路网（OSM 底图已于 2026-11-25 删除）；新学校只加清单一行 |
 | `docs/34-record-generate-preview-upload.md` | 记录页「生成并上传」拆成「生成」+「上传」：预览画什么、什么时候失效、为什么可重掷 | 生成只画不写、每次点击把时间窗后移 1 秒换种子、改输入即丢预览、上传只提交画着的那条 |
 | `docs/35-kotlin-to-core-migration.md` | 业务下沉 core 的迁移计划：目标分层、B-1 到 B-5 批次、每批验收判据 | core 分 `api` / `source` / `data` / `collect` / `session` 五层，Kotlin 只剩 UI、平台胶水与 JSON 薄壳；端点表不加行，第三方数据走 `source/` |
+| `docs/36-tools-guide.md` | `tools/` 工具箱导航：按「有没有活着的消费方」把脚本分为现行 / 现场 / 归档三档 | 别按文件名判断——`campus-roads.py` 产出已随底图删除、`frida/` 已退出范围；现行依赖只有 unidbg 签名、geetest 滑块、recon、KDF 向量等少数几个 |
 
 12 篇归档文档（去广告研究、脱壳失败路线、已删除的 OEM 皮肤层、被合并的 28/29 原件）在 `docs/archive/`，索引与归档原因见 `docs/archive/README.md`。
 

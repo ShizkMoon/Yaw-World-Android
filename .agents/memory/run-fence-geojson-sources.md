@@ -4,6 +4,7 @@ description: 跑圈 GeoJSON 不是文件，是四份现拼的字符串
 created: 2026-11-24
 reviewed: 2026-11-24
 ---
+
 # 跑圈 GeoJSON 不是文件，是四份现拼的字符串
 
 地图上没有 `.geojson` 文件被读出来画。`OfflineMapStyle.sourceFeatures()` 每次把坐标现拼成一段 JSON 字符串塞给 MapLibre。四份，四个来源：
