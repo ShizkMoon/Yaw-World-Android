@@ -1,6 +1,6 @@
 # 现行架构：证据层 → core → client → runner
 
-日期：2026-11-22。本文取代 [`docs/archive/28-windows-port-plan.md`](archive/28-windows-port-plan.md)（Windows 移植路线）与 [`docs/archive/29-phase-d-architecture.md`](archive/29-phase-d-architecture.md)（Phase D 决策）。那两篇的判断仍然有效，但代码布局改了两轮：runner 是 Java 不是 Kotlin，加密面从官方 `.so` 转到了 Rust core。以本文为准。
+日期：2026-11-22。本文取代早期的 Windows 移植路线与 Phase D 架构决策稿（旧文档已移除，有效判断转进 `.agents/memory/`）。代码布局改了两轮：runner 是 Java 不是 Kotlin，加密面从官方 `.so` 转到了 Rust core。以本文为准。
 
 ## 0. 四层，依赖单向
 

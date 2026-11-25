@@ -16,4 +16,6 @@ reviewed: 2026-11-23
 
 **换轴错误不会报错，只会把整个校园画到别的半球。** 转换只在 `data/map/GeoJsonFeatures.kt` 一处做，并有测试钉住一个已知顶点。
 
+`dumpsys location` 给的设备坐标是 WGS-84，点位 `glat/glon` 是 GCJ-02，两者直接算距离差约 637 m（大于校园尺度）；必须先 `wgs84ToGcj02` 再比。真机联调里 UI 显示的 159 m 只有在转换后才对得上（不换算约 491 m）。
+
 相关：[[third-party-http-stays-okhttp]]

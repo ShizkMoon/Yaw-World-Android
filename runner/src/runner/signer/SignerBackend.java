@@ -5,7 +5,7 @@ package runner.signer;
  *
  * Two implementations are possible in this repo and only one is wired: [UnidbgSigner] runs the
  * official arm64 libraries under unidbg in this process. An Android build would supply a
- * `NativeSigner` over the same three methods (`docs/29-phase-d-architecture.md`).
+ * `NativeSigner` over the same three methods (early Phase D design note, removed).
  */
 public interface SignerBackend {
     /** `encryptStringToServer(plain, 0)`: the header envelope, and the encrypted request body. */

@@ -2,7 +2,7 @@
 name: squash-not-cherry-pick
 description: 一批相关提交在历史里只留一条
 created: 2026-11-23
-reviewed: 2026-11-23
+reviewed: 2026-11-25
 ---
 
 # 合入上游用 squash

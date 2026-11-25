@@ -12,7 +12,7 @@
 | 现场工具 | 手工复现逆向过程时用，无自动调用方，但对象和产出仍有效 | 能，用于证据复现，不进交付链路 |
 | 归档 / 废弃 | 服务对象已删除，或所属方向退出交付范围 | 不能，文档或脚本里提到它时按历史处理 |
 
-关键一句：**别按目录名或文件名判断，按「谁在调用它、它的产出给谁用」判断。** 判断依据是 `git log`（最后一次改动）、代码里的实际引用、以及 `docs/archive/` 是否收了它的说明。
+关键一句：**别按目录名或文件名判断，按「谁在调用它、它的产出给谁用」判断。** 判断依据是 `git log`（最后一次改动）、代码里的实际引用、以及 `.agents/memory/` 是否收了它的定性。
 
 ## 1. 现行工具（可放心用，注意边界）
 
@@ -102,8 +102,8 @@
 | --- | --- | --- |
 | `tools/osm/campus-roads.py` | 输出目标 `client/app/src/main/assets/campus-roads.json` 已在 2026-11-25 随底图整体删除（`0e5ebf8` 删了 38 个文件却没动这个脚本，成了「代码还在、服务对象没了」）；Overpass 语料与 `core/src/source/overpass.rs` 也一并删除 | 换学校走 `campus-nav` 仓库发布的 `assets/school-roads.json` + jsDelivr GeoJSON，见 `docs/33` |
 | `tools/frida/*` | 四个 JS 全服务于去广告攻关，去广告已退出交付范围（`docs/06` §去广告）；最后改动 2026-10-30 | 无，仅归档 |
-| `tools/build-patched.sh` | 脚本自己就警告「业务 dex 被加密，重打包不会解密，可能触发签名校验」；`docs/archive/05` 定性「只是保留流程，不是可用补丁」 | 无 |
-| `tools/qemu-boot-attempt.sh` | 一次脱壳环境攻关实验，非现行链路 | 见 `docs/archive/10` |
+| `tools/build-patched.sh` | 脚本自己就警告「业务 dex 被加密，重打包不会解密，可能触发签名校验」；早期去广告研究定性「只是保留流程，不是可用补丁」 | 无 |
+| `tools/qemu-boot-attempt.sh` | 一次脱壳环境攻关实验，非现行链路 | 无，失败点见 `.agents/memory/` |
 | `tools/apksig-embed/` 其余五个 | `drop_asset_slice.py`、`build_license.py`、`filter_apk.py`、`pad_apk.py`、`embed_sigblock.py` 来自授权锚点二分攻关，无现行调用方 | 只有 `make_license_apk.py` 现行，见 §1.4 |
 | `tools/secprobe/` | 非 root 真机对照实验，私有素材已被 gitignore，仓库里没有可运行素材；最后改动 2026-10-30 | 官方 so 的现行位置是 `tools/unidbg` 与 runner 的 unidbg / hybrid 后端 |
 | `tools/ndkfix/` | Waydroid / libndk 脱壳攻关遗留的 `LD_PRELOAD` shim，无引用与调用方 | 无 |

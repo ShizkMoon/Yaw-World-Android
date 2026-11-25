@@ -15,7 +15,7 @@ description: 判断仓库 tools/ 下某个工具能不能当现行方案用，�
 2. **现场工具**——手工复现逆向时用，无自动调用方，但对象和产出仍有效。能用于证据复现，不进交付链路。
 3. **归档/废弃**——服务对象已删或方向退出范围。**不能用**，旧文档/旧 finding 提到它时按历史处理，不要照着恢复。
 
-判断依据：`git log`（最后一次改动）、代码里的真实引用、`docs/archive/` 是否收了它的说明。别凭目录名猜。
+判断依据：`git log`（最后一次改动）、代码里的真实引用、`.agents/memory/` 是否收了它的定性。别凭目录名猜。
 
 ## 高频速查
 
@@ -41,7 +41,7 @@ description: 判断仓库 tools/ 下某个工具能不能当现行方案用，�
 | --- | --- | --- |
 | `tools/osm/campus-roads.py` | 产出 `campus-roads.json` 已随底图 2026-11-25 删除；`docs/33` 表格里「重新生成」那行是过期的 | `campus-nav` 清单 + jsDelivr GeoJSON（`docs/33`）。**别恢复底图、Overpass 语料或 `source::overpass`** |
 | `tools/frida/*` | 去广告退出交付范围（`docs/06`） | 无，仅归档 |
-| `tools/build-patched.sh` | 脚本自己就警告重打包不可用（`docs/archive/05`） | 无 |
+| `tools/build-patched.sh` | 脚本自己就警告重打包不可用（早期去广告研究的结论） | 无 |
 | `tools/qemu-boot-attempt.sh`、`tools/ndkfix/` | 脱壳环境攻关遗留 | 无 |
 | `tools/apksig-embed/` 除 `make_license_apk.py` 外的五个 | 授权锚点二分攻关的历史实验 | 无 |
 | `tools/secprobe/` | 私有素材被 gitignore，无可运行素材 | `tools/unidbg` + runner 的 unidbg/hybrid 后端 |

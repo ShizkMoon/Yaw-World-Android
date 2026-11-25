@@ -57,6 +57,6 @@ fi
 cat >&2 <<'EOF'
 
 注意：本脚本只重建 apktool 解出的树。当前 APK 的业务 dex 被易盾加密，
-重打包不会解密它，也可能触发签名校验。详见 docs/05-patch-strategies.md。
+重打包不会解密它，也可能触发签名校验。早期去广告研究的结论见 .agents/memory/。
 EOF
 

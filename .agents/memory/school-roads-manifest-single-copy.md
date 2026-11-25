@@ -2,7 +2,7 @@
 name: school-roads-manifest-single-copy
 description: 路网清单只有一份，在 campus-nav，客户端按需拉，不打进 APK
 created: 2026-11-23
-reviewed: 2026-11-23
+reviewed: 2026-11-25
 ---
 
 # 校内路网清单只有一份

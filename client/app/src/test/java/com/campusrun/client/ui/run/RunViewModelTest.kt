@@ -1653,7 +1653,7 @@ class RunViewModelTest {
         /**
          * What each successive `load` answers with, so a test can hand the client a *different*
          * point set on the second call — the server does exactly that for an identical request
-         * (`analysis/findings/2026-10-30-run-abandon-and-order-e2e.md` §7 P1-2). The last entry
+         * (see memory: server-point-set-unstable). The last entry
          * repeats; the default is the demo zone's own two points.
          */
         pointSets: List<List<RunCheckpoint>> =
