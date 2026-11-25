@@ -121,7 +121,7 @@ pub const HOME_PAGE_BASE_USER_INFO: Endpoint = get_query(
 );
 
 /// `POST api/v77/home/page` — body must be `{}`. Carries `semesterInfoModel.sid` and the
-/// semester goal, which no other endpoint gives correctly (docs/16 §12).
+/// semester goal, which no other endpoint gives correctly (`.agents/knowledge/api-endpoint-contracts.md` §12).
 pub const HOME_PAGE: Endpoint = post("homePage", "api/v77/home/page");
 
 pub const DATA_INDEX: Endpoint = get("dataIndex", "api/v70100/run/data/index");
@@ -184,7 +184,7 @@ pub const ORIGINAL_SIGN: Endpoint = post("originalSign", "api/runnings/upload/or
 pub const FIVE_POINT: Endpoint = post_path("fivePoint", "api/v560/get/{key}/distance/{distance}");
 
 /// `POST api/v560/get/destinationRun/points` — destination-run points. Not live: eight path
-/// variants answered 404 while real routes answered 401 (docs/27 §0 #4).
+/// variants answered 404 while real routes answered 401 (`.agents/knowledge/client-architecture.md` §0 #4).
 pub const DESTINATION_RUN_POINTS: Endpoint =
     post("destinationRunPoints", "api/v560/get/destinationRun/points");
 

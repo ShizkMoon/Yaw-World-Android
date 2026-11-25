@@ -83,7 +83,7 @@ class RemoteRunFenceRepository(
 /**
  * `data` of `getGeoFenceForRun` → [RunFenceSet].
  *
- * Live shape (docs/16 §2.6, captured 2026-10-30): `{updateTime, geoFences:[{id, name, points}]}`,
+ * Live shape (`.agents/knowledge/api-endpoint-contracts.md` §2.6, captured 2026-10-30): `{updateTime, geoFences:[{id, name, points}]}`,
  * 37 points per ring, first vertex not repeated at the end.
  */
 object RunFenceParser {

@@ -8,7 +8,7 @@ import java.io.IOException
  * The live acceptance found `HTTP 404: Not Found` rendered verbatim in the run card, which says
  * nothing a runner can act on. Rules:
  *  - an HTTP status (100..599) becomes a readable "服务端暂时不可用（404）";
- *  - a business error keeps the server's own `message` untouched (docs/27: 失败时原样展示);
+ *  - a business error keeps the server's own `message` untouched (`.agents/knowledge/client-architecture.md`: 失败时原样展示);
  *  - encrypted/unparseable payloads and network failures get their own sentences;
  *  - anything else falls back to its message.
  *

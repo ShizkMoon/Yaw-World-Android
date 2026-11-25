@@ -38,7 +38,7 @@ import java.util.List;
  *
  * Usage:
  *   NetsecEmu <lib.so> [apk|-] [plaintext]     # single encrypt + decrypt probes
- *   NetsecEmu <lib.so> sweep [apk]             # envelope length table vs docs/21 2.5
+ *   NetsecEmu <lib.so> sweep [apk]             # envelope length table vs `.agents/knowledge/native-so-boundaries.md` 2.5
  *   NetsecEmu <lib.so> dec <input|@file>       # decrypt one string on both channels
  *   NetsecEmu <lib.so> trace <input|@file>     # breakpoint trace of the shared validator
  *
@@ -55,7 +55,7 @@ public final class NetsecEmu {
     private static final String CH0_DEC = "w1228bcedf6204eeb";
     private static final String CH1_DEC = "wee0ce70608106cfb";
 
-    /** docs/21 2.5: same lengths, same order, measured on the device. */
+    /** `.agents/knowledge/native-so-boundaries.md` 2.5: same lengths, same order, measured on the device. */
     private static final int[] SWEEP_LENGTHS = {0, 1, 7, 16, 32, 44, 60, 100, 200, 400, 600, 1000};
     private static final int[] DOC_CH0_TOTAL = {460, 460, 480, 500, 524, 544, 564, 652, 820, 1184, 1548, 2292};
     private static final int[] DOC_CH1_TOTAL = {472, 472, 492, 512, 536, 556, 576, 664, 832, 1196, 1560, 2304};
@@ -63,7 +63,7 @@ public final class NetsecEmu {
     /** Calls per row. The d body length moves between calls, see runSweep. */
     private static final int REPEATS = Integer.getInteger("netsec.repeats", 3);
 
-    /** File offsets inside libnetseckit-4.2.4.so, docs/21 2.3 and 2.4. */
+    /** File offsets inside libnetseckit-4.2.4.so, `.agents/knowledge/native-so-boundaries.md` 2.3 and 2.4. */
     private static final long OFF_ENC_CH0 = 0x20058;
     private static final long OFF_DEC_CH0 = 0x204b0;
     /** vtable[0x70] of the object built at 0x984b0: the format check, bool in w0. */
@@ -181,7 +181,7 @@ public final class NetsecEmu {
      * Envelope length table. Each row is encoded REPEATS times because the body
      * length is not stable between calls: d carries a random component, so the
      * total moves in 4-byte steps (one Base64 quartet). Rows are reported as
-     * min..max and judged against the docs/21 2.5 device table.
+     * min..max and judged against the `.agents/knowledge/native-so-boundaries.md` 2.5 device table.
      */
     private static void runSweep(Emu emu) throws IOException {
         File logDir = logDir();

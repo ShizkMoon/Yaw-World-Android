@@ -1,0 +1,86 @@
+---
+name: collect-engine
+description: 采集判定引擎规则（core/src/collect/ 唯一规则文档）：八入口、11 键出口、拒因顺序、打分表、十秒窗口、恢复语义、金标语料
+updated: 2026-11-26
+---
+
+# 采集判定引擎（`core/src/collect/`）
+
+真跑的判定层只有这一份实现：收点、建行、十秒窗口、围栏、屏幕列全在 Rust。Kotlin 只剩事件编排与适配，接口面是 `RunCollectorEngine`（八个 `String → String`）与 `NativeRunCollector`（转发 JNI）；控制器与单测都只认前者，桩可整体替换。**时钟归 Kotlin**：每个入口从调用方拿「现在」（`nowElapsedMillis` / `nowWallMillis`），引擎不读平台时钟，暂停算术在 `cargo test` 里可重放。`.so` 装不上就是起跑拒绝，没有兜底。
+
+## 八个 JNI 入口
+
+`collectorBegin / Restore / Fix / Tick / ScreenState / Pause / Resume / Finish`（`core/src/jni.rs`），与 `core/src/ffi.rs` 的 C ABI 同源，都调 `collect/mod.rs` 的 `*_json`。进程内单会话（`static SESSION: OnceLock<Mutex<Option<Collector>>>`）；空会话上任何入口都是无操作并回空快照。各入口请求键：Begin 要 `nowElapsedMillis/nowWallMillis/timeIntervalSeconds/fence(可空)`；Restore 要 13 键（见下「恢复」）；Fix 要定位点九键；Tick 要 `stepsSoFar` 等；其余只要时钟。
+
+## 出口形状：11 键，不是 12 列
+
+| 键 | 来源 |
+| --- | --- |
+| `lat` / `lng` | GCJ-02，调用方换好送达（datum 是平台的事） |
+| `timestampMillis` | fix 自带的墙钟毫秒，原样回传 |
+| `accuracyMeters` | `Location.getAccuracy()`，NaN 落 null |
+| `altitudeMeters` / `satellites` | 平台值 |
+| `rowType` | `0` 有效 / `8` 恢复后首点 / `3` 围栏外 / `7` 跳变 / `-1` 被拒 |
+| `startsNewSegment` | 暂停恢复后第一行 |
+| `locType` | `1` GPS、`4` 网络、`5` 缓存，按 provider 如实写 |
+| `rowState` | `1` 亮屏、`2` 息屏、`3` 息屏超 60 秒 |
+| `stepDistance` | 恒 `0.0`（见下缺口表） |
+
+**`bdG` 与 `speed` 不在出口里**：由包体层从已有列派生（`core/src/report/rows.rs` 的 `gps_status()` 与相邻行球面距离）。引擎自己写一列等于给同一件事造第二个来源。**别和生成器混**：`genRunTrack` 的 `fixes_json` 是 12 列（生成器有 `bdG`/`speed`），采集行 11 键，键名相同不代表同一张表。
+
+## 一次 fix 判两次，两次不合并
+
+判「收不收」用官方 `isValidPoint` 打分（见 [[run-session-contract]] 权重表），判「这跳算不算里程」用配速门（`counts_toward_distance`，包体链复用同一函数，两处不可能漂）。拒因按序判定，命中即停：
+
+| 顺序 | 条件 | 结果 |
+| --- | --- | --- |
+| 1 | `isMock` | 不建行，`rejection = "MOCK"` |
+| 2 | 坐标不可信（非有限、越界） | 行 `-1`，`"IMPLAUSIBLE"` |
+| 3 | `provider != "gps"` | 行 `-1`，`"SIGNAL"` |
+| 4 | 打分 ≤ 65 | 行 `-1`，`"SIGNAL"` |
+| 5 | 第一点 | 行 `0`，加 0 米 |
+| 6 | 恢复后首点 | 行 `8`，加 0 米，清恢复标志 |
+| 7 | 与上一有效点坐标完全相同 | 行 `-1`，`"SAME_AS_LAST"` |
+| 8 | 配速门不过（>150 m 或 <2.0 min/km） | 行 `7`，加 0 米，基线推进 |
+| 9 | 都不是 | 行 `0`（围栏外改 `3`），加 haversine |
+
+**被拒的行照旧进轨迹、照旧上传**：官方 `getLocList` 没有类型过滤，包体少了这些行就和服务端的观察对不上。
+
+## 十秒窗口（`collect/sampler.rs`）
+
+只在跑步钟越过下一个 10 秒边界时结一行（`StepRow` + `SpeedRow`，`id` 相同）：
+
+- 步数与距离都是**差值不是累计值**：`(steps_so_far - window_steps).max(0)`，计数器回退写 0 不写负数。
+- `queueNum = analysisQueueNum(running_elapsed / 1000, timeInterval)`；`timeInterval < 10` 时整场都是 0（不分段）。
+- 一次调用跨过多个边界**只结一个窗口**——那段时间没有传感器读数，补出来的增量是编的；边界跳到 `running_elapsed` 之后的下一个 10 秒点。
+- `min_diff = 1000.0`、`avg_diff = max_diff = 0.0` 是官方样本的形状，不是计算值。
+- 暂停冻结靠双机制：控制器 `pause()` 后跑步钟不再推进（边界过不去）+ 适配层 `StepCounterAccumulator` 重取基线（暂停期间的步进不了累计值）。
+
+## 八个缺口的处置
+
+| # | 官方口径 | 本仓做法 |
+| --- | --- | --- |
+| 1 | 暂停后步数不计 | 补（见上双机制） |
+| 2 | `locType` 1/4/5 | 补，按 provider 如实写 |
+| 3 | `rowState` 1/2/3 | 补，**只进不退**：亮屏后不再写回 1，息屏满 60 秒升 3 |
+| 4 | 围栏外 → type 3 | 补，射线法判环，只有有效行改标 |
+| 5 | `stepDistance` | **不补**：Android 没有等价 API（没有「计步器给出的距离」），写 `0.0` 而不是从步数推。与服务端样本两条锁值记录不同形，是记录在案的口径差 |
+| 6 | `type 2` | 悬置：24 条真机记录里 12 行、口径未定，引擎不产 |
+| 7 | mock 点 | 继续丢（不建行不上传），跑者仍看到告警 |
+| 8 | 卫星 0 全拒、`bdG` 固定 15 | 维持官方口径；方向性：三维真值只会压低总分，这道闸可能漏收官方会收的点，不会反向 |
+
+## 恢复（进程死而复生）
+
+`RunSessionState` 每 5 秒（及每次状态变化）落盘，恢复走 `collectorRestore` 的 13 键：两个钟、`status`、`accumulatedMillis`/`savedAtElapsedMillis`、`startedAtEpochMillis`、`distanceMeters`/`stepsSoFar`/`timeIntervalSeconds`、`rowState`（单列一键：磁盘上最后一行可能比最后一次屏幕广播更早）、`fence`、`samples`/`stepRows`/`speedRows`。
+
+死掉的那段**不计入跑步时间**：RUNNING 从 `now` 重新起算、累计值只加到 `savedAt` 那刻；PAUSED 恢复了还是停着。恢复后第一条有效 fix 是行 `8`（`startsNewSegment=true`），这一跳不计里程。
+
+## 金标语料
+
+`core/fixtures/collector_corpus.json`（11 例 135 op）：删 Kotlin 判定层前先用真 Kotlin 状态机跑出金标（生成器 `CollectorCorpusGeneratorTest`，已删），Rust 侧 `core/tests/collector_corpus.rs` 逐 op 重放逐字段比对，比较器按 `expected` 出现的键名比，无容差。场景覆盖：直行 GPS、暂停恢复、被拒点、跳变、围栏外、十秒窗口、冻结计时轴、屏幕列单调、三种恢复。
+
+`Math.toRadians(x)` 在该 JDK 与 `x * (PI / 180)` 逐位相同（Rust `to_radians` 用后者）；写成 `x / 180 * PI` 可能差 1 ULP。语料比对出现 `lat2` bits 变化先查这里。
+
+## 未决
+
+`stepDistance` 恒 0 与服务端样本不同形；`type 2` 未实现；卫星 0 全拒会让网络点、冷启动点在户外也收不进来（要改得先有官方那侧的证据）。

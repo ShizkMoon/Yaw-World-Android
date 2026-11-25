@@ -14,7 +14,7 @@ import kotlinx.coroutines.CancellationException
  * How the run tracks its checkpoints, as decided by the server (`RandomConfigBean.policy`).
  *
  * The client has no local constant and no override: everything here is what
- * `POST api/v70103/runModePolicy` returned (docs/27 §1). [UNKNOWN] is any value the server may
+ * `POST api/v70103/runModePolicy` returned (`.agents/knowledge/client-architecture.md` §1). [UNKNOWN] is any value the server may
  * add later — the official client routes it to the random view model, and so do we.
  */
 enum class RunMode(val policyValue: Int) {
@@ -56,7 +56,7 @@ data class RunArea(
  *
  * [minDistanceMeters] is the `{d}` of `v560/get/1/distance/{d}` and must not be guessed: the
  * client's own `mDistance` starts at 0, so a point request made before this response asks for
- * `distance/0` (docs/27 §3.1). When the server sends no rule, the value stays 0 and the caller
+ * `distance/0` (`.agents/knowledge/client-architecture.md` §3.1). When the server sends no rule, the value stays 0 and the caller
  * refuses to build a request rather than sending one.
  */
 data class RunPolicy(
@@ -95,7 +95,7 @@ data class RunPolicy(
      */
     val unqualifiedRate: Int = 0,
     /**
-     * `RunRuleModel.stepBottom`（**每 10 秒步数**，见 `docs/24-api-reference.md` 的「步频区间」行：
+     * `RunRuleModel.stepBottom`（**每 10 秒步数**，见 ``.agents/knowledge/api-endpoint-contracts.md`` 的「步频区间」行：
      * 一次线上规则是 `stepTop 300 / stepBottom 60`）。上传前用它改写 `avgStep <= 0` 的分段行
      * （`CreditRunPIml.java:539-547`），并参与 `OooO00o.OooO0oO` 的步频状态判断。
      */
@@ -159,7 +159,7 @@ data class RunPolicy(
 /**
  * `POST api/v70103/runModePolicy`.
  *
- * Body is the five fields `RunPolicyViewModel.getPolicy` sends (`docs/27 §1.2`); the two version
+ * Body is the five fields `RunPolicyViewModel.getPolicy` sends (``.agents/knowledge/client-architecture.md` §1.2`); the two version
  * fields are 0 because this client keeps no rule/fence cache yet, which asks the server for the
  * full rules.
  */

@@ -16,7 +16,7 @@ import org.junit.Test
 
 /**
  * Pins the `api/v69/student/get/class` contract against `entity.TeaClassResModel`
- * (docs/16 §9): `teacherResModels[] → TeacherResModel{mid, teacherName, campusId, myTeacher,
+ * (`.agents/knowledge/api-endpoint-contracts.md` §9): `teacherResModels[] → TeacherResModel{mid, teacherName, campusId, myTeacher,
  * classResModels[]}`, each `ClassResModel{cid, className, myClass, studentCount, maxStudent}`.
  */
 class RemoteTeacherRepositoryTest {

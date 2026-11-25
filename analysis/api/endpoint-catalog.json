@@ -341,9 +341,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -371,9 +371,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -401,9 +401,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -431,9 +431,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -461,9 +461,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -491,9 +491,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -521,9 +521,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -551,9 +551,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -581,9 +581,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -611,9 +611,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -641,9 +641,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -671,9 +671,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -701,9 +701,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -731,9 +731,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -770,9 +770,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -800,9 +800,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -830,9 +830,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -860,9 +860,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -890,9 +890,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only. Java has api/competition/detail -> WebCompetitionDetailBean at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:736 (different response model)",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only. Java has api/competition/detail -> WebCompetitionDetailBean at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:736 (different response model)",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -920,9 +920,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -950,9 +950,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -980,9 +980,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1010,9 +1010,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1040,9 +1040,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1070,9 +1070,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1100,9 +1100,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1130,9 +1130,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1160,9 +1160,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Java same path -> VipPayEntity at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:296",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Java same path -> VipPayEntity at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:296",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1190,9 +1190,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1220,9 +1220,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1250,9 +1250,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1280,9 +1280,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1310,9 +1310,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1340,9 +1340,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1370,9 +1370,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1400,9 +1400,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1430,9 +1430,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1460,9 +1460,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1490,9 +1490,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1520,9 +1520,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1550,9 +1550,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Java same path -> JsonObject at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/DiscoveryServer.java:266",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Java same path -> JsonObject at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/DiscoveryServer.java:266",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1586,9 +1586,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart twin of the Java /api/v70320/runnings/get_one_record (docs/24 §1.2). Body order rrid, uuid, calculateBadge. Route for v70260 not probed.",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart twin of the Java /api/v70320/runnings/get_one_record (knowledge:api-endpoint-contracts §1.2). Body order rrid, uuid, calculateBadge. Route for v70260 not probed.",
         "doc_section": "§3.4.6",
         "static_basis": "dart_aot"
       },
@@ -1621,9 +1621,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；run-record selector inside the community publish composer, not the run history page; body {pageNum, pageSize:40}. No Java call site.",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；run-record selector inside the community publish composer, not the run history page; body {pageNum, pageSize:40}. No Java call site.",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1651,9 +1651,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1681,9 +1681,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1711,9 +1711,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1741,9 +1741,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1771,9 +1771,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1801,9 +1801,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1831,9 +1831,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1861,9 +1861,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1891,9 +1891,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1921,9 +1921,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1951,9 +1951,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -1981,9 +1981,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -2011,9 +2011,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -2048,9 +2048,9 @@
           "request_body": "trim_then_encrypt",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:471-475 (Java BasicBean<String>) vs Dart ObsSignedPut; presign flow docs/17-location-and-run-contract.md §2.3",
+        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:471-475 (Java BasicBean<String>) vs Dart ObsSignedPut; presign flow knowledge:run-session-contract §2.3",
         "doc_section": "§3.5.1",
         "static_basis": "dart_aot"
       },
@@ -2083,7 +2083,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/DiscoveryServer.java:128 -> JsonObject",
         "doc_section": "§3.7",
@@ -2121,9 +2121,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -2155,9 +2155,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -2189,9 +2189,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -2224,9 +2224,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -2260,9 +2260,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -2290,9 +2290,9 @@
           "request_body": "not_encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Java uses api/v4/upload/image/{type} (multipart) at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:794",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Java uses api/v4/upload/image/{type} (multipart) at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:794",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -2324,7 +2324,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
         "doc_source": "Dart variant of the same resource; Java/client use /api/v76/... at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:449-451. Route not probed for v70300.",
         "doc_section": "§3.2.2",
@@ -2358,9 +2358,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -2393,9 +2393,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -2428,9 +2428,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + docs/21-native-layer-reverse.md；Dart path only, no Java call site",
+        "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
         "static_basis": "dart_aot"
       },
@@ -2462,7 +2462,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
         "doc_source": "Dart variant; Java uses /api/v70370/... at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/DiscoveryServer.java:286-288 (BaseExtendedInfoEntity). Neither probed.",
         "doc_section": "§3.2.3",
@@ -2496,9 +2496,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:449-451 (BaseUserInfoEntity); route probed 401 - docs/16-endpoint-coverage.md §0.2 row 1",
+        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:449-451 (BaseUserInfoEntity); route probed 401 - knowledge:api-endpoint-contracts §0.2 row 1",
         "doc_section": "§3.2.2",
         "live_probe": {
           "findings": "analysis/findings/2026-10-30-live-probe.md §1",
@@ -2537,9 +2537,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:648-652; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/run/mode/RunHistoryPImpl.java:350-362; route 401 - docs/16-endpoint-coverage.md §0.2 row 2",
+        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:648-652; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/run/mode/RunHistoryPImpl.java:350-362; route 401 - knowledge:api-endpoint-contracts §0.2 row 2",
         "doc_section": "§3.4.2",
         "live_probe": {
           "findings": "analysis/findings/2026-10-30-live-probe.md §6",
@@ -2582,11 +2582,11 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:271-275; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/register/BindAccountActivity.java:86,291; route 401 - docs/16-endpoint-coverage.md §0.2 row 3. NOTE catalog params say unid:string but dex declares int mUnId",
+        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:271-275; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/register/BindAccountActivity.java:86,291; route 401 - knowledge:api-endpoint-contracts §0.2 row 3. NOTE catalog params say unid:string but dex declares int mUnId",
         "doc_section": "§3.2.4",
-        "route_probe": "HTTP 401 (ClientParameterException, path echoed) in analysis/findings/2026-10-30-endpoint-probe.md §3 / docs/16 §0.2 row 3. Route exists; never authenticated. Deliberately not live-probed: write operation."
+        "route_probe": "HTTP 401 (ClientParameterException, path echoed) in analysis/findings/2026-10-30-endpoint-probe.md §3 / knowledge:api-endpoint-contracts §0.2 row 3. Route exists; never authenticated. Deliberately not live-probed: write operation."
       },
       "notes": "Body built in BindAccountActivity.java:290-296 as HashMap{unid,campusid,name,nickname} via AppExtendKt.OooO. Despite the name it returns the full UserInfo (school/campus binding), not just an id. Not captured live (401). NOT TESTED on purpose (2026-10-30): write operation (rebinds the real account's campus). Untested by design."
     },
@@ -2612,9 +2612,9 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:656-660 (TeaClassResModel); route 401 - docs/16-endpoint-coverage.md §0.2 row 4",
+        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:656-660 (TeaClassResModel); route 401 - knowledge:api-endpoint-contracts §0.2 row 4",
         "doc_section": "§3.3.1",
         "live_probe": {
           "findings": "analysis/findings/2026-10-30-live-probe.md §3",
@@ -2654,11 +2654,11 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:799-803; body field names unconfirmed; route 401 - docs/16-endpoint-coverage.md §0.2 row 5",
+        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:799-803; body field names unconfirmed; route 401 - knowledge:api-endpoint-contracts §0.2 row 5",
         "doc_section": "§3.3.2",
-        "route_probe": "HTTP 401 (ClientParameterException, path echoed) in analysis/findings/2026-10-30-endpoint-probe.md §3 / docs/16 §0.2 row 5. Route exists; never authenticated. Deliberately not live-probed: write operation."
+        "route_probe": "HTTP 401 (ClientParameterException, path echoed) in analysis/findings/2026-10-30-endpoint-probe.md §3 / knowledge:api-endpoint-contracts §0.2 row 5. Route exists; never authenticated. Deliberately not live-probed: write operation."
       },
       "notes": "PARAM FIELD NAMES UNCONFIRMED: cid/mid are inferred from TeaClassResModel/TeacherResModel and client RemoteTeacherRepository, not from a decompiled call site (uploadStudentClass is a String passthrough; the ChooseCourseEvt event class is absent from the extracted entity dex). Do not ship this write path before a live capture. NOT TESTED on purpose (2026-10-30): write operation (changes the real course binding). Untested by design; the body field names remain unconfirmed."
     },
@@ -2684,11 +2684,11 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:183-187; no body; route 401 - docs/16-endpoint-coverage.md §0.2 row 6",
+        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:183-187; no body; route 401 - knowledge:api-endpoint-contracts §0.2 row 6",
         "doc_section": "§3.3.3",
-        "route_probe": "HTTP 401 (ClientParameterException, path echoed) in analysis/findings/2026-10-30-endpoint-probe.md §3 / docs/16 §0.2 row 6. Route exists; never authenticated. Deliberately not live-probed: write operation."
+        "route_probe": "HTTP 401 (ClientParameterException, path echoed) in analysis/findings/2026-10-30-endpoint-probe.md §3 / knowledge:api-endpoint-contracts §0.2 row 6. Route exists; never authenticated. Deliberately not live-probed: write operation."
       },
       "notes": "No body: the server cancels the class bound to the token's own student. Call sites MyCourseActivity.cancelClass and ChooseTeacherActivity.cancelClass (both jadx native-stub artifacts; bodies are absent). This is a state-changing call - the read-only client must not call it. NOT TESTED on purpose (2026-10-30): write operation (cancels the real course binding). Untested by design."
     },
@@ -2721,9 +2721,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:575-579; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/run/mode/RunHistoryPImpl.java:2040-2050; type enum analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/run/RunHistoryFragment.java:225-229; route 401 - docs/16-endpoint-coverage.md §0.2 row 7",
+        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:575-579; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/run/mode/RunHistoryPImpl.java:2040-2050; type enum analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/run/RunHistoryFragment.java:225-229; route 401 - knowledge:api-endpoint-contracts §0.2 row 7",
         "doc_section": "§3.4.5",
         "live_probe": {
           "findings": "analysis/findings/2026-10-30-live-probe.md §4",
@@ -2764,9 +2764,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:475-479; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/run/mode/RunHistoryDetailPImpl.java:3124-3143; route 401 - docs/16-endpoint-coverage.md §0.2 row 8. Dart twin uses /api/v70260/runnings/get_one_record",
+        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:475-479; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/run/mode/RunHistoryDetailPImpl.java:3124-3143; route 401 - knowledge:api-endpoint-contracts §0.2 row 8. Dart twin uses /api/v70260/runnings/get_one_record",
         "doc_section": "§3.4.6",
         "live_probe": {
           "findings": "analysis/findings/2026-10-30-live-probe.md §5",
@@ -2777,7 +2777,7 @@
           "biz_code": 10000
         }
       },
-      "notes": "Body built in RunHistoryDetailPImpl.java:3124-3143. rrid alone is enough (2026-10-30 live probe sent {\"rrid\": <real rrid>} and got HTTP 200/10000); uuid/calculateBadge only matter for the run-complete recompute. data = RunHistoryDetailBean, **53 keys**: totalTime(**float**), totalDis(float), speed(float), validTime(**int**), validDis(float), canAppeal(**int** 0/1, not bool), selDistance(**float** 1.0), isCheat/policy/jsonFromObs(int), fivePointJson is a **string** (\"\"), reasonList = array of {complete(bool), reason(string), iconUrl(string), completeStatus(int), type(int)}, prizeList/photoList arrays, plus speedTop/speedBottom(float) and stepTop/stepBottom(int) that were missing from docs/16 §9. Nullable this round: allLocJson, segmentJson, recordUrl, prizeName, badgeId, badgeURL, homeAirdropImage, clickLinkNew, goalType, goalValue, themeImg, type, prize. Live-only vs dex: avgHeartRate, groundContactTime, maxHeartRate, restHeartRate, totalDescent, verticalOscillation, vo2max."
+      "notes": "Body built in RunHistoryDetailPImpl.java:3124-3143. rrid alone is enough (2026-10-30 live probe sent {\"rrid\": <real rrid>} and got HTTP 200/10000); uuid/calculateBadge only matter for the run-complete recompute. data = RunHistoryDetailBean, **53 keys**: totalTime(**float**), totalDis(float), speed(float), validTime(**int**), validDis(float), canAppeal(**int** 0/1, not bool), selDistance(**float** 1.0), isCheat/policy/jsonFromObs(int), fivePointJson is a **string** (\"\"), reasonList = array of {complete(bool), reason(string), iconUrl(string), completeStatus(int), type(int)}, prizeList/photoList arrays, plus speedTop/speedBottom(float) and stepTop/stepBottom(int) that were missing from knowledge:api-endpoint-contracts §9. Nullable this round: allLocJson, segmentJson, recordUrl, prizeName, badgeId, badgeURL, homeAirdropImage, clickLinkNew, goalType, goalValue, themeImg, type, prize. Live-only vs dex: avgHeartRate, groundContactTime, maxHeartRate, restHeartRate, totalDescent, verticalOscillation, vo2max."
     },
     {
       "id": "run.campus_zone_list",
@@ -2803,9 +2803,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "docs/16-endpoint-coverage.md §2.1 (404, byte-identical to bogus control path) + §0.5 (dead code at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonApiManager.java:176)",
+        "doc_source": "knowledge:api-endpoint-contracts §2.1 (404, byte-identical to bogus control path) + §0.5 (dead code at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonApiManager.java:176)",
         "doc_section": "§4.1"
       },
       "notes": "Route DOES NOT EXIST on run host: live probe returned HTTP 404 with message \"No message available\" — byte-identical to a deliberately bogus control path /api/v99999/does/not/exist. Same for GET. NOT because all of v560 is undeployed: /api/v560/get/1/distance/2 and /api/v560/1/get/five/points both return 401. Also note the caller is dead in this build: CommonApiManager.OooOooo (CommonApiManager.java:176) has zero call sites outside the manager, and NearBySchoolBean is absent from the decompiled tree (entity package not extracted). NOT RE-PROBED this round (2026-10-30): left out of the P0 re-run because the route was already proven absent and the caller is dead code. Status kept as 'absent' per the previous 404 evidence: HTTP 404 \"No message available\", byte-identical to the bogus control path /api/v99999/does/not/exist, both GET and POST. Record kept for history -- use user.v61101_campus_zonelist (confirmed) or run.geofence_for_run (confirmed) instead."
@@ -2842,9 +2842,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "docs/16-endpoint-coverage.md §2.2 (404) + §0.5 (unreachable branch at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonApiManager$requestFivePoint$1.java:99-110)",
+        "doc_source": "knowledge:api-endpoint-contracts §2.2 (404) + §0.5 (unreachable branch at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonApiManager$requestFivePoint$1.java:99-110)",
         "live_probe": {
           "findings": "analysis/findings/2026-10-30-run-points-probe.md §4；带鉴权复现 analysis/findings/2026-10-30-run-points-probe-authed.md §B.2/§C.2",
           "probe_out": [
@@ -2895,9 +2895,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:750-754; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonApiManager$requestFivePoint$1.java:77-83,88-95; sign analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/core/Utils.java:248-259; route 401 - docs/16-endpoint-coverage.md §0.2 row 11",
+        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:750-754; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonApiManager$requestFivePoint$1.java:77-83,88-95; sign analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/core/Utils.java:248-259; route 401 - knowledge:api-endpoint-contracts §0.2 row 11",
         "doc_section": "§3.4.7",
         "live_probe": {
           "findings": "analysis/findings/2026-10-30-run-points-probe-authed.md §B.2/§C.1/§E",
@@ -2915,7 +2915,7 @@
           "control": "同一轮里只改 sign 一个字段：真 sign 200/10000（5 个点），空 sign 与「用别条 path 的 sign」都 10137；runAreaId=0、uuid=\"\" 在真 sign 下均 200"
         }
       },
-      "notes": "Route EXISTS and DOES answer 200/10000 once `sign` is the real path-bound MD5 (MD5(('https://run.gxapp.iydsj.com'+path).replace('https','http') + salt5), see docs/25 §3). Cause of 10137 isolated to `sign` alone: sign=\"\" -> 10137; sign from another path -> 10137; real sign -> 10000. runAreaId=0 and runAreaId=-1 both 200; uuid=\"\" with a real sign also 200 — so those two are NOT validated. Successful `data` shape (3 samples, 2026-10-30): {pointsResModels:[{lon,lat,isFixed,pointName,glon,glat}], prizeResModel, sportStartTime}; glon/glat are GCJ-02, lon/lat WGS-84; exactly one isFixed=1 per call at a random index; 5 points per call in all 3 samples (not proven constant). Rate limit: the 4th point fetch inside 5 minutes answers 10603. key is hardcoded 1 (CommonApiManager$requestFivePoint$1.java:93); distance = RunRuleModel.minDistance in meters (real value for this account: 1500). Body field order at CommonApiManager$requestFivePoint$1.java:77-84: longitude, latitude, selectedUnid, uuid, runec, runAreaId, sign."
+      "notes": "Route EXISTS and DOES answer 200/10000 once `sign` is the real path-bound MD5 (MD5(('https://run.gxapp.iydsj.com'+path).replace('https','http') + salt5), see knowledge:run-session-contract §3). Cause of 10137 isolated to `sign` alone: sign=\"\" -> 10137; sign from another path -> 10137; real sign -> 10000. runAreaId=0 and runAreaId=-1 both 200; uuid=\"\" with a real sign also 200 — so those two are NOT validated. Successful `data` shape (3 samples, 2026-10-30): {pointsResModels:[{lon,lat,isFixed,pointName,glon,glat}], prizeResModel, sportStartTime}; glon/glat are GCJ-02, lon/lat WGS-84; exactly one isFixed=1 per call at a random index; 5 points per call in all 3 samples (not proven constant). Rate limit: the 4th point fetch inside 5 minutes answers 10603. key is hardcoded 1 (CommonApiManager$requestFivePoint$1.java:93); distance = RunRuleModel.minDistance in meters (real value for this account: 1500). Body field order at CommonApiManager$requestFivePoint$1.java:77-84: longitude, latitude, selectedUnid, uuid, runec, runAreaId, sign."
     },
     {
       "id": "run.five_points_by_room",
@@ -2952,9 +2952,9 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
-        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:324-328; DEAD CODE: CommonApiManager$getDueRunFivePoint$1 never instantiated - docs/16-endpoint-coverage.md §0.5; route 401 - §0.2 row 12",
+        "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:324-328; DEAD CODE: CommonApiManager$getDueRunFivePoint$1 never instantiated - knowledge:api-endpoint-contracts §0.5; route 401 - §0.2 row 12",
         "doc_section": "§4.3",
         "live_probe": {
           "findings": "analysis/findings/2026-10-30-run-points-probe-authed.md §B.1/§B.2",
@@ -2998,7 +2998,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:455-459 (List<MyCampusBean>); route 401 (catalog notes). Replacement for the absent campusZoneList",
         "doc_section": "§3.2.5",
@@ -3037,7 +3037,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:352-356 (GeoFenceBean2); route 401 (catalog notes)",
         "doc_section": "§3.4.8",
@@ -3074,7 +3074,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:372-376 (HomePageInfo); route not probed",
         "doc_section": "§3.6.4",
@@ -3113,7 +3113,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:147-149; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonApiManager$addRunCalendar$1.java:44-47; write op",
         "doc_section": "§3.5.7",
@@ -3143,7 +3143,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/DiscoveryServer.java:290-292；host=discovery；route not probed",
         "doc_section": "§3.2.7",
@@ -3177,7 +3177,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:660-664; body key confirmed at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonApiManager$getStudentList$1.java:45; route not probed",
         "doc_section": "§3.3.4",
@@ -3207,7 +3207,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:654-656 (BasicBean<UserInfo>)",
         "doc_section": "§3.2.1",
@@ -3248,7 +3248,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "docs/21-native-layer-reverse.md §3.3; analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:618-620 (BasicBean<SemesterInfoModelV2>)",
         "doc_section": "§3.4.1",

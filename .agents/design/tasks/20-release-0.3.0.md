@@ -32,7 +32,7 @@ Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。只发布�
 
 ## D. 文档
 
-新建 `client/docs/2026-11-01-release-0.3.0.md`，结构照抄 `client/docs/2026-10-31-release.md`：改了什么 / 验证表格（含上面每条的实测结果）/ 发布包大小与 SHA-256 / 签名指纹 / 渠道差异 / 已知限制。已知限制那一节必须保留并更新为：x86_64 无 `libnetseckit`、GeeTest `emitSenseData` 未实现、自签密钥、上传不保证送达、token 明文存储、以及 task 17（真服务端端到端）**未能在本机复现**。
+发布说明（当时新建于 client/docs/，该目录已删）：改了什么 / 验证表格（含上面每条的实测结果）/ 发布包大小与 SHA-256 / 签名指纹 / 渠道差异 / 已知限制。已知限制那一节必须保留并更新为：x86_64 无 `libnetseckit`、GeeTest `emitSenseData` 未实现、自签密钥、上传不保证送达、token 明文存储、以及 task 17（真服务端端到端）**未能在本机复现**。
 
 ## E. 约束
 

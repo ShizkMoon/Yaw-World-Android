@@ -5,7 +5,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 /**
- * The two record signatures written into `api/v70260/runnings/save/record` (docs/25 §3.1).
+ * The two record signatures written into `api/v70260/runnings/save/record` (`.agents/knowledge/run-session-contract.md` §3.1).
  *
  * `originalSign` and `signature` are hashes of the *same* 31-field map but differ in two ways at
  * once — sort order and salt — so the vectors below are the only thing that can tell a correct

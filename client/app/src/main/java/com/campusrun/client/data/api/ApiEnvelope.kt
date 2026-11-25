@@ -146,7 +146,7 @@ fun JsonObject.obj(vararg keys: String): JsonObject? = keys.firstNotNullOfOrNull
  * Typed decoding for endpoint contracts whose response model is known.
  *
  * ApiEnvelopes.read() deliberately keeps `data` as raw JSON so an encryption wrapper cannot be
- * mistaken for a valid empty model. Once the shape *is* known (docs/16 §9 lists the entity classes
+ * mistaken for a valid empty model. Once the shape *is* known (`.agents/knowledge/api-endpoint-contracts.md` §9 lists the entity classes
  * recovered from the business dex), the payload is decoded through that entity class instead of
  * probing a list of guessed key names. A payload that cannot be decoded is an error, never an
  * empty object: callers get the nested field path that broke.

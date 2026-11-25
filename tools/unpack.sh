@@ -50,7 +50,7 @@ if [ "$smali_count" -lt 100 ]; then
 
 警告：smali 文件少于 100，业务 dex 很可能被加固。
 这时的 jadx/apktool 结果只能用来确认壳和 manifest，不能用来读广告逻辑。
-下一步参考 docs/01-packing-and-shell.md 的脱壳章节。
+下一步参考 `.agents/knowledge/analysis-target.md` 的脱壳章节。
 EOF
 fi
 

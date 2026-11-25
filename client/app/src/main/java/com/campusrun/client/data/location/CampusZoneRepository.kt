@@ -18,7 +18,7 @@ interface CampusZoneRepository {
  *
  * `GET api/v61101/campus/zonelist` is **not** the zone source: it returns campus identities only
  * (`name`/`unid`/`allowChange`), and parsing it as geometry produced 0 zones — the reason the run
- * screen used to have nothing to draw (docs/27 §4.2). The fences carry a real ring in `glon/glat`,
+ * screen used to have nothing to draw (`.agents/knowledge/client-architecture.md` §4.2). The fences carry a real ring in `glon/glat`,
  * which is what [RunFenceParser] reads.
  *
  * A failure stays a failure with a readable sentence ("服务端暂时不可用（401），拿不到跑区围栏"):

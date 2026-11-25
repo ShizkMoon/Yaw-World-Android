@@ -11,7 +11,7 @@ import com.google.gson.annotations.SerializedName
  * which this client uses. What matters is preserved exactly:
  *
  *  - **class and field names** — they are the JSON keys (Gson maps by name unless @SerializedName
- *    says otherwise, docs/16 §9);
+ *    says otherwise, `.agents/knowledge/api-endpoint-contracts.md` §9);
  *  - **field types** — so a payload that sends a string where the app expects an int fails loudly
  *    instead of being coerced;
  *  - **@SerializedName alternates** — kept where the original had them (`UserInfo.bIcon`,

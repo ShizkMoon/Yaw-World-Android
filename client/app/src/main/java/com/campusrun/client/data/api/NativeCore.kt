@@ -298,7 +298,7 @@ object NativeCore {
         val actual = version()
         check(actual == expectedCoreVersion) {
             "core 版本不符：期望 $expectedCoreVersion，实际 $actual。" +
-                "按 docs/28-core-and-runner-architecture.md 的产物契约重编 .so，再同步 " +
+                "按 `.agents/knowledge/core-abi-surface.md` 的产物契约重编 .so，再同步 " +
                 "jniLibs/SHA256SUMS 与本常量。"
         }
     }

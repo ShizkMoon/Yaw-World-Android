@@ -156,7 +156,7 @@ class CoreRunPacketParityTest {
     }
 
     /**
-     * 三角函数的位级对齐（docs/28 §8 第 6 条）：设备上的 ART 与 core 的 `.so` 必须对同一对坐标给出
+     * 三角函数的位级对齐（`.agents/knowledge/core-abi-surface.md` §8 第 6 条）：设备上的 ART 与 core 的 `.so` 必须对同一对坐标给出
      * 同一个 f64。两边的 haversine 公式一样，但 `Math.cos`/`cos` 来自不同 libm：ART 是 bionic，
      * core 链接的是同一个 bionic，桌面 JVM 则是 HotSpot 的实现。所以这条只在设备上有意义，
      * 也正是它要钉的东西（JVM 单测里 `System.loadLibrary` 必然失败，比不了）。

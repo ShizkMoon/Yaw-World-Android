@@ -1,6 +1,6 @@
 # Task 19 — 内置「全量日志导出」（0.3.0 发布前置）
 
-Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。先读：`data/diagnostics/DiagnosticsStore.kt`、`data/diagnostics/DiagnosticsExport.kt`、 `CampusRunApplication.kt`、`data/api/WireLogInterceptor.kt`、`ui/run/RunViewModel.kt:860-960`、 `ui/profile/AboutDiagnostics.kt`、`docs/2026-10-31-diagnostics.md`、 `.agents/design/tasks/16-diagnostics-upload-recovery.md`。
+Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。先读：`data/diagnostics/DiagnosticsStore.kt`、`data/diagnostics/DiagnosticsExport.kt`、 `CampusRunApplication.kt`、`data/api/WireLogInterceptor.kt`、`ui/run/RunViewModel.kt:860-960`、 `ui/profile/AboutDiagnostics.kt`、`历史文档（已删）、 `.agents/design/tasks/16-diagnostics-upload-recovery.md`。
 
 ## 现场问题
 
@@ -67,7 +67,7 @@ JVM 测试（不许依赖真 logcat）：
 
 ## F. 文件所有权
 
-可改/新增：`data/diagnostics/**`、`CampusRunApplication.kt`、`ui/profile/AboutDiagnostics.kt`、 `data/api/WireLogInterceptor.kt`（只加 tag 调用，不改脱敏）、`app/src/test/**`、 `client/docs/**`、`client/screenshots/**`。**不要动**：`ui/CampusRunApp.kt`、`ui/run/**`、`ui/map/**`、`data/location/**`、 `data/map/**`、`data/run/session/**`、`app/build.gradle.kts`（不加依赖、不改版本号）。若确实需要 `RunViewModel`/`RunSessionService` 打点，**只允许加 `LogCollector`/`Log.*` 调用行**，不许改逻辑。
+可改/新增：`data/diagnostics/**`、`CampusRunApplication.kt`、`ui/profile/AboutDiagnostics.kt`、 `data/api/WireLogInterceptor.kt`（只加 tag 调用，不改脱敏）、`app/src/test/**`、 历史任务稿目录（已删）、`client/screenshots/**`。**不要动**：`ui/CampusRunApp.kt`、`ui/run/**`、`ui/map/**`、`data/location/**`、 `data/map/**`、`data/run/session/**`、`app/build.gradle.kts`（不加依赖、不改版本号）。若确实需要 `RunViewModel`/`RunSessionService` 打点，**只允许加 `LogCollector`/`Log.*` 调用行**，不许改逻辑。
 
 ## G. 约束
 

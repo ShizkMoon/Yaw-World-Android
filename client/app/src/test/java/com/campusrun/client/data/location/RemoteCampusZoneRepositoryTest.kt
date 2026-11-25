@@ -79,7 +79,7 @@ class RemoteCampusZoneRepositoryTest {
     fun anIdentityOnlyPayloadIsNotInventedIntoPolygons() = runTest {
         // The defect this pins: `GET api/v61101/campus/zonelist` answers campus *identities*
         // (`name`/`unid`/`allowChange`) with no ring at all, and parsing it as geometry produced
-        // 0 zones — which is why the run screen had nothing to draw (docs/27 §4.2). Zone geometry
+        // 0 zones — which is why the run screen had nothing to draw (`.agents/knowledge/client-architecture.md` §4.2). Zone geometry
         // comes from `getGeoFenceForRun` through [RunFenceParser] instead.
         //
         // The parser that used to read this shape is gone with the demo mode. What survives is the

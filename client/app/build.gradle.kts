@@ -198,7 +198,7 @@ val verifyCoreChecksums = tasks.register("verifyCoreChecksums") {
                     problems.forEach { appendLine("  - $it") }
                     append(
                         "Rebuild the core, then rewrite SHA256SUMS and NativeCore.expectedCoreVersion " +
-                            "(see docs/28-core-and-runner-architecture.md).",
+                            "(see `.agents/knowledge/core-abi-surface.md`).",
                     )
                 },
             )

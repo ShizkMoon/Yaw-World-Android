@@ -9,7 +9,7 @@ import org.junit.Test
 /**
  * `POST api/v1/getGeoFenceForRun` → polygons.
  *
- * The live payload sends **`lon/lat/glon/glat`** per point — not `lng/glng` (docs/16 §2.6,
+ * The live payload sends **`lon/lat/glon/glat`** per point — not `lng/glng` (`.agents/knowledge/api-endpoint-contracts.md` §2.6,
  * analysis/findings/2026-10-30-live-probe.md §3.2 note 5). A parser keyed on `lng` reads 0 points
  * from a perfectly good response, which is the shape of the old "0 zones" defect.
  */

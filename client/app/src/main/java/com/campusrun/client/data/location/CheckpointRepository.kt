@@ -97,7 +97,7 @@ interface CheckpointRepository {
 }
 
 /**
- * Live run chain, in the order docs/27 §4.3 requires:
+ * Live run chain, in the order `.agents/knowledge/client-architecture.md` §4.3 requires:
  *
  * 1. `POST api/v70103/runModePolicy` → `policy`, `minDistance`, `runAreaModels[]`;
  * 2. `policy == 2` stops here ("该校未开定点跑") — `destinationRun/points` is a 404 and the
@@ -105,7 +105,7 @@ interface CheckpointRepository {
  * 3. `POST api/v1/getGeoFenceForRun` → the polygon of the selected area (zonelist has none);
  * 4. `POST api/v560/get/1/distance/{minDistance}` → the points.
  *
- * Step 4's body is built to docs/25 §2.3/§3 but **has never been accepted by the live server**
+ * Step 4's body is built to `.agents/knowledge/run-session-contract.md` §2.3/§3 but **has never been accepted by the live server**
  * (the only captured attempt answered `10137 请求不合法` with `sign=""`, `runAreaId=0`, `uuid=""`).
  * Until a session proves it, treat a 10137 here as "not verified yet", not as a client bug.
  */

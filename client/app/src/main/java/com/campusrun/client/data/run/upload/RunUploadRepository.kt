@@ -14,7 +14,7 @@ import kotlin.math.abs
  *   from the server by more than five minutes is the blocking condition, and the app's own
  *   sentence is shown; a skew of five minutes or less, a failed request, or a null server time
  *   proceeds. (The decompiled `RunUploadHelper$OooO00o.onSuccess` tests
- *   `toMinutes(|Δ|) <= 5` on the clock-message branch; docs/25 §6.1's conclusion is that an
+ *   `toMinutes(|Δ|) <= 5` on the clock-message branch; `.agents/knowledge/run-session-contract.md` §6.1's conclusion is that an
  *   excessive skew is what blocks, and that is the contract implemented here.)
  * - `BaseRunPImpl.uploadObs` gets a ticket, `PUT`s the envelope, then posts `save/record`.
  * - `onError`: code `10304` is a duplicate and counts as success; when the message is exactly

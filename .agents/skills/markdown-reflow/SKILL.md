@@ -110,7 +110,7 @@ GitHub 用的 cmark-gfm **没有** CJK 感知，软换行一律按空格处理�
 
 代价是 `pandoc -f gfm` 也是我们脚本的对照物：**不要用默认 pandoc 去验证渲染结果**，它会把所有软换行都算成空格，包括去折行之后本来就没有换行的地方（那是对的）。
 
-### 真实文件的前后对照（本仓库 `docs/34`）
+### 真实文件的前后对照（历史记录，文档已在 2026-11-26 移除）
 
 ```bash
 pandoc -f gfm -t html --wrap=none <文件> | python -c "import sys;h=sys.stdin.read();i=h.find('页面上方');print(repr(h[i:i+70]))"
@@ -146,8 +146,8 @@ pandoc -f gfm -t html --wrap=none <文件> | python -c "import sys;h=sys.stdin.r
 ### 3. 引用块：逐行合并，但只留一个 `>`
 
 ```markdown
-> 长期记忆在 [`.agents/memory/`](.agents/memory/)，
-> 索引见 [`.agents/memory/README.md`](.agents/memory/README.md)。**新事实先写进 memory。**
+> 最新的技术事实在 [`.agents/knowledge/`](.agents/knowledge/)，
+> 索引见其 [`.agents/knowledge/README.md`](.agents/knowledge/README.md)。**新事实先写进 knowledge。**
 ```
 
 朴素做法是把 `>` 当结构行，于是每一行都独立保留，折行没去掉。正确做法是把整个连续 `>` 块的 payload 取出来合并，再只加一个 `>` 前缀。

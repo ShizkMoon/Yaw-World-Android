@@ -50,12 +50,12 @@ Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。先读：`d
 
 1. `./gradlew :app:testDebugUnitTest --offline` 绿（基线 520/0，只增不减）。
 2. `./gradlew :app:assembleDebug --offline`、`:app:lintDebug --offline` 不新增 error。
-3. 手写一段 `docs/2026-10-31-diagnostics.md`：说明 Live 包现在能留哪些证据、导出文件长什么样、如何用 `adb logcat -s WireLog` 抓（含 debug 包名与 release 包名）。
+3. 手写一段 `历史文档（已删）：说明 Live 包现在能留哪些证据、导出文件长什么样、如何用 `adb logcat -s WireLog` 抓（含 debug 包名与 release 包名）。
 4. 给出模拟器实测证据：`adb logcat -s WireLog` 抓到的上传摘要至少 3 行；导出诊断文件的实际内容贴进报告（先脱敏检查）。
 
 ## F. 文件所有权
 
-新增 `data/diagnostics/**`、`res/xml/file_paths.xml`、`*Application.kt`；可改 `data/api/WireLogInterceptor.kt`、`data/api/ApiClientFactory.kt`、`data/AppContainer.kt`、 `data/run/upload/RunUploadQueue.kt`、`data/run/upload/RunUploadRepository.kt`、 `data/run/track/TrackStore.kt`、`ui/profile/About*` 或等价、`AndroidManifest.xml`、 `ui/run/components/RunFormat.kt`（仅 message 传递）、`ui/profile/HistoryScreen.kt`、 `app/src/test/**`、`client/docs/**`。**不要动**：`data/location/**`、`data/map/**`、`ui/map/**`、`ui/CampusRunApp.kt`、 `ui/run/RunScreen.kt`、`ui/run/RunViewModel.kt`、`ui/run/components/RunControls.kt`、 `ui/run/components/RunStatus.kt`、`build.gradle.kts` 的依赖块（不加新库）。
+新增 `data/diagnostics/**`、`res/xml/file_paths.xml`、`*Application.kt`；可改 `data/api/WireLogInterceptor.kt`、`data/api/ApiClientFactory.kt`、`data/AppContainer.kt`、 `data/run/upload/RunUploadQueue.kt`、`data/run/upload/RunUploadRepository.kt`、 `data/run/track/TrackStore.kt`、`ui/profile/About*` 或等价、`AndroidManifest.xml`、 `ui/run/components/RunFormat.kt`（仅 message 传递）、`ui/profile/HistoryScreen.kt`、 `app/src/test/**`、历史任务稿目录（已删）。**不要动**：`data/location/**`、`data/map/**`、`ui/map/**`、`ui/CampusRunApp.kt`、 `ui/run/RunScreen.kt`、`ui/run/RunViewModel.kt`、`ui/run/components/RunControls.kt`、 `ui/run/components/RunStatus.kt`、`build.gradle.kts` 的依赖块（不加新库）。
 
 ## G. 约束
 

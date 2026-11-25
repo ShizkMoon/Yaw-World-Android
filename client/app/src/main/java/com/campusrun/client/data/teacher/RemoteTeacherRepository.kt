@@ -20,11 +20,11 @@ import kotlinx.coroutines.sync.withLock
  *  - `POST api/v67/student/choose/class`  → `BasicBean<String>`            (body NOT known)
  *  - `POST api/v43/student/cancel/class`  → `BasicBean<String>`            (no parameters at all)
  *
- * The read decodes straight into `entity.TeaClassResModel` (docs/16 §9): `teacherResModels` →
+ * The read decodes straight into `entity.TeaClassResModel` (`.agents/knowledge/api-endpoint-contracts.md` §9): `teacherResModels` →
  * `TeacherResModel{mid, teacherName, myTeacher, classResModels[]}`, each class carrying
  * `cid`/`className`/`myClass`.
  *
- * **How a write is allowed to be wrong.** The bind body has never been captured (docs/26 §0.1:
+ * **How a write is allowed to be wrong.** The bind body has never been captured (`.agents/knowledge/api-endpoint-contracts.md` §0.1:
  * `likely` at best, and the dex method that builds it is native). Rather than send one guess and
  * let a `200` read as success, [bind] walks [ChooseClassContract.variants] and after each attempt
  * re-reads `student/get/class`. The write is reported as done only when that independent read

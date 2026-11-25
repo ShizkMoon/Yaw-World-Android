@@ -647,7 +647,7 @@ pub fn records_body(page: u32, sid: i32, record_type: i32) -> String {
 /// `{"uuid":..,"rrid":..,"calculateBadge":..}` — `RunHistoryDetailPImpl.java:3141-3143`.
 ///
 /// `calculateBadge` is the client's `mNeedShowRunCompleteDialog`: the boolean is only there to
-/// ask for the badge dialog, and the runner sends `false` (`docs/16` §5.2).
+/// ask for the badge dialog, and the runner sends `false` (``.agents/knowledge/api-endpoint-contracts.md`` §5.2).
 pub fn record_detail_body(uuid: &str, rrid: i64) -> String {
     ordered_object(&[
         ("uuid", Value::from(uuid)),
@@ -669,7 +669,7 @@ pub fn check_gee_use_body(account: &str, uuid: &str) -> String {
     ])
 }
 
-/// The four members a GeeTest v4 solve produces (`docs/18-geetest-automation.md`).
+/// The four members a GeeTest v4 solve produces (``.agents/knowledge/geetest-automation.md``).
 pub struct GeeResult<'a> {
     pub lot_number: &'a str,
     pub captcha_output: &'a str,
@@ -758,7 +758,7 @@ pub fn record_detail(
 
 /// The current semester id out of `POST api/v77/home/page`.
 ///
-/// This is the only call that answers the right `semesterInfoModel.sid` (`docs/16` §12), and the
+/// This is the only call that answers the right `semesterInfoModel.sid` (``.agents/knowledge/api-endpoint-contracts.md`` §12), and the
 /// body must be an explicit `{}`: OkHttp refuses a POST without one.
 pub fn fetch_home_sid(client: &dyn HttpClient, session: &Session) -> Result<i32, HomeSidError> {
     let result = api_call(
@@ -1494,7 +1494,7 @@ mod tests {
 
     #[test]
     fn a_base64_body_is_unwrapped() {
-        // The exact answer of checkGeeUse, from docs/16 §1: {"error":10000,"message":"成功","data":false}
+        // The exact answer of checkGeeUse, from `.agents/knowledge/api-endpoint-contracts.md` §1: {"error":10000,"message":"成功","data":false}
         let body = "eyJlcnJvciI6MTAwMDAsIm1lc3NhZ2UiOiLmiJDlip8iLCJkYXRhIjpmYWxzZX0=";
         let response = HttpResponse {
             status: 200,

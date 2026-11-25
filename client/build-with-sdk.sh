@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the client and merge the NetEase SDK dex into it as classes2.dex.
 #
-# The SDK ships as plain dex (dumped from memory, see docs/12-dex-extraction-and-auth.md),
+# The SDK ships as plain dex (dumped from memory, see `.agents/knowledge/unpack-failed-routes.md`),
 # so it cannot go through AGP's dex pipeline. Adding it as an extra dex keeps the classes on
 # the normal PathClassLoader, which is what the SDK expects.
 #

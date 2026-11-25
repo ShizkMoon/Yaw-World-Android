@@ -10,7 +10,7 @@ import org.junit.Test
 /**
  * `RandomConfigBean` → [RunPolicy].
  *
- * `policy` is 100 % server-driven (docs/27 §1: no client constant, no fallback), so the three
+ * `policy` is 100 % server-driven (`.agents/knowledge/client-architecture.md` §1: no client constant, no fallback), so the three
  * values the app branches on — 0 random / 1 sequential / 2 destination — each need a mapping test,
  * and the failure path must carry the server's own `message` instead of swallowing it.
  */
@@ -38,7 +38,7 @@ class RunPolicyParserTest {
         assertEquals("东区操场", area?.name)
         assertTrue(area?.valid == true)
         assertEquals(listOf(1421, 1422), area?.fenceIds)
-        // runAreaId is the selected area's id — never 0 (docs/25 §2.3).
+        // runAreaId is the selected area's id — never 0 (`.agents/knowledge/run-session-contract.md` §2.3).
         assertEquals(77, policy.runAreaId)
         assertEquals(listOf(1421, 1422), policy.fenceIds)
     }
