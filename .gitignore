@@ -12,6 +12,10 @@ analysis/extracts/
 analysis/strings/classes.strings.txt
 analysis/strings/libapp.strings.txt
 analysis/strings/class-descriptors.txt
+# 去广告已退出交付范围：三类广告类/配置清单是 scan 的副产物，无消费方，别再入库
+analysis/strings/ad-config-strings.txt
+analysis/strings/app-ad-classes.txt
+analysis/strings/sdk-ad-classes.txt
 
 build/
 *.apk
