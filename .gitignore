@@ -1,7 +1,5 @@
-apk/*.apk
-apk/*.apk.*
-apk/*.sha256
-
+# 分析对象 APK 不随仓库走：逆向由仓库主在自己环境完成，见 AGENTS.md §1.7
+apk/
 analysis/apktool/
 analysis/jadx/
 analysis/jadx-business/
