@@ -109,3 +109,7 @@ analysis/api/probe-out/**/*-done.http.txt
 # 归档目录不再入库：旧文档/旧任务回执的可吸收结论已转进 .agents/memory/，
 # 留给人读的最新版在 docs/ 顶层。这两个目录已从版本库删除，别再加回来。
 **/archive/
+
+# 初期 app 的前端效果截图（e2e round2/3/4 的产物）已随对应任务回执一起删除：
+# 引用方文档都不在了，图形与现行 app 相去甚远，别再让截图进库。
+analysis/findings/_shots/
