@@ -4,6 +4,7 @@ description: MapLibre 11.13.0 丢弃带 line-dasharray 的整层；虚线要用�
 created: 2026-11-24
 reviewed: 2026-11-24
 ---
+
 # MapLibre 丢弃带 `line-dasharray` 的整个图层（2026-11-24）
 
 **`org.maplibre.gl:android-sdk:11.13.0` 不认 `line-dasharray`，并且不是降级成实线，是把整个图层丢掉。** 模拟器实测。

@@ -4,6 +4,7 @@ description: 围栏/点位 GCJ-02 + BD-09 双写，轨迹 GCJ-02，GeoJSON 是 [
 created: 2026-11-23
 reviewed: 2026-11-23
 ---
+
 # 地理坐标有三套基准
 
 | 用途 | 字段 | 基准 |

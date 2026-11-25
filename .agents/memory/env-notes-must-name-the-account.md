@@ -4,6 +4,7 @@ description: 环境记忆必须标 GitHub 账户名，否则两台机器实测�
 created: 2026-11-24
 reviewed: 2026-11-24
 ---
+
 # 环境记忆必须标 GitHub 账户名
 
 写任何「本机怎么怎么样」的记忆、表格、结论时，**必须带上 GitHub 账户名**：「`ShizkMoon` 的机器上 cargo 在 PATH」「`demoliisher` 的机器上 JDK 在 `D:\Program Files\...`」。

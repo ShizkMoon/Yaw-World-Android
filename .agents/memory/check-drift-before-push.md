@@ -3,7 +3,9 @@ name: check-drift-before-push
 description: 上游会 force-push，push 前先 fetch 比对
 created: 2026-11-23
 reviewed: 2026-11-25
----# push 之前必须检查落后情况，merge 上游文档重写后必须逐条核对
+---
+
+# push 之前必须检查落后情况，merge 上游文档重写后必须逐条核对
 
 **每次 `git push` 前先 fetch，比对 `origin/main...main`。**
 

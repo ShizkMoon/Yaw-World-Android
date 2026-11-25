@@ -4,6 +4,7 @@ description: 校名 digest 是契约，归一化规则改了等于清单全失�
 created: 2026-11-23
 reviewed: 2026-11-23
 ---
+
 # 校名 digest 是契约
 
 清单的键是归一化校名的 SHA-256：

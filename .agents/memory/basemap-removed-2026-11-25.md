@@ -4,6 +4,7 @@ description: 底图整体删除，地图只剩跑圈+校内路网；GeoFrame 独
 created: 2026-11-25
 reviewed: 2026-11-25
 ---
+
 # 底图整体删除（2026-11-25）
 
 client 地图的数据来源从三个减到两个：**服务端跑圈**（围栏 / 打卡点 / 轨迹）与 **campus-nav 校内路网**。内置 `assets/campus-roads.json`、Overpass 远程底图整条链（core 的 `source::overpass`、`campus_source_overpass` FFI、`sourceOverpass` JNI、`Budgets.overpass` 90 s）、两份 Overpass 测试语料全部删除。

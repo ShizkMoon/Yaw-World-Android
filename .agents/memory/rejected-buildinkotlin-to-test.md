@@ -4,6 +4,7 @@ description: 否决已被反转：buildInKotlin 移出 main，2026-11-24 owner �
 created: 2026-11-23
 reviewed: 2026-11-23
 ---
+
 # 否决：把 `buildInKotlin` 移到 test（2026-11-24 已被 owner 反转）
 
 **曾经提过、核对后否掉；后来目标形态变了，这条否决本身也失效了。** 下面先记旧论证（历史），再记反转。

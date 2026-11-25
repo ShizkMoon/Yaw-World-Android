@@ -4,6 +4,7 @@ description: core 独占线上字节与业务，Kotlin 只剩 UI/胶水/薄壳
 created: 2026-11-24
 reviewed: 2026-11-24
 ---
+
 # 前后端分离：core 是功能完整的核心，Kotlin 只剩前端
 
 2026-11-24 owner 定了目标形态：**Rust core 本身是一个功能完整的核心，能够跨平台；Kotlin 只承担前端相关的部分**（原话与背景见 [[core-complete-kotlin-frontend]]）。
