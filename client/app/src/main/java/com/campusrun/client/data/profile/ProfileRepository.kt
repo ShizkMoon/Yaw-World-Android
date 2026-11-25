@@ -9,6 +9,7 @@ import com.campusrun.client.data.model.entity.BaseUserInfoEntity
 import com.campusrun.client.data.model.entity.HomePageInfo
 import com.campusrun.client.data.model.entity.SingleSemesterRunInfo
 import com.campusrun.client.data.model.entity.UserInfo
+import com.campusrun.client.data.run.RunPolicyRepository
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
 
@@ -28,6 +29,21 @@ data class ProfileSnapshot(
     val userError: String? = null,
     val teacherCount: TeacherCount? = null,
     val teacherError: String? = null,
+    /**
+     * The daily scored-run bounds the server issued for this account (`runModePolicy`:
+     * `runRuleModel.minDistance` / `dayGoal`, metres). Both are school+gender configuration —
+     * measured 2026-11-25, one campus two accounts: male 1500/8000, female 1000/5000 — so the tab
+     * quotes them instead of deriving anything. Null when the policy read failed (out of the
+     * `validTime` window the server answers 11016) or carried no rule; the card then omits the
+     * line rather than guessing.
+     */
+    val dailyBounds: DailyBounds? = null,
+)
+
+/** The per-day scored-run window of one account, in metres, as `runModePolicy` issued it. */
+data class DailyBounds(
+    val minDistanceMeters: Int,
+    val dayGoalMeters: Double,
 )
 
 /**
@@ -49,9 +65,31 @@ data class ProfileUser(
     val uid: String? = null,
     /** `UserInfo.weight` in kg; null when the profile has none. Drives the packet's `calorie`. */
     val weightKg: Double? = null,
+    /** `UserInfo.height` in cm; null when the profile has none. The tab's 身高体重 row. */
+    val heightCm: Double? = null,
     /** `UserInfo.sex == 1`. Picks 67 kg vs 54 kg when [weightKg] is null, as `o0000O0O` does. */
     val male: Boolean = false,
-)
+    /**
+     * `UserInfo.sex` as the wire sent it: 1 male, 0 female, -1 unset. The tab's identity line
+     * renders 男/女 only for the two known values and nothing for -1 — an unknown sex must not
+     * read as one of them.
+     */
+    val sex: Int = SEX_UNSET,
+) {
+    /** 男 / 女 for the two values the server sends; null when the sex is unset (-1). */
+    val genderLabel: String?
+        get() = when (sex) {
+            SEX_MALE -> "男"
+            SEX_FEMALE -> "女"
+            else -> null
+        }
+
+    companion object {
+        const val SEX_MALE = 1
+        const val SEX_FEMALE = 0
+        const val SEX_UNSET = -1
+    }
+}
 
 /** `teacherResModels` as the tab quotes it: how many teachers offer classes, how many are bound. */
 data class TeacherCount(
@@ -118,7 +156,9 @@ object ProfileMapping {
         realName = user.name?.takeIf(String::isNotBlank),
         uid = user.uid?.takeIf(String::isNotBlank) ?: fallback.uid,
         weightKg = user.weight.toDouble().takeIf { it > 0.0 } ?: fallback.weightKg,
+        heightCm = user.height.toDouble().takeIf { it > 0.0 } ?: fallback.heightCm,
         male = user.sex == MALE_SEX,
+        sex = user.sex.takeIf { it != ProfileUser.SEX_UNSET } ?: fallback.sex,
     )
 
     fun fromBaseUserInfo(entity: BaseUserInfoEntity, fallback: ProfileUser): ProfileUser = ProfileUser(
@@ -131,9 +171,11 @@ object ProfileMapping {
         enrollmentYear = entity.enrollmentYear.takeIf { it > 0 }?.toString(),
         realName = entity.name?.takeIf(String::isNotBlank),
         uid = entity.uid?.takeIf(String::isNotBlank) ?: fallback.uid,
-        // The base model carries neither body weight nor sex, so the launch's values survive.
+        // The base model carries neither body metrics nor sex, so the launch's values survive.
         weightKg = fallback.weightKg,
+        heightCm = fallback.heightCm,
         male = fallback.male,
+        sex = fallback.sex,
     )
 
     /**
@@ -244,11 +286,16 @@ class RemoteProfileRepository(
     private val uid: () -> String?,
     private val fallback: ProfileSnapshot,
     private val teacherCount: (suspend () -> Result<TeacherCount>)? = null,
+    /** The run-rule read the 跑步 tab already uses; null disables the daily-bounds line. */
+    private val runPolicyRepository: RunPolicyRepository? = null,
+    /** `selectUnid` of the policy request: the account's campus id (`session.unid`). */
+    private val selectUnid: () -> Int = { -1 },
 ) : ProfileRepository {
     override suspend fun load(): Result<ProfileSnapshot> = runCatching {
         val userResult = fetchUser()
         val semesterResult = fetchSemester()
         val teacherResult = fetchTeacherCount()
+        val dailyBounds = fetchDailyBounds()
         // The session's account id is a valid fallback: the tab only ever shows it masked, and
         // "uid 无处展示" was one of the acceptance's complaints even when user/info failed.
         val user = (userResult.getOrNull() ?: fallback.user)
@@ -259,6 +306,7 @@ class RemoteProfileRepository(
             semesterError = semesterResult.exceptionOrNull()?.message,
             userError = userResult.exceptionOrNull()?.message,
             teacherCount = teacherResult?.getOrNull(),
+            dailyBounds = dailyBounds,
             // The "which endpoint failed" part is added here rather than at the throw site: the
             // tab renders `message`, and the cause is the real error (HTTP status / text).
             teacherError = teacherResult?.exceptionOrNull()?.let { error ->
@@ -332,6 +380,18 @@ class RemoteProfileRepository(
         } catch (error: Exception) {
             Result.failure(ApiException(TEACHER_FAILED, cause = error))
         }
+    }
+
+    /**
+     * The daily scored-run bounds, best-effort. Outside the server's `validTime` window the
+     * policy read answers 11016 and the tab omits the line — a refused read says nothing about
+     * the bounds, and inventing numbers is what the parser refuses to do for a missing rule.
+     */
+    private suspend fun fetchDailyBounds(): DailyBounds? {
+        val policyRepository = runPolicyRepository ?: return null
+        val policy = policyRepository.fetch(selectUnid = selectUnid()).getOrNull() ?: return null
+        if (policy.minDistanceMeters <= 0 || policy.dayGoalMeters <= 0.0) return null
+        return DailyBounds(policy.minDistanceMeters, policy.dayGoalMeters)
     }
 
     /** The current semester as `home/page` (or, failing that, `v41`) reports it. */

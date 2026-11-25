@@ -12,8 +12,9 @@ import org.junit.Test
  * The fix is two-sided — the login no longer invents a student number (pinned in
  * `RemoteAuthRepositoryTest`) and this line renders nothing while there is none.
  *
- * Defect "姓名/uid 无处展示": the tab now prints `name` when the nickname does not already show it,
- * and the account id only in masked form.
+ * The 2026-11-25 layout rework: the identity line is 姓名 + 性别 (the two things a person reads at
+ * a glance), and the uid is an expanded row below in the server's own unmasked form — the field
+ * layout decision was "除非返回结果就是如此": the wire value shows as-is.
  */
 class ProfileIdentityTest {
     @Test
@@ -40,10 +41,7 @@ class ProfileIdentityTest {
     }
 
     /**
-     * The demo account's 学号 was once the string "2024 级 · 计算机学院", so the card read
-     * `江城大学 · 2024 级 · 计算机学院` on one line and `学号 2024 级 · 计算机学院` on the next.
-     * The data is a number now, but a server that puts 院系 in this field still must not make the
-     * line say the year twice.
+     * A server that puts 院系 in the number field must not make the line say the year twice.
      */
     @Test
     fun theYearIsNotRepeatedWhenTheNumberAlreadyCarriesIt() {
@@ -51,41 +49,45 @@ class ProfileIdentityTest {
         assertEquals("2025 · 20231234", ProfileIdentity.line("2025", "20231234"))
     }
 
-    // ---- 姓名 + uid ----------------------------------------------------------------------
+    // ---- 姓名 + 性别 ----------------------------------------------------------------------
 
     @Test
-    fun theRealNameAndTheMaskedUidShareOneLine() {
+    fun theRealNameAndTheGenderShareOneLine() {
         assertEquals(
-            "李四 · uid 14****09",
-            ProfileIdentity.identityLine(realName = "李四", displayName = "阿七", uid = "14865409"),
+            "李四 · 男",
+            ProfileIdentity.identityLine(realName = "李四", displayName = "阿七", genderLabel = "男"),
+        )
+        assertEquals(
+            "李四 · 女",
+            ProfileIdentity.identityLine(realName = "李四", displayName = "阿七", genderLabel = "女"),
         )
     }
 
     @Test
     fun aNicknameThatIsTheRealNameIsNotPrintedTwice() {
         assertEquals(
-            "uid 14****09",
-            ProfileIdentity.identityLine(realName = "李四", displayName = "李四", uid = "14865409"),
+            "男",
+            ProfileIdentity.identityLine(realName = "李四", displayName = "李四", genderLabel = "男"),
         )
-        assertNull(ProfileIdentity.identityLine(realName = "李四", displayName = " 李四 ", uid = null))
+        assertNull(
+            ProfileIdentity.identityLine(realName = "李四", displayName = " 李四 ", genderLabel = null),
+        )
     }
 
     @Test
-    fun noNameAndNoUidMeansNoLine() {
-        assertNull(ProfileIdentity.identityLine(realName = null, displayName = "阿七", uid = null))
-        assertNull(ProfileIdentity.identityLine(realName = "", displayName = "阿七", uid = " "))
-        assertNull(ProfileIdentity.identityLine(realName = null, displayName = null, uid = null))
+    fun noNameAndNoGenderMeansNoLine() {
+        assertNull(ProfileIdentity.identityLine(realName = null, displayName = "阿七", genderLabel = null))
+        assertNull(ProfileIdentity.identityLine(realName = "", displayName = "阿七", genderLabel = ""))
+        assertNull(ProfileIdentity.identityLine(realName = null, displayName = null, genderLabel = null))
     }
 
-    /** The uid is an account identifier: past the first and last two characters it never shows. */
+    /** An unset sex renders no gender, not an empty segment. */
     @Test
-    fun everyUidShapeIsMasked() {
-        assertEquals("14****09", ProfileIdentity.maskUid("14865409"))
-        assertEquals("1***", ProfileIdentity.maskUid("1234"))
-        assertEquals("**", ProfileIdentity.maskUid("12"))
-        assertEquals("*", ProfileIdentity.maskUid("7"))
-        assertEquals("1***", ProfileIdentity.maskUid("1abc"))
-        assertEquals("ab**ef", ProfileIdentity.maskUid("abcdef"))
-        assertEquals("10******90", ProfileIdentity.maskUid("1000000090"))
+    fun aBlankGenderLabelIsDroppedLikeAnEmptyName() {
+        assertNull(ProfileIdentity.identityLine(realName = null, displayName = "阿七", genderLabel = "  "))
+        assertEquals(
+            "李四",
+            ProfileIdentity.identityLine(realName = "李四", displayName = "阿七", genderLabel = " "),
+        )
     }
 }

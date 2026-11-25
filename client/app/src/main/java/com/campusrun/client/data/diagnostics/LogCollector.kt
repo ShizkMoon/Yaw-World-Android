@@ -107,6 +107,10 @@ object LogCollector {
         "RunSession",
         "TrackStore",
         "TokenSalt",
+        // The server-issued run rules (`policy=… minDistance=… dayGoal=…`): the daily bounds are
+        // school/account configuration, and one line in an export answers "what does this campus
+        // require" without a body dump.
+        "RunPolicy",
         "AndroidRuntime",
         "ActivityManager",
     )

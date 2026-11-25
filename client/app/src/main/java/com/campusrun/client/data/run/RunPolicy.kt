@@ -3,6 +3,7 @@ package com.campusrun.client.data.run
 import com.campusrun.client.data.api.ApiEnvelopes
 import com.campusrun.client.data.api.ApiException
 import com.campusrun.client.data.api.SportsWorldApi
+import com.campusrun.client.data.diagnostics.DiagnosticsLog
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
@@ -70,6 +71,15 @@ data class RunPolicy(
      * `helper/OooO0O0.OooO00o` falls back to when `runRuleModel` is absent — never a guess.
      */
     val minRunTimeSeconds: Int = 0,
+    /**
+     * `RunRuleModel.dayGoal`, in metres: the school's daily scored-run goal, which students know
+     * as the per-day cap (a run beyond it stops adding to the day's score). The server computes it
+     * per account — a live capture from a male account at one school returned 8000; the female
+     * figure is reported as 5000 but has not been captured yet — so it must be read, never derived
+     * from [minDistanceMeters]. 0.0 is "the server sent none", the same value the official entity
+     * defaults to.
+     */
+    val dayGoalMeters: Double = 0.0,
     /**
      * `RunRuleModel.timeInterval`, in seconds: the length of one official analysis segment, which
      * decides every uploaded row's `queueNum`. The official client stores it on the record
@@ -175,7 +185,15 @@ class RemoteRunPolicyRepository(
             ?: throw ApiException(
                 envelope.message?.takeIf(String::isNotBlank) ?: "跑法配置返回为空",
             )
-        Result.success(RunPolicyParser.parse(data))
+        val policy = RunPolicyParser.parse(data)
+        // The daily bounds are school/account configuration (`minDistance` lower, `dayGoal`
+        // upper); one line here is what a field session needs to quote them without a body dump.
+        DiagnosticsLog.i(
+            "RunPolicy",
+            "policy=${policy.policy} minDistance=${policy.minDistanceMeters}" +
+                " minRunTime=${policy.minRunTimeSeconds} dayGoal=${policy.dayGoalMeters}",
+        )
+        Result.success(policy)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Exception) {
@@ -224,6 +242,7 @@ object RunPolicyParser {
             policy = policy,
             mode = RunMode.fromPolicy(policy),
             minDistanceMeters = rules?.intOrNull("minDistance") ?: 0,
+            dayGoalMeters = rules?.doubleOrNull("dayGoal") ?: 0.0,
             minRunTimeSeconds = rules?.intOrNull("minRunTime") ?: 0,
             // `RunRuleModel.timeInterval`: same object the two rule fields above come from. A rule
             // without the key reads as 0, which the official record also carries when it has none.

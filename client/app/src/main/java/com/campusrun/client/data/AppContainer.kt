@@ -380,6 +380,9 @@ class AppContainer(context: Context) {
                     ),
                 )
             },
+            runPolicyRepository = runPolicyRepository,
+            // The campus id (`session.unid`), the same `selectUnid` the run chain sends.
+            selectUnid = selectedUnid,
         )
     }
 

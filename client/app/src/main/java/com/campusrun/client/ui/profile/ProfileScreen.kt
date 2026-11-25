@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusrun.client.data.model.CampusUser
 import com.campusrun.client.data.model.Teacher
+import com.campusrun.client.data.profile.DailyBounds
 import com.campusrun.client.data.profile.ProfileUser
 import com.campusrun.client.data.profile.ProfileViewModel
 import com.campusrun.client.data.profile.SemesterSummary
@@ -129,6 +130,7 @@ fun ProfileScreen(
                     Spacer(Modifier.height(8.dp))
                     SemesterCard(
                         semester = snapshot?.semester,
+                        dailyBounds = snapshot?.dailyBounds,
                         isLoading = state.isLoading,
                         error = snapshot?.semesterError,
                         onRetry = profileViewModel::refresh,
@@ -227,7 +229,7 @@ private fun IdentityPanel(
                     ProfileIdentity.identityLine(
                         realName = user.realName,
                         displayName = user.displayName,
-                        uid = user.uid,
+                        genderLabel = user.genderLabel,
                     )?.let { identity ->
                         Spacer(Modifier.height(3.dp))
                         Text(
@@ -239,20 +241,9 @@ private fun IdentityPanel(
                             modifier = Modifier.testTag("profile_identity"),
                         )
                     }
-                    // School, department and enrolment year — the identity of the student.
-                    // The 学号 used to ride here too, which printed it twice: once in this line
-                    // and again as the `学号` row four lines below. It belongs to the row.
-                    Text(
-                        text = listOfNotNull(
-                            user.school.takeIf(String::isNotBlank),
-                            user.department?.takeIf(String::isNotBlank),
-                            user.enrollmentYear?.takeIf(String::isNotBlank)?.let { "$it 级" },
-                        ).joinToString(" · "),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = INK_SOFT),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    // The 2026-11-25 field layout moved 校区/学院/年级 into the expanded rows
+                    // below the divider; the title area keeps only the nickname and the identity
+                    // line, so nothing is printed twice.
                 }
             }
 
@@ -311,12 +302,25 @@ private fun ProfileDetails(
     user: ProfileUser,
     userError: String?,
 ) {
-    // 学院 and 年级 are not rows: the identity line above the divider already prints them as
-    // `江城大学 · 计算机学院 · 2024 级`. Only the fields that line does not carry become rows.
+    // The 2026-11-25 field layout: every meaningful `user/info` field is an expanded row, in the
+    // order a student reads them — account id, campus, college, year, body metrics. The server
+    // sends no usable 学号/专业 (the wire `username` is the account name, and no major field
+    // exists), so none is invented here. The uid is the server's own value, unmasked.
+    fun heightWeightRow(): Pair<String, String>? {
+        val height = user.heightCm?.takeIf { it > 0.0 }
+            ?.let { String.format(Locale.ROOT, "%.1f cm", it) }
+        val weight = user.weightKg?.takeIf { it > 0.0 }
+            ?.let { String.format(Locale.ROOT, "%.1f kg", it) }
+        val value = listOfNotNull(height, weight).joinToString(" · ")
+        return value.takeIf(String::isNotBlank)?.let { "身高体重" to it }
+    }
+
     val rows = listOfNotNull(
+        user.uid?.takeIf(String::isNotBlank)?.let { "uid" to it },
         user.campus?.takeIf(String::isNotBlank)?.let { "校区" to it },
-        user.studentNo.takeIf(String::isNotBlank)?.let { "学号" to it },
-        user.uid?.takeIf(String::isNotBlank)?.let { "uid" to ProfileIdentity.maskUid(it) },
+        user.department?.takeIf(String::isNotBlank)?.let { "学院" to it },
+        user.enrollmentYear?.takeIf(String::isNotBlank)?.let { "年级" to "$it 级" },
+        heightWeightRow(),
     )
 
     if (rows.isEmpty()) {
@@ -487,6 +491,7 @@ private fun ProfileActionRow(
 @Composable
 private fun SemesterCard(
     semester: SemesterSummary?,
+    dailyBounds: DailyBounds?,
     isLoading: Boolean,
     error: String?,
     onRetry: () -> Unit,
@@ -525,19 +530,28 @@ private fun SemesterCard(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.testTag("semester_distance"),
                         )
+                        // The semester goal is the distance's denominator: `37.9 / 100 km`. With
+                        // no goal from the server the plain unit stands alone.
                         Text(
-                            text = " km",
+                            text = semester.goalKm
+                                ?.takeIf { it > 0.0 }
+                                ?.let { " / ${formatGoal(it)}" }
+                                ?: " km",
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
                         )
-                        semester.goalKm?.let { goal ->
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "目标 ${formatGoal(goal)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                    }
+                    // The per-day scored-run window the server issued for this account (school +
+                    // gender configuration; measured male 1.5/8, female 1.0/5 on one campus).
+                    dailyBounds?.let { bounds ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = bounds.line(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("semester_daily_bounds"),
+                        )
                     }
                     semester.progressPercent?.let { percent ->
                         Spacer(Modifier.height(11.dp))
@@ -597,3 +611,18 @@ private fun CountMetric(label: String, value: String) {
 private fun formatGoal(km: Double): String =
     if (km >= 10) String.format(Locale.ROOT, "%.0f km", km)
     else String.format(Locale.ROOT, "%.1f km", km)
+
+/** `1.5 km 起计，每日计分上限 8 km` — the server-issued window, quoted verbatim. */
+private fun DailyBounds.line(): String {
+    val lower = if (minDistanceMeters % 1000 == 0) {
+        "${minDistanceMeters / 1000} km"
+    } else {
+        String.format(Locale.ROOT, "%.1f km", minDistanceMeters / 1000.0)
+    }
+    val upper = if (dayGoalMeters % 1000.0 == 0.0) {
+        "${(dayGoalMeters / 1000.0).toInt()} km"
+    } else {
+        String.format(Locale.ROOT, "%.1f km", dayGoalMeters / 1000.0)
+    }
+    return "$lower 起计，每日计分上限 $upper"
+}
