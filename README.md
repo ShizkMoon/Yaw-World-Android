@@ -52,7 +52,6 @@
 | `tools/` | `unidbg`（官方 `.so` 的 arm64 模拟器）、`geetest`、`make-license.sh`、`unpack.sh`、`scan.sh` 等 | 源码入库，`lib/`、`tmp/`、`out/` 忽略 |
 | `docs/` | 分析文档；`docs/archive/` 是归档 | 入库 |
 | `.agents/design/` | 客户端导航与布局契约（`run-shell-spec.md`）、任务卡（agent 读的底稿，2026-11-24 自 `.design/` 并入） | 入库 |
-| `design/` | 界面 mockup 与截图 | 入库 |
 | `patches/` | 二进制补丁与签名素材的说明 | 入库 |
 
 ## 文档索引
