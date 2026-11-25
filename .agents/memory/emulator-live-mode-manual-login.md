@@ -1,3 +1,9 @@
+---
+name: emulator-live-mode-manual-login
+description: 联调一律 Live 模式，装完停在登录页等人工登录
+created: 2026-11-23
+reviewed: 2026-11-23
+---
 # 模拟器联调：一律 Live 模式，登录交给人工
 
 - **一律 Live 模式**，不要演示模式。演示账号的校名是虚构的，不在任何清单里，按学校加载路网这类功能在演示模式下验证不了。

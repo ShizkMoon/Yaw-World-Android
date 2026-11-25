@@ -1,3 +1,9 @@
+---
+name: core-artifact-contract
+description: 三份 .so 是入库产物：SHA256SUMS 钉字节，campus_version() 钉源码
+created: 2026-11-24
+reviewed: 2026-11-24
+---
 # core 产物契约：三份 `.so` 是入库产物，用「字节 + 源码」两把钉子钉住
 
 2026-11-24（批次 B-1）。`client/app/src/main/jniLibs/<abi>/libcampusrun_core.so` 三份是**手工 `cargo ndk` 编好再提交的二进制**。Gradle 里**故意没有**编译它们的 task：core 之后可能独立成仓库，产物跟着 core 走，客户端只消费。

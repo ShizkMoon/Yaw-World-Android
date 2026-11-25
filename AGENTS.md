@@ -5,7 +5,7 @@
 
 仓库结构与文档索引以 [`README.md`](README.md) 为准，不在这里重复。
 
-> 长期记忆（跨会话复用的事实、决策、被否掉的方案）在 [`.agents/memory/`](.agents/memory/)，索引见 [`.agents/memory/README.md`](.agents/memory/README.md)。**新事实先写进 memory，再把会改变行为的结论提炼到本文件。**
+> 长期记忆（跨会话复用的事实、决策、被否掉的方案）在 [`.agents/memory/`](.agents/memory/)，索引见 [`.agents/memory/README.md`](.agents/memory/README.md)。**新事实先写进 memory，再把会改变行为的结论提炼到本文件。** 收尾前的记忆滚动复查见 §7。
 
 ---
 
@@ -466,3 +466,14 @@ ls docs/*.md | xargs -n1 basename
 5. 备份在哪（如果动过历史）。
 
 不要用「应该可以」「大概没问题」这类措辞替代实跑结果。
+
+---
+
+## 7. 记忆滚动复查（每次对话收尾前必须执行）
+
+`.agents/memory/` 会持续增长，旧记忆会随架构演进过期。**每次对话的任务收尾之前**，除了中途对关键词匹配到的记忆做过的修正之外，还要滚动复查一批最旧的记忆：**按 `created` 排序取最早的【记忆文件总数 / 10】篇（向上取整，排除本轮已修正过的）**，逐篇结合当前事实修正。
+
+- 操作细节与脚本见 `.agents/skills/memory-rotate/`（`pick.py` 挑批，`touch-frontmatter.py` 刷新复查日期）。轮换状态记在每篇记忆 frontmatter 的 `created` / `reviewed` 两个日期字段里，**不要另建状态文件**。
+- **修正原则是精简优先**：已无用、大篇幅无效的记忆整篇删除（有用的部分转移到相关记忆或本文件再删），并同步 `.agents/memory/README.md` 索引；过时表述**直接改写或删除，不做「日期 + 新决策」式追加**——读者要的是现状，不是变更日志。
+- 全文无需改动的，只把 `reviewed` 刷成今天即可（下轮轮换就不会再选中它）。
+- 只改了记忆与 `.agents/` 的会话，落点遵循 §1.3.1：不单独提交。
