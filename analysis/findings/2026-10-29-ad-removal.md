@@ -2,7 +2,7 @@
 
 ## 范围
 
-目标：核对 `docs/archive/02-ad-inventory.md`、`docs/archive/03-ad-architecture.md`、`analysis/strings/`、Manifest 和现有 Frida 脚本，判断哪些广告类/方法线索可以直接用于 Frida/LSPosed，哪些只能算推断。
+目标：核对 `旧广告清单文档（已删除）`、`旧广告架构文档（已删除）`、`analysis/strings/`、Manifest 和现有 Frida 脚本，判断哪些广告类/方法线索可以直接用于 Frida/LSPosed，哪些只能算推断。
 
 样本：`com.zjwh.android_wh_physicalfitness` 7.3.93 (407)，SHA-256 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`。
 
@@ -126,7 +126,7 @@ N()L...XYZAdConfigBean$WhiteTeacher;
 判断：
 
 - 类名、`init` 调用路径已确认。
-- `load*`/`show*` 是文档推断（`docs/archive/03-ad-architecture.md:93`），当前没有方法描述符证据。
+- `load*`/`show*` 是文档推断（`旧广告架构文档（已删除）:93`），当前没有方法描述符证据。
 - 应先 dump，再按“非协程 + void/boolean”规则阻断。
 
 ### 5. AdPosition
@@ -164,7 +164,7 @@ INTERSTITIAL_MINE
 判断：
 
 - `AdPosition` 很可能是 enum，但成员归属未确认。
-- `docs/archive/03-ad-architecture.md:50-61` 漏了 `INTERSTITIAL_MINE`（`:451816`）。
+- `旧广告架构文档（已删除）:50-61` 漏了 `INTERSTITIAL_MINE`（`:451816`）。
 - 实现必须 `values()` 打印，不要硬编码 ordinal。
 
 ### 6. Provider
@@ -252,13 +252,13 @@ After XyzAdProvider.init
 - 只打印 `getDeclaredMethods().toString()`，没有参数/返回类型结构化输出（`:34-50`）。
 - 没有 `AdPosition.values()`。
 - 没有 classloader 回退（`:34-38`）。
-- 建议保留粗筛，另加 `docs/archive/11-ad-removal-plan.md` §4.1 的探针。
+- 建议保留粗筛，另加 `旧去广告 Hook 计划（已删除）` §4.1 的探针。
 
-## 与 docs/archive/02、docs/archive/03 的差异
+## 与 旧广告清单文档（已删除）、旧广告架构文档（已删除） 的差异
 
-`docs/archive/02-ad-inventory.md` 的类清单、Provider 清单和 SDK 前缀统计与字符串证据一致；没有需要推翻的结论。
+`旧广告清单文档（已删除）` 的类清单、Provider 清单和 SDK 前缀统计与字符串证据一致；没有需要推翻的结论。
 
-`docs/archive/03-ad-architecture.md` 需要修正/降级：
+`旧广告架构文档（已删除）` 需要修正/降级：
 
 1. `:91` 的 `getAdvOnOff()` 不能当作稳定 Hook 名；应改为“按返回类型匹配 getter”。
 2. `:92` 的 `requestAdConfig()` 直接阻断风险高；`AdvertiseControl$requestAdConfig$1` 说明它是异步路径。
@@ -291,4 +291,4 @@ After XyzAdProvider.init
 
 ## 交付
 
-可执行方案、Hook 优先级、Frida/LSPosed 代码骨架和验证矩阵见 `docs/archive/11-ad-removal-plan.md`。本轮未修改 `client/` 或其他 worker 文档。
+可执行方案、Hook 优先级、Frida/LSPosed 代码骨架和验证矩阵见 `旧去广告 Hook 计划（已删除）`。本轮未修改 `client/` 或其他 worker 文档。

@@ -9,13 +9,13 @@
 
 分析对象是 **7.3.93**（versionCode 407）；另有一份 **7.4.01**（versionCode 409）用于交叉复核协议与跑 unidbg 对照。本文没标版本的数字都来自 7.3.93。7.3.93 的 SHA-256 为 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`，7.4.01 为 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`。分析对象及其过程产物（APK、脱壳 dump、抓包）不随仓库走，只存在于本地（`apk/` 与 `.gitignore` 钉住的目录）；仓库里入库的只有逆向的**结果**（`docs/`、findings、catalog）。逆向流程（脱壳、jadx、apksigner）由仓库主在自己的环境里完成，贡献者直接使用 `analysis/` 与 `docs/` 里的结论。
 
-项目最初从「去广告」起步，**去广告已不在交付范围**：广告 SDK 清单、聚合层结构、patch 策略、Hook 方案都移到了 `docs/archive/`，只作历史产物，不再维护。
+项目最初从「去广告」起步，**去广告已不在交付范围**：广告 SDK 清单、聚合层结构、patch 策略、Hook 方案这些早期研究的结论已转进 `.agents/memory/`，旧文档已从仓库移除，不再维护。
 
 ## 进度（一页看完，每行都能指到证据）
 
 | 方向 | 状态 | 证据 |
 | --- | --- | --- |
-| 加固识别与脱壳 | 已脱壳：业务 dex 8,958,176 B / 8,838 class_defs，易盾 SDK dex 9,690,004 B；两份 adler32 均校验通过。第二份镜像补出 `entity` 包的 502 个类 | `docs/12`、`docs/23`、`docs/01`；失败路线在 `docs/archive/08-blackdex-android13.md`、`docs/archive/09-arm64-avd.md`、`docs/archive/10-unpack-environment.md` |
+| 加固识别与脱壳 | 已脱壳：业务 dex 8,958,176 B / 8,838 class_defs，易盾 SDK dex 9,690,004 B；两份 adler32 均校验通过。第二份镜像补出 `entity` 包的 502 个类 | `docs/12`、`docs/23`、`docs/01`；脱壳失败路线（BlackDex on API33 / ARM64 AVD / qemu / emulator）的结论在 `.agents/memory/` |
 | Android 业务层 | 已摊平七层：4 个拦截器固定顺序、`ApiCryptoPolicy` 的 NORMAL_URL 兜底是死逻辑、错误码映射、请求头两套、Root 检测 6 项、GeeTest 三条触发路径、登录 6 分支状态机、token 落 `share_date` | `docs/20` |
 | native / 三方库 | 已划清边界：`libswsport.so`（`getSecretKey(5)` = `2slhe02lsfiwowlcixisla_sls-_slaor`，`headerSign` 的 salt 来源）、`libnetseckit` 白盒放行条件（签名块 + `pic_error_78219.png`）、`libapp.so` 不持密钥 | `docs/21`；另见 `docs/15`、`docs/13` |
 | Flutter AOT | 已恢复 1103 个 asm（`sportworld_flutter` 218 个）。Dart 侧没有登录/选课/选老师；跑步只有记录列表 + 单条详情两个接口 | `docs/09-dart-aot-api-map.md` |
@@ -49,7 +49,7 @@
 | `client/` | Android 客户端（Kotlin + Compose） | 源码 + 三个 `libcampusrun_core.so` 入库，`build/` 忽略 |
 | `runner/` | 无头 CLI（Java 21），e2e harness | 源码入库，`out/`、`state/`、`logs/`、`secrets.local.properties` 忽略 |
 | `tools/` | `unidbg`（官方 `.so` 的 arm64 模拟器）、`geetest`、`make-license.sh`、`unpack.sh`、`scan.sh` 等；现行 / 现场 / 归档的定性见 `docs/36` | 源码入库，`lib/`、`tmp/`、`out/` 忽略 |
-| `docs/` | 分析文档；`docs/archive/` 是归档 | 入库 |
+| `docs/` | 分析文档（现行结论，按编号排序） | 入库 |
 | `.agents/design/` | 客户端导航与布局契约（`run-shell-spec.md`）、任务卡（agent 读的底稿，2026-11-24 自 `.design/` 并入） | 入库 |
 
 ## 文档索引
@@ -86,14 +86,14 @@
 | `docs/35-kotlin-to-core-migration.md` | 业务下沉 core 的迁移计划：目标分层、B-1 到 B-5 批次、每批验收判据 | core 分 `api` / `source` / `data` / `collect` / `session` 五层，Kotlin 只剩 UI、平台胶水与 JSON 薄壳；端点表不加行，第三方数据走 `source/` |
 | `docs/36-tools-guide.md` | `tools/` 工具箱导航：按「有没有活着的消费方」把脚本分为现行 / 现场 / 归档三档 | 别按文件名判断——`campus-roads.py` 产出已随底图删除、`frida/` 已退出范围；现行依赖只有 unidbg 签名、geetest 滑块、recon、KDF 向量等少数几个 |
 
-12 篇归档文档（去广告研究、脱壳失败路线、已删除的 OEM 皮肤层、被合并的 28/29 原件）在 `docs/archive/`，索引与归档原因见 `docs/archive/README.md`。
+早期归档文档（去广告研究、脱壳失败路线、已删除的 OEM 皮肤层、被合并的 28/29 原件）已从仓库移除；其中跨会话有用的结论转进 `.agents/memory/`，仍有效的判断已并入现行 `docs/`。
 
 ## `analysis/` 目录说明
 
 | 目录 | 内容 | 是否入库 |
 | --- | --- | --- |
 | `analysis/api/` | `endpoint-catalog.json`（89 条端点，机器可读）、`endpoint-relations.json`、`live-probe-results.json`（真实账号 16 case）、`probe-specs/`、`probe-out/<时间戳>/` | 入库 |
-| `analysis/findings/` | 按日期的证据记录，顶层 62 份（2026-10-29 到 2026-11-18），文档里的「证据 §N」都指这里；`archive/` 是 18 篇任务回执（归档原因见其 README）；`_shots/` 放截图 | 入库 |
+| `analysis/findings/` | 按日期的证据记录，顶层 62 份（2026-10-29 到 2026-11-18），文档里的「证据 §N」都指这里；18 篇任务回执已删除、有用结论转进 `.agents/memory/`；`_shots/` 放截图 | 入库 |
 | `analysis/dump/` | 脱壳产物：`business.dex`、`entity.dex`、`classes.dex`，netseckit 内存段与 KDF 分析笔记 | 不入库（`analysis/dump/` 整目录在 `.gitignore`） |
 | `analysis/strings/` | dex / `libapp` 字符串表、SDK 前缀、端点、主机清单 | 三个大文件（`classes.strings.txt`、`libapp.strings.txt`、`class-descriptors.txt`）忽略，其余入库 |
 | `analysis/native/` | `lib/`（抽出的 54 个 `.so`，约 108 MB）、`work/`（分析脚本 + `venv/`、`ghidra/`）、`reports/`（readelf、反汇编、Unicorn 模拟、设备探针原始输出） | `reports/` 与脚本入库；`lib/`、`work/venv`、`work/ghidra` 忽略 |

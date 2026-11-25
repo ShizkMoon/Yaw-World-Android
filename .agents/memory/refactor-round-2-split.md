@@ -2,12 +2,14 @@
 name: refactor-round-2-split
 description: 第二轮重构：拆五个大文件，纯移动 + 委托
 created: 2026-11-23
-reviewed: 2026-11-23
+reviewed: 2026-11-25
 ---
 
-# 第二轮重构：拆分（2026-11-23，`dd8bc4a` → `51ebf37`）
+# 第二轮重构：拆分（2026-11-23，`dd8bc4a` → `51ebf37`，历史记录）
 
 五条提交，全部是**移动代码 + 委托**，没有行为变更。每一步都单独跑过全量测试，数字始终是 859 项 / 0 失败 / 2 跳过。
+
+> **现状提示**：这轮拆出的底图类（`CampusBasemap` 四件套、`RunRoadsCoordinator`）与三套 `OkHttpClient` 里的 Overpass 一项，已在 2026-11-25 底图删除中一起消失（[[basemap-removed-2026-11-25]]），第三方 HTTP 也已整体下沉 core（[[third-party-http-stays-okhttp]]）。本记忆只记「那次重构怎么做、边界怎么选」，其中的类名与测试数字**不是当前代码形状**，不要照着恢复。活到今天的只有 `KeyedFileCache`、`GeoJsonFeatures`（轴序转换唯一处）与 `CalorieMath` 这条思路。
 
 | 提交 | 做了什么 |
 | --- | --- |

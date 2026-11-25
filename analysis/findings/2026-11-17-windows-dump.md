@@ -36,7 +36,7 @@
 | system image | `system-images;android-36;google_apis;x86_64`（`x86_64-36_r07.zip`） |
 | 镜像指纹 | `google/sdk_gphone64_x86_64/emu64xa:16/BE2A.250530.026.F3/13894323:userdebug/dev-keys` |
 | AVD | `CampusRun_API36`（pixel_6，data 8G，RAM 4096，8 核，`swiftshader_indirect`） |
-| 目标 APK | `apk/base.apk` = 7.4.01，versionCode 409，`primaryCpuAbi=arm64-v8a`，sha256 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`（与 `docs/archive/28-windows-port-plan.md` 记录的 apk101 渠道值一致） |
+| 目标 APK | `apk/base.apk` = 7.4.01，versionCode 409，`primaryCpuAbi=arm64-v8a`，sha256 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`（与 `旧 Windows 移植计划（已删除）` 记录的 apk101 渠道值一致） |
 | JDK | `C:\Users\Administrator\agent-src\tools\jdk21` |
 | jadx | 1.5.6 |
 

@@ -1,6 +1,6 @@
 # 2026-10-30 客户端小缺陷修复：R1 / N1 / N2
 
-输入：`analysis/findings/2026-10-30-client-smoke-round2.md` §6。范围：只改 `client/`，未碰 `data/api/EndpointProbe.kt`、`docs/`、`analysis/`、任何设备；未 git commit。 TDD：每条先写失败测试（编译期红 / 断言红），再改实现，最后全量 `:app:testDebugUnitTest`。
+输入：`analysis/findings/旧 smoke 回执（已删除）` §6。范围：只改 `client/`，未碰 `data/api/EndpointProbe.kt`、`docs/`、`analysis/`、任何设备；未 git commit。 TDD：每条先写失败测试（编译期红 / 断言红），再改实现，最后全量 `:app:testDebugUnitTest`。
 
 **结果：`237 tests, failures=0, errors=0, skipped=0`**（`--rerun-tasks` 全量重跑）。
 

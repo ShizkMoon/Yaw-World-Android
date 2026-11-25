@@ -2,19 +2,19 @@
 name: third-party-http-stays-okhttp
 description: 第三方数据在 core 的 source/ 层，不进端点表；core 只发单个请求
 created: 2026-11-23
-reviewed: 2026-11-23
+reviewed: 2026-11-25
 ---
 
 # 第三方数据在 core 的 `source/` 层，不进端点表
 
-2026-11-24 起：OSM / Overpass、高德与 Nominatim 逆地理、jsDelivr 清单与几何**已在 Rust core 的 `source/` 层**。文件名沿用旧结论，是为了让既有链接不失效；结论已经变了两次。
+文件名沿用旧结论，是为了让既有链接不失效；结论已经变了两次。OSM / Overpass 底图链已于 2026-11-25 整体删除（[[basemap-removed-2026-11-25]]），`source/` 现在只剩三个文件：`mod.rs`、`geocode.rs`、`cdn.rs`。
 
-## 现在的结论（2026-11-24 完成）
+## 现在的结论（2026-11-25 现状）
 
-- **搬迁已完成。** `core/src/source/` 四个文件（`mod.rs`、`geocode.rs`、`overpass.rs`、`cdn.rs`），26 个 `#[test]`；`campus_source_*` 四个 C ABI + 四个 JNI。`client/app/src/main` 里 `import okhttp3` 已归零，`ThirdPartyHttp.kt` 已删。
+- **搬迁已完成。** 高德与 Nominatim 逆地理、jsDelivr 清单与几何都在 `core/src/source/`，`campus_source_amap` / `campus_source_nominatim` / `campus_source_catalog` / `campus_source_geojson` 四个 C ABI + 四个 JNI。`client/app/src/main` 里 `import okhttp3` 已归零，`ThirdPartyHttp.kt` 已删。
 - **不进 29 行端点表，也不进信封模型。** 端点表假定「路径 + 方法 + `@ApiCrypto` 四标志 + `{d,h,k,p,t}` 信封」全套存在，第三方请求一样都没有。
-- `source/` 只共享传输层：`core/src/http.rs` 的 `HttpClient` trait（生产实现 `UreqHttpClient`）。测试里换一个 mock 就能断言请求形状，不必起本地服务器。
-- 超时仍然各自声明：Overpass 90 s / CDN 45 s / 逆地理 4 s，写在 `core/src/source/mod.rs` 的 `Budgets`，理由见 [[rejected-merge-all-okhttp-timeouts]]。
+- `source/` 只共享传输层：`core/src/http.rs` 的 `HttpClient` trait。测试里换一个 mock 就能断言请求形状，不必起本地服务器。
+- 超时仍然各自声明：CDN 45 s / 逆地理 4 s，写在 `core/src/source/mod.rs` 的 `Budgets`，理由见 [[rejected-merge-all-okhttp-timeouts]]。Overpass 那 90 s 预算随底图删除一起消失。
 
 ## 一条新原则：core 只发单个请求，编排留在 Kotlin
 

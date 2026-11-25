@@ -2,7 +2,7 @@
 name: rejected-buildinkotlin-to-test
 description: 否决已被反转：buildInKotlin 移出 main，2026-11-24 owner 拍板
 created: 2026-11-23
-reviewed: 2026-11-23
+reviewed: 2026-11-25
 ---
 
 # 否决：把 `buildInKotlin` 移到 test（2026-11-24 已被 owner 反转）

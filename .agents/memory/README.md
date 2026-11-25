@@ -51,6 +51,8 @@
 | [[core-artifact-contract]] | 三份 `.so` 是入库产物：`SHA256SUMS` 钉字节，`campus_version()` 钉源码 |
 | [[run-fence-geojson-sources]] | 跑圈 GeoJSON 不是文件，是四份现拼的字符串；「有效运动范围」两页共用一条链路 |
 | [[basemap-removed-2026-11-25]] | 底图整体删除，地图只剩跑圈+校内路网；GeoFrame 独立；测试 DLL 要带 jni-bridge |
+| [[server-point-set-unstable]] | 服务端对相同取点请求返回不同点集，跑动中必须冻结点集 |
+| [[official-byte-parity-quirks]] | 官方包体的怪：整数除法、正文 segmentJson 恒空、RoundingMode.UP、state 是等值判断 |
 
 ### 前后端边界
 
@@ -71,6 +73,11 @@
 | [[rejected-merge-all-okhttp-timeouts]] | 否决：三个超时是三个预算，不能合成一个 |
 | [[rejected-merge-runzonecache]] | 否决：`RunZoneCache` 的存取形状不同，并进来要两边改形 |
 | [[campusmap-was-removed]] | `CampusMap` 已删，旧文档提到它别照着恢复 |
+| [[oem-skin-layer-removed]] | OEM 五包皮肤层已删、UI 审计 P0 已闭环；别照旧文档恢复已删符号 |
+| [[unpack-failed-routes]] | 脱壳失败路线：BlackDex/ARM64 AVD/qemu 都死，成功路线是零注入 mem dump，frida 会被壳杀 |
+| [[run-gate-and-abandon-decisions]] | 老师绑定不是起跑门禁；放弃本次只从暂停入口给 |
+| [[parser-must-be-anchored-to-live-response]] | 解析器要被真实响应钉住；失败不许静默假兜底 |
+| [[contract-confidence-discipline]] | 审计数字现场重算、字符串证据不等于路由存在、推断体不当契约 |
 | [[demo-mode-removed]] | 演示模式已整体删除；空参数包拒绝启动；代价是 9 个 instrumentation 用例没了 |
 
 ### 环境
@@ -79,4 +86,6 @@
 | --- | --- |
 | [[env-notes-must-name-the-account]] | 环境记忆必须标 GitHub 账户名，否则两台机器的实测值会被误读成「旧设备」 |
 | [[cargo-toolchain-is-installed]] | 两台机器的 cargo 都已装（2026-11-24 起），但路径与工具链目标不同；`demoliisher` 只能用 GNU 目标，`cargo test` 的 2 个位级失败是 libm 差异 |
-| [[emulator-live-mode-manual-login]] | 联调一律 Live 模式，装完停在登录页等人工登录 |
+| [[emulator-live-mode-manual-login]] | 联调一律 Live 模式，装完停在登录页等人工登录；`autologin.json` 精确名触发自动登；Live 只能在 arm 验 |
+| [[emulator-e2e-verification-pitfalls]] | 真机验收坑：MIUI 吞 tap、按钮坐标漂移、Compose 禁用态不可见、并发 Gradle 抢锁 |
+| [[concurrent-gradle-same-worktree]] | 多 worker 同一 checkout 跑 Gradle 会抢锁/OOM/被 SIGTERM，需隔离并核源码版本 |

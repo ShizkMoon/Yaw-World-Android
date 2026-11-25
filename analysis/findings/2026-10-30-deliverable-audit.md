@@ -95,7 +95,7 @@ grep -rn '@Test' client/app/src/test --include=*.kt | wc -l
 | 14 | `docs/24-api-reference.md:56-58` | 「正文只有 **42** 个分节，其余 **72** 条分别列在 §3.7 的表（**67** 条）与表末 4 条、或 §4」 | 实测 `#### 3.x.y` 标题 **43** 个；catalog 有 25 条不在 `####` 小节里，其中 `doc_section=§3.7` 的只有 **65** 条 | ❌ 三处不一致：42 vs 43、72 vs 25、67 vs 65 |
 | 15 | `docs/24-api-reference.md:1289-1315`（§3.7 表） | 「**72** 条没有独立分节：**67** 条列在下表（全部 static）…另有 **4** 条在表末」；分项合计 **67** | catalog `doc_section=§3.7` = **65** 条；逐类：`user` 表写 **12** vs catalog **10**，其余 9 类全对；72 − 65 = **7** 条差额全部来自「已有正文小节的 7 条 static」 | ❌ **不一致** |
 | 16 | `docs/21-native-layer-reverse.md:1212-1220、1253、1409、1505-1506` | 「更新 **87** 个端点的 evidence」「endpoints : **87**」「**87** 个端点里 0 个命中 NORMAL_URL」 | **89**（89 条全有 `native_gateway`；`is_normal=false` 89/89） | ❌ **不一致**（87 → 89；该节是打补丁当时的快照，未回写） |
-| 17 | `README.md:22`、`README.md:122`、`docs/00-overview.md:71`、`docs/06-roadmap.md:50` | 单测「**237** 条全绿」 | `client/app/src/test` 里 `@Test` 实测 **290**；findings 记录的最近一轮是 **286**（`2026-10-30-run-gate-fixes.md:14/105`，16:14），其后 `run-start-e2e-round3.md`（16:30）只描述未给总数 | ❌ **过期**（237 是 08:16 的基线，此后至少两次增长） |
+| 17 | `README.md:22`、`README.md:122`、`docs/00-overview.md:71`、`docs/06-roadmap.md:50` | 单测「**237** 条全绿」 | `client/app/src/test` 里 `@Test` 实测 **290**；findings 记录的最近一轮是 **286**（旧起跑门禁修复回执，已删除，16:14），其后旧起跑 e2e 第三轮回执（已删除，16:30）只描述未给总数 | ❌ **过期**（237 是 08:16 的基线，此后至少两次增长） |
 | 18 | `docs/24-api-reference.md:1410` | 「**10 条**都是 200/10000，字段表都是真值」 | catalog confirmed 10 条 | ✅ 数字对（但见 #13 的表内口径问题） |
 | 19 | 其它被点名的文档 | `docs/18-geetest-automation.md`、`docs/20-android-layer-reverse.md` | 均**不含**端点分级数字 | ✅ 无同类数字（`docs/20:120/124` 的「382 类」「17 条类型引用」是 dex 类计数，非端点） |
 
@@ -174,7 +174,7 @@ grep -rn '@Test' client/app/src/test --include=*.kt | wc -l
 | --- | --- | --- |
 | `client/README.md:236` | 「**已修（2026-10-30）**：`NeteaseCipher` 的 `nativeLibraryInstalled()` 预检已删除」 | ✅ |
 | `analysis/findings/2026-10-30-client-live-e2e.md:36,165-170` | 「按编排者要求删掉预检…**已修**」 | ✅ |
-| `analysis/findings/2026-10-30-client-smoke-round2.md:342-349` | 「（会虚假阴性），于是**去掉预检**」 | ✅ |
+| `analysis/findings/旧 smoke 回执（已删除）:342-349` | 「（会虚假阴性），于是**去掉预检**」 | ✅ |
 | `client/app/src/main/java/com/campusrun/client/data/api/NeteaseCipher.kt:90,144-146` | `create() = createWithLoader { initialise(context) }`，`createWithLoader` 是测试注入点 | ✅ **代码已无 `nativeLibraryInstalled`**（全仓 grep 0 命中） | ✅ **代码已无 `nativeLibraryInstalled`**（全仓 grep 0 命中，唯 `client/README.md:236` 提及「已删除」） |
 | `README.md:163`、`docs/00-overview.md` 等 | 只写「x86_64 没有 `libnetseckit`」，未写预检 | ✅ 无不一致 |
 
@@ -188,10 +188,10 @@ grep -rn '@Test' client/app/src/test --include=*.kt | wc -l
 | `RunViewModel.kt:259` | 「Teacher binding is **not checked here on purpose**」 | —— |
 | `RunViewModel.kt:619-620,645-648` | 「**does not block the start**」/「**Never used to disable the button**」 | —— |
 | `RunScreen.kt:603-605,617-618` | 「The teacher line is a **note, never a gate**」 | —— |
-| `analysis/findings/2026-10-30-run-gate-fixes.md:12` | 「「老师绑定」不再是起跑门槛：未绑定 / `quitClass=1` 时「开始跑步」**照常可点**」 | —— |
+| `analysis/findings/旧起跑门禁修复回执（已删除）:12` | 「「老师绑定」不再是起跑门槛：未绑定 / `quitClass=1` 时「开始跑步」**照常可点**」 | —— |
 | **`client/README.md:105`** | 「**未绑定老师时点「开始定点跑」只会提示去绑定，不启动计时。**」 | **❌ 与上 6 处矛盾**：代码与 findings 说「照常可点、只多一行可忽略提示」，此处说「不启动计时」 |
 
-**判定（真矛盾）**：`client/README.md:105` 是**修复前**的行为（`run-gate-fixes` 之前），未随 16:14 的改动更新。 `README.md`、`docs/17`、`docs/22`、`docs/25`、`docs/26` 均未对该门禁作断言（无对立表述），因此**矛盾只存在于 `client/README.md` 与代码之间**。
+**判定（真矛盾）**：`client/README.md:105` 是**修复前**的行为（起跑门禁降级的那轮修复之前），未随 16:14 的改动更新。 `README.md`、`docs/17`、`docs/22`、`docs/25`、`docs/26` 均未对该门禁作断言（无对立表述），因此**矛盾只存在于 `client/README.md` 与代码之间**。
 
 ### §3.6 其他跨文档矛盾（附带）
 
@@ -211,20 +211,20 @@ grep -rn '@Test' client/app/src/test --include=*.kt | wc -l
 | --- | --- | --- | --- |
 | 1 | `docs/00-overview.md:46` | 「**分析或去广告主要围绕四处**：」——当前定位句，未加「历史」限定 | P1 过期 |
 | 2 | `docs/00-overview.md:48-50` | 同上四条的 1（广告聚合层）/ 2（服务端广告配置）/ 3（广告 SDK 自身）——**三分之二是广告** | P1 过期 |
-| 3 | `docs/archive/11-ad-removal-plan.md:3` | 「目标是给后续 Frida / LSPosed 实现一份**能直接照着做的 Hook 计划**」 | P2 历史文档，但**文首无归档横幅** |
-| 4 | `docs/archive/11-ad-removal-plan.md:912` | 「**下一步应先做** P-1 探针和 V0 基线，不要直接上 P3/P5」 | P2 同上 |
-| 5 | `docs/archive/11-ad-removal-plan.md:913-925`（§9 实施检查清单） | 9 个未勾选 `- [ ]` 行动项（「在真 ARM64 设备上跑通 §4.1 探针」等） | P2 同上 |
-| 6 | `docs/archive/11-ad-removal-plan.md:1-2` | 标题 + 「本文只使用…目标是…」——无「已归档、不再维护」字样 | P2 同上 |
-| 7 | `docs/archive/05-patch-strategies.md:1-3` | 标题「**去广告路线与取舍**」+「## 路线 A：运行时 hook（**推荐**）」 | P2 历史文档，无归档横幅 |
-| 8 | `docs/archive/05-patch-strategies.md:67` | 「建议先做只读 MVP：登录、用户信息、跑步记录、首页。」——与当前交付（跑步 + 老师 + 个人信息）**口径不同**，属早期规划 | P2 |
-| 9 | `docs/archive/03-ad-architecture.md:89-97`（「可下手的 hook 点」表） | 7 行 hook 目标（「待脱壳确认返回类型」等） | P2 历史文档，无归档横幅 |
-| 10 | `docs/archive/03-ad-architecture.md:99-105`（「推荐顺序」）/`:114` | 「先跑它，拿到真实方法签名，**再改** `tools/frida/block-ads.js` 里的目标列表」 | P2 同上 |
-| 11 | `docs/archive/02-ad-inventory.md:1-3` | 标题「广告 SDK 与组件清单」，**无归档横幅**；正文为纯清单 | P3（清单本身仍是有效历史） |
+| 3 | `旧去广告 Hook 计划（已删除）:3` | 「目标是给后续 Frida / LSPosed 实现一份**能直接照着做的 Hook 计划**」 | P2 历史文档，但**文首无归档横幅** |
+| 4 | `旧去广告 Hook 计划（已删除）:912` | 「**下一步应先做** P-1 探针和 V0 基线，不要直接上 P3/P5」 | P2 同上 |
+| 5 | `旧去广告 Hook 计划（已删除）:913-925`（§9 实施检查清单） | 9 个未勾选 `- [ ]` 行动项（「在真 ARM64 设备上跑通 §4.1 探针」等） | P2 同上 |
+| 6 | `旧去广告 Hook 计划（已删除）:1-2` | 标题 + 「本文只使用…目标是…」——无「已归档、不再维护」字样 | P2 同上 |
+| 7 | `旧 patch 策略文档（已删除）:1-3` | 标题「**去广告路线与取舍**」+「## 路线 A：运行时 hook（**推荐**）」 | P2 历史文档，无归档横幅 |
+| 8 | `旧 patch 策略文档（已删除）:67` | 「建议先做只读 MVP：登录、用户信息、跑步记录、首页。」——与当前交付（跑步 + 老师 + 个人信息）**口径不同**，属早期规划 | P2 |
+| 9 | `旧广告架构文档（已删除）:89-97`（「可下手的 hook 点」表） | 7 行 hook 目标（「待脱壳确认返回类型」等） | P2 历史文档，无归档横幅 |
+| 10 | `旧广告架构文档（已删除）:99-105`（「推荐顺序」）/`:114` | 「先跑它，拿到真实方法签名，**再改** `tools/frida/block-ads.js` 里的目标列表」 | P2 同上 |
+| 11 | `旧广告清单文档（已删除）:1-3` | 标题「广告 SDK 与组件清单」，**无归档横幅**；正文为纯清单 | P3（清单本身仍是有效历史） |
 | 12 | `docs/01-packing-and-shell.md:5` | 「直接 `jadx` 或 `apktool` 只能得到壳类，**不能据此判断广告逻辑**」——把「判断广告逻辑」当成分析目的 | P3 |
 
-**已正确标注的（不列为问题，供对照）**：`README.md:48/49/51/57`（四条都写了「**历史产物（去广告研究，已归档）**」）、 `README.md:8`、`docs/00-overview.md:59-60`、`docs/06-roadmap.md:84`、`docs/06-roadmap.md:85`（`docs/archive/05` 引用）。
+**已正确标注的（不列为问题，供对照）**：`README.md:48/49/51/57`（四条都写了「**历史产物（去广告研究，已归档）**」）、 `README.md:8`、`docs/00-overview.md:59-60`、`docs/06-roadmap.md:84`、`docs/06-roadmap.md:85`（`旧 patch 策略文档（已删除）` 引用）。
 
-**建议**：`docs/archive/02`、`docs/archive/03`、`docs/archive/05`、`docs/archive/11` 四篇在**文首**各加一行归档横幅（与 README 表里的一致）， `docs/00-overview.md:46-50` 的「分析或去广告主要围绕四处」改成「历史分析曾围绕广告…；当前攻击面见 `docs/24`」。
+**建议**：当时的四篇去广告文档（清单 / 架构 / patch 策略 / Hook 计划，均已删除）本应在**文首**各加一行归档横幅（与 README 表里的一致）， `docs/00-overview.md:46-50` 的「分析或去广告主要围绕四处」改成「历史分析曾围绕广告…；当前攻击面见 `docs/24`」。
 
 ---
 
@@ -242,16 +242,16 @@ grep -rn '@Test' client/app/src/test --include=*.kt | wc -l
 
 **`analysis/findings/*.md` / `analysis/api/*.json` / `.http.txt`**：全部存在（含 catalog `live_probe.probe_out` 的 21 个样本文件）。
 
-**`docs/archive/04` 的路径笔误（4 条，均为「路径串确实存在于字符串表，但写错了路由段」）**——这是本轮唯一发现的**内容级**路径错误，不是悬空（它们本来就不是可点击引用）：
+**`旧端点草稿（已删除）` 的路径笔误（4 条，均为「路径串确实存在于字符串表，但写错了路由段」）**——这是本轮唯一发现的**内容级**路径错误，不是悬空（它们本来就不是可点击引用）：
 
-| # | `docs/archive/04` 行 | 写作 | 字符串表/字符串池真实值 | 证据 |
+| # | `旧端点草稿（已删除）` 行 | 写作 | 字符串表/字符串池真实值 | 证据 |
 | --- | --- | --- | --- | --- |
-| 1 | `docs/archive/04-api-and-third-party-client.md:82` | `/api/topic/v70380/details` | `/api/v70380/topic/details` | `analysis/strings/libapp.strings.txt:19339`；catalog `doc_section`/`path` 同 |
-| 2 | `docs/archive/04:83` | `/api/topic/v70380/status` | `/api/v70380/topic/status` | `libapp.strings.txt:1230` |
-| 3 | `docs/archive/04:113` | `/api/v70310/message/competitionListP` | `/api/v70310/message/competitionList`（`P` 是 Flutter 符号后缀污染） | `libapp.strings.txt:19444` 上下文紧邻 `_MaterialTextSelectionHandleControls…` 等符号；catalog 用无 `P` 版本 |
-| 4 | `docs/archive/04:73`、`:75` | `/api/comment/v70320/publish`、`/api/comment/v70370/publish` | 两条路径在 `libapp.strings.txt` 与 catalog 中**都不存在**（catalog 的 publish 只有 `/api/v70390/community/dynamic/publish`） | 全量 grep 0 命中 |
+| 1 | `旧端点草稿（已删除）:82` | `/api/topic/v70380/details` | `/api/v70380/topic/details` | `analysis/strings/libapp.strings.txt:19339`；catalog `doc_section`/`path` 同 |
+| 2 | `旧端点草稿（已删除）:83` | `/api/topic/v70380/status` | `/api/v70380/topic/status` | `libapp.strings.txt:1230` |
+| 3 | `旧端点草稿（已删除）:113` | `/api/v70310/message/competitionListP` | `/api/v70310/message/competitionList`（`P` 是 Flutter 符号后缀污染） | `libapp.strings.txt:19444` 上下文紧邻 `_MaterialTextSelectionHandleControls…` 等符号；catalog 用无 `P` 版本 |
+| 4 | `旧端点草稿（已删除）:73`、`:75` | `/api/comment/v70320/publish`、`/api/comment/v70370/publish` | 两条路径在 `libapp.strings.txt` 与 catalog 中**都不存在**（catalog 的 publish 只有 `/api/v70390/community/dynamic/publish`） | 全量 grep 0 命中 |
 
-**`client/.../Xxx.kt`**：`client/app/src/main/java` 下被引用的 Kotlin 文件（`RemoteTeacherRepository.kt`、`GeeTestActivity.kt`、 `RunPolicy.kt` 等 40+ 个）**全部存在**；唯 `docs/archive/11` 里的 `AdManager.kt`、`AdvertiseControl.kt` 是**反编译类**（非本仓库文件），写作反引号会被读成路径，属措辞问题不属悬空。
+**`client/.../Xxx.kt`**：`client/app/src/main/java` 下被引用的 Kotlin 文件（`RemoteTeacherRepository.kt`、`GeeTestActivity.kt`、 `RunPolicy.kt` 等 40+ 个）**全部存在**；唯旧去广告 Hook 计划（已删除）里的 `AdManager.kt`、`AdvertiseControl.kt` 是**反编译类**（非本仓库文件），写作反引号会被读成路径，属措辞问题不属悬空。
 
 ---
 
@@ -263,7 +263,7 @@ grep -rn '@Test' client/app/src/test --include=*.kt | wc -l
 
 | # | 位置 | 改成 | 复核 |
 | --- | --- | --- | --- |
-| P0-1 | `client/README.md:105`「未绑定老师时点「开始定点跑」**只会提示去绑定，不启动计时**」 | 「未绑定老师时**照常可以开始跑**，按钮上方只多一行可忽略提示「未绑定老师，本次成绩不会记入课程」（`RunViewModel.UNBOUND_NOTE`）；绑定只影响成绩归属，不是起跑门禁。」 | [复核: 行号有效] 内容与 `RunViewModel.kt:619-620/645-648`、`run-gate-fixes.md:12` 冲突，**未被覆盖** |
+| P0-1 | `client/README.md:105`「未绑定老师时点「开始定点跑」**只会提示去绑定，不启动计时**」 | 「未绑定老师时**照常可以开始跑**，按钮上方只多一行可忽略提示「未绑定老师，本次成绩不会记入课程」（`RunViewModel.UNBOUND_NOTE`）；绑定只影响成绩归属，不是起跑门禁。」 | [复核: 行号有效] 内容与 `RunViewModel.kt:619-620/645-648`、旧起跑门禁修复回执（已删除）冲突，**未被覆盖** |
 | P0-2 | `README.md:42`「`docs/` 下 **00–26**，一篇一行」 | 「`docs/` 下 **00–27**（缺 07 与 19）…」（并补 `docs/27` 行，见 P0-3） | [复核: 行号有效] |
 | P0-3 | `README.md:71`（`docs/26` 行之后） | 新增一行：`` \| `docs/27-run-mode-availability.md` \| 定点跑可用性：`policy` 下发与取点路由的实测结论 \| 服务端不下发 `policy=2`、`destinationRun/points` 带鉴权仍 404；能走的是随机/顺序跑 `distance/{d}` \| `` | [复核: 行号有效，`docs/27` 存在未索引] |
 | ~~P0-4~~ | ~~`docs/25-run-session-contract.md:584`~~ | **撤回**：该句在 §9.1「`docs/17` 仍然正确、未推翻的部分」里，意思是「`docs/17` §3.3 除这两条外的等级保持不变」，不是「这两条等级待定」；与 `docs/17:306-307`（已分别标 `absent` / `business-error`）完全一致。**无需修改** | [复核: 行号有效；**判定已撤回**] |
@@ -277,7 +277,7 @@ grep -rn '@Test' client/app/src/test --include=*.kt | wc -l
 | P1-1 | `docs/24-api-reference.md:56-58`「正文只有 **42** 个分节，其余 **72** 条分别列在 §3.7 的表（**67** 条）与表末 4 条、或 §4」 | 「正文 **43** 个分节；其余 **25** 条按 catalog `doc_section` 分布为 §3.7 **65** 条 + 表末 4 条 + §4 的 3 条（`campusZoneList`/`destinationRun`/`five/points`）…」（数字须与 catalog 的 `doc_section` 字段对齐，或反过来修正 catalog） | [复核: 行号有效] **并行修订中（mtime 16:54）** |
 | P1-2 | `docs/24-api-reference.md:1289-1292`（§3.7 导语）+ `:1311`（`user` 行） | 导语「**72** 条没有独立正文分节：**67** 条列在下表」→ 按 catalog `doc_section` 应为「**65** 条列在下表」（72 条 `static` 中有 **7** 条已有正文小节：`§3.2.2`、`§3.2.3`、`§3.2.7`、`§3.3.4`、`§3.4.6`、`§3.5.1`、`§3.5.7`；72−7=65）；`user` 行 **12 → 10**——该行把 `/api/v70300/user/homePageBaseUserInfo` 与 `/api/v70380/user/homePageExtendedInfo` 算进 §3.7，但这两条**各有正文小节**（`§3.2.2` / `§3.2.3`，catalog `doc_section` 同），属重复计数；改后 9 类合计 = 65，与 catalog 对齐 | [复核: 行号有效] 并行修订中 |
 | P1-3 | `docs/24-api-reference.md:1404`（§5.1 第 9 行 `distance/{distance}` 标 ✅ confirmed）与 `:1407`「这 10 条」 | 统一：要么把该行改为「✅ 可用（catalog 记 `business-error`，`sign` 正确时 200/10000）」，要么把 `:1407` 改为「这 10 条 + `distance/{d}`（口径不同）」 | [复核: 行号有效] 并行修订中 |
-| P1-4 | 单测数字：`README.md:22`、`README.md:122`、`docs/00-overview.md:71`、`docs/06-roadmap.md:50` 的 **237** | 用最近一次全量结果（`run-gate-fixes.md` 的 **286**）；并在 `run-start-e2e-round3.md` 后补一次全量跑再定稿 | [复核: 行号有效] 行号全部命中；**内容未更新** |
+| P1-4 | 单测数字：`README.md:22`、`README.md:122`、`docs/00-overview.md:71`、`docs/06-roadmap.md:50` 的 **237** | 用最近一次全量结果（旧起跑门禁修复回执的 **286**，已删除）；并在旧起跑 e2e 第三轮回执（已删除）后补一次全量跑再定稿 | [复核: 行号有效] 行号全部命中；**内容未更新** |
 | P1-5 | `docs/16-endpoint-coverage.md:671`「请求体 `{"cid": <int>}`（…，**confirmed**）」 | 明确主语：「**`getStudentList`** 的请求体 `{"cid": <int>}` … confirmed；注意**不是** `choose/class` 的 body（后者键名为 `likely`、不可当契约，见 §4.2 与 `docs/26` §0.1）」 | [复核: 行号有效] |
 | P1-6 | `docs/00-overview.md:46-50`「分析或去广告主要围绕四处」 | 「**历史**分析（含已归档的去广告研究）曾围绕四处」；并注明当前攻击面见 `docs/24`/`docs/25` | [复核: 行号有效] |
 | P1-7 | `docs/27-run-mode-availability.md:287`「`docs/16/21/24/25/26`」 | 展开为 `` `docs/16`、`docs/21`、`docs/24`、`docs/25`、`docs/26` `` | [复核: 行号有效（首次扫到在 `:245`，该文件被并行修订移动过，已按 17:01 的 `:287` 定位）] 并行修订中 |
@@ -286,27 +286,27 @@ grep -rn '@Test' client/app/src/test --include=*.kt | wc -l
 
 | # | 位置 | 改成 | 复核 |
 | --- | --- | --- | --- |
-| P2-1 | `docs/archive/11-ad-removal-plan.md:1-3`（标题下方） | 插入 `> **历史产物（去广告研究，已归档）**：去广告已不在交付范围，本文仅存证，不再维护。` | [复核: 行号有效] |
-| P2-2 | `docs/archive/05-patch-strategies.md:1-3` | 同上横幅（「去广告路线与取舍」标题下） | [复核: 行号有效] |
-| P2-3 | `docs/archive/03-ad-architecture.md:1-3` | 同上横幅 | [复核: 行号有效] |
-| P2-4 | `docs/archive/02-ad-inventory.md:1-3` | 同上横幅 | [复核: 行号有效] |
-| P2-5 | `docs/archive/11-ad-removal-plan.md:912-925`（「下一步应先做 P-1 探针…」+ §9 检查清单） | 段首加「（**以下为历史计划，不执行**）」；或把 `- [ ]` 全部改为 `- [x] ~~…~~（已放弃）` | [复核: 行号有效] |
-| P2-6 | `docs/archive/03-ad-architecture.md:99-105、114`（「推荐顺序」「再改 `block-ads.js`」） | 同 P2-5 的批注方式 | [复核: 行号有效] |
+| P2-1 | `旧去广告 Hook 计划（已删除）:1-3`（标题下方） | 插入 `> **历史产物（去广告研究，已归档）**：去广告已不在交付范围，本文仅存证，不再维护。` | [复核: 行号有效] |
+| P2-2 | `旧 patch 策略文档（已删除）:1-3` | 同上横幅（「去广告路线与取舍」标题下） | [复核: 行号有效] |
+| P2-3 | `旧广告架构文档（已删除）:1-3` | 同上横幅 | [复核: 行号有效] |
+| P2-4 | `旧广告清单文档（已删除）:1-3` | 同上横幅 | [复核: 行号有效] |
+| P2-5 | `旧去广告 Hook 计划（已删除）:912-925`（「下一步应先做 P-1 探针…」+ §9 检查清单） | 段首加「（**以下为历史计划，不执行**）」；或把 `- [ ]` 全部改为 `- [x] ~~…~~（已放弃）` | [复核: 行号有效] |
+| P2-6 | `旧广告架构文档（已删除）:99-105、114`（「推荐顺序」「再改 `block-ads.js`」） | 同 P2-5 的批注方式 | [复核: 行号有效] |
 | P2-7 | `docs/27-run-mode-availability.md:223-224` 的 `docs/25:80` / `docs/25:496` 行号 | 改成 `docs/25` §1.1 / §10（`:590-592`），或改为不依赖行号的 §编号引用 | [复核: 行号有效，`docs/25:496` 已偏移] 并行修订中 |
 | P2-8 | `docs/24-api-reference.md:44-54` 的「Java 侧独有 25 条」 | 附一份可核对的路径清单（`analysis/api/` 下新 JSON），否则 114 这个数永远无法自证 | [复核: 行号有效] 并行修订中 |
 | P2-9 | `analysis/api/endpoint-catalog.json` 的 `generated_at: "2026-10-29"` | 改为 `2026-10-30`（文件 mtime 已是 10-30 09:58，内容含 10-30 的 live_probe 与统一轴） | [复核: 行号有效（`generated_at` 字段）] 属 catalog 自身元数据漂移。**注意：本轮为只读审计，未改** |
-| P2-10 | `docs/archive/04-api-and-third-party-client.md:82` | `/api/topic/v70380/details` → **`/api/v70380/topic/details`** | [复核: 行号有效] |
-| P2-11 | `docs/archive/04-api-and-third-party-client.md:83` | `/api/topic/v70380/status` → **`/api/v70380/topic/status`** | [复核: 行号有效] |
-| P2-12 | `docs/archive/04-api-and-third-party-client.md:113` | `/api/v70310/message/competitionListP` → **`/api/v70310/message/competitionList`**（去掉 Flutter 符号污染的 `P`） | [复核: 行号有效] |
-| P2-13 | `docs/archive/04-api-and-third-party-client.md:73,75` | `/api/comment/v70320/publish`、`/api/comment/v70370/publish` 全仓 0 命中 → 先复核 `libapp.strings.txt`，确认后再删或转 `unconfirmed` 并注明来源 | [复核: 行号有效] |
-| P2-14 | `docs/archive/04-api-and-third-party-client.md:1-5` | 加一行「路径清单来自字符串池/AOT，**未做路由探测**；现行权威清单是 `analysis/api/endpoint-catalog.json` + `docs/24`」——避免被当成可用端点表 | [复核: 行号有效] |
+| P2-10 | `旧端点草稿（已删除）:82` | `/api/topic/v70380/details` → **`/api/v70380/topic/details`** | [复核: 行号有效] |
+| P2-11 | `旧端点草稿（已删除）:83` | `/api/topic/v70380/status` → **`/api/v70380/topic/status`** | [复核: 行号有效] |
+| P2-12 | `旧端点草稿（已删除）:113` | `/api/v70310/message/competitionListP` → **`/api/v70310/message/competitionList`**（去掉 Flutter 符号污染的 `P`） | [复核: 行号有效] |
+| P2-13 | `旧端点草稿（已删除）:73,75` | `/api/comment/v70320/publish`、`/api/comment/v70370/publish` 全仓 0 命中 → 先复核 `libapp.strings.txt`，确认后再删或转 `unconfirmed` 并注明来源 | [复核: 行号有效] |
+| P2-14 | `旧端点草稿（已删除）:1-5` | 加一行「路径清单来自字符串池/AOT，**未做路由探测**；现行权威清单是 `analysis/api/endpoint-catalog.json` + `docs/24`」——避免被当成可用端点表 | [复核: 行号有效] |
 | P2-15 | `docs/18` / `docs/20` | 无端点分级数字，未发现同类问题；**无需修改** | [复核: 无受影响行] |
 
 ---
 
 ## §7 一句话总结
 
-真相源（catalog 89 = 10/72/3/2/2/0）与 `README`、`docs/00`、`docs/06`、`docs/16`、`docs/24` 的**主数字全部一致**；真正需要动手的是四类：**`client/README.md:105` 的起跑门禁已过时**、**`README.md:42` 的 00–26 与缺 `docs/27`**、 **`docs/21` 的 87 → 89**、**`docs/24` §3.7 的 42/72/67 三处口径与 catalog `doc_section` 对不上**；其余为历史文档归档横幅（`docs/archive/02/03/05/11` 四篇缺文首标注）与 `docs/archive/04` 的 5 条路径笔误（2 条 `topic` 段序、1 条 `competitionListP`、2 条 `comment/publish` 无据）。
+真相源（catalog 89 = 10/72/3/2/2/0）与 `README`、`docs/00`、`docs/06`、`docs/16`、`docs/24` 的**主数字全部一致**；真正需要动手的是四类：**`client/README.md:105` 的起跑门禁已过时**、**`README.md:42` 的 00–26 与缺 `docs/27`**、 **`docs/21` 的 87 → 89**、**`docs/24` §3.7 的 42/72/67 三处口径与 catalog `doc_section` 对不上**；其余为历史文档归档横幅（`旧广告清单文档（已删除）/03/05/11` 四篇缺文首标注）与 `旧端点草稿（已删除）` 的 5 条路径笔误（2 条 `topic` 段序、1 条 `competitionListP`、2 条 `comment/publish` 无据）。
 
 ---
 

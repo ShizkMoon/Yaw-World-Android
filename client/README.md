@@ -167,7 +167,7 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
 | OBS 临时地址 | POST | `api/obs/temporary/url` | **已接入**（Live）：取 OBS `PUT` 凭证，信封 `PUT` 成功后才调 `save/record` |
 | 服务器时间门控 | GET | `api/v3/getserver/gmttime` | **已接入**：与设备时钟偏差 > 5 分钟即拒传并显示服务端原话 |
 
-`docs/archive/04` 里的旧路径（例如 `v70300/user/homePageBaseUserInfo`、`v70260/runnings/get_one_record`）与 Android 业务 dex 不一致时，以 `CommonServer` 的注解为准；客户端不再自带路径表，行名与 path 只有 `core/src/api/endpoints.rs` 一处。
+早期端点清单草稿里的旧路径（例如 `v70300/user/homePageBaseUserInfo`、`v70260/runnings/get_one_record`）与 Android 业务 dex 不一致时，以 `CommonServer` 的注解为准；客户端不再自带路径表，行名与 path 只有 `core/src/api/endpoints.rs` 一处。
 
 ### 登录
 

@@ -251,4 +251,4 @@ frida-dexdump -U -f com.zjwh.android_wh_physicalfitness \
   -o analysis/dump/device --sleep 12
 ```
 
-校验 `class_defs_size` 与 `AdvertiseControl` 的命令见 `docs/archive/10-unpack-environment.md`「下一条最有把握的路线」。
+校验 `class_defs_size` 与 `AdvertiseControl` 的命令见 `旧脱壳环境记录（已删除）`「下一条最有把握的路线」。

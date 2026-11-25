@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | 加固识别与脱壳 | 业务 dex 8,958,176 B / 8,838 class_defs、易盾 SDK dex 9,690,004 B，adler32 均通过；壳把 `dex\n` 头前 4 字节抹掉，需补回 | `docs/12` |
 | entity 包恢复 | 壳按阶段下发两份互不重叠的 dex 镜像（交集为 0），两块都 carve 到，补出 `entity` 502 个类 | `docs/23`、`analysis/findings/2026-10-30-entity-recovery.md` |
-| 脱壳失败路线归档 | ARM64 AVD / qemu / emulator 三条路全部走不通，已写明失败点，避免重复踩 | `docs/archive/08-blackdex-android13.md`、`docs/archive/09-arm64-avd.md`、`docs/archive/10-unpack-environment.md` |
+| 脱壳失败路线 | ARM64 AVD / qemu / emulator 三条路全部走不通，失败点已转进 `.agents/memory/`，避免重复踩 | `.agents/memory/`（脱壳失败路线相关记忆） |
 
 ### 逆向分析
 
@@ -81,8 +81,8 @@
 
 | 不做 | 原因 |
 | --- | --- |
-| **去广告** | 已退出交付范围。`docs/archive/02-ad-inventory.md`、`docs/archive/03-ad-architecture.md`、`docs/archive/05-patch-strategies.md`、`docs/archive/11-ad-removal-plan.md` 与 `tools/frida/block-ads.js` 只作历史归档，不再维护 |
-| **改原 app**（重打包 / 改壳 / 改 smali） | 业务 dex 加密，改壳无意义；重签会触发完整性校验（`docs/archive/05-patch-strategies.md`） |
+| **去广告** | 已退出交付范围。早期广告研究的结论已转进 `.agents/memory/`，旧文档已移除；`tools/frida/block-ads.js` 不再维护 |
+| **改原 app**（重打包 / 改壳 / 改 smali） | 业务 dex 加密，改壳无意义；重签会触发完整性校验（结论见 `.agents/memory/`） |
 | **上传假数据**（伪造轨迹 / 代跑 / 模拟定位上传） | 会污染协议分析和账号风控；客户端的定位模块只读（`docs/17`、`docs/22` §3） |
 | **任何写操作的未授权实测** | `choose/class`、`cancel/class` 及其它写接口在拿到明确授权前一条都不发（`docs/24` §0、`docs/26`） |
 | **桌面端**（Flutter desktop / Tauri） | 不是终点的一部分，暂不考虑 |

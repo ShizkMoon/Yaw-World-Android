@@ -199,7 +199,7 @@ classes=43 tests=331 failures=0 errors=0 skipped=0
 - `client/README.md:261`「精度 ≤ 50 m」——`SportJniUtils.isValidPoint` 的**定位精度**阈值，与打卡半径无关。
 - `docs/25-run-session-contract.md:279`、`docs/17-location-and-run-contract.md:130` 的 `radius`——签名参数里的 **GNSS 精度半径**，不是打卡半径。
 - `docs/25-run-session-contract.md` §4.2/§4.3——描述官方行为，原文已经是 25 m，无需改。
-- `analysis/findings/2026-10-30-checkpoint-order-map.md:149`、`2026-10-30-run-abandon-and-order-e2e.md:198`—— 历史 findings，记录的是**当时**的 30，按边界要求不改。
+- `analysis/findings/2026-10-30-checkpoint-order-map.md:149`、`旧 run e2e 回执（已删除）:198`—— 历史 findings，记录的是**当时**的 30，按边界要求不改。
 
 **`docs/22-client-minimal.md` 无命中**：任务书说该文件有一处「30 m check-in radius」，但 `grep -n "30\|半径\|打卡" docs/22-client-minimal.md` 与 `grep -n "30 *m\|50 *m"` 均无该行（只有 `semesterValidDis` 的「米」、`profile/ProfileMappingTest` 的「米→公里」等）。判断为任务书所述位置在文件最近改动中已不存在，**不凭空插入**；`docs/24-api-reference.md` 同样无打卡半径内容（`grep -n "radius\|半径"` 零命中）。若协调者手里有具体行号，请给出，我再补。
 

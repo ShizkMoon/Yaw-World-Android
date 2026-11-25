@@ -1,6 +1,6 @@
 # Task 17 — 真服务端上传链端到端复现（真实账号，非伪造）
 
-Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。先读：`data/run/upload/RunReportBuilder.kt`、`data/run/upload/RunUploadRepository.kt`、 `data/run/upload/HttpRunUploadGateway.kt`、`data/run/upload/RunUploadSigner.kt`、 `data/api/ConfirmedEndpoints.kt`、`data/api/ApiClientFactory.kt`、 `.agents/design/tasks/16-diagnostics-upload-recovery.md`、`analysis/findings/2026-10-30-run-record-raw.md`、 `analysis/findings/2026-10-30-run-start-e2e.md`。
+Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。先读：`data/run/upload/RunReportBuilder.kt`、`data/run/upload/RunUploadRepository.kt`、 `data/run/upload/HttpRunUploadGateway.kt`、`data/run/upload/RunUploadSigner.kt`、 `data/api/ConfirmedEndpoints.kt`、`data/api/ApiClientFactory.kt`、 `.agents/design/tasks/16-diagnostics-upload-recovery.md`、`analysis/findings/2026-10-30-run-record-raw.md`、 `analysis/findings/2026-11-17-runner-e2e.md`（起跑 e2e 的旧回执已删除，关键坑见 `.agents/memory/emulator-e2e-verification-pitfalls.md`）。
 
 ## 背景（现场事故，2026-10-31 18:22 真机 Live 包）
 
