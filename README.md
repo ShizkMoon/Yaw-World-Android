@@ -7,7 +7,7 @@
 
 两端共用一个 Rust 协议核心（`core/`）：`{d,h,k,p,t}` 请求信封、`{r,s,v}` 响应解密、KDF 与轨迹生成都在里面，通过 C ABI 和 JNI 暴露。分层与真实类布局见 `docs/28-core-and-runner-architecture.md`。
 
-分析对象是 **7.3.93**（versionCode 407）；另有一份 **7.4.01**（versionCode 409）用于交叉复核协议与跑 unidbg 对照。本文没标版本的数字都来自 7.3.93。`SHA256SUMS` 钉的是 7.3.93 那份分析对象，不是 `apk/` 里当前的本地副本。
+分析对象是 **7.3.93**（versionCode 407）；另有一份 **7.4.01**（versionCode 409）用于交叉复核协议与跑 unidbg 对照。本文没标版本的数字都来自 7.3.93。7.3.93 的 SHA-256 为 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`，7.4.01 为 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`。分析对象及其过程产物（APK、脱壳 dump、抓包）不随仓库走，只存在于本地（`apk/` 与 `.gitignore` 钉住的目录）；仓库里入库的只有逆向的**结果**（`docs/`、findings、catalog）。逆向流程（脱壳、jadx、apksigner）由仓库主在自己的环境里完成，贡献者直接使用 `analysis/` 与 `docs/` 里的结论。
 
 项目最初从「去广告」起步，**去广告已不在交付范围**：广告 SDK 清单、聚合层结构、patch 策略、Hook 方案都移到了 `docs/archive/`，只作历史产物，不再维护。
 
@@ -38,13 +38,12 @@
 | 7.3.93 | versionCode `407`，330,321,806 B，SHA-256 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`，minSdk 26 / targetSdk 33。逆向分析对象 |
 | 7.4.01 | versionCode `409`，331,188,204 B，SHA-256 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`，`primaryCpuAbi=arm64-v8a`。交叉复核样本 |
 
-安装包未纳入 Git，`apk/` 里只有 `.gitkeep`。把手上那份放到 `apk/base.apk` 后，`SHA256SUMS` 就是它的校验值（`sha256sum -c SHA256SUMS`）；重新获取见 `fetch-apk.sh`。
+安装包不随仓库走（逆向过程产物只在本地）：需要复现逆向流程时自己取 APK（官方渠道或自己设备上的 base.apk），放到任意本地路径后显式传给工具脚本（`./tools/unpack.sh /path/to/base.apk`）。
 
 ## 仓库结构
 
 | 路径 | 内容 | 入库 |
 | --- | --- | --- |
-| `apk/` | 本地 APK 副本的落脚点（入库的只有 `.gitkeep`） | 忽略 `*.apk` |
 | `analysis/` | 逆向证据：端点 catalog、findings、脱壳产物、反编译输出、字符串表 | 部分，见下表 |
 | `core/` | Rust crate `campusrun-core`（信封、解密、KDF、轨迹），C ABI + JNI | 源码入库，`target/` 忽略 |
 | `client/` | Android 客户端（Kotlin + Compose） | 源码 + 三个 `libcampusrun_core.so` 入库，`build/` 忽略 |
@@ -106,13 +105,12 @@
 
 ## 快速开始
 
-环境自检与解包：
+环境自检（解包流程由仓库主在自己的环境完成，脚本接受显式 APK 路径）：
 
 ```bash
 ./tools/env-check.sh
-./fetch-apk.sh /path/to/base.apk
-./tools/unpack.sh
-./tools/scan.sh
+./tools/unpack.sh /path/to/base.apk
+./tools/scan.sh /path/to/base.apk
 ```
 
 构建客户端：

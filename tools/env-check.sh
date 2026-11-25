@@ -37,9 +37,5 @@ for tool in apksigner zipalign; do
     fi
 done
 
-if [ ! -f apk/base.apk ]; then
-    printf 'WARN  apk/base.apk 不存在，先运行 ./fetch-apk.sh <path>\n'
-fi
-
 exit "$missing"
 

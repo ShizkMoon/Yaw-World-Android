@@ -29,6 +29,7 @@
 | [[check-drift-before-push]] | 上游会 force-push，每次 push 前先 fetch 比对；merge 上游重写过的文档后还要逐条核对本地条目没被覆盖 |
 | [[no-version-bumps]] | 版本号归 owner，随编译分发决定 |
 | [[desensitize-school-names]] | 真实校名/校区名不进仓库，含拼音与资产里的 OSM 名称 |
+| [[reverse-eng-not-a-contributor-job]] | 逆向归仓库主：`apk/` 整目录 gitignore，`SHA256SUMS`/`fetch-apk.sh`/`manifest.json` 已删，APK 元数据钉在记忆里 |
 | [[squash-not-cherry-pick]] | 一批相关提交在历史里只留一条 |
 | [[ai-docs-are-not-committed-alone]] | 只改 AGENTS.md / .agents/ 的会话不提交不推送，等有代码改动一并提 |
 | [[markdown-reflow-shares-one-structure-definition]] | 去折行修的是渲染：GFM 在折行处补空格，中文里就是凭空多出的空格；改写器与检查器还须共用一份结构定义 |
