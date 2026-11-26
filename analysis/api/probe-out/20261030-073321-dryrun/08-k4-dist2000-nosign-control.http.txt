@@ -1,4 +1,0 @@
-== REQUEST (dry run, not sent) ==
-POST https://run.gxapp.iydsj.com/api/v560/get/1/distance/2000
-plainBodyLen=148
-{"longitude":113.415,"latitude":22.475,"selectedUnid":18402,"uuid":"41a7***0b0 (len=36)","runec":"","runAreaId":-1,"sign":""}

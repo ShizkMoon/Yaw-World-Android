@@ -1,7 +1,0 @@
-{
-  "dryRun": false,
-  "cases": [
-    {"id": "p6b-record-summary-sid9617", "method": "POST", "path": "api/v55/runnings/recordssummary/semester", "body": {"sid": 9617}},
-    {"id": "p7c-personal-semester-sid9617", "method": "POST", "path": "api/v41/running/getPersonalSemesterInfo", "body": {"sid": 9617}}
-  ]
-}

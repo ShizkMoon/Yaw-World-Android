@@ -1,4 +1,0 @@
-== REQUEST (dry run, not sent) ==
-GET https://run.gxapp.iydsj.com/api/v70390/user/info
-plainBodyLen=0
-

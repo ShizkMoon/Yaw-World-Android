@@ -2503,7 +2503,7 @@
         "live_probe": {
           "knowledge": "knowledge:api-endpoint-contracts §1",
           "probe_out": [
-            "analysis/api/probe-out/20261030-055551/01-p1-home-base-user.http.txt"
+            "knowledge:api-endpoint-contracts (探针批次地图)"
           ],
           "http": 200,
           "biz_code": 10000
@@ -2544,8 +2544,8 @@
         "live_probe": {
           "knowledge": "knowledge:api-endpoint-contracts §6",
           "probe_out": [
-            "analysis/api/probe-out/20261030-055551/05-p6-record-summary.http.txt",
-            "analysis/api/probe-out/20261030-060008/01-p6b-record-summary-sid9617.http.txt"
+            "knowledge:api-endpoint-contracts (探针批次地图)",
+            "knowledge:api-endpoint-contracts (探针批次地图)"
           ],
           "http": 200,
           "biz_code": 10000
@@ -2619,7 +2619,7 @@
         "live_probe": {
           "knowledge": "knowledge:api-endpoint-contracts (老师与选课) §3",
           "probe_out": [
-            "analysis/api/probe-out/20261030-055551/03-p3-student-class.http.txt"
+            "knowledge:api-endpoint-contracts (探针批次地图)"
           ],
           "http": 200,
           "biz_code": 10000
@@ -2728,7 +2728,7 @@
         "live_probe": {
           "knowledge": "knowledge:api-endpoint-contracts §4",
           "probe_out": [
-            "analysis/api/probe-out/20261030-055551/04-p4-run-records.http.txt"
+            "knowledge:api-endpoint-contracts (探针批次地图)"
           ],
           "http": 200,
           "biz_code": 10000
@@ -2771,7 +2771,7 @@
         "live_probe": {
           "knowledge": "knowledge:api-endpoint-contracts §5",
           "probe_out": [
-            "analysis/api/probe-out/20261030-055732/01-p5-one-record-rrid1.http.txt"
+            "knowledge:api-endpoint-contracts (探针批次地图)"
           ],
           "http": 200,
           "biz_code": 10000
@@ -2848,16 +2848,16 @@
         "live_probe": {
           "knowledge": "knowledge:run-session-contract §4；带鉴权复现 knowledge:run-session-contract §B.2/§C.2",
           "probe_out": [
-            "analysis/api/probe-out/20261030-093041/05-k1-destrun-sign-area-1.http.txt",
-            "analysis/api/probe-out/20261030-073104/03-a3-destrun-sign.http.txt",
-            "analysis/api/probe-out/20261030-073104/02-a2-fake-route.http.txt"
+            "knowledge:api-endpoint-contracts (探针批次地图)",
+            "knowledge:api-endpoint-contracts (探针批次地图)",
+            "knowledge:api-endpoint-contracts (探针批次地图)"
           ],
           "http": 404,
           "control": "未鉴权一轮：同一次运行内 a1/a4/a5/a6/a7 五条已存在路由均 401，伪造路径 a2 与该路径 404 逐字段同形；带鉴权一轮：真 token + 真 sign 仍 404，同轮 g0/g1/g2/g3/k2/k3 全部 200。8 个路径变体（e1–e7 + 伪造对照 e8）全 404，已知存在路由 e0 401"
         },
         "doc_section": "§4.2"
       },
-      "notes": "Route DOES NOT EXIST on run host: live probe returned HTTP 404 twice — once unauthenticated (byte-identical to a bogus control path) and once WITH a real session (36-char token, 32-char tokenSign, real path-bound sign), while every other case in that same run answered 200. 8 path variants (destinationRun/points, point, no-tail, no-get, trailing slash, underscore, lowercase) plus a bogus control all 404; the known-good route in the same run returned 401. So this is not charset/case/slash/auth/sign. STATIC: type==3 (RunEndStartViewModel.java:53) routes here via CommonApiManager$requestFivePoint$1.java:99-110 and there is NO fallback for type != 2 — i.e. the official client really calls this path and would fail. (Earlier wording here claiming 'no call site passes a type other than 1 or 2' and 'unreachable from its only caller' was wrong; corrected 2026-10-30.) Additionally the server currently never issues policy==2: runModePolicy probed with runMode 0-9 returns policy in {0,1} only and runAreaModels is always null."
+      "notes": "Route DOES NOT EXIST on run host: live probe returned HTTP 404 twice — once unauthenticated (byte-identical to a bogus control path) and once WITH a real session (36-char token, 32-char tokenSign, real path-bound sign), while every other case in that same run answered 200. 8 path variants (destinationRun/points, point, no-tail, no-get, trailing slash, underscore, lowercase) plus a bogus control all 404 (实验设计见 knowledge:api-endpoint-contracts「探针批次地图」); the known-good route in the same run returned 401. So this is not charset/case/slash/auth/sign. STATIC: type==3 (RunEndStartViewModel.java:53) routes here via CommonApiManager$requestFivePoint$1.java:99-110 and there is NO fallback for type != 2 — i.e. the official client really calls this path and would fail. (Earlier wording here claiming 'no call site passes a type other than 1 or 2' and 'unreachable from its only caller' was wrong; corrected 2026-10-30.) Additionally the server currently never issues policy==2: runModePolicy probed with runMode 0-9 returns policy in {0,1} only and runAreaModels is always null (实验设计见 knowledge:api-endpoint-contracts「探针批次地图」)."
     },
     {
       "id": "run.five_points_by_distance",
@@ -2902,9 +2902,9 @@
         "live_probe": {
           "knowledge": "knowledge:run-session-contract §B.2/§C.1/§E",
           "probe_out": [
-            "analysis/api/probe-out/20261030-093041/06-k2-dist2000-sign-area-none.http.txt",
-            "analysis/api/probe-out/20261030-093041/08-k4-dist2000-nosign-control.http.txt",
-            "analysis/api/probe-out/20261030-093041/09-k5-dist2000-wrongsign-otherpath.http.txt"
+            "knowledge:api-endpoint-contracts (探针批次地图)",
+            "knowledge:api-endpoint-contracts (探针批次地图)",
+            "knowledge:api-endpoint-contracts (探针批次地图)"
           ],
           "http": 200,
           "business_error": {
@@ -2959,8 +2959,8 @@
         "live_probe": {
           "knowledge": "knowledge:run-session-contract §B.1/§B.2",
           "probe_out": [
-            "analysis/api/probe-out/20261030-093041/10-k6-five-points-roomid-unid.http.txt",
-            "analysis/api/probe-out/20261030-093041/11-k7-five-points-roomid-1.http.txt"
+            "knowledge:api-endpoint-contracts (探针批次地图)",
+            "knowledge:api-endpoint-contracts (探针批次地图)"
           ],
           "http": 200,
           "business_error": {
@@ -3005,7 +3005,7 @@
         "live_probe": {
           "knowledge": "knowledge:api-endpoint-contracts §8",
           "probe_out": [
-            "analysis/api/probe-out/20261030-055551/07-p8-campus-zonelist.http.txt"
+            "knowledge:api-endpoint-contracts (探针批次地图)"
           ],
           "http": 200,
           "biz_code": 10000
@@ -3044,7 +3044,7 @@
         "live_probe": {
           "knowledge": "knowledge:api-endpoint-contracts §9",
           "probe_out": [
-            "analysis/api/probe-out/20261030-055551/08-p9-geofence-run.http.txt"
+            "knowledge:api-endpoint-contracts (探针批次地图)"
           ],
           "http": 200,
           "biz_code": 10000
@@ -3081,13 +3081,13 @@
         "live_probe": {
           "knowledge": "knowledge:api-endpoint-contracts §12",
           "probe_out": [
-            "analysis/api/probe-out/20261030-055827/01-p12-home-page.http.txt"
+            "knowledge:api-endpoint-contracts (探针批次地图)"
           ],
           "http": 200,
           "biz_code": 10000
         }
       },
-      "notes": "P1. No params, but the body MUST be an explicit '{}': a body-less POST makes OkHttp throw IllegalArgumentException: method POST must have a request body (first attempt, see probe-out/20261030-055732/04-p12-home-page.http.txt). 2026-10-30 live probe with {}: HTTP 200/10000, data = 12 keys matching HomePageInfo: semesterInfoModel(12 fields, semesterGoal **float meters**=100000.0, goalMethod=0), schoolInfoModel(name, members, schoolPicUrls, adPositionPlatform), runModeModel/morningRunModeModel(freedomRunCalculate), runModel(totalDis/validTotalDis/morningTotalDis/morningValidTotalDis are **float KILOMETERS** = 6.168, rest int), semesterInfo = array[20] of {sid, sname, startDate, endDate}, configModel(17 fields), todayRunner(number int, avatarUrls[]), shouldSign(bool), openDiana(bool), showFreeRunEnableSwitch(bool), isSigned(**int**). This is the authoritative source for semesterGoal -- v41's value is bogus on this account (see semester.personal_semester_info)."
+      "notes": "P1. No params, but the body MUST be an explicit '{}': a body-less POST makes OkHttp throw IllegalArgumentException: method POST must have a request body (first attempt; experiment log in knowledge:api-endpoint-contracts「探针批次地图」首轮摸底组). 2026-10-30 live probe with {}: HTTP 200/10000, data = 12 keys matching HomePageInfo: semesterInfoModel(12 fields, semesterGoal **float meters**=100000.0, goalMethod=0), schoolInfoModel(name, members, schoolPicUrls, adPositionPlatform), runModeModel/morningRunModeModel(freedomRunCalculate), runModel(totalDis/validTotalDis/morningTotalDis/morningValidTotalDis are **float KILOMETERS** = 6.168, rest int), semesterInfo = array[20] of {sid, sname, startDate, endDate}, configModel(17 fields), todayRunner(number int, avatarUrls[]), shouldSign(bool), openDiana(bool), showFreeRunEnableSwitch(bool), isSigned(**int**). This is the authoritative source for semesterGoal -- v41's value is bogus on this account (see semester.personal_semester_info)."
     },
     {
       "id": "run.calendar_add",
@@ -3149,7 +3149,7 @@
         "doc_section": "§3.2.7",
         "static_basis": "dex"
       },
-      "notes": "P1. Different host: DiscoveryServer base URL is https://discovery.gxapp.iydsj.com (CommonServerManager.java:74). Not captured live. NOT TESTED on the production host (2026-10-30): the production path is the discovery domain (https://discovery.gxapp.iydsj.com, CommonServerManager.java:75) and EndpointProbe is pinned to the run base URL, so no cross-domain request was possible. Control experiment only: the same path on the **run** host returned HTTP 200 {error:10000, data:1} twice (probe-out/20261030-055551/10-p11-unread-num.http.txt, 20261030-055827/02-p13-unread-num-run-host.http.txt) -- that proves a run-side mirror exists and does NOT confirm the discovery contract. Still unconfirmed."
+      "notes": "P1. Different host: DiscoveryServer base URL is https://discovery.gxapp.iydsj.com (CommonServerManager.java:74). Not captured live. NOT TESTED on the production host (2026-10-30): the production path is the discovery domain (https://discovery.gxapp.iydsj.com, CommonServerManager.java:75) and EndpointProbe is pinned to the run base URL, so no cross-domain request was possible. Control experiment only: the same path on the **run** host returned HTTP 200 {error:10000, data:1} twice (首轮摸底组, knowledge:api-endpoint-contracts「探针批次地图」) -- that proves a run-side mirror exists and does NOT confirm the discovery contract. Still unconfirmed."
     },
     {
       "id": "teacher.teacher_get_student",
@@ -3214,7 +3214,7 @@
         "live_probe": {
           "knowledge": "knowledge:api-endpoint-contracts §2",
           "probe_out": [
-            "analysis/api/probe-out/20261030-055551/02-p2-user-info.http.txt"
+            "knowledge:api-endpoint-contracts (探针批次地图)"
           ],
           "http": 200,
           "biz_code": 10000
@@ -3255,9 +3255,9 @@
         "live_probe": {
           "knowledge": "knowledge:api-endpoint-contracts §7",
           "probe_out": [
-            "analysis/api/probe-out/20261030-055551/06-p7-personal-semester-sid0.http.txt",
-            "analysis/api/probe-out/20261030-055732/03-p7b-personal-semester-empty.http.txt",
-            "analysis/api/probe-out/20261030-060008/02-p7c-personal-semester-sid9617.http.txt"
+            "knowledge:api-endpoint-contracts (探针批次地图)",
+            "knowledge:api-endpoint-contracts (探针批次地图)",
+            "knowledge:api-endpoint-contracts (探针批次地图)"
           ],
           "http": 200,
           "biz_code": 10000

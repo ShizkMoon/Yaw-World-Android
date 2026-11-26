@@ -1,4 +1,0 @@
-== REQUEST (dry run, not sent) ==
-POST https://run.gxapp.iydsj.com/api/v560/1/get/five/points
-plainBodyLen=180
-{"longitude":113.415,"latitude":22.475,"selectedUnid":18402,"uuid":"3b10***f5d (len=36)","runec":"","runAreaId":-1,"sign":"6f97c87d358140802353c428b675d771"}

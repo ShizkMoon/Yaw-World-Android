@@ -1,4 +1,0 @@
-== REQUEST (dry run, not sent) ==
-POST https://run.gxapp.iydsj.com/api/v1/getGeoFenceForRun
-plainBodyLen=24
-{"geoFenceUpdateTime":0}

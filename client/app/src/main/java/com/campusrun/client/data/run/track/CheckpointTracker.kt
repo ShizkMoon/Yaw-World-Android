@@ -13,9 +13,10 @@ import com.google.gson.JsonParser
  * Pass radius for a checkpoint, in metres — the **only** `25.0` literal for this rule.
  *
  * The server never sends a radius: every live `pointsResModels[]` entry is
- * `{lon,lat,isFixed,pointName,glon,glat}` (`grep -c radius` = 0 over every file under
- * `analysis/api/probe-out/20261030-185519/`), so the official client's own decision constant *is*
- * the server's standard. It is a closed interval, `<= 25.0`, in all four places that judge it:
+ * `{lon,lat,isFixed,pointName,glon,glat}` (`grep -c radius` = 0 over every 2026-10-30
+ * probe response; batch map in `.agents/knowledge/api-endpoint-contracts.md`), so the
+ * official client's own decision constant *is* the server's standard. It is a closed
+ * interval, `<= 25.0`, in all four places that judge it:
  *
  * - `mvi/sport/RunRandomPImpl.java:338-360` (`:349`) — random run, `haversine <= 25.0d` → 2 (fixed) or 1
  * - `mvi/sport/RunSequencePImpl.java:196-215` (`:201`) — sequential run, `> 25.0d` → 0, so a pass is `<=`

@@ -1,5 +1,6 @@
 {
   "generated_at": "2026-10-29T22:08:28Z",
+  "evidence_note": "probe-out 原文目录已于 2026-11-26 从仓库删除（结论在 knowledge:api-endpoint-contracts「探针批次地图」），evidence 字段保留批次路径供查 git 历史",
   "device": "0586D49041A00540 (Xiaomi 25032RP42C / jinghu, Android 17 sdk 37)",
   "app_version": "com.campusrun.client.debug 0.2.0-live-debug (versionCode 1)",
   "apk_sha256": "23f2db8b4ce3ed61e59bad346946bb66c0c46c85b1010e3deedbd1d8c1882c82",
@@ -72,7 +73,7 @@
           }
         }
       },
-      "evidence": "probe-out/20261030-055551/01-p1-home-base-user.http.txt",
+      "evidence": "knowledge:api-endpoint-contracts (探针批次地图首轮摸底组); 原文 probe-out/20261030-055551/01-p1-home-base-user.http.txt",
       "notes": null
     },
     {
@@ -298,7 +299,7 @@
           }
         }
       },
-      "evidence": "probe-out/20261030-055551/02-p2-user-info.http.txt",
+      "evidence": "knowledge:api-endpoint-contracts (探针批次地图首轮摸底组); 原文 probe-out/20261030-055551/02-p2-user-info.http.txt",
       "notes": null
     },
     {
@@ -390,7 +391,7 @@
           }
         }
       },
-      "evidence": "probe-out/20261030-055551/03-p3-student-class.http.txt",
+      "evidence": "knowledge:api-endpoint-contracts (探针批次地图首轮摸底组); 原文 probe-out/20261030-055551/03-p3-student-class.http.txt",
       "notes": null
     },
     {
@@ -495,7 +496,7 @@
           }
         }
       },
-      "evidence": "probe-out/20261030-055551/04-p4-run-records.http.txt",
+      "evidence": "knowledge:api-endpoint-contracts (探针批次地图首轮摸底组); 原文 probe-out/20261030-055551/04-p4-run-records.http.txt",
       "notes": null
     },
     {
@@ -754,7 +755,7 @@
           }
         }
       },
-      "evidence": "probe-out/20261030-055732/01-p5-one-record-rrid1.http.txt",
+      "evidence": "knowledge:api-endpoint-contracts (探针批次地图首轮摸底组); 原文 probe-out/20261030-055732/01-p5-one-record-rrid1.http.txt",
       "notes": null
     },
     {
@@ -796,7 +797,7 @@
           }
         }
       },
-      "evidence": "probe-out/20261030-055551/05-p6-record-summary.http.txt",
+      "evidence": "knowledge:api-endpoint-contracts (探针批次地图首轮摸底组); 原文 probe-out/20261030-055551/05-p6-record-summary.http.txt",
       "notes": null
     },
     {
@@ -838,7 +839,7 @@
           }
         }
       },
-      "evidence": "probe-out/20261030-060008/01-p6b-record-summary-sid9617.http.txt",
+      "evidence": "knowledge:api-endpoint-contracts (探针批次地图首轮摸底组); 原文 probe-out/20261030-060008/01-p6b-record-summary-sid9617.http.txt",
       "notes": "same endpoint, current semester id"
     },
     {
@@ -888,7 +889,7 @@
           }
         }
       },
-      "evidence": "probe-out/20261030-055551/06-p7-personal-semester-sid0.http.txt",
+      "evidence": "knowledge:api-endpoint-contracts (探针批次地图首轮摸底组); 原文 probe-out/20261030-055551/06-p7-personal-semester-sid0.http.txt",
       "notes": null
     },
     {
@@ -936,7 +937,7 @@
           }
         }
       },
-      "evidence": "probe-out/20261030-055732/03-p7b-personal-semester-empty.http.txt",
+      "evidence": "knowledge:api-endpoint-contracts (探针批次地图首轮摸底组); 原文 probe-out/20261030-055732/03-p7b-personal-semester-empty.http.txt",
       "notes": "fallback variant requested by the brief"
     },
     {
@@ -986,7 +987,7 @@
           }
         }
       },
-      "evidence": "probe-out/20261030-060008/02-p7c-personal-semester-sid9617.http.txt",
+      "evidence": "knowledge:api-endpoint-contracts (探针批次地图首轮摸底组); 原文 probe-out/20261030-060008/02-p7c-personal-semester-sid9617.http.txt",
       "notes": null
     },
     {
@@ -1024,7 +1025,7 @@
           }
         }
       },
-      "evidence": "probe-out/20261030-055551/07-p8-campus-zonelist.http.txt",
+      "evidence": "knowledge:api-endpoint-contracts (探针批次地图首轮摸底组); 原文 probe-out/20261030-055551/07-p8-campus-zonelist.http.txt",
       "notes": null
     },
     {
@@ -1096,7 +1097,7 @@
           }
         }
       },
-      "evidence": "probe-out/20261030-055551/08-p9-geofence-run.http.txt",
+      "evidence": "knowledge:api-endpoint-contracts (探针批次地图首轮摸底组); 原文 probe-out/20261030-055551/08-p9-geofence-run.http.txt",
       "notes": "body recovered from CommonApiManager$getGeoFenceForRun$1"
     },
     {
@@ -1127,7 +1128,7 @@
         "type": "null",
         "sample": null
       },
-      "evidence": "probe-out/20261030-055551/09-p10-five-points.http.txt",
+      "evidence": "knowledge:api-endpoint-contracts (探针批次地图首轮摸底组); 原文 probe-out/20261030-055551/09-p10-five-points.http.txt",
       "notes": "route+auth reachable, business layer rejects (10137)"
     },
     {
@@ -1144,7 +1145,7 @@
         "type": "int",
         "sample": 1
       },
-      "evidence": "probe-out/20261030-055551/10-p11-unread-num.http.txt",
+      "evidence": "knowledge:api-endpoint-contracts (探针批次地图首轮摸底组); 原文 probe-out/20261030-055551/10-p11-unread-num.http.txt",
       "notes": "WRONG HOST: EndpointProbe always uses the run base URL; production client calls this on discovery.gxapp.iydsj.com"
     },
     {
@@ -1161,7 +1162,7 @@
         "type": "int",
         "sample": 1
       },
-      "evidence": "probe-out/20261030-055827/02-p13-unread-num-run-host.http.txt",
+      "evidence": "knowledge:api-endpoint-contracts (探针批次地图首轮摸底组); 原文 probe-out/20261030-055827/02-p13-unread-num-run-host.http.txt",
       "notes": "repeat of p11 on the run host to confirm the run-side route answer"
     },
     {
@@ -1445,7 +1446,7 @@
           }
         }
       },
-      "evidence": "probe-out/20261030-055827/01-p12-home-page.http.txt",
+      "evidence": "knowledge:api-endpoint-contracts (探针批次地图首轮摸底组); 原文 probe-out/20261030-055827/01-p12-home-page.http.txt",
       "notes": "needs an explicit empty JSON body; a body-less POST throws inside OkHttp"
     }
   ]

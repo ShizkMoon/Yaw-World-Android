@@ -9,7 +9,8 @@ import java.util.List;
 /**
  * One run-area ring from `GET api/v1/getGeoFenceForRun`.
  *
- * Live shape (captured 2026-10-30, `analysis/api/probe-out/20261030-055551/08-p9-geofence-run`):
+ * Live shape (captured 2026-10-30; batch map in
+ * `.agents/knowledge/api-endpoint-contracts.md`, "探针批次地图"):
  *
  * ```
  * {"updateTime": 1733276813000,

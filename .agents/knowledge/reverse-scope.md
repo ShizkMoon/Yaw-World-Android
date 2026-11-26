@@ -11,8 +11,8 @@ updated: 2026-11-26
 **过程产物 vs 结果的边界**（决定一个文件进不进仓库）：
 
 - **过程产物**：分析对象与逆向现场——APK、根目录元数据、脱壳 dump、抓包、机器生成的中间输出（recon 的 badging / manifest 树 / zip 清单、strings 字符串表、native reports 与分析脚本）。只在本地（`apk/` 与 `.gitignore` 钉住的目录），不进仓库；2026-11-26 起 `analysis/recon/`、`analysis/strings/`、`analysis/native/reports/`、`analysis/native/work/` 已从仓库删除并钉住——结论在 knowledge，产物用 `tools/scan.sh` / `tools/unpack.sh` 随时重新生成。
-- **结果**：有人重读的结论——`.agents/knowledge/` 条目、端点 catalog、探针产物（`analysis/api/probe-out/` 与 `probe-specs/`、`live-probe-results.json`）。照常入库，是贡献者与仓库主共享的全部。
-- 拿不准就放 `apk/` 或既有忽略目录，在 knowledge 对应条目里引用它即可。`analysis/` 里入库的只剩 `api/`（catalog、relations、live-probe-results、probe-specs、probe-out）；其余目录（`dump/`、`jadx-*`、`native/lib`、`recon/`、`strings/`、`device-logs/`）都是过程产物，gitignore 或本地重建——按这个判据走，不要把整目录当成一类。
+- **结果**：有人重读的结论——`.agents/knowledge/` 条目、端点 catalog、`analysis/api/live-probe-results.json`（真机 16 case 汇总）。照常入库，是贡献者与仓库主共享的全部。
+- 拿不准就放 `apk/` 或既有忽略目录，在 knowledge 对应条目里引用它即可。`analysis/` 里入库的只剩 `api/` 的三个 JSON（catalog、relations、live-probe-results）；探针原文目录（`probe-out/`、`probe-specs/`）2026-11-26 起也不入库（批次实验设计在 [[api-endpoint-contracts]]「探针批次地图」），其余目录（`dump/`、`jadx-*`、`native/lib`、`recon/`、`strings/`、`device-logs/`）都是过程产物，gitignore 或本地重建——按这个判据走，不要把整目录当成一类。
 
 **历史证据的口径**：逆向过程曾产出过一批按日归档的证据记录（findings，2026-10-29 到 2026-11-18），已于 2026-11-26 整体删除——现行结论全部并入 knowledge 各条目，历史原文随 git 历史可考。不要再新建 findings/ 目录。
 

@@ -1,4 +1,0 @@
-== REQUEST (dry run, not sent) ==
-GET https://run.gxapp.iydsj.com/api/v61101/campus/zonelist?unid=18402
-plainBodyLen=0
-
