@@ -293,22 +293,9 @@ client/app/build/outputs/apk/debug/app-debug.apk
 
 ## 截图
 
-`screenshots/16-*` 起是 0.2.0 的矩阵，0.3.0 新增 `57-finish-from-notification` / `58-release-about-export`；均在 `CampusRun_QA`（x86_64 / API 36）上按 **360×740 dp** （`wm size 720x1480` + `wm density 320`）逐状态截的浅色/深色矩阵：
+仓库**不保留截图**（2026-11-26 起）：此前的 360×740 dp 浅色/深色矩阵（`screenshots/01-*` … `58-*`，另有根目录 `screenshot-release.png` / `screenshot-rust.png`）是 QA 与 UI 评审的现场记录，已按过程产物处理——整体删除，原文随 git 历史可考。Live 渠道的上传分支（待上传 / 已上传 / 上传失败）由单元测试钉住，本就没有截图。
 
-| 文件 | 页面 |
-| --- | --- |
-| `16-run-idle-light` / `24-run-idle-dark` | 跑步 · 准备 |
-| `17-run-running-light` / `25-run-running-dark` | 跑步 · 进行中 |
-| `18-run-paused-light` / `26-run-paused-dark` | 跑步 · 已暂停（两段式：结束 / 放弃本次） |
-| `19-run-finished-light` / `27-run-finished-dark` | 跑步 · 已完成（演示渠道：`已存本机·未上传`） |
-| `20-profile-light` / `28-profile-dark` | 我的 |
-| `21-history-light` / `29-history-dark` | 我的 → 跑步记录 |
-| `22-teacher-light` / `30-teacher-dark` | 我的 → 我的老师 |
-| `23-about-light` / `31-about-dark` | 我的 → 关于 |
-
-`01-*` … `15-*` 是 0.1 时期的截图，只作历史记录，界面已经不是那样了。
-
-> 演示构建的 QA 包是 **x86_64**，不带 `libnetseckit`，所以截图只覆盖演示渠道； Live 渠道的上传分支（待上传 / 已上传 / 上传失败）由单元测试钉住，没有截图。
+验收要用截图时输出到仓库根的 **`.scratch/`**（整目录 gitignore，见 `AGENTS.md` §1.5），按批次建子目录，不留进仓库；正式发布时文档内插图的规范另行规定。
 
 ## 结构
 
@@ -338,6 +325,5 @@ client/app/src/main/java/com/campusrun/client/
 app/src/test/                JVM 单元测试（859）
 app/src/androidTest/         仪器测试：主流程、转场动效、采集引擎、包体双路对照（13）
 app/src/main/assets/map/     离线 MapLibre style
-screenshots/                 360×740dp 截图矩阵（16-* 起是本版）
 docs/                        任务记录与发布说明
 ```
