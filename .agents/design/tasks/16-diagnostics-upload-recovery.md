@@ -1,6 +1,6 @@
 # Task 16 — 真机事故可诊断化 + 待上传记录冷启动补传
 
-Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。先读：`data/api/ApiClientFactory.kt`、`data/api/WireLogInterceptor.kt`、 `data/run/upload/RunUploadQueue.kt`、`data/run/upload/RunUploadRepository.kt`、 `data/run/track/TrackStore.kt`、`data/AppContainer.kt`、`ui/profile/HistoryScreen.kt`、 `.agents/design/tasks/14-basemap-integrity-labels.md`（不要重叠它的文件）。
+Worktree: `仓库内 `client/`（历史任务卡，工作区已不存在）`。先读：`data/api/ApiClientFactory.kt`、`data/api/WireLogInterceptor.kt`、 `data/run/upload/RunUploadQueue.kt`、`data/run/upload/RunUploadRepository.kt`、 `data/run/track/TrackStore.kt`、`data/AppContainer.kt`、`ui/profile/HistoryScreen.kt`、 `.agents/design/tasks/14-basemap-integrity-labels.md`（不要重叠它的文件）。
 
 ## 现场事故（真机、Live 包，2026-10-31 18:58）
 

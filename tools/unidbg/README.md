@@ -49,7 +49,7 @@ python src/netsec-envelope-decrypt.py --trace logs/netsec-key-trace.txt
 ./run.sh deepknow campus
 ```
 
-Resident signer (one JSON object per line on stdin, one per line on stdout; the first line is `{"ok":true,"op":"ready","saltLen":33}`). Protocol and measured output: `analysis/findings/2026-11-17-runner-skeleton.md`.
+Resident signer (one JSON object per line on stdin, one per line on stdout; the first line is `{"ok":true,"op":"ready","saltLen":33}`). Protocol and measured output: ``.agents/knowledge/unidbg-and-sign.md``.
 
 ```bash
 cd tools/unidbg
@@ -79,4 +79,4 @@ getSecretKey(5) = "2slhe02lsfiwowlcixisla_sls-_slaor"
 - `libnetseckit` only registers its 14 natives when `com/netease/NetSecKit/poly/a.o` and `.p` both read 0; `NetsecJni.getStaticIntField` returns 0 for every `com/netease/NetSecKit/poly/*` field.
 - `libnetseckit` validates the APK it is pointed at. A 2-file stub zip or a text file gives an empty `String` back; the real 331 MB `apk/base.apk` is required.
 
-Details, symbol tables and blockers: `analysis/findings/2026-11-17-unidbg-progress.md`.
+Details, symbol tables and blockers: ``.agents/knowledge/unidbg-and-sign.md``.

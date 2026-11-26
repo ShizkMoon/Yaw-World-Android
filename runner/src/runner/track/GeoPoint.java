@@ -9,7 +9,7 @@ import java.util.List;
  * track rows are written in GCJ-02 (`coorType: "gcj02"`), and `fivePointJson` carries BD-09 in
  * `lat/lon` next to GCJ-02 in `glat/glon`. Keeping the datum on the value stops the two from being
  * swapped silently, which is the one error this project has already made once
- * (`analysis/findings/2026-10-30-coordinate-pair-glon-lat.md`).
+ * (``.agents/knowledge/geo-datums.md``).
  */
 public final class GeoPoint {
     /** Mean Earth radius used by the official client's haversine. */

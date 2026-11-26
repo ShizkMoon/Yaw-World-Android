@@ -10,7 +10,7 @@ updated: 2026-11-26
 
 ## 全部请求走原生通道
 
-Flutter 不自己发网络：全部请求走 `ApiService.get/post → _request → _send`，传输层是 dart:io（无 OkHttp）。`_send` 只按 `bootstrap.flags.encipherEnabled` 选 `_dioCipher/_dioPlain`。请求头、登录态、加解密全在原生 `native_network_channel`（MethodChannel）：Dart 只传 `method/domain/path/headers/bodyText/needEncryptBody`，拿回 `finalHeaders/finalBodyText/needDecryptResponse/resolvedUrl`。
+Flutter 不自己发网络：全部请求走 `ApiService.get/post → _request → _send`，传输层是 dart:io（无 OkHttp）。`_send` 只按 `bootstrap.flags.encipherEnabled` 选 `_dioCipher/_dioPlain`。请求头、登录态、加解密全在原生 `native_network_channel`（MethodChannel）：Dart 只传 `method/domain/path/headers/bodyText/needEncryptBody`，拿回 `finalHeaders/finalBodyText/needDecryptResponse/resolvedUrl`。**通道 op 三件套**：`prepared_security`（inbound，回 headers/body）、`common_param_headers`（outbound，参数 `resolvedUrl` → 回 `headers`）、`decrypt_response`（inbound，`rawText` → 回 `text`）。`domainType`/`relativePath` 放进 `Options.extra` 携带。
 
 ## bootstrap 字段分组
 
@@ -27,3 +27,5 @@ Flutter 不自己发网络：全部请求走 `ApiService.get/post → _request �
 ## 负证据（confirmed）
 
 Dart 侧**没有**登录、选老师、选课程、跑步上传接口。Flutter 只有两个跑步接口（`community/dynamic/running/record`、`runnings/get_one_record`）+ 两个用户资料接口。`open_member_center` 是原生账号中心入口（likely）。Flutter 侧端点目录 69 条在 `analysis/api/endpoint-catalog.json`。
+
+两个跑步接口的静态契约：`community/dynamic/running/record` 是 **discovery 域**、body `{pageNum, pageSize:40}`（列表）；`get_one_record` 是 **v70260**（Java 侧同资源是 v70320），body `{rrid, uuid, calculateBadge:false}`。另有原生学期目标桥 `share_channel` + `get_semester_goal`（Flutter 侧学期目标经它取，与 Java 链 `home/page` 不矛盾）。`RunRecordListItem.fromJson` 读卡路里时多别名并存：`calorie/calories/calory/consume/kcal`。

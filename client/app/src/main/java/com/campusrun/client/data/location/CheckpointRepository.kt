@@ -344,7 +344,7 @@ object CheckpointParser {
      * measured over 109 live points the bare pair sits a steady `+0.00647°` lon / `+0.00625°` lat
      * from `glon/glat` (~962 m, bearing 169–171°), which is BD-09 magnitude — running it through
      * the WGS-84 transform would land 1289 m off, worse than copying it untouched
-     * (analysis/findings/2026-10-30-coordinate-pair-glon-lat.md). Mixed or missing halves fall
+     * (`.agents/knowledge/geo-datums.md`). Mixed or missing halves fall
      * through to the next pair, not to a guess.
      */
     private fun gcj02(obj: JsonObject): GeoPoint? {

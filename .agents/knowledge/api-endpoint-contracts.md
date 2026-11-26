@@ -6,7 +6,7 @@ updated: 2026-11-26
 
 # 逐端点契约（实测字段表）
 
-> 机器可读骨架见 `analysis/api/endpoint-catalog.json`（89 条，confidence 六级：confirmed / business-error / routed / absent / static / unconfirmed）；**字段类型、单位与陷阱只在本篇**。静态证据的字段名来自反编译实体（502 个类，见 [[analysis-target]]），标注「实体推断」的未经服务端对拍。
+> 机器可读骨架见 `analysis/api/endpoint-catalog.json`（89 条，confidence 六级：confirmed / business-error / routed / absent / static / unconfirmed；逐级定义与 static 细分 `static_basis: dart_aot 69 / dex 3` 在 catalog 顶层 `confidence_axis` 字段）与 `analysis/api/endpoint-relations.json`（7 条跨端点关系：同资源/回退/替代/前置）；探针原始输出在 `analysis/api/probe-out/<时间戳>/`、探针 spec 在 `analysis/api/probe-specs/`。**字段类型、单位与陷阱只在本篇**。静态证据的字段名来自反编译实体（502 个类，见 [[analysis-target]]），标注「实体推断」的未经服务端对拍。
 
 ## 用户与个人信息
 
@@ -32,7 +32,7 @@ user/info 的回退。9 键：`gender/name/perSign/campusName/departmentName/enr
 
 无参数（按 token 认人）。响应 `TeaClassResModel`：`{startTime, endTime, systemTime（**Long?，会 null**）, semesterName, quitClass, teacherResModels[]}`。每老师 5 键 `mid`(int 老师主键)/`teacherName`/`campusId`(string)/`myTeacher`(bool)/`classResModels[]`；每班 5 键 `cid/className/myClass/maxStudent(-1=不限)/studentCount`。
 
-**这是全校目录不是「我的课」**：实测 36 个老师全 `myTeacher=false`。绑定态唯一可靠来源是这里的 `myTeacher`/`myClass` 布尔（见 [[run-gate-and-abandon]]）。实体没有院系/职称/评分字段——不要编造。没有独立的搜索老师接口。
+**这是全校目录不是「我的课」**：实测 36 个老师全 `myTeacher=false`。绑定态唯一可靠来源是这里的 `myTeacher`/`myClass` 布尔（见 [[run-gate-and-abandon]]）。实体没有院系/职称/评分字段——不要编造。没有独立的搜索老师接口。**绑定后的回读形状变化**（解析必须容错）：绑定老师的 `classResModels` 只剩 `myClass:true` 的班，且 `maxStudent`/`studentCount` 从数值变 **null**。`quitClass:1` **不挡服务端绑定**（回读恒 1 但 choose/class 照样成功）——退出标记与能否重选不是同一门禁。
 
 ### `POST api/v67/student/choose/class`（写操作，body 已实测 confirmed）
 
@@ -64,7 +64,7 @@ body 四字段：`pageNum`(从 1 起)/`pageSize`(硬编码 20)/`sid`(0=全部学
 
 ### `POST api/v70320/runnings/get_one_record`（confirmed，53 键）
 
-详情契约三字段 `uuid/rrid/calculateBadge`（来自反编译）。**别把「只发 rrid 拿到 200」当详情契约**——那是另一个接口（`requestRunCompleteDialogInfo` 完成弹窗分支）。Dart 侧 `v70260` 同资源未测，两代路径响应形状未必相同。详情陷阱：`totalTime` 是 **float**（列表里是 int）；`canAppeal` 是 **int 0/1** 不是 bool；`fivePointJson` 是**字符串**不是对象；`selDistance` 是 float；`speed` 单位是配速。完整轨迹**不在这里**——轨迹走 OBS 文件，详情只给汇总。
+详情契约三字段 `uuid/rrid/calculateBadge`（来自反编译）。**别把「只发 rrid 拿到 200」当详情契约**——那是另一个接口（`requestRunCompleteDialogInfo` 完成弹窗分支）。Dart 侧 `v70260` 同资源未测，两代路径响应形状未必相同。详情陷阱：`totalTime` 是 **float**（列表里是 int）；`canAppeal` 是 **int 0/1** 不是 bool；`fivePointJson` 是**字符串**不是对象；`selDistance` 是 float；`speed` 单位是配速。完整轨迹**不在这里**——轨迹走 OBS 文件，详情只给汇总。线上另有反编译实体没有的键：`speedTop/speedBottom`（float）、`stepTop/stepBottom`（int）、`reasonList`（array[5] of `{complete, reason, iconUrl, completeStatus, type}`）。
 
 ## 校区、围栏与取点
 
@@ -97,7 +97,7 @@ body `{bucketName:"iydsj-hbase-hot", objectKey, method:"Put"|"Get", contentType:
 
 ### `POST api/v70260/runnings/save/record`（confirmed）
 
-45 键正文 + 31 字段签名；字段名即 `UploadFormatEntity` 的 Gson 字段名（无 `@SerializedName`，可直接对照）。失败码语义与重试链见 [[run-session-contract]]。
+45 键正文 + 31 字段签名；字段名即 `UploadFormatEntity` 的 Gson 字段名（无 `@SerializedName`，可直接对照）。**键数口径**：正文 45 键是 `bodyOf` 实发的键；entity 镜像里 `UploadFormatEntity` 是 48 setter / 47 字段（差额是 `setSegmentJson` 写 3 个键等一行写多键的情况）——以「发出去的 45」为准对拍。失败码语义与重试链见 [[run-session-contract]]。
 
 ### `POST api/v68/indoor/save/record`（static）
 

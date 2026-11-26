@@ -35,7 +35,8 @@ updated: 2026-11-26
 | `10121` | 此账号已在其他设备登录（单设备保护，冷却约 1 小时） |
 | `10137` | 请求不合法（取点接口 = sign 错） |
 | `10603` | 取点限流（5 分钟第 4 次） |
-| `10601` / `-10000` | 房间赛点位接口业务拒绝 |
+| `10601` | 房间赛点位接口业务拒绝 |
+| `-10000` | **服务端通用兜底**（不是上传专用码；APK 内该码只属支付/开屏，`save/record` 上的「成绩上传失败，服务器开小差，成绩已保存至本地，请稍后继续上传」是官方客户端自己的 catch-all 文案）。可重试 |
 | `-99999` | 客户端伪造的 JSON 解析失败，非服务端下发 |
 
 HTTP 层映射（官方口径）：401 清登录态；**400 同时表示「超时」与「连不上」**，必须看 message 区分；404 = 接口地址错误。
@@ -47,7 +48,7 @@ Accept / Content-Type / appVersion / DeviceId / osVersion / deviceName / osType(
 三个反直觉点（照抄否则可能不过）：
 
 1. **IMEI / androidId / blMac / wifiMac 硬编码空串且必须发**——`getHeaderMap` 读了真实值却不用。
-2. **CustomDeviceId 发字面量 `""`**（算出来的值写 SP 但不进头）。DeviceId 的推导是 `大写 MD5(OAID)`，取不到则 `MD5(时间戳)`，与 IMEI/AndroidId 无关。
+2. **CustomDeviceId 发字面量 `""`**（算出来的值写 SP 但不进头）。DeviceId 的推导是 `大写 MD5(OAID)`，取不到则 `MD5(时间戳)`，与 IMEI/AndroidId 无关。**自家客户端的 DeviceId 不同源**：每安装随机 32 hex（`client/app/src/main/java/com/campusrun/client/data/api/DeviceIdentity.kt`），不从设备标识派生——与官方对拍风控结论时记得这一差异。
 3. **timeStamp 与 uid 都是字符串**；timeStamp 参与 tokenSign，末尾无 `.0`。
 
 ## tokenSign
@@ -74,6 +75,8 @@ Accept / Content-Type / appVersion / DeviceId / osVersion / deviceName / osType(
 ## body 加密与 @ApiCrypto
 
 默认**全部业务端点 body 加密**（易盾白盒，通道 0）。明文豁免只有两类：`NORMAL_URL` 名单（19 条埋点/三方/人脸/渠道端点）与 16 处显式 `@ApiCrypto(decryptResponse=false, encryptBody=false)`（多为 `@Url` 外链）。**注意 NORMAL_URL 的兜底判定逻辑是坏死的**（循环置位后无条件 `z=false`，恒返回 false）——运行时按「全都加密」处理；但名单经 `NativeNetworkPlainBodyPaths` 喂给 Flutter bootstrap 仍生效（Flutter 侧明文白名单两条：`/api/v4/upload/image/2`、`/api/v70300/dynamic/exposure`）。
+
+**密文不可做固定断言**：body 密文长度有运行间波动（同一明文复测见过 588/608 等，见 [[native-so-boundaries]]）；变体对拍只看明文长度与信封键结构。**明文 body 打过去的服务端行为**：HTTP 200 + 空 body（无法解密/解析属失败而非成功，与「缺签名空 200」是两个触发条件，[[netease-licence]]）。
 
 ## uuid 的角色
 

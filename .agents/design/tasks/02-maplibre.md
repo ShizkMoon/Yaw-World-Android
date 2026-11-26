@@ -1,6 +1,6 @@
 # Task 02 — MapLibre offline campus map
 
-Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client. Read first: `app/src/main/java/com/campusrun/client/data/location/CampusRoads.kt`, `CampusBasemap.kt`, `data/location/RunFence.kt`, `ui/run/CampusMap.kt`, `/home/shizuku/Repo/sports-world-campus-analysis/tools/osm/campus-roads.py`, `analysis/findings/2026-10-30-coordinate-pair-glon-lat.md`.
+历史任务卡（已执行完毕）。涉及路径按当时仓库布局：client 工作区与 tools/osm/campus-roads.py；坐标系结论见 `.agents/knowledge/geo-datums.md`。注意 CampusRoads/CampusBasemap/底图链已删除（见 [[deleted-things]]），本文仅存档。
 
 ## Target (ownership — edit only these)
 - `app/build.gradle.kts` (dependencies + packaging only)

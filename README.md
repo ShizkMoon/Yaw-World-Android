@@ -7,7 +7,7 @@
 
 两端共用一个 Rust 协议核心（`core/`）：`{d,h,k,p,t}` 请求信封、`{r,s,v}` 响应解密、KDF 与轨迹生成都在里面，通过 C ABI 和 JNI 暴露。分层与真实类布局见 `.agents/knowledge/core-migration-target.md` 与 `core-abi-surface.md`。
 
-分析对象是 **7.3.93**（versionCode 407）；另有一份 **7.4.01**（versionCode 409）用于交叉复核协议与跑 unidbg 对照。本文没标版本的数字都来自 7.3.93。7.3.93 的 SHA-256 为 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`，7.4.01 为 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`。分析对象及其过程产物（APK、脱壳 dump、抓包）不随仓库走，只存在于本地（`apk/` 与 `.gitignore` 钉住的目录）；仓库里入库的只有逆向的**结果**（findings、catalog 与 `.agents/knowledge/` 的结论）。逆向流程（脱壳、jadx、apksigner）由仓库主在自己的环境里完成，贡献者直接使用 `analysis/` 与知识库里的结论。
+分析对象是 **7.3.93**（versionCode 407）；另有一份 **7.4.01**（versionCode 409）用于交叉复核协议与跑 unidbg 对照。本文没标版本的数字都来自 7.3.93。7.3.93 的 SHA-256 为 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`，7.4.01 为 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`。分析对象及其过程产物（APK、脱壳 dump、抓包）不随仓库走，只存在于本地（`apk/` 与 `.gitignore` 钉住的目录）；仓库里入库的只有逆向的**结果**（catalog、探针产物与 `.agents/knowledge/` 的结论）。逆向流程（脱壳、jadx、apksigner）由仓库主在自己的环境里完成，贡献者直接使用 `analysis/` 与知识库里的结论。
 
 项目最初从「去广告」起步，**去广告已不在交付范围**：广告 SDK 清单、聚合层结构、patch 策略、Hook 方案这些早期研究的结论已转进 `.agents/knowledge/`，旧文档已从仓库移除，不再维护。
 
@@ -21,11 +21,11 @@
 | Flutter AOT | 已恢复 1103 个 asm（`sportworld_flutter` 218 个）。Dart 侧没有登录/选课/选老师；跑步只有记录列表 + 单条详情两个接口 | `.agents/knowledge/flutter-aot-map.md` |
 | 登录与滑块 | 登录契约钉死（`POST /api/v70100/login`，Basic 认证 + 整体白盒密文 body + 同一次尝试的 `uuid`）；GeeTest v4 滑块原生拖动 17/17 通过，真实账号一次跑通 `geevalidate 200 → login 200 → student/get/class 200` | `.agents/knowledge/login-flow-contract.md`、`geetest-automation.md` |
 | 端点手册 | 89 条端点机器可读清单，按服务端证据轴分级：**10 confirmed / 72 static / 3 routed / 0 unconfirmed / 2 absent / 2 business-error**（本页数字数自 `analysis/api/endpoint-catalog.json`）。字段级契约见知识库 | `.agents/knowledge/api-endpoint-contracts.md`、`analysis/api/endpoint-catalog.json`、`analysis/api/live-probe-results.json` |
-| 定点跑会话 | 起跑→取点→判定→结束→上传全链路已还原（`sign` 可离线算；`isValidPoint` 是加权打分 > 65；轨迹只在 OBS `run_data` 里）。线上两处都实测堵死：`runModePolicy` 只回 `policy ∈ {0,1}`、`destinationRun/points` 带鉴权仍 404；可用的是 `distance/{minDistance}` | `.agents/knowledge/run-session-contract.md`、`analysis/findings/2026-10-30-run-session.md`、`analysis/findings/2026-10-30-run-points-probe-authed.md` |
-| 老师绑定 | 两条写接口调用形态钉死（`choose/class` 唯一 `@Body`；`cancel/class` 无参无 body）；`choose/class` 的 body 字段名被加固器抽成 native，静态不可恢复 | `.agents/knowledge/api-endpoint-contracts.md`（老师与选课）、`analysis/findings/2026-10-30-teacher-binding.md` |
+| 定点跑会话 | 起跑→取点→判定→结束→上传全链路已还原（`sign` 可离线算；`isValidPoint` 是加权打分 > 65；轨迹只在 OBS `run_data` 里）。线上两处都实测堵死：`runModePolicy` 只回 `policy ∈ {0,1}`、`destinationRun/points` 带鉴权仍 404；可用的是 `distance/{minDistance}` | `.agents/knowledge/run-session-contract.md`、`analysis/api/endpoint-catalog.json` |
+| 老师绑定 | 两条写接口调用形态钉死（`choose/class` 唯一 `@Body`；`cancel/class` 无参无 body）；`choose/class` 的 body 字段名被加固器抽成 native，静态不可恢复 | `.agents/knowledge/api-endpoint-contracts.md`（老师与选课） |
 | 客户端 | 0.4.1 / versionCode 5：跑步 / 记录 / 我的三栏，老师与历史记录在二级页；记录页按账号 `campusName` 自动叠加所属学校的 `campus-nav` 校内路网（校名 digest → jsDelivr 清单，取一次后离线缓存，新学校只加清单一行）；记录页「生成」只把轨迹画在图上、不动存储，「上传」才落盘并进上传链；跑完与记录页都按官方链路（时间门控 → OBS → `save/record`）上传；轨迹由 `libcampusrun_core.so` 生成，JNI 不可用时退到 Kotlin 实现；release 包已不带官方 netseckit。单测 818 项（`testDebugUnitTest`，2026-11-24 实跑） | `client/README.md`、`.agents/knowledge/client-architecture.md`、`client-data-mappings.md` |
 | Rust 协议核心 | `campusrun-core` 0.1.0：`{d,h,k,p,t}` 信封、`{r,s,v}` 解密、响应 KDF（`libnetseckit` 例程 `0x3b4b8` 的移植）、轨迹生成、采集判定引擎、`data/` 纯数据层；40 个 C ABI 函数（含 14 个 `campus_data_*`、8 个 `campus_collector_*`）+ 35 个 JNI 符号，`arm64-v8a` / `armeabi-v7a` / `x86_64` 三个 `.so` 入库，字节与源码版本双钉死 | `.agents/knowledge/core-abi-surface.md`、`core/src/ffi.rs`、`core/src/jni.rs` |
-| runner | Java 21 CLI，`login → fetch-points → gen-run → upload` 全链路已通：2026-11-18 本机 `save/record` 回 `{"error":10000,"data":{"rrid":1368712352}}`；`get-record` 可拉回记录，`logout` 释放账号锁 | `.agents/knowledge/runner-e2e.md`、`runner/run.sh`、`analysis/findings/2026-11-17-runner-e2e.md` |
+| runner | Java 21 CLI，`login → fetch-points → gen-run → upload` 全链路已通：2026-11-18 本机 `save/record` 回 `{"error":10000,"data":{"rrid":1368712352}}`；`get-record` 可拉回记录，`logout` 释放账号锁 | `.agents/knowledge/runner-e2e.md`、`runner/run.sh` |
 
 ## 样本
 
@@ -44,7 +44,7 @@
 
 | 路径 | 内容 | 入库 |
 | --- | --- | --- |
-| `analysis/` | 逆向证据：端点 catalog、findings、脱壳产物、反编译输出、字符串表 | 部分，见下表 |
+| `analysis/` | 逆向证据：端点 catalog、探针产物、脱壳产物、反编译输出、字符串表 | 部分，见下表 |
 | `core/` | Rust crate `campusrun-core`（信封、解密、KDF、轨迹），C ABI + JNI | 源码入库，`target/` 忽略 |
 | `client/` | Android 客户端（Kotlin + Compose） | 源码 + 三个 `libcampusrun_core.so` 入库，`build/` 忽略 |
 | `runner/` | 无头 CLI（Java 21），e2e harness | 源码入库，`out/`、`state/`、`logs/`、`secrets.local.properties` 忽略 |
@@ -58,7 +58,6 @@
 | 目录 | 内容 | 是否入库 |
 | --- | --- | --- |
 | `analysis/api/` | `endpoint-catalog.json`（89 条端点，机器可读）、`endpoint-relations.json`、`live-probe-results.json`（真实账号 16 case）、`probe-specs/`、`probe-out/<时间戳>/` | 入库 |
-| `analysis/findings/` | 按日期的证据记录，顶层 62 份（2026-10-29 到 2026-11-18），文档里的「证据 §N」都指这里；18 篇任务回执与初期前端截图已删除，有用结论转进 `.agents/knowledge/` | 入库 |
 | `analysis/dump/` | 脱壳产物：`business.dex`、`entity.dex`、`classes.dex`，netseckit 内存段与 KDF 分析笔记 | 不入库（`analysis/dump/` 整目录在 `.gitignore`） |
 | `analysis/strings/` | dex / `libapp` 字符串表、SDK 前缀、端点、主机清单 | 三个大文件（`classes.strings.txt`、`libapp.strings.txt`、`class-descriptors.txt`）忽略，其余入库 |
 | `analysis/native/` | `lib/`（抽出的 54 个 `.so`，约 108 MB）、`work/`（分析脚本 + `venv/`、`ghidra/`）、`reports/`（readelf、反汇编、Unicorn 模拟、设备探针原始输出） | `reports/` 与脚本入库；`lib/`、`work/venv`、`work/ghidra` 忽略 |
@@ -140,11 +139,11 @@ adb shell ls /sdcard/Android/data/com.campusrun.client.debug/files/probe-out/
 
 产物落在 `probe-out/<时间戳>/<序号>-<id>.http.txt`。单条 case 可带 `"overrides": {"tokenSalt": "native"}`。详细规则见 `.agents/knowledge/api-contract-basics.md`。**注意**：需要「未登录冷启动」时用 `am force-stop` + 临时改名凭据文件，不要用 `pm clear`（会连凭据一起删掉，不可逆）。
 
-过滑块：登录流程里 `checkGeeUse` 返回 `data=true` 时，客户端自己拉起 `GeeTestActivity`（自建 WebView 承载官方 `gt4-index.html`），用原生 `MotionEvent` 拖动、按 slice 实时位置逼近缺口，成功后回填 `geevalidate` 并继续登录。实现与调参见 `.agents/knowledge/geetest-automation.md`，实验数据见 `analysis/findings/2026-10-30-geetest.md`。
+过滑块：登录流程里 `checkGeeUse` 返回 `data=true` 时，客户端自己拉起 `GeeTestActivity`（自建 WebView 承载官方 `gt4-index.html`），用原生 `MotionEvent` 拖动、按 slice 实时位置逼近缺口，成功后回填 `geevalidate` 并继续登录。实现与调参见 `.agents/knowledge/geetest-automation.md`。
 
 ## 已知限制
 
-1. **定点跑两条路都堵死**。①`POST /api/v560/get/destinationRun/points` **线上不存在（`absent`）**：8 个路径变体全部 404，且**带真 token + 真 `sign` 复现同一 404**（同轮其它 case 全 200），伪造路径 404 与它逐字段同形 → 不是鉴权、不是缺 `sign`；原 app 的 `type==3` 确实走这条且**无回退**。②`POST api/v70103/runModePolicy` 线上 `runMode` 0 到 9 只回 `policy ∈ {0,1}`、`runAreaModels` 恒 `null`，**服务端当前根本不下发 `policy=2`**。catalog 已把该条由 `unconfirmed` 改判 `absent`。详见 `analysis/findings/2026-10-30-run-points-probe-authed.md` §B.2/§C.2/§D。
+1. **定点跑两条路都堵死**。①`POST /api/v560/get/destinationRun/points` **线上不存在（`absent`）**：8 个路径变体全部 404，且**带真 token + 真 `sign` 复现同一 404**（同轮其它 case 全 200），伪造路径 404 与它逐字段同形 → 不是鉴权、不是缺 `sign`；原 app 的 `type==3` 确实走这条且**无回退**。②`POST api/v70103/runModePolicy` 线上 `runMode` 0 到 9 只回 `policy ∈ {0,1}`、`runAreaModels` 恒 `null`，**服务端当前根本不下发 `policy=2`**。catalog 已把该条由 `unconfirmed` 改判 `absent`。详见 `.agents/knowledge/run-session-contract.md`。
 2. **`POST /api/v560/get/{key}/distance/{distance}` 可用，前提是 `sign` 对**。第一轮 10137 的唯一变量就是 `sign`：真 `sign` → **200/10000 并返回 5 个点**，空 `sign` 或「用别条 path 的 `sign`」都 10137；`runAreaId` 取 `-1`/`0`、`uuid=""` 均不影响。catalog 保持 `business-error`（真实样本里仍见过 10137）。同一账号 **5 分钟内最多取 3 次点**，第 4 次回 `10603`。
 3. **写操作只实测了上传这一条**。`save/record` 已在 runner 上跑通（2026-11-18 回 `error=10000`），`choose/class`、`cancel/class` 仍只有静态契约（`.agents/knowledge/api-endpoint-contracts.md`），`choose/class` 的 body 字段名静态不可恢复。
 4. **`message/allUnreadNum` 跨域未测**。该端点在 discovery 域，探针的 base URL 固定为 run 域，只能测到路由存在。

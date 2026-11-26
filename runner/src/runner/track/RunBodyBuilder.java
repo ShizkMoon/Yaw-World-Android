@@ -26,7 +26,7 @@ import java.util.zip.GZIPOutputStream;
  *
  * Every constant and every formula here is copied from the client's `RunReportBuilder`, which was
  * reconciled key by key against the business dex in
- * `analysis/findings/2026-11-02-upload-body-parity.md`. The one thing that differs is the input:
+ * ``.agents/knowledge/run-session-contract.md``. The one thing that differs is the input:
  * that builder replays a real recording (rejected fixes, segment restarts, a step counter), while
  * this one replays a generated track, so the rejection branches are never taken and the step
  * counts are derived from distance rather than measured.

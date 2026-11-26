@@ -47,7 +47,7 @@ public final class DeviceProfile {
     /**
      * Placeholder session the signer runs with until a login exists. uid is 8 digits and the
      * token is a 36 character UUID string, which is the shape the live login produced
-     * (analysis/findings/2026-10-30-client-live-e2e.md:96, tokenLen=36, uid 8 digits).
+     * (`.agents/knowledge/emulator-debugging.md`:96, tokenLen=36, uid 8 digits).
      * Neither value belongs to an account.
      */
     public static final int SESSION_UID = 10000001;

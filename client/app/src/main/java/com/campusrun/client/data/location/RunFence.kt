@@ -149,7 +149,7 @@ object RunFenceParser {
      * `glon/glat` is the GCJ-02 pair and wins. A vertex carrying only the bare `lon/lat` is **not**
      * WGS-84: live samples put it a steady `+0.00647°` lon / `+0.00625°` lat from the GCJ pair
      * (~962 m), BD-09 magnitude — running it through the WGS-84 transform would land 1289 m off
-     * (analysis/findings/2026-10-30-coordinate-pair-glon-lat.md). So it goes through the BD-09
+     * (`.agents/knowledge/geo-datums.md`). So it goes through the BD-09
      * inverse. The ring keeps whatever system its own field says.
      */
     private fun parseVertex(element: com.google.gson.JsonElement): Vertex? {

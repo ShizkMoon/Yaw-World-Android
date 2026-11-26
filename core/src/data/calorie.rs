@@ -14,7 +14,7 @@
 //!   `f64::round` is half away from zero and would move the third digit of every figure.
 //!
 //! The formulas are traced to the business dex in
-//! `analysis/findings/2026-11-02-upload-body-parity.md`; the numbers are what the server stores.
+//! ``.agents/knowledge/run-session-contract.md``; the numbers are what the server stores.
 
 /// The official accumulator's window: `while (time >= last + 10)`.
 pub const SEGMENT_SECONDS: u64 = 10;

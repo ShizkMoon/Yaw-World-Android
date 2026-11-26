@@ -1,6 +1,6 @@
 # Task 07 — sensor permissions and runtime request (steps/heart rate)
 
-Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client.
+Worktree: 仓库内 `client/`（历史任务卡，工作区已不存在）.
 
 ## Why
 `RunSensorRecorder` landed (data/run/sensor/) and is wired into `RunSessionController`, but `AndroidManifest.xml` still lacks `ACTIVITY_RECOGNITION` and `BODY_SENSORS`, so on API 29+ `TYPE_STEP_COUNTER` / `TYPE_HEART_RATE` registration fails and every run uploads `totalSteps=0` (and an empty `stepsPerTenSec`). The signed `save/record` entity includes `totalSteps` and `avgStepFreq`, so this is a data-loss bug, not a nicety.

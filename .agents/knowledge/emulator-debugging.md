@@ -11,7 +11,11 @@ updated: 2026-11-26
 - 客户端只有 **Live 一条渠道**。构建必须带 `-PSPORTS_WORLD_API_BASE_URL=https://run.gxapp.iydsj.com`；不带该参数编出的包启动即在 `AppContainer.init` 的 `check` 处报错。`RunOrigin.DEMO` 是**记录来源枚举**（标记本机未上传），与已删的演示模式无关，别删。
 - 装完 debug 包后**停在登录页等用户手动登录**（含 GeeTest 滑块），**不要替用户输入凭据**。
 - debug 构建只要外部 files 目录里存在**精确文件名** `autologin.json` 就自动 `signIn`；改成 `.real`/`.hold` 后缀不算禁用，禁用必须让这个精确名不存在（冷启动会消耗一次登录窗口）。
+- **DebugOverrides 调试开关**：`files/overrides.json` 可覆盖 `signMode`（hash/tree/linked/lite/noauth）、`bodyJson`、`encryptBody`、`loginType`、`deviceName`、`osVersion`；解析失败静默回退默认 body。logcat 三个 tag：`WireLog`（SecureHeadersInterceptor 之前执行，不打印请求体）、`SignPayload`（Authorization 恒显示 `Basic ***`）、`CryptoBody`。实现在 `client/app/src/main/java/com/campusrun/client/data/api/DebugOverrides.kt`。
+- **`pm clear` 会连用户放进 `files/` 的凭据文件一起删且不可逆**（ext_data_rw 整体 remove）——需要「未登录冷启动」时用 `am force-stop` + 临时改名凭据文件，不要 `pm clear`。
 - **Live 只能在 arm 设备验**：`libnetseckit-4.2.4.so` 只打包了 arm64-v8a / armeabi-v7a，x86_64 AVD 上没有，`headerSign` 恒不可用。不要为 x86_64 造假白盒，最多加可读日志说明能力缺失。
+- **MIUI 安装确认弹窗**：`settings put secure adb_install_need_confirm 0` 不生效，每次 `adb install` 要 `uiautomator dump` 读坐标后 `input tap`；`pm install` 成功后回读 `dumpsys package lastUpdateTime` 确认。
+- 重装**完整包**（含 SDK dex）：`base.apk` 只剩 8 个 dex 的瘦身包登录挂死。
 
 ## adb 与包名
 

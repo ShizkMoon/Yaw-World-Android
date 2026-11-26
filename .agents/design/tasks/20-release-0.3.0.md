@@ -1,6 +1,6 @@
 # Task 20 — 把 v0.3.0 发出去
 
-Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。只发布，不改产品逻辑。前置条件：task 19 的 P0/P1 已合入并验证过。
+Worktree: `仓库内 `client/`（历史任务卡，工作区已不存在）`。只发布，不改产品逻辑。前置条件：task 19 的 P0/P1 已合入并验证过。
 
 ## A. 版本号
 

@@ -9,13 +9,13 @@ import org.junit.Test
  * `POST api/v560/get/1/distance/{d}` → checkpoints.
  *
  * The live data object is `{pointsResModels[], prizeResModel, sportStartTime}` (analysis
- * findings 2026-10-30-run-points-probe-authed §E). The parser used to look for `pointList` /
+ * `.agents/knowledge/run-session-contract.md` §E). The parser used to look for `pointList` /
  * `points` / … — keys this endpoint never sends — so a 200 with five points became zero points,
  * `canStart` stayed false and the run screen had no start button at all.
  *
  * Each element carries **two** coordinate pairs: `glon/glat` in GCJ-02 and a bare `lon/lat` that is
  * **not** WGS-84 — across 109 live points the bare pair sits a steady ~962 m `+dlon/+dlat` from the
- * GCJ pair, BD-09 magnitude (analysis findings 2026-10-30-coordinate-pair-glon-lat §3). The fence,
+ * GCJ pair, BD-09 magnitude (`.agents/knowledge/geo-datums.md` §3). The fence,
  * the device fixes and the map are all GCJ-02, so `glon/glat` must win; the bare pair is a last
  * resort that goes through the BD-09 inverse, not the WGS-84 one (which would land 1289 m off).
  */

@@ -18,6 +18,8 @@ POST api/v65/security/checkGeeUse   {username, uuid, unid:"", type:2}
 POST api/v70100/login  (Basic auth)  → error=10000 成功
 ```
 
+**`checkGeeUse` 的布尔是反向的**：`data=true` = 不需要滑块、`data=false` = 要过滑块（runner 实测：`checkGeeUse 200 data=false → geevalidate 200 → login 200` 打通）。
+
 `geevalidate` body 九字段：`{lotNumber, captchaOutput, passToken, genTime, isOffline:false, osType:0, businessType:0, uuid, username}`——uuid 必须与 checkGeeUse 是同一个（验证状态挂在 uuid 上，换 uuid 等于白验）。
 
 前两步**不带** Basic Authorization；`/login` 才带。
@@ -31,7 +33,7 @@ POST api/v70100/login  (Basic auth)  → error=10000 成功
 
 ## 错误码
 
-- 缺 `uuid` → `11307`；uuid 有但无验证状态 → `10003`。
+- 缺 `uuid` → `11307`；uuid 有但无验证状态 → `10003`。**空串 `uuid:""` 视同缺失**（回 11307 不是 10003）；`loginType` 发字符串 `"1"` 也 11307——结构/类型校验先于验证检查；`smscode:""` 官方不写入 body。
 - 账号类：`18001` 密码错、`18002` 不存在、`18003` 是学号需手机号、`18010/18011` 账号异常、`10504` 需特别提示。
 - 同一账号一小时内二次登录 → `10121`（单设备保护）；重登要等冷却或在原设备退出。
 

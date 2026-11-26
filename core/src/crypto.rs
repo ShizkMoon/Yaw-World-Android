@@ -44,7 +44,7 @@ pub const AES_IV: [u8; 16] = [
 /// .rodata@0x171990 (ccb3a6c5...) is a decoy / poly.a.f verify key — not this.
 /// Raw RSA-1024 modulus (b9a6a953...), big-endian 128 bytes.
 /// Verified by unidbg urandom hook — 6 calls, all modpow hits.
-/// See analysis/findings/2026-11-18-netseckit-k-field.md.
+/// See `.agents/knowledge/native-so-boundaries.md`.
 pub const RSA_MODULUS: [u8; 128] = [
     0xb9, 0xa6, 0xa9, 0x53, 0xce, 0xc1, 0x8d, 0x66, 0x4d, 0x51, 0xc6, 0x11, 0xf8, 0x3b, 0x8c, 0x77,
     0x24, 0xd4, 0xc3, 0x57, 0xb1, 0x5b, 0x54, 0x7e, 0xba, 0x98, 0xf7, 0xd6, 0xe6, 0xfd, 0x6d, 0x9c,
@@ -115,7 +115,7 @@ pub fn aes128_cbc_decrypt(key: &[u8; 16], iv: &[u8; 16], data: &[u8]) -> Option<
 }
 
 /// RSA-1024 EME-PKCS1-v1_5 (block type 2) encrypt with the embedded key.
-/// Verified by unidbg urandom hook (analysis/findings/2026-11-18-netseckit-k-field.md):
+/// Verified by unidbg urandom hook (`.agents/knowledge/native-so-boundaries.md`):
 /// block = 00 02 || PS(109 random nonzero) || 00 || session_key(16B)
 /// c = pow(block, 65537, N), 128 bytes big-endian.
 /// PS comes from /dev/urandom, zeros are re-drawn one byte at a time.
@@ -314,7 +314,7 @@ pub fn encrypt_envelope_debug(
 // key material for `r`.
 //
 // Which padding layout and which key encoding the server uses is still open;
-// see analysis/findings/2026-11-18-netseckit-decrypt-prewarm.md. Each axis is a
+// see `.agents/knowledge/native-so-boundaries.md`. Each axis is a
 // knob here and Auto enumerates the candidates, so a confirmed answer only
 // means setting a knob, not rewriting this section.
 

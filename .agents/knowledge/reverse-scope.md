@@ -10,13 +10,15 @@ updated: 2026-11-26
 
 **过程产物 vs 结果的边界**（决定一个文件进不进仓库）：
 
-- **过程产物**：分析对象与逆向现场——APK、根目录元数据、脱壳 dump、抓包、探针输出。只在本地（`apk/` 与 `.gitignore` 钉住的目录），不进仓库。
-- **结果**：有人重读的结论——`.agents/knowledge/` 条目、`analysis/findings/`、端点 catalog、recon 摘要。照常入库，是贡献者与仓库主共享的全部。
-- 拿不准就放 `apk/` 或既有忽略目录，一条 finding 里引用它即可。`analysis/` 里两类都有：`findings/`、`recon/`、`api/`、`strings/` 是结果（入库），`dump/`、`jadx-*`、`native/lib`、`device-logs/` 是过程产物（gitignore）——按这个判据走，不要把整目录当成一类。
+- **过程产物**：分析对象与逆向现场——APK、根目录元数据、脱壳 dump、抓包。只在本地（`apk/` 与 `.gitignore` 钉住的目录），不进仓库。
+- **结果**：有人重读的结论——`.agents/knowledge/` 条目、端点 catalog、探针产物（`analysis/api/probe-out/`）、recon 摘要。照常入库，是贡献者与仓库主共享的全部。
+- 拿不准就放 `apk/` 或既有忽略目录，在 knowledge 对应条目里引用它即可。`analysis/` 里两类都有：`recon/`、`api/`、`strings/` 是结果（入库），`dump/`、`jadx-*`（需本地重建）、`native/lib`、`device-logs/` 是过程产物（gitignore 或不重建）——按这个判据走，不要把整目录当成一类。
+
+**历史证据的口径**：逆向过程曾产出过一批按日归档的证据记录（findings，2026-10-29 到 2026-11-18），已于 2026-11-26 整体删除——现行结论全部并入 knowledge 各条目，历史原文随 git 历史可考。不要再新建 findings/ 目录。
 
 **分析对象元数据**（核对自取的 APK 与当初分析的是否同一份）：
 
 - **7.3.93**（versionCode 407，主分析对象，大小 330,321,806 B，`minSdk 26` / `targetSdk 33`，加固壳 netease nis，签名 `CN=zjwh`，证书 SHA-256 `5c385520404ed86dd8aa6adf6c7b954662a5cb221ef79f3757a6b4c8003f101f`）：APK SHA-256 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`
 - **7.4.01**（versionCode 409，交叉复核 + unidbg 对照）：APK SHA-256 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`
 
-**注意**：仓库里另有 `client/app/src/main/jniLibs/SHA256SUMS`（core `.so` 产物契约，见 [[core-artifact-contract]]），与本条无关，不要删。`tools/unpack.sh` / `tools/scan.sh` 的 `APK=${1:-apk/base.apk}` 默认值故意保留——显式传参不受影响，历史 findings 里的命令示例照旧可读。
+**注意**：仓库里另有 `client/app/src/main/jniLibs/SHA256SUMS`（core `.so` 产物契约，见 [[core-artifact-contract]]），与本条无关，不要删。`tools/unpack.sh` / `tools/scan.sh` 的 `APK=${1:-apk/base.apk}` 默认值故意保留——显式传参不受影响。
