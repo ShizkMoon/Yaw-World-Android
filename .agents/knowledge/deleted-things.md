@@ -26,6 +26,10 @@ client 地图的数据来源只有两个：**服务端跑圈**（围栏 / 打卡
 
 见 [[client-architecture]]。
 
+## tools/ 废弃档工具（2026-11-27 删）
+
+按「服务对象已删或方向退出范围即删」清理，结论保留在各知识条目：`frida/` 四个脚本与 `build-patched.sh`（去广告路线，脚本自身就警告重打包不可用）、`osm/campus-roads.py`（产物随底图删除，[[deleted-things]] 本篇底图节）、`qemu-boot-attempt.sh` 与 `ndkfix/`（脱壳环境攻关遗留，[[unpack-failed-routes]]）、`secprobe/` 整个 Gradle 工程（私有素材被 gitignore，无可运行素材）、`dexdump/scanner.go`（被 `memdump/main.go` 覆盖）、`TryDec.java` / `RsaBlock.java`（一次性实验，结论在 [[api-contract-basics]] / [[native-so-boundaries]]）、`apksig-embed/` 五个实验脚本（二分攻关结论在 [[netease-licence]]，只留 `make_license_apk.py`）。`tools-guide` 技能随之删除——分类问题随废弃档清空而消失，工具用法看各脚本头注释与 knowledge。
+
 ## 归档目录
 
 仓库不保留 `archive/` 类目录（`docs/` 与 `client/docs/` 已于 2026-11-26 整体删除，历史 archive 亦然）。`.gitignore` 的 `**/archive/` 规则钉住，别再加回来。归档文档的结论已吸收进记忆 / 知识库后删除原文件。

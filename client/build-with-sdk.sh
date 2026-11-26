@@ -29,7 +29,7 @@ DEX="$REPO/.scratch/dump/netease-sdk.dex"
 OUT="build/sdk-out"
 
 if [ ! -f "$DEX" ]; then
-    echo "missing $DEX (gitignored; re-dump with tools/dexdump)" >&2
+    echo "missing $DEX (gitignored; re-dump with tools/dump-dex.sh)" >&2
     exit 1
 fi
 

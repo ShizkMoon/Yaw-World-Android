@@ -23,7 +23,7 @@
 | 端点手册 | 89 条端点，按服务端证据轴分级：**10 confirmed / 72 static / 3 routed / 0 unconfirmed / 2 absent / 2 business-error**。全景表与字段级契约见知识库 | `.agents/knowledge/api-endpoint-contracts.md` |
 | 定点跑会话 | 起跑→取点→判定→结束→上传全链路已还原（`sign` 可离线算；`isValidPoint` 是加权打分 > 65；轨迹只在 OBS `run_data` 里）。线上两处都实测堵死：`runModePolicy` 只回 `policy ∈ {0,1}`、`destinationRun/points` 带鉴权仍 404；可用的是 `distance/{minDistance}` | `.agents/knowledge/run-session-contract.md` |
 | 老师绑定 | 两条写接口调用形态钉死（`choose/class` 唯一 `@Body`；`cancel/class` 无参无 body）；`choose/class` 的 body 字段名被加固器抽成 native，静态不可恢复 | `.agents/knowledge/api-endpoint-contracts.md`（老师与选课） |
-| 客户端 | 0.4.1 / versionCode 5：跑步 / 记录 / 我的三栏，老师与历史记录在二级页；记录页按账号 `campusName` 自动叠加所属学校的 `campus-nav` 校内路网（校名 digest → jsDelivr 清单，取一次后离线缓存，新学校只加清单一行）；记录页「生成」只把轨迹画在图上、不动存储，「上传」才落盘并进上传链；跑完与记录页都按官方链路（时间门控 → OBS → `save/record`）上传；轨迹由 `libcampusrun_core.so` 生成，JNI 不可用时退到 Kotlin 实现；release 包已不带官方 netseckit。单测 818 项（`testDebugUnitTest`，2026-11-24 实跑） | `client/README.md`、`.agents/knowledge/client-architecture.md`、`client-data-mappings.md` |
+| 客户端 | 0.5.1 / versionCode 7：跑步 / 记录 / 我的三栏，老师在二级页（历史记录页已删，读历史用 runner）；记录页按账号 `campusName` 自动叠加所属学校的 `campus-nav` 校内路网（校名 digest → jsDelivr 清单，取一次后离线缓存，新学校只加清单一行）；记录页「生成」只把轨迹画在图上、不动存储，「上传」才落盘并进上传链；跑完与记录页都按官方链路（时间门控 → OBS → `save/record`）上传；轨迹由 `libcampusrun_core.so` 生成，无 core 即拒绝上传（Kotlin 参考实现已删）；release 包已不带官方 netseckit | `client/README.md`、`.agents/knowledge/client-architecture.md`、`client-data-mappings.md` |
 | Rust 协议核心 | `campusrun-core` 0.1.0：`{d,h,k,p,t}` 信封、`{r,s,v}` 解密、响应 KDF（`libnetseckit` 例程 `0x3b4b8` 的移植）、轨迹生成、采集判定引擎、`data/` 纯数据层；40 个 C ABI 函数（含 14 个 `campus_data_*`、8 个 `campus_collector_*`）+ 35 个 JNI 符号，`arm64-v8a` / `armeabi-v7a` / `x86_64` 三个 `.so` 入库，字节与源码版本双钉死 | `.agents/knowledge/core-abi-surface.md`、`core/src/ffi.rs`、`core/src/jni.rs` |
 | runner | Java 21 CLI，`login → fetch-points → gen-run → upload` 全链路已通：2026-11-18 本机 `save/record` 回 `{"error":10000,"data":{"rrid":1368712352}}`；`get-record` 可拉回记录，`logout` 释放账号锁 | `.agents/knowledge/runner-e2e.md`、`runner/run.sh` |
 
@@ -48,7 +48,7 @@
 | `core/` | Rust crate `campusrun-core`（信封、解密、KDF、轨迹），C ABI + JNI | 源码入库，`target/` 忽略 |
 | `client/` | Android 客户端（Kotlin + Compose） | 源码 + 三个 `libcampusrun_core.so` 入库，`build/` 忽略 |
 | `runner/` | 无头 CLI（Java 21），e2e harness | 源码入库，`out/`、`state/`、`logs/`、`secrets.local.properties` 忽略 |
-| `tools/` | `unidbg`（官方 `.so` 的 arm64 模拟器）、`geetest`、`make-license.sh`、`unpack.sh`、`scan.sh` 等；现行 / 现场 / 归档的定性见 `.agents/skills/tools-guide/` | 源码入库，`lib/`、`tmp/`、`out/` 忽略 |
+| `tools/` | `unidbg`（官方 `.so` 的 arm64 模拟器，runner 签名后端）、`geetest`（滑块自动化）、`make-license.sh` 与 `apksig-embed`（SDK 对照包）、`unpack.sh` / `scan.sh` / `verify.sh` / `dump-dex.sh` / `memdump/`（脱壳与 recon 复现）、`verify-dump.py` 等验证脚本、`kdf-vectors.txt`（core KDF 回归契约）；用法见各脚本头注释，定性依据见 `.agents/knowledge/` | 源码入库，`lib/`、`tmp/`、`out/` 忽略 |
 | `.agents/` | AI 工作流：`knowledge/`（技术知识库）、`memory/`（决策日志）、`skills/`、`design/`（任务卡底稿） | 入库 |
 
 技术事实与协议契约的查找入口是 [`.agents/knowledge/README.md`](.agents/knowledge/README.md)（索引按主题分组）；决策脉络按日在 [`.agents/memory/`](.agents/memory/)。
@@ -89,7 +89,7 @@ cd client
 
 ```bash
 cd client
-./gradlew :app:testDebugUnitTest        # 818 项，基线
+./gradlew :app:testDebugUnitTest        # 基线数字见 client/README 验证表
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug   # 一次跑全
 ```
 

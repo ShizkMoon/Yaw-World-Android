@@ -1,7 +1,7 @@
 ---
 name: api-endpoint-contracts
 description: 89 条端点全景表（分级/域/路径）、逐端点实测字段表（类型/单位/陷阱）、跨端点关系、absent 端点、写操作禁令
-updated: 2026-11-26
+updated: 2026-11-27
 ---
 
 # 端点契约（全景表 + 逐端点实测字段表）

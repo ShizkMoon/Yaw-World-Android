@@ -1,7 +1,7 @@
 ---
 name: cargo-toolchain
 description: 两台机器 cargo 都已装但路径与目标不同：ShizkMoon 在 PATH 默认目标即可，demoliisher 在 D:\Program Files\rust 只能 GNU 目标
-updated: 2026-11-26
+updated: 2026-11-27
 ---
 
 # 两台机器的 cargo 工具链（都可用，结论不可互换）

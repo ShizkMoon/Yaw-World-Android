@@ -20,7 +20,6 @@ check sha256sum
 check strings
 check rg
 check adb
-check frida
 check frida-dexdump
 
 for tool in apksigner zipalign; do
