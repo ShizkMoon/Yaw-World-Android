@@ -26,7 +26,7 @@
 
 | 文件 | 一句话 |
 | --- | --- |
-| [[api-contract-basics]] | 四域基址、BasicBean 信封、错误码表、25 个公共头、tokenSign/headerSign 算法与双 salt、body 加密规则、路由探测判据 |
+| [[api-contract-basics]] | 四域基址、BasicBean 信封、错误码表、23 个公共头、tokenSign/headerSign 算法与双 salt、body 加密规则、路由探测判据 |
 | [[api-endpoint-contracts]] | 89 条端点全景表 + 逐端点实测字段表（类型/单位/陷阱）+ 跨端点关系 + absent 端点 + 写操作禁令 |
 | [[login-flow-contract]] | 登录三步同一 uuid、body 字段序、错误码、GeeTest 衔接 |
 | [[run-session-contract]] | policy 链、取点七字段与离线 sign、isValidPoint 权重表、打卡判定（25 m/顺序/终点收尾）、上传链与 gmttime 反直觉语义、签名键集合与字段单位表 |
@@ -82,7 +82,7 @@
 | --- | --- |
 | [[desensitize-school-names]] | 真实校名不进仓库，摘要单向不可逆 |
 | [[reverse-scope]] | 逆向归仓库主，`apk/` 不随仓库走，过程产物/结果判据，分析对象元数据 |
-| [[deleted-things]] | 已删清单：底图链、CampusMap、演示模式、OEM 皮肤层、归档目录 |
+| [[deleted-things]] | 已删清单：底图链、CampusMap、演示模式、OEM 皮肤层、归档目录、tools/ 废弃档 |
 | [[rejected-designs]] | 被否掉的工程方案（合成超时、并 RunZoneCache、改契约字段、起服务器） |
 | [[out-of-scope]] | 范围红线：去广告、改原 app、假数据代跑、未授权写操作、桌面端、刷跑 |
 | [[track-humanlike-roadmap]] | 轨迹拟真远期 TODO 三批 |

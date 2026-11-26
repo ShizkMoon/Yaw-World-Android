@@ -1,7 +1,7 @@
 ---
 name: api-contract-basics
-description: 官方协议公共层：四域基址、BasicBean 信封、错误码、25 个公共头、tokenSign/headerSign 算法、body 加密规则、uuid 角色、路由探测判据
-updated: 2026-11-26
+description: 官方协议公共层：四域基址、BasicBean 信封、错误码、23 个公共头与 Authorization/headerSign、tokenSign/headerSign 算法、body 加密规则、uuid 角色、路由探测判据
+updated: 2026-11-27
 ---
 
 # 官方协议公共层
@@ -41,9 +41,9 @@ updated: 2026-11-26
 
 HTTP 层映射（官方口径）：401 清登录态；**400 同时表示「超时」与「连不上」**，必须看 message 区分；404 = 接口地址错误。
 
-## 25 个公共头
+## 23 个公共头（外加 Authorization 与 headerSign）
 
-Accept / Content-Type / appVersion / DeviceId / osVersion / deviceName / osType(“0”) / IMEI / logicPixel / physicPixel / androidId / blMac / wifiMac / cpuModel / isRoot / appUpdateTime / appInstallTime / nonce(每请求新 UUID) / timeStamp / CustomDeviceId / uid / token / tokenSign / headerSign / Authorization(仅登录)。
+公共头共 23 个，即 core 的 `HEADER_COUNT`（`core/src/headers.rs`）：Accept / Content-Type / appVersion / osType(“0”) / DeviceId / osVersion / deviceName / IMEI / logicPixel / physicPixel / androidId / blMac / wifiMac / cpuModel / isRoot / appUpdateTime / appInstallTime / nonce(每请求新 UUID) / timeStamp / CustomDeviceId / uid / token / tokenSign。另有两项出现在实际请求里但不属于公共头：`Authorization`(仅登录重载) 与 `headerSign`(签名后追加)。
 
 三个反直觉点（照抄否则可能不过）：
 

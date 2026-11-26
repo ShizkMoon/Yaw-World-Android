@@ -1,7 +1,7 @@
 ---
 name: analysis-target
 description: 分析对象身份：包名 com.zjwh.android_wh_physicalfitness 7.3.93、Flutter+原生 MVI 双栈、壳静态解剖（NetEase 密钥）
-updated: 2026-11-26
+updated: 2026-11-27
 ---
 
 # 分析对象身份与壳解剖
