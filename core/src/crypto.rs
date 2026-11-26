@@ -196,8 +196,9 @@ fn rand_hex(len: usize) -> String {
 ///
 /// The official library copies a random window out of the buffer that holds the
 /// key, so the field opens with whatever junk sits in front of the window
-/// (`analysis/dump/netsec-key-recovery.md`: "1 to 11 consecutive key characters
-/// at a random offset, after 0 to 3 junk characters"). Observed values: key
+/// (see `.agents/knowledge/native-so-boundaries.md`, "keyDataFour" bullet:
+/// "1 to 11 consecutive key characters at a random offset, after 0 to 3 junk
+/// characters"). Observed values: key
 /// `$yV}qz#s(vZt5+y)` with `keyDataFour` `yV}qz#s(vZt5` (`.tmp/unidbg-diff/
 /// official.json`, plain `key[1..13]`); key `-qZ3N*X-:c5*8jM?` with
 /// `4337-qZ3N*X-`; key `SbY1$<*jG}1$w=/h` with `bY1$<*jG}`. The slice never

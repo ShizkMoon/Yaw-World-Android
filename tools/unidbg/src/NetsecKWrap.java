@@ -37,8 +37,8 @@ import java.util.Map;
  * The tool runs the encrypt once to learn the addresses (the heap and stack
  * layout is stable across calls in one process), then installs the hooks and
  * runs it a second time. Every read is counted per pc, and each pc inside the
- * module is reported as an offset from the module base so it can be disassembled
- * with analysis/native/work/armdis.py.
+ * module is reported as an offset from the module base so it can be
+ * disassembled with a local capstone script (arm64 linear sweep over PT_LOAD).
  *
  * A write hook over every writable map records (address, size, pc). After the
  * call the writes are merged into contiguous spans; a span of 128 bytes is the

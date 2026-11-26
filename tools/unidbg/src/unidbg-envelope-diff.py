@@ -34,9 +34,9 @@ from Crypto.Cipher import AES
 ZERO_IV = bytes(16)
 RSA_E = 65537
 K_LEG_LEN = 128
-# keyDataFour = 0-4 junk chars + a run of consecutive key chars (analysis/dump/
-# netsec-key-recovery.md; official capture: key `$yV}qz#s(vZt5+y)`, field
-# `yV}qz#s(vZt5`).
+# keyDataFour = 0-4 junk chars + a run of consecutive key chars
+# (.agents/knowledge/native-so-boundaries.md; official capture: key
+# `$yV}qz#s(vZt5+y)`, field `yV}qz#s(vZt5`).
 KD4_MAX_JUNK = 4
 KD4_MAX_SLICE = 12
 # Total length window of every keyData field, from core/src/crypto.rs
