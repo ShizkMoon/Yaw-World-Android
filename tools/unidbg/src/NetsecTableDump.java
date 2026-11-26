@@ -50,7 +50,7 @@ import java.util.Locale;
  * Usage:
  *   NetsecTableDump <libnetseckit.so> [libswsport.so] [apk|-] [plaintext]
  *
- * Writes into -Dnetsec.dumpDir (default ../../analysis/dump):
+ * Writes into -Dnetsec.dumpDir (default ../../.scratch/dump):
  *   netsec-bss-pre.bin            .bss after load, before the encrypt
  *   netsec-bss.bin                .bss after the encrypt
  *   netsec-data-rel-ro.bin        .data.rel.ro after the encrypt
@@ -112,12 +112,12 @@ public final class NetsecTableDump {
         }
         File so = new File(args[0]);
         File swsport = new File(args.length > 1 && !args[1].isEmpty()
-                ? args[1] : "../../analysis/libs/lib/arm64-v8a/libswsport.so").getAbsoluteFile();
+                ? args[1] : "../../.scratch/libs/lib/arm64-v8a/libswsport.so").getAbsoluteFile();
         String apkArg = args.length > 2 ? args[2] : "../../apk/base.apk";
         String plain = args.length > 3 ? args[3] : "{\"a\":1}";
         File hostApk = apkArg == null || apkArg.isEmpty() || "-".equals(apkArg)
                 ? null : new File(apkArg).getAbsoluteFile();
-        File dumpDir = new File(System.getProperty("netsec.dumpDir", "../../analysis/dump")).getAbsoluteFile();
+        File dumpDir = new File(System.getProperty("netsec.dumpDir", "../../.scratch/dump")).getAbsoluteFile();
         if (!dumpDir.isDirectory() && !dumpDir.mkdirs()) {
             throw new IOException("cannot create " + dumpDir);
         }

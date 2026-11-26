@@ -25,7 +25,7 @@ done
 SDK="${ANDROID_HOME:-$HOME/Android/Sdk}"
 BT="$(ls -d "$SDK"/build-tools/*/ | tail -1)"
 REPO="$(cd .. && pwd)"
-DEX="$REPO/analysis/dump/netease-sdk.dex"
+DEX="$REPO/.scratch/dump/netease-sdk.dex"
 OUT="build/sdk-out"
 
 if [ ! -f "$DEX" ]; then

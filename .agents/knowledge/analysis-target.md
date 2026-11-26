@@ -11,7 +11,7 @@ updated: 2026-11-26
 | 项 | 值 |
 | --- | --- |
 | 包名 | `com.zjwh.android_wh_physicalfitness` |
-| 主分析样本 | 7.3.93 / versionCode 407（元数据与哈希见 [[reverse-scope]]；7.4.01 是交叉复核样本，**当前 `analysis/dump/` 存的是 7.4.01 的脱壳产物**，见下方 dump 结构） |
+| 主分析样本 | 7.3.93 / versionCode 407（元数据与哈希见 [[reverse-scope]]；7.4.01 是交叉复核样本，**脱壳产物存于本地 `.scratch/dump/`（原 `analysis/dump/`，2026-11-26 起过程产物统一落 `.scratch/`）**，见下方 dump 结构） |
 | 启动入口 | `mvi/splash.SplashActivity` |
 | minSdk / targetSdk | 26 / 33 |
 | 开发者 | 浙江万航 |
@@ -42,7 +42,7 @@ Flutter（`libapp.so`/`libflutter.so`，Dart 包名 `sportworld_flutter`）+ 原
 
 早期只 carve 到一份的原因：entity 镜像在 scudo secondary 的另一次分配 + carver 只认 `dex\n` 开头。恢复后仍缺：`R$*` 资源 id 类（arsc 侧已有，不影响协议）；`activity/RunPlanActivity`、`activity/mine/AboutUsActivity` 两镜像都没定义（与登录/跑步/选课无关）。`advertise/`、`com/geetest/*`、`MyApplication` 在两镜像并集后仍「类型引用存在、实现不可见」。
 
-**7.4.01**（当前仓库 dump 的来源）：Windows 11 + WHPX 脱壳，壳解出 **8 个互不重复的 multidex**（合计 67,333 class_defs / 71,286,092 B），全部通过 `file_size` + adler32 双校验。仓库 `analysis/dump/` 现存：`business.dex` = 八 dex 中的 #2（9,117,500 B / 9,039 class_defs，3955 个 java）、`entity.dex` = #3（9,819,880 B / 8,565 class_defs，4737 个 java）。
+**7.4.01**（当前仓库 dump 的来源）：Windows 11 + WHPX 脱壳，壳解出 **8 个互不重复的 multidex**（合计 67,333 class_defs / 71,286,092 B），全部通过 `file_size` + adler32 双校验。本地 `.scratch/dump/` 现存：`business.dex` = 八 dex 中的 #2（9,117,500 B / 9,039 class_defs，3955 个 java）、`entity.dex` = #3（9,819,880 B / 8,565 class_defs，4737 个 java）。
 
 jadx 输出做过包名重映射（引用行号前必须知道）：dex `utils/` → 输出 `core/`。**注意 `core/HttpUtil.java` 是 jadx 幻影文件**：dex 里只有 `utils/HttpUtil`，所有引「core/HttpUtil.java:204」式行号不可引用——反编译产物的包名 ≠ dex 真包名。
 

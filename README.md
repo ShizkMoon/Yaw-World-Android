@@ -7,7 +7,7 @@
 
 两端共用一个 Rust 协议核心（`core/`）：`{d,h,k,p,t}` 请求信封、`{r,s,v}` 响应解密、KDF 与轨迹生成都在里面，通过 C ABI 和 JNI 暴露。分层与真实类布局见 `.agents/knowledge/core-migration-target.md` 与 `core-abi-surface.md`。
 
-分析对象是 **7.3.93**（versionCode 407）；另有一份 **7.4.01**（versionCode 409）用于交叉复核协议与跑 unidbg 对照。本文没标版本的数字都来自 7.3.93。7.3.93 的 SHA-256 为 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`，7.4.01 为 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`。分析对象及其过程产物（APK、脱壳 dump、抓包）不随仓库走，只存在于本地（`apk/` 与 `.gitignore` 钉住的目录）；仓库里入库的只有逆向的**结果**（catalog、live-probe 汇总与 `.agents/knowledge/` 的结论）。逆向流程（脱壳、jadx、apksigner）由仓库主在自己的环境里完成，贡献者直接使用 `analysis/` 与知识库里的结论。
+分析对象是 **7.3.93**（versionCode 407）；另有一份 **7.4.01**（versionCode 409）用于交叉复核协议与跑 unidbg 对照。本文没标版本的数字都来自 7.3.93。7.3.93 的 SHA-256 为 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`，7.4.01 为 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`。分析对象及其过程产物（APK、脱壳 dump、抓包）不随仓库走，只存在于本地（`apk/` 与 `.gitignore` 钉住的目录）；仓库里入库的只有逆向的**结果**（`.agents/knowledge/` 的结论）。逆向流程（脱壳、jadx、apksigner）由仓库主在自己的环境里完成，贡献者直接使用知识库里的结论。
 
 项目最初从「去广告」起步，**去广告已不在交付范围**：广告 SDK 清单、聚合层结构、patch 策略、Hook 方案这些早期研究的结论已转进 `.agents/knowledge/`，旧文档已从仓库移除，不再维护。
 
@@ -20,8 +20,8 @@
 | native / 三方库 | 已划清边界：`libswsport.so`（`getSecretKey(5)` = `2slhe02lsfiwowlcixisla_sls-_slaor`，`headerSign` 的 salt 来源）、`libnetseckit` 白盒放行条件（签名块 + `pic_error_78219.png`）、`libapp.so` 不持密钥 | `.agents/knowledge/native-so-boundaries.md`；另见 `api-contract-basics.md`、`netease-licence.md` |
 | Flutter AOT | 已恢复 1103 个 asm（`sportworld_flutter` 218 个）。Dart 侧没有登录/选课/选老师；跑步只有记录列表 + 单条详情两个接口 | `.agents/knowledge/flutter-aot-map.md` |
 | 登录与滑块 | 登录契约钉死（`POST /api/v70100/login`，Basic 认证 + 整体白盒密文 body + 同一次尝试的 `uuid`）；GeeTest v4 滑块原生拖动 17/17 通过，真实账号一次跑通 `geevalidate 200 → login 200 → student/get/class 200` | `.agents/knowledge/login-flow-contract.md`、`geetest-automation.md` |
-| 端点手册 | 89 条端点机器可读清单，按服务端证据轴分级：**10 confirmed / 72 static / 3 routed / 0 unconfirmed / 2 absent / 2 business-error**（本页数字数自 `analysis/api/endpoint-catalog.json`）。字段级契约见知识库 | `.agents/knowledge/api-endpoint-contracts.md`、`analysis/api/endpoint-catalog.json`、`analysis/api/live-probe-results.json` |
-| 定点跑会话 | 起跑→取点→判定→结束→上传全链路已还原（`sign` 可离线算；`isValidPoint` 是加权打分 > 65；轨迹只在 OBS `run_data` 里）。线上两处都实测堵死：`runModePolicy` 只回 `policy ∈ {0,1}`、`destinationRun/points` 带鉴权仍 404；可用的是 `distance/{minDistance}` | `.agents/knowledge/run-session-contract.md`、`analysis/api/endpoint-catalog.json` |
+| 端点手册 | 89 条端点，按服务端证据轴分级：**10 confirmed / 72 static / 3 routed / 0 unconfirmed / 2 absent / 2 business-error**。全景表与字段级契约见知识库 | `.agents/knowledge/api-endpoint-contracts.md` |
+| 定点跑会话 | 起跑→取点→判定→结束→上传全链路已还原（`sign` 可离线算；`isValidPoint` 是加权打分 > 65；轨迹只在 OBS `run_data` 里）。线上两处都实测堵死：`runModePolicy` 只回 `policy ∈ {0,1}`、`destinationRun/points` 带鉴权仍 404；可用的是 `distance/{minDistance}` | `.agents/knowledge/run-session-contract.md` |
 | 老师绑定 | 两条写接口调用形态钉死（`choose/class` 唯一 `@Body`；`cancel/class` 无参无 body）；`choose/class` 的 body 字段名被加固器抽成 native，静态不可恢复 | `.agents/knowledge/api-endpoint-contracts.md`（老师与选课） |
 | 客户端 | 0.4.1 / versionCode 5：跑步 / 记录 / 我的三栏，老师与历史记录在二级页；记录页按账号 `campusName` 自动叠加所属学校的 `campus-nav` 校内路网（校名 digest → jsDelivr 清单，取一次后离线缓存，新学校只加清单一行）；记录页「生成」只把轨迹画在图上、不动存储，「上传」才落盘并进上传链；跑完与记录页都按官方链路（时间门控 → OBS → `save/record`）上传；轨迹由 `libcampusrun_core.so` 生成，JNI 不可用时退到 Kotlin 实现；release 包已不带官方 netseckit。单测 818 项（`testDebugUnitTest`，2026-11-24 实跑） | `client/README.md`、`.agents/knowledge/client-architecture.md`、`client-data-mappings.md` |
 | Rust 协议核心 | `campusrun-core` 0.1.0：`{d,h,k,p,t}` 信封、`{r,s,v}` 解密、响应 KDF（`libnetseckit` 例程 `0x3b4b8` 的移植）、轨迹生成、采集判定引擎、`data/` 纯数据层；40 个 C ABI 函数（含 14 个 `campus_data_*`、8 个 `campus_collector_*`）+ 35 个 JNI 符号，`arm64-v8a` / `armeabi-v7a` / `x86_64` 三个 `.so` 入库，字节与源码版本双钉死 | `.agents/knowledge/core-abi-surface.md`、`core/src/ffi.rs`、`core/src/jni.rs` |
@@ -44,7 +44,7 @@
 
 | 路径 | 内容 | 入库 |
 | --- | --- | --- |
-| `analysis/` | 逆向证据：端点 catalog、live-probe 汇总、脱壳产物、反编译输出 | 部分，见下表 |
+| `.scratch/` | 逆向等非客户端开发行为的过程产物草稿目录（脱壳 dump、抓包、机器输出、探针原文、一次性脚本），内部结构自由；结论吸纳进知识库后草稿可删。逆向工具的默认输出也在这里（`unpack.sh` / `scan.sh` 不传第二个参数时落 `.scratch/`） | 否，整目录 gitignore |
 | `core/` | Rust crate `campusrun-core`（信封、解密、KDF、轨迹），C ABI + JNI | 源码入库，`target/` 忽略 |
 | `client/` | Android 客户端（Kotlin + Compose） | 源码 + 三个 `libcampusrun_core.so` 入库，`build/` 忽略 |
 | `runner/` | 无头 CLI（Java 21），e2e harness | 源码入库，`out/`、`state/`、`logs/`、`secrets.local.properties` 忽略 |
@@ -53,16 +53,7 @@
 
 技术事实与协议契约的查找入口是 [`.agents/knowledge/README.md`](.agents/knowledge/README.md)（索引按主题分组）；决策脉络按日在 [`.agents/memory/`](.agents/memory/)。
 
-## `analysis/` 目录说明
-
-| 目录 | 内容 | 是否入库 |
-| --- | --- | --- |
-| `analysis/api/` | `endpoint-catalog.json`（89 条端点，机器可读）、`endpoint-relations.json`、`live-probe-results.json`（真实账号 16 case 汇总）；探针原文与 spec 目录已删，批次实验设计见知识库「探针批次地图」 | 入库 |
-| `analysis/dump/` | 脱壳产物：`business.dex`、`entity.dex`、`classes.dex`，netseckit 内存段 | 不入库（`analysis/dump/` 整目录在 `.gitignore`） |
-| `analysis/strings/`、`analysis/recon/`、`analysis/native/`（reports/work）、`analysis/libs/` | `scan.sh` / `unpack.sh` 可随时重新生成的机器输出（字符串表、badging、manifest 树、zip 清单）与反汇编分析现场——2026-11-26 起不入库，结论进 `.agents/knowledge/` | 不入库 |
-| `analysis/jadx-business/`、`analysis/jadx-entity/` | jadx 反编译输出（业务 dex / entity 镜像） | 不入库，需本地重建 |
-
-`analysis/strings/` 下的 SDK 计数是 dex 字符串表里的类描述符引用数，不等于实际类数（该表需 `scan.sh` 本地重新生成）。
+**`analysis/` 已退役**（2026-11-26）：它曾是逆向证据与过程产物的落点，入库内容（端点 catalog、relations、live-probe、findings、recon、strings、native reports 等）已全部吸收进知识库后删除，`.gitignore` 保留整目录规则防误 add。新的过程产物一律落 `.scratch/`。
 
 ## 快速开始
 
@@ -140,8 +131,8 @@ adb shell ls /sdcard/Android/data/com.campusrun.client.debug/files/probe-out/
 
 ## 已知限制
 
-1. **定点跑两条路都堵死**。①`POST /api/v560/get/destinationRun/points` **线上不存在（`absent`）**：8 个路径变体全部 404，且**带真 token + 真 `sign` 复现同一 404**（同轮其它 case 全 200），伪造路径 404 与它逐字段同形 → 不是鉴权、不是缺 `sign`；原 app 的 `type==3` 确实走这条且**无回退**。②`POST api/v70103/runModePolicy` 线上 `runMode` 0 到 9 只回 `policy ∈ {0,1}`、`runAreaModels` 恒 `null`，**服务端当前根本不下发 `policy=2`**。catalog 已把该条由 `unconfirmed` 改判 `absent`。详见 `.agents/knowledge/run-session-contract.md`。
-2. **`POST /api/v560/get/{key}/distance/{distance}` 可用，前提是 `sign` 对**。第一轮 10137 的唯一变量就是 `sign`：真 `sign` → **200/10000 并返回 5 个点**，空 `sign` 或「用别条 path 的 `sign`」都 10137；`runAreaId` 取 `-1`/`0`、`uuid=""` 均不影响。catalog 保持 `business-error`（真实样本里仍见过 10137）。同一账号 **5 分钟内最多取 3 次点**，第 4 次回 `10603`。
+1. **定点跑两条路都堵死**。①`POST /api/v560/get/destinationRun/points` **线上不存在（`absent`）**：8 个路径变体全部 404，且**带真 token + 真 `sign` 复现同一 404**（同轮其它 case 全 200），伪造路径 404 与它逐字段同形 → 不是鉴权、不是缺 `sign`；原 app 的 `type==3` 确实走这条且**无回退**。②`POST api/v70103/runModePolicy` 线上 `runMode` 0 到 9 只回 `policy ∈ {0,1}`、`runAreaModels` 恒 `null`，**服务端当前根本不下发 `policy=2`**。该端点在知识库里判级 `absent`。详见 `.agents/knowledge/run-session-contract.md`。
+2. **`POST /api/v560/get/{key}/distance/{distance}` 可用，前提是 `sign` 对**。第一轮 10137 的唯一变量就是 `sign`：真 `sign` → **200/10000 并返回 5 个点**，空 `sign` 或「用别条 path 的 `sign`」都 10137；`runAreaId` 取 `-1`/`0`、`uuid=""` 均不影响。知识库里判级 `business-error`（真实样本里仍见过 10137）。同一账号 **5 分钟内最多取 3 次点**，第 4 次回 `10603`。
 3. **写操作只实测了上传这一条**。`save/record` 已在 runner 上跑通（2026-11-18 回 `error=10000`），`choose/class`、`cancel/class` 仍只有静态契约（`.agents/knowledge/api-endpoint-contracts.md`），`choose/class` 的 body 字段名静态不可恢复。
 4. **`message/allUnreadNum` 跨域未测**。该端点在 discovery 域，探针的 base URL 固定为 run 域，只能测到路由存在。
 5. **客户端不再带官方白盒 SDK**。release 包删掉了 `libnetseckit` 与授权素材（commit `a195333`），信封由 `libcampusrun_core.so` 产出；需要对照官方实现时用 `tools/unidbg` 或给 debug 包补 SDK。
@@ -154,4 +145,4 @@ adb shell ls /sdcard/Android/data/com.campusrun.client.debug/files/probe-out/
 - **高置信推断（likely）**：类名、方法名、字段名齐全，但方法体或服务端实现尚未看到。
 - **待验证（unconfirmed）**：只有命名或调用链线索，需要动态 hook、抓包或服务端确认。
 
-端点清单另用服务端证据轴分级（`confirmed` / `business-error` / `routed` / `absent` / `static` / `unconfirmed`），定义见 `analysis/api/endpoint-catalog.json` 的 `confidence_axis` 字段与 `.agents/knowledge/api-endpoint-contracts.md`。
+端点清单另用服务端证据轴分级（`confirmed` / `business-error` / `routed` / `absent` / `static` / `unconfirmed`），定义见 `.agents/knowledge/api-endpoint-contracts.md` 开头的「confidence 分级」节。

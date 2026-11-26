@@ -5,7 +5,7 @@ The client draws its own map, so its basemap is a bundled vector extract, not a 
 This script is the reproducible half: fetch -> transform -> clip -> write, no runtime network.
 
     ./tools/osm/campus-roads.py                                   # this project's campus box
-    ./tools/osm/campus-roads.py --fence analysis/.../geofence.json # frame from a live fence reply
+    ./tools/osm/campus-roads.py --fence .scratch/.../geofence.json # frame from a live fence reply
     ./tools/osm/campus-roads.py --bbox 22.466,113.408,22.482,113.421
 
 **Any campus, not just this one.** `--fence` takes the raw body of `api/v1/getGeoFenceForRun`

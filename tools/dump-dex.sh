@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 PKG=com.zjwh.android_wh_physicalfitness
-OUT=${OUT:-analysis/dump}
+OUT=${OUT:-.scratch/dump}
 DEVICE=${1:-}
 
 if ! command -v frida-dexdump >/dev/null 2>&1; then
@@ -45,5 +45,5 @@ fi
 echo
 echo "dump 完成。检查:"
 echo "  file $OUT/*.dex"
-echo "  jadx -d analysis/jadx-dump --no-res $OUT"
+echo "  jadx -d .scratch/jadx-dump --no-res $OUT"
 

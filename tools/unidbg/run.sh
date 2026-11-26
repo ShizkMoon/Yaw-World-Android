@@ -10,7 +10,7 @@ JAVA_HOME="${JAVA_HOME:-/c/Users/Administrator/agent-src/tools/jdk21}"
 JAVAC="$JAVA_HOME/bin/javac"
 JAVA="$JAVA_HOME/bin/java"
 CP='out;lib/*;src'
-LIBS=../../analysis/libs/lib/arm64-v8a
+LIBS=../../.scratch/libs/lib/arm64-v8a
 NSLIB="$LIBS/libnetseckit-4.2.4.so"
 APK=../../apk/base.apk
 
@@ -127,7 +127,7 @@ case "${1:-}" in
     netsec-table-dump)
         build
         SWLIB="$LIBS/libswsport.so"
-        "$JAVA" "-Dnetsec.dumpDir=$HERE/../../analysis/dump" -cp "$CP" NetsecTableDump \
+        "$JAVA" "-Dnetsec.dumpDir=$HERE/../../.scratch/dump" -cp "$CP" NetsecTableDump \
             "$NSLIB" "$SWLIB" "${2:-$APK}" "${3:-{\"a\":1}}"
         ;;
     netsec-trace)

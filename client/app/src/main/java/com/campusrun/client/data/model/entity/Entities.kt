@@ -4,7 +4,7 @@ import com.google.gson.annotations.SerializedName
 
 /**
  * Response models copied field-for-field from the decompiled business dex tree at
- * `analysis/jadx-entity/sources/com/zjwh/android_wh_physicalfitness/entity/`.
+ * `.scratch/jadx-entity/sources/com/zjwh/android_wh_physicalfitness/entity/`.
  *
  * These are plain Kotlin classes, not the original sources: the original classes carry xutils
  * `@Column`, umeng/third-party constants in table names and Chinese view-layer helpers, none of

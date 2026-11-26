@@ -1,18 +1,18 @@
 ---
 name: reverse-scope
-description: 逆向分工与过程产物/结果边界：apk/ 整目录 gitignore，分析对象元数据钉在本篇
+description: 逆向分工与过程产物/结果边界：过程产物落 .scratch/ 草稿目录，分析对象元数据钉在本篇
 updated: 2026-11-26
 ---
 
-# 逆向归仓库主，`apk/` 不随仓库走
+# 逆向归仓库主，过程产物落 `.scratch/`
 
 **逆向分析是仓库主的工作，贡献者不参与**，只读结果。仓库不保留分析对象的落脚点：`apk/` 整目录 gitignore（入库的 `.gitkeep` 已删），根目录的 `SHA256SUMS`、`fetch-apk.sh`、`manifest.json` 已删。需要复现某个证据时自己取 APK（官方渠道或自己设备上的 base.apk）、显式传路径给工具（`./tools/unpack.sh /path/to/base.apk`），不要在仓库里重建 `apk/` 落脚点。
 
 **过程产物 vs 结果的边界**（决定一个文件进不进仓库）：
 
-- **过程产物**：分析对象与逆向现场——APK、根目录元数据、脱壳 dump、抓包、机器生成的中间输出（recon 的 badging / manifest 树 / zip 清单、strings 字符串表、native reports 与分析脚本）。只在本地（`apk/` 与 `.gitignore` 钉住的目录），不进仓库；2026-11-26 起 `analysis/recon/`、`analysis/strings/`、`analysis/native/reports/`、`analysis/native/work/` 已从仓库删除并钉住——结论在 knowledge，产物用 `tools/scan.sh` / `tools/unpack.sh` 随时重新生成。
-- **结果**：有人重读的结论——`.agents/knowledge/` 条目、端点 catalog、`analysis/api/live-probe-results.json`（真机 16 case 汇总）。照常入库，是贡献者与仓库主共享的全部。
-- 拿不准就放 `apk/` 或既有忽略目录，在 knowledge 对应条目里引用它即可。`analysis/` 里入库的只剩 `api/` 的三个 JSON（catalog、relations、live-probe-results）；探针原文目录（`probe-out/`、`probe-specs/`）2026-11-26 起也不入库（批次实验设计在 [[api-endpoint-contracts]]「探针批次地图」），其余目录（`dump/`、`jadx-*`、`native/lib`、`recon/`、`strings/`、`device-logs/`）都是过程产物，gitignore 或本地重建——按这个判据走，不要把整目录当成一类。
+- **过程产物**：分析对象与逆向现场——APK、根目录元数据、脱壳 dump、抓包、机器生成的中间输出（recon 的 badging / manifest 树 / zip 清单、strings 字符串表）、反汇编现场与分析脚本。全部落 **`.scratch/`**（2026-11-26 起的草稿目录，内部结构自由，整目录 gitignore），绝不进仓库；结论在 knowledge，产物用 `tools/scan.sh` / `tools/unpack.sh` 随时重新生成（不传第二个参数时默认落 `.scratch/`）。
+- **结果**：有人重读的结论——`.agents/knowledge/` 条目。照常入库，是贡献者与仓库主共享的全部。
+- `analysis/` **已退役**：它曾是过程产物与证据的落点，2026-11-26 起不再往里写任何东西，`.gitignore` 保留整目录规则防误 add。历史入库内容（探针原文 probe-out/probe-specs、端点 catalog / relations / live-probe 三个 JSON、findings、recon、strings、native reports 等）全部吸收进知识各条目后删除——端点清单见 [[api-endpoint-contracts]]（含「探针批次地图」节），Dart 层事实在 [[flutter-aot-map]]，原文随 git 历史可考。
 
 **历史证据的口径**：逆向过程曾产出过一批按日归档的证据记录（findings，2026-10-29 到 2026-11-18），已于 2026-11-26 整体删除——现行结论全部并入 knowledge 各条目，历史原文随 git 历史可考。不要再新建 findings/ 目录。
 

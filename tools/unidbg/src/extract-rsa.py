@@ -3,7 +3,7 @@
 
 def main() -> None:
     try:
-        with open("analysis/libs/lib/arm64-v8a/libnetseckit-4.2.4.so", "rb") as f:
+        with open(".scratch/libs/lib/arm64-v8a/libnetseckit-4.2.4.so", "rb") as f:
             f.seek(0x171990)
             data = f.read(256)
     except FileNotFoundError:
