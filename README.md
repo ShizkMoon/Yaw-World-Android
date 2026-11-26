@@ -58,14 +58,11 @@
 | 目录 | 内容 | 是否入库 |
 | --- | --- | --- |
 | `analysis/api/` | `endpoint-catalog.json`（89 条端点，机器可读）、`endpoint-relations.json`、`live-probe-results.json`（真实账号 16 case）、`probe-specs/`、`probe-out/<时间戳>/` | 入库 |
-| `analysis/dump/` | 脱壳产物：`business.dex`、`entity.dex`、`classes.dex`，netseckit 内存段与 KDF 分析笔记 | 不入库（`analysis/dump/` 整目录在 `.gitignore`） |
-| `analysis/strings/` | dex / `libapp` 字符串表、SDK 前缀、端点、主机清单 | 三个大文件（`classes.strings.txt`、`libapp.strings.txt`、`class-descriptors.txt`）忽略，其余入库 |
-| `analysis/native/` | `lib/`（抽出的 54 个 `.so`，约 108 MB）、`work/`（分析脚本 + `venv/`、`ghidra/`）、`reports/`（readelf、反汇编、Unicorn 模拟、设备探针原始输出） | `reports/` 与脚本入库；`lib/`、`work/venv`、`work/ghidra` 忽略 |
-| `analysis/recon/` | badging、manifest 树、组件计数、zip 清单 | 入库 |
+| `analysis/dump/` | 脱壳产物：`business.dex`、`entity.dex`、`classes.dex`，netseckit 内存段 | 不入库（`analysis/dump/` 整目录在 `.gitignore`） |
+| `analysis/strings/`、`analysis/recon/`、`analysis/native/`（reports/work）、`analysis/libs/` | `scan.sh` / `unpack.sh` 可随时重新生成的机器输出（字符串表、badging、manifest 树、zip 清单）与反汇编分析现场——2026-11-26 起不入库，结论进 `.agents/knowledge/` | 不入库 |
 | `analysis/jadx-business/`、`analysis/jadx-entity/` | jadx 反编译输出（业务 dex / entity 镜像） | 不入库，需本地重建 |
-| `analysis/libs/` | 抽出的库与内存段片段的临时目录 | 不入库 |
 
-`analysis/strings/` 下的 SDK 计数是 dex 字符串表里的类描述符引用数，不等于实际类数。
+`analysis/strings/` 下的 SDK 计数是 dex 字符串表里的类描述符引用数，不等于实际类数（该表需 `scan.sh` 本地重新生成）。
 
 ## 快速开始
 

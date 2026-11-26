@@ -44,7 +44,7 @@ cd tools/unidbg
 ./run.sh netsec             # encrypt channels against ../../apk/base.apk
 NETSEC_PROBE=1 ./run.sh netsec   # also call the 6 unprobed exports
 ./run.sh netsec-lab         # response decrypt experiments, results in logs/netsec-decrypt-lab.txt
-./run.sh netsec-key-trace   # channel 0 cipher trace; body key/IV answer in analysis/dump/netsec-key-recovery.md
+./run.sh netsec-key-trace   # channel 0 cipher trace; body key/IV answer in .agents/knowledge/native-so-boundaries.md
 python src/netsec-envelope-decrypt.py --trace logs/netsec-key-trace.txt
 ./run.sh deepknow campus
 ```

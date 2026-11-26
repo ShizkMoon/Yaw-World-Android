@@ -9,13 +9,7 @@ analysis/libs/
 analysis/dump/
 analysis/dynamic/
 analysis/extracts/
-analysis/strings/classes.strings.txt
-analysis/strings/libapp.strings.txt
-analysis/strings/class-descriptors.txt
 # 去广告已退出交付范围：三类广告类/配置清单是 scan 的副产物，无消费方，别再入库
-analysis/strings/ad-config-strings.txt
-analysis/strings/app-ad-classes.txt
-analysis/strings/sdk-ad-classes.txt
 
 build/
 *.apk
@@ -45,12 +39,8 @@ tools/secprobe/app/src/main/assets/lsazln.dat
 # 反编译产物：不随源码入库。
 # - analysis/native/lib/：从 APK 抽出的 54 个第三方 .so（高德导航 39 MB、libapp.so、libflutter.so…），
 #   共 108 MB，含厂商版权，重新解包 APK 即可复现，不是源码。
-# - analysis/native/work/ 里的 venv / ghidra 工程 / __pycache__ 是工具现场（约 100 MB）。
 #   客户端自己的 jniLibs 只有 3 MB 且构建必需，照常入库。
 analysis/native/lib/
-analysis/native/work/venv/
-analysis/native/work/ghidra/
-analysis/native/work/__pycache__/
 
 # 编译出来的工具二进制（源码 .go 在同目录，go build 即可复现）
 tools/memdump/memdump
@@ -114,3 +104,11 @@ analysis/api/probe-out/**/*-done.http.txt
 # docs/、client/docs/ 与 analysis/findings/ 已于 2026-11-26 整体删除，技术细节唯一来源是 .agents/knowledge/。别再加回来。
 **/archive/
 analysis/findings/
+
+# 2026-11-26 第二批：scan.sh / unpack.sh 可随时重新生成的机器输出与反汇编分析现场，
+# 结论已进 .agents/knowledge/（recon 元数据、四域域名、SDK 前缀、native .so 边界、k 包装）。
+# 重新采集证据时让脚本写进本地，别把产物 add 回来。
+analysis/recon/
+analysis/strings/
+analysis/native/reports/
+analysis/native/work/

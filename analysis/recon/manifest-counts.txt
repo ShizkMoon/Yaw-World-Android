@@ -1,5 +1,0 @@
-activity	329
-service	60
-receiver	20
-provider	31
-exported_true	54

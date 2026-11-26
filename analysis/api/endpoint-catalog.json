@@ -341,7 +341,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -371,7 +371,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -401,7 +401,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -431,7 +431,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -461,7 +461,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -491,7 +491,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -521,7 +521,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -551,7 +551,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -581,7 +581,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -611,7 +611,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -641,7 +641,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -671,7 +671,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -701,7 +701,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -731,7 +731,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -770,7 +770,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -800,7 +800,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -830,7 +830,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -860,7 +860,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -890,7 +890,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only. Java has api/competition/detail -> WebCompetitionDetailBean at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:736 (different response model)",
         "doc_section": "§3.7",
@@ -920,7 +920,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -950,7 +950,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -980,7 +980,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1010,7 +1010,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1040,7 +1040,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1070,7 +1070,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1100,7 +1100,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1130,7 +1130,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1160,7 +1160,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Java same path -> VipPayEntity at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:296",
         "doc_section": "§3.7",
@@ -1190,7 +1190,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1220,7 +1220,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1250,7 +1250,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1280,7 +1280,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1310,7 +1310,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1340,7 +1340,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1370,7 +1370,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1400,7 +1400,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1430,7 +1430,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1460,7 +1460,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1490,7 +1490,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1520,7 +1520,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1550,7 +1550,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Java same path -> JsonObject at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/DiscoveryServer.java:266",
         "doc_section": "§3.7",
@@ -1586,7 +1586,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart twin of the Java /api/v70320/runnings/get_one_record (knowledge:api-endpoint-contracts §1.2). Body order rrid, uuid, calculateBadge. Route for v70260 not probed.",
         "doc_section": "§3.4.6",
@@ -1621,7 +1621,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；run-record selector inside the community publish composer, not the run history page; body {pageNum, pageSize:40}. No Java call site.",
         "doc_section": "§3.7",
@@ -1651,7 +1651,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1681,7 +1681,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1711,7 +1711,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1741,7 +1741,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1771,7 +1771,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1801,7 +1801,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1831,7 +1831,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1861,7 +1861,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1891,7 +1891,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1921,7 +1921,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1951,7 +1951,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -1981,7 +1981,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -2011,7 +2011,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -2048,7 +2048,7 @@
           "request_body": "trim_then_encrypt",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:471-475 (Java BasicBean<String>) vs Dart ObsSignedPut; presign flow knowledge:run-session-contract §2.3",
         "doc_section": "§3.5.1",
@@ -2083,7 +2083,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/DiscoveryServer.java:128 -> JsonObject",
         "doc_section": "§3.7",
@@ -2121,7 +2121,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -2155,7 +2155,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -2189,7 +2189,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -2224,7 +2224,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -2260,7 +2260,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -2290,7 +2290,7 @@
           "request_body": "not_encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Java uses api/v4/upload/image/{type} (multipart) at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:794",
         "doc_section": "§3.7",
@@ -2324,7 +2324,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "Dart variant of the same resource; Java/client use /api/v76/... at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:449-451. Route not probed for v70300.",
         "doc_section": "§3.2.2",
@@ -2358,7 +2358,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -2393,7 +2393,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -2428,7 +2428,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/api/endpoint-catalog.json (native_gateway) + knowledge:native-so-boundaries；Dart path only, no Java call site",
         "doc_section": "§3.7",
@@ -2462,7 +2462,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "Dart variant; Java uses /api/v70370/... at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/DiscoveryServer.java:286-288 (BaseExtendedInfoEntity). Neither probed.",
         "doc_section": "§3.2.3",
@@ -2496,7 +2496,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:449-451 (BaseUserInfoEntity); route probed 401 - knowledge:api-endpoint-contracts §0.2 row 1",
         "doc_section": "§3.2.2",
@@ -2537,7 +2537,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:648-652; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/run/mode/RunHistoryPImpl.java:350-362; route 401 - knowledge:api-endpoint-contracts §0.2 row 2",
         "doc_section": "§3.4.2",
@@ -2582,7 +2582,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:271-275; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/register/BindAccountActivity.java:86,291; route 401 - knowledge:api-endpoint-contracts §0.2 row 3. NOTE catalog params say unid:string but dex declares int mUnId",
         "doc_section": "§3.2.4",
@@ -2612,7 +2612,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:656-660 (TeaClassResModel); route 401 - knowledge:api-endpoint-contracts §0.2 row 4",
         "doc_section": "§3.3.1",
@@ -2654,7 +2654,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:799-803; body field names unconfirmed; route 401 - knowledge:api-endpoint-contracts §0.2 row 5",
         "doc_section": "§3.3.2",
@@ -2684,7 +2684,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:183-187; no body; route 401 - knowledge:api-endpoint-contracts §0.2 row 6",
         "doc_section": "§3.3.3",
@@ -2721,7 +2721,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:575-579; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/run/mode/RunHistoryPImpl.java:2040-2050; type enum analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/run/RunHistoryFragment.java:225-229; route 401 - knowledge:api-endpoint-contracts §0.2 row 7",
         "doc_section": "§3.4.5",
@@ -2764,7 +2764,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:475-479; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/run/mode/RunHistoryDetailPImpl.java:3124-3143; route 401 - knowledge:api-endpoint-contracts §0.2 row 8. Dart twin uses /api/v70260/runnings/get_one_record",
         "doc_section": "§3.4.6",
@@ -2803,7 +2803,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "knowledge:api-endpoint-contracts §2.1 (404, byte-identical to bogus control path) + §0.5 (dead code at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonApiManager.java:176)",
         "doc_section": "§4.1"
@@ -2842,7 +2842,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "knowledge:api-endpoint-contracts §2.2 (404) + §0.5 (unreachable branch at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonApiManager$requestFivePoint$1.java:99-110)",
         "live_probe": {
@@ -2895,7 +2895,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:750-754; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonApiManager$requestFivePoint$1.java:77-83,88-95; sign analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/core/Utils.java:248-259; route 401 - knowledge:api-endpoint-contracts §0.2 row 11",
         "doc_section": "§3.4.7",
@@ -2952,7 +2952,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:324-328; DEAD CODE: CommonApiManager$getDueRunFivePoint$1 never instantiated - knowledge:api-endpoint-contracts §0.5; route 401 - §0.2 row 12",
         "doc_section": "§4.3",
@@ -2998,7 +2998,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:455-459 (List<MyCampusBean>); route 401 (catalog notes). Replacement for the absent campusZoneList",
         "doc_section": "§3.2.5",
@@ -3037,7 +3037,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:352-356 (GeoFenceBean2); route 401 (catalog notes)",
         "doc_section": "§3.4.8",
@@ -3074,7 +3074,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:372-376 (HomePageInfo); route not probed",
         "doc_section": "§3.6.4",
@@ -3113,7 +3113,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:147-149; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonApiManager$addRunCalendar$1.java:44-47; write op",
         "doc_section": "§3.5.7",
@@ -3143,7 +3143,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/DiscoveryServer.java:290-292；host=discovery；route not probed",
         "doc_section": "§3.2.7",
@@ -3177,7 +3177,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:660-664; body key confirmed at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonApiManager$getStudentList$1.java:45; route not probed",
         "doc_section": "§3.3.4",
@@ -3207,7 +3207,7 @@
           "request_body": "n/a (no body)",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:654-656 (BasicBean<UserInfo>)",
         "doc_section": "§3.2.1",
@@ -3248,7 +3248,7 @@
           "request_body": "encrypted",
           "response_decryption": "on",
           "netease_channel": 0,
-          "source": "knowledge:native-so-boundaries (compose 契约); analysis/native/reports/catalog-isnormal-analysis.txt"
+          "source": "knowledge:native-so-boundaries (compose 契约与明文闸门)"
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:618-620 (BasicBean<SemesterInfoModelV2>)",
         "doc_section": "§3.4.1",

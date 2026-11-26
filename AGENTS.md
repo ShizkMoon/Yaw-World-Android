@@ -148,8 +148,8 @@ owner 明确交代过的边界要守住。例：记录页/跑步页那次只要�
 
 **区分「过程产物」和「结果」**（这条边界决定一个文件进不进仓库）：
 
-- **过程产物**：分析对象本身与逆向现场——APK、根目录元数据（`manifest.json` 之类）、脱壳 dump、抓包。只在本地（`apk/` 与 `.gitignore` 钉住的其他目录）出现，不进仓库。
-- **结果**：从过程产物里得出的可读结论——`.agents/knowledge/` 的条目、端点 catalog、探针产物（`analysis/api/probe-out/`）、recon 摘要。照常入库，是贡献者与仓库主共享的全部。
+- **过程产物**：分析对象本身与逆向现场——APK、根目录元数据（`manifest.json` 之类）、脱壳 dump、抓包、工具脚本重新生成的机器输出（recon 的 badging / manifest 树 / zip 清单、strings 字符串表、native reports 与分析脚本）。只在本地（`apk/` 与 `.gitignore` 钉住的其他目录）出现，不进仓库；`analysis/recon/`、`analysis/strings/`、`analysis/native/reports/`、`analysis/native/work/` 已于 2026-11-26 从仓库删除并钉住。
+- **结果**：从过程产物里得出的可读结论——`.agents/knowledge/` 的条目、端点 catalog、探针产物（`analysis/api/probe-out/` 与 `probe-specs/`、`live-probe-results.json`）。照常入库，是贡献者与仓库主共享的全部。
 - 判断标准：**它是不是有人重读的结论，而不是某次分析的现场**。拿不准就放 `apk/` 或既有忽略目录，在 knowledge 对应条目里引用它即可。
 
 分析对象（7.3.93 与 7.4.01）的版本、大小、APK SHA-256 与签名证书 SHA-256 钉在 `.agents/knowledge/reverse-scope.md`，用于核对自取的 APK 与当初分析的对象是否同一份。注意别混淆：`client/app/src/main/jniLibs/SHA256SUMS` 是 core `.so` 的产物契约（见 §2.6 挡路点 2），与本条无关。
@@ -473,7 +473,7 @@ eviltransform-0.1.1.tar.gz
 
 ## 8. 仓库没有 docs/ 与 findings/ 目录（现状）
 
-2026-11-26 起 `docs/`、`client/docs/` 与 `analysis/findings/` 整体删除：两位置 contributor 都是 agent 深度用户，只体验成品与描述需求迭代，仓库闭源、无人类读者；双份文档对 AI 是维护负担，按日归档的证据记录在结论被吸收后只剩维护成本。**技术细节的唯一来源是 `.agents/knowledge/`**（索引按主题分组），`analysis/` 只留证据（catalog、探针产物、recon 摘要），`README.md` 只留面向使用者的一页（进度、仓库结构、快速开始）。历史文档与 findings 的结论已全部精读拆解：现行事实进 knowledge 各条目，原文随 git 历史可考。
+2026-11-26 起 `docs/`、`client/docs/` 与 `analysis/findings/` 整体删除：两位置 contributor 都是 agent 深度用户，只体验成品与描述需求迭代，仓库闭源、无人类读者；双份文档对 AI 是维护负担，按日归档的证据记录在结论被吸收后只剩维护成本。**技术细节的唯一来源是 `.agents/knowledge/`**（索引按主题分组），`analysis/` 只留证据（catalog、relations、live-probe-results、探针 spec 与产物），`README.md` 只留面向使用者的一页（进度、仓库结构、快速开始）。历史文档与 findings 的结论已全部精读拆解：现行事实进 knowledge 各条目，原文随 git 历史可考。
 
 由此钉住的行为：
 
