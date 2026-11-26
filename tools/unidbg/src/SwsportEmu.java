@@ -17,7 +17,7 @@ import java.io.File;
 public final class SwsportEmu {
 
     public static void main(String[] args) throws Exception {
-        File so = new File(args.length > 0 ? args[0] : "../../analysis/libs/lib/arm64-v8a/libswsport.so");
+        File so = new File(args.length > 0 ? args[0] : "../../.scratch/libs/lib/arm64-v8a/libswsport.so");
         int[] indexes = new int[args.length - 1];
         for (int i = 1; i < args.length; i++) {
             indexes[i - 1] = Integer.parseInt(args[i]);

@@ -142,15 +142,19 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 
 owner 明确交代过的边界要守住。例：记录页/跑步页那次只要求「在跑圈上叠加线路网」，**明确禁止**顺手加「路线规划」（沿路网寻路）功能，连预留入口都不行。接到这类任务时，先在计划里写清楚边界，做完汇报时也点明「没有做什么」。
 
-### 1.5 逆向归仓库主，`apk/` 不随仓库走
+### 1.5 逆向归仓库主，过程产物落 `.scratch/`
 
 **贡献者不参与逆向分析，只读它的结果。** 2026-11-25 起 `apk/` 整目录 gitignore（入库的 `.gitkeep` 已删），根目录的 `SHA256SUMS`、`fetch-apk.sh` 与 `manifest.json` 已删——仓库内不再有分析对象的落脚点。需要复现某个证据时，自己取 APK（官方渠道或自己设备上的 base.apk）、显式传路径给工具（`./tools/unpack.sh /path/to/base.apk`），不要在仓库里重建 `apk/` 落脚点或恢复那几个文件。
 
+**`.scratch/` 是逆向等【非客户端开发行为】的过程产物草稿目录**（2026-11-26 起）：脱壳 dump、抓包、探针原文、机器输出（recon / strings）、反汇编现场、一次性脚本与分析中转文件，统一落这里，**内部结构自由**（按批次、按日期、按工具随便组织）。工作流是「在 `.scratch/` 里干粗活 → 有用的结果结论吸纳进 `.agents/knowledge/` → 草稿留在本地或随手删」。它整目录 gitignore，绝不入库。
+
+**`analysis/` 已退役**（2026-11-26）：历史上它是逆向证据与过程产物的落点，其入库内容（端点 catalog、relations、live-probe、findings、recon、strings、native reports 等）已全部吸收进知识库后删除，`.gitignore` 的整目录规则保留防误 add。**不要再往 `analysis/` 写任何东西，也不要重建它的目录结构**——新的过程产物一律进 `.scratch/`。
+
 **区分「过程产物」和「结果」**（这条边界决定一个文件进不进仓库）：
 
-- **过程产物**：分析对象本身与逆向现场——APK、根目录元数据（`manifest.json` 之类）、脱壳 dump、抓包、工具脚本重新生成的机器输出（recon 的 badging / manifest 树 / zip 清单、strings 字符串表、native reports 与分析脚本）。只在本地（`apk/` 与 `.gitignore` 钉住的其他目录）出现，不进仓库；`analysis/recon/`、`analysis/strings/`、`analysis/native/reports/`、`analysis/native/work/` 已于 2026-11-26 从仓库删除并钉住。
-- **结果**：从过程产物里得出的可读结论——`.agents/knowledge/` 的条目、端点 catalog、`live-probe-results.json`（真机 16 case 汇总）。照常入库，是贡献者与仓库主共享的全部。探针原文目录（`analysis/api/probe-out/`、`probe-specs/`）已于 2026-11-26 从仓库删除并钉住——结论在 knowledge 各条目，批次实验设计见 [[api-endpoint-contracts]]「探针批次地图」，原文随 git 历史可考。
-- 判断标准：**它是不是有人重读的结论，而不是某次分析的现场**。拿不准就放 `apk/` 或既有忽略目录，在 knowledge 对应条目里引用它即可。
+- **过程产物**：分析对象本身与逆向现场——APK、根目录元数据（`manifest.json` 之类）、脱壳 dump、抓包、工具脚本重新生成的机器输出（recon 的 badging / manifest 树 / zip 清单、strings 字符串表）、反汇编现场与分析脚本。只在本地（`apk/` 与 `.scratch/`），不进仓库。
+- **结果**：从过程产物里得出的可读结论——`.agents/knowledge/` 的条目。照常入库，是贡献者与仓库主共享的全部。**逆向结论的单一来源是 knowledge**：89 条端点全景表与逐端点字段表在 [[api-endpoint-contracts]]，批次实验设计在其「探针批次地图」节；历史原文随 git 历史可考。
+- 判断标准：**它是不是有人重读的结论，而不是某次分析的现场**。拿不准就放 `.scratch/`，在 knowledge 对应条目里引用它即可。
 
 分析对象（7.3.93 与 7.4.01）的版本、大小、APK SHA-256 与签名证书 SHA-256 钉在 `.agents/knowledge/reverse-scope.md`，用于核对自取的 APK 与当初分析的对象是否同一份。注意别混淆：`client/app/src/main/jniLibs/SHA256SUMS` 是 core `.so` 的产物契约（见 §2.6 挡路点 2），与本条无关。
 
@@ -163,7 +167,8 @@ owner 明确交代过的边界要守住。例：记录页/跑步页那次只要�
 ### 2.1 四层
 
 ```
-analysis/   逆向证据（端点 catalog、live-probe 汇总、脱壳产物）
+analysis/   逆向过程产物草稿（已退役，只留 gitignore 规则）→ 新落点是 .scratch/
+.scratch/   逆向等非客户端开发行为的过程产物（不入库；结论进 knowledge）
    ↓ 结论
 core/       Rust crate `campusrun-core`：信封、解密、KDF、轨迹、判定引擎、包体生成
    ↓ C ABI + JNI
@@ -376,7 +381,8 @@ VS Code 的 Java 扩展包（`vscjava.vscode-java-pack` 及其依赖）已于 20
 工作区常驻一批未跟踪文件，`git add -A` 会把它们一起加进去。**提交前一定看 `git status`**：
 
 ```
-analysis/api/fence/                                          # 本地分析数据
+.scratch/                                                    # 逆向过程产物草稿（整目录 gitignore）
+apk/                                                         # 分析对象（整目录 gitignore）
 client/app/src/main/assets/gt4-loading.gif                   # release 已摘掉
 client/app/src/main/assets/lsazln.dat                        # release 已摘掉
 client/app/src/main/jniLibs/*/libnetseckit-4.2.4.so          # release 已摘掉
@@ -473,11 +479,12 @@ eviltransform-0.1.1.tar.gz
 
 ## 8. 仓库没有 docs/ 与 findings/ 目录（现状）
 
-2026-11-26 起 `docs/`、`client/docs/` 与 `analysis/findings/` 整体删除：两位置 contributor 都是 agent 深度用户，只体验成品与描述需求迭代，仓库闭源、无人类读者；双份文档对 AI 是维护负担，按日归档的证据记录在结论被吸收后只剩维护成本。**技术细节的唯一来源是 `.agents/knowledge/`**（索引按主题分组），`analysis/` 只留证据（catalog、relations、live-probe-results、探针 spec 与产物），`README.md` 只留面向使用者的一页（进度、仓库结构、快速开始）。历史文档与 findings 的结论已全部精读拆解：现行事实进 knowledge 各条目，原文随 git 历史可考。
+2026-11-26 起 `docs/`、`client/docs/`、`analysis/findings/` 与 `analysis/api/` 的三个 JSON（端点 catalog、relations、live-probe-results）整体删除：两位置 contributor 都是 agent 深度用户，只体验成品与描述需求迭代，仓库闭源、无人类读者；双份文档对 AI 是维护负担，按日归档的证据记录在结论被吸收后只剩维护成本。**技术细节的唯一来源是 `.agents/knowledge/`**（索引按主题分组），`analysis/` 已退役（新过程产物落 `.scratch/`，见 §1.5），`README.md` 只留面向使用者的一页（进度、仓库结构、快速开始）。历史文档与 findings 的结论已全部精读拆解：现行事实进 knowledge 各条目，原文随 git 历史可考。
 
 由此钉住的行为：
 
 - **不要再建 `docs/` 或 `analysis/findings/` 目录**，也不要把技术结论写进 `README.md` 正文之外——新事实的落点见文件顶部「新事实先写进 knowledge」。
+- **不要往 `analysis/` 写东西**（已退役），新的逆向过程产物落 `.scratch/`（§1.5）。
 - **不要恢复 `archive/` 目录**（`.gitignore` 的 `**/archive/` 规则钉住）。旧文档 / 旧任务回执 / 旧证据记录吸收结论后删除原文件，不留归档。
 - 吸收一批文档的流程仍适用（曾用于 docs、archive 与 findings，以后用于任何批量文本）：逐篇精读 → 只沉淀结论与教训（不抄任务回执）→ 能并进现有知识条目的就并 → `git grep` 清死链 → `git rm` 让删除进版本库。决策脉络记进 `.agents/memory/` 当天日志。真实校名按 §1.2 脱敏。
-- 引用旧 docs 编号或 findings 文件的历史记录是当时快照，**不回写**；catalog 里的证据指针现指向 `knowledge:条目名`（探针原文的批次实验设计收敛在 [[api-endpoint-contracts]]「探针批次地图」）。
+- 引用旧 docs 编号或 findings 文件的历史记录是当时快照，**不回写**；端点证据指针现指向 [[api-endpoint-contracts]]（探针原文的批次实验设计收敛在其「探针批次地图」节）。

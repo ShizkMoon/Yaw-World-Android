@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 APK=${1:-apk/base.apk}
-OUT=${2:-analysis}
+OUT=${2:-.scratch}
 
 if [ ! -f "$APK" ]; then
     echo "APK 不存在: $APK" >&2

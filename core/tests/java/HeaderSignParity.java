@@ -10,7 +10,7 @@ import java.util.Map;
  *
  * The gateway's `headerSign` is the whitebox envelope of `new Gson().toJson(map)`, where `map`
  * is the plain `HashMap<String,String>` that
- * analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonEncryptionInterceptor.java:437-440
+ * .scratch/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonEncryptionInterceptor.java:437-440
  * builds out of the request headers. Gson writes a HashMap in iteration order, so the bytes of
  * that plaintext depend on Java's bucket layout: capacity 16, load factor 0.75, `h ^ h >>> 16`
  * spread, and the Java 8 resize split. core/src/headers.rs reimplements exactly that; this

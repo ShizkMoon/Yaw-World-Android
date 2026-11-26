@@ -1,8 +1,9 @@
 package runner.api;
 
 /**
- * Paths, copied from the business dex (`net/CommonServer.java`) and the probe-out captures
- * in `analysis/api/probe-out/`.
+ * Paths, copied from the business dex (`net/CommonServer.java`); endpoint facts are documented
+ * in `.agents/knowledge/api-endpoint-contracts.md` (the probe-out captures were removed from
+ * the repo on 2026-11-26; see git history).
  *
  * No leading slash: the base URL carries the trailing one.
  */

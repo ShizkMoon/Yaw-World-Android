@@ -10,7 +10,7 @@ import org.junit.Test
 /**
  * 采样间隔的规格：官方高德 5 秒一点，本客户端的注册请求必须与之相同。
  *
- * 官方取值来自 business dex（`analysis/jadx-business/sources`）。混淆类名会随每次重新
+ * 官方取值来自 business dex（`.scratch/jadx-business/sources`）。混淆类名会随每次重新
  * 反编译变化（旧的 `p011o00Ooooo/o000O0Oo.java`、`p024o00Ooooo/o000O0Oo.java` 已经不存在，
  * 现在落在 `com/zjwh/map/gaode/Oooo0.java` 与 `p011o00OooOO/oo0O.java`），所以这里不钉路径，
  * 按内容在整棵源码树里找 `setInterval(...)`，要求每一处都是 5000 毫秒。
@@ -145,7 +145,7 @@ class LocationSamplingIntervalTest {
             File("../$OFFICIAL_SOURCES_ROOT"),
             File("../../$OFFICIAL_SOURCES_ROOT"),
         ).firstOrNull { it.isDirectory }
-        // 反编译树是本地产物（analysis/ 在 .gitignore 里），CI 上必然没有。
+        // 反编译树是本地产物（.scratch/ 在 .gitignore 里），CI 上必然没有。
         // 缺树时按跳过处理：这表达的是「无法核对」，不是「核对通过」。
         Assume.assumeTrue(
             "跳过：本机没有官方 dex 源码（$OFFICIAL_SOURCES_ROOT），当前目录 ${File(".").absolutePath}",
@@ -173,7 +173,7 @@ class LocationSamplingIntervalTest {
             .replace(Regex("//[^\n]*"), "")
 
     private companion object {
-        const val OFFICIAL_SOURCES_ROOT = "analysis/jadx-business/sources"
+        const val OFFICIAL_SOURCES_ROOT = ".scratch/jadx-business/sources"
 
         val INTERVAL_CALL = Regex("""setInterval\(\s*([^)\s]+)\s*\)""")
         val DISALLOWED_KNOBS = Regex("""set(MinTime|FastestInterval|SmallestDisplacement)\(""")

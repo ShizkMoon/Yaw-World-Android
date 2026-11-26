@@ -62,7 +62,7 @@ Raw equivalent (Windows `;` classpath separator, keep the quotes):
 ```bash
 JAVA_HOME=/c/Users/Administrator/agent-src/tools/jdk21
 "$JAVA_HOME/bin/javac" -encoding UTF-8 -cp 'lib/*' -d out src/*.java
-"$JAVA_HOME/bin/java" -cp 'out;lib/*;src' SwsportEmu ../../analysis/libs/lib/arm64-v8a/libswsport.so 5
+"$JAVA_HOME/bin/java" -cp 'out;lib/*;src' SwsportEmu ../../.scratch/libs/lib/arm64-v8a/libswsport.so 5
 ```
 
 Expected:

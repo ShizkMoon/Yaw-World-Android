@@ -141,7 +141,7 @@ public final class NetsecEncryptKey {
         }
         File so = new File(args[0]);
         File swsport = new File(args.length > 1 ? args[1]
-                : "../../analysis/libs/lib/arm64-v8a/libswsport.so").getAbsoluteFile();
+                : "../../.scratch/libs/lib/arm64-v8a/libswsport.so").getAbsoluteFile();
         String apkArg = args.length > 2 ? args[2] : "../../apk/base.apk";
         String plain = args.length > 3 ? args[3] : "{\"a\":1}";
         File hostApk = apkArg == null || apkArg.equals("-") ? null : new File(apkArg).getAbsoluteFile();

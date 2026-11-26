@@ -291,12 +291,12 @@ public final class SignService {
             e.vm.setVerbose(false);
 
             DalvikModule swsport = e.vm.loadLibrary(
-                    repoFile("sign.libswsport", "analysis/libs/lib/arm64-v8a/libswsport.so"), true);
+                    repoFile("sign.libswsport", ".scratch/libs/lib/arm64-v8a/libswsport.so"), true);
             swsport.callJNI_OnLoad(e.emulator);
             e.swsport = e.vm.resolveClass("com/zjwh/sw/sport/SportJniUtils");
 
             DalvikModule netsec = e.vm.loadLibrary(
-                    repoFile("sign.netseckit", "analysis/libs/lib/arm64-v8a/libnetseckit-4.2.4.so"),
+                    repoFile("sign.netseckit", ".scratch/libs/lib/arm64-v8a/libnetseckit-4.2.4.so"),
                     true);
             netsec.callJNI_OnLoad(e.emulator);
             e.context = e.vm.resolveClass("android/content/Context").newObject(null);

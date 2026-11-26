@@ -146,7 +146,7 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
 
 ## Live API 契约
 
-证据来源：`analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java`、`CommonApiManager$getLogin$1.java`、`core/HttpUtil.java`、`core/o00O00O.java`、`hybrid/channel_runtime/net/NativeNetworkCommonHeaders.java`。
+证据来源：`.scratch/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java`、`CommonApiManager$getLogin$1.java`、`core/HttpUtil.java`、`core/o00O00O.java`、`hybrid/channel_runtime/net/NativeNetworkCommonHeaders.java`。
 
 | 用途 | 方法 | 路径 | 当前实现 |
 | --- | --- | --- | --- |

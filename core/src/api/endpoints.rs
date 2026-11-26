@@ -1,7 +1,7 @@
 //! The gateway endpoint table and the encryption policy that goes with it.
 //!
 //! Every row comes from an annotation in
-//! `analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java`.
+//! `.scratch/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java`.
 //! The four policy flags are the `@ApiCrypto` members
 //! (`net/ApiCrypto.java`): `encryptBody`, `decryptResponse`, `encryptHeaderSign` (always true in
 //! this table), `liteHeaders`. A method without `@ApiCrypto` falls back to the path list in

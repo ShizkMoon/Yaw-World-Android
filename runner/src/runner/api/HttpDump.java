@@ -12,8 +12,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * One file per HTTP exchange under `runner/logs/e2e-<ts>/`, in the shape
- * `analysis/api/probe-out/` uses: a request block with the full header set and both the plaintext
+ * One file per HTTP exchange under `runner/logs/e2e-<ts>/`, in the shape the 2026-10-30 probe
+ * captures used (removed from the repo on 2026-11-26; see git history): a request block with the
+ * full header set and both the plaintext
  * and the on-the-wire body, then the response block with the raw text before any decryption.
  *
  * Files are numbered in send order, so the directory alone reconstructs the chain

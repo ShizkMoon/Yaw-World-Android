@@ -8,7 +8,7 @@
 //! checks, so [`JavaHashMap`] reproduces the layout instead of approximating it with a sorted
 //! map: capacity 16, load factor 0.75, `h ^ (h >>> 16)` spread, and the Java 8 resize split.
 //!
-//! Every source line referenced here is in `analysis/jadx-business`:
+//! Every source line referenced here is in `.scratch/jadx-business`:
 //!
 //! - header block: `hybrid/channel_runtime/net/NativeNetworkCommonHeaders.java:39-128`;
 //! - `tokenSign`: `core/o00O00.java:105-119` over `core/o00O00.java:27-52,58-72`;

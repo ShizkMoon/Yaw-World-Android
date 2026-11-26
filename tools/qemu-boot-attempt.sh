@@ -6,7 +6,7 @@ set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 IMG=${IMG:-$HOME/Android/sdk-rw/system-images/android-33/google_apis/arm64-v8a}
 AVD=${AVD:-$HOME/.android/avd/arm64-api33.avd}
-WORK=$ROOT/analysis/dump/qemu-2026-10-29
+WORK=$ROOT/.scratch/qemu-2026-10-29
 BOOT=$WORK/boot-virt
 TIMEOUT=${TIMEOUT:-900}
 RAMDISK=${RAMDISK:-$IMG/ramdisk.img}

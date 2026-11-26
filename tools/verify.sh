@@ -30,7 +30,7 @@ fi
 
 echo
 echo "== 加固迹象 =="
-smali_count=$(find analysis/apktool -name '*.smali' 2>/dev/null | wc -l)
+smali_count=$(find .scratch/apktool -name '*.smali' 2>/dev/null | wc -l)
 echo "smali 文件数: $smali_count"
 if [ "$smali_count" -lt 100 ]; then
     echo "结论: 业务 dex 很可能被加固（正常应用通常远大于 100）"

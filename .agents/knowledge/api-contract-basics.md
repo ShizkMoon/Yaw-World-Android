@@ -6,7 +6,7 @@ updated: 2026-11-26
 
 # 官方协议公共层
 
-> 机器可读骨架（89 条端点的 path/method/confidence/evidence）在 `analysis/api/endpoint-catalog.json`；**请求体字段表、响应字段类型与单位、签名算法只在本篇与 [[api-endpoint-contracts]]**。
+> 89 条端点的全景表（分级/域/路径）、请求体字段表、响应字段类型与单位、签名算法在 [[api-endpoint-contracts]] 与本篇——原机器可读骨架 JSON 已删除，端点清单的单一来源是知识库。
 
 ## 基址与代次
 
