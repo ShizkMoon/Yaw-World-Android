@@ -7,7 +7,7 @@
 
 两端共用一个 Rust 协议核心（`core/`）：`{d,h,k,p,t}` 请求信封、`{r,s,v}` 响应解密、KDF 与轨迹生成都在里面，通过 C ABI 和 JNI 暴露。分层与真实类布局见 `.agents/knowledge/core-migration-target.md` 与 `core-abi-surface.md`。
 
-分析对象是 **7.3.93**（versionCode 407）；另有一份 **7.4.01**（versionCode 409）用于交叉复核协议与跑 unidbg 对照。本文没标版本的数字都来自 7.3.93。7.3.93 的 SHA-256 为 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`，7.4.01 为 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`。分析对象及其过程产物（APK、脱壳 dump、抓包）不随仓库走，只存在于本地（`apk/` 与 `.gitignore` 钉住的目录）；仓库里入库的只有逆向的**结果**（catalog、探针产物与 `.agents/knowledge/` 的结论）。逆向流程（脱壳、jadx、apksigner）由仓库主在自己的环境里完成，贡献者直接使用 `analysis/` 与知识库里的结论。
+分析对象是 **7.3.93**（versionCode 407）；另有一份 **7.4.01**（versionCode 409）用于交叉复核协议与跑 unidbg 对照。本文没标版本的数字都来自 7.3.93。7.3.93 的 SHA-256 为 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`，7.4.01 为 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`。分析对象及其过程产物（APK、脱壳 dump、抓包）不随仓库走，只存在于本地（`apk/` 与 `.gitignore` 钉住的目录）；仓库里入库的只有逆向的**结果**（catalog、live-probe 汇总与 `.agents/knowledge/` 的结论）。逆向流程（脱壳、jadx、apksigner）由仓库主在自己的环境里完成，贡献者直接使用 `analysis/` 与知识库里的结论。
 
 项目最初从「去广告」起步，**去广告已不在交付范围**：广告 SDK 清单、聚合层结构、patch 策略、Hook 方案这些早期研究的结论已转进 `.agents/knowledge/`，旧文档已从仓库移除，不再维护。
 
@@ -44,7 +44,7 @@
 
 | 路径 | 内容 | 入库 |
 | --- | --- | --- |
-| `analysis/` | 逆向证据：端点 catalog、探针产物、脱壳产物、反编译输出、字符串表 | 部分，见下表 |
+| `analysis/` | 逆向证据：端点 catalog、live-probe 汇总、脱壳产物、反编译输出 | 部分，见下表 |
 | `core/` | Rust crate `campusrun-core`（信封、解密、KDF、轨迹），C ABI + JNI | 源码入库，`target/` 忽略 |
 | `client/` | Android 客户端（Kotlin + Compose） | 源码 + 三个 `libcampusrun_core.so` 入库，`build/` 忽略 |
 | `runner/` | 无头 CLI（Java 21），e2e harness | 源码入库，`out/`、`state/`、`logs/`、`secrets.local.properties` 忽略 |
@@ -57,7 +57,7 @@
 
 | 目录 | 内容 | 是否入库 |
 | --- | --- | --- |
-| `analysis/api/` | `endpoint-catalog.json`（89 条端点，机器可读）、`endpoint-relations.json`、`live-probe-results.json`（真实账号 16 case）、`probe-specs/`、`probe-out/<时间戳>/` | 入库 |
+| `analysis/api/` | `endpoint-catalog.json`（89 条端点，机器可读）、`endpoint-relations.json`、`live-probe-results.json`（真实账号 16 case 汇总）；探针原文与 spec 目录已删，批次实验设计见知识库「探针批次地图」 | 入库 |
 | `analysis/dump/` | 脱壳产物：`business.dex`、`entity.dex`、`classes.dex`，netseckit 内存段 | 不入库（`analysis/dump/` 整目录在 `.gitignore`） |
 | `analysis/strings/`、`analysis/recon/`、`analysis/native/`（reports/work）、`analysis/libs/` | `scan.sh` / `unpack.sh` 可随时重新生成的机器输出（字符串表、badging、manifest 树、zip 清单）与反汇编分析现场——2026-11-26 起不入库，结论进 `.agents/knowledge/` | 不入库 |
 | `analysis/jadx-business/`、`analysis/jadx-entity/` | jadx 反编译输出（业务 dex / entity 镜像） | 不入库，需本地重建 |

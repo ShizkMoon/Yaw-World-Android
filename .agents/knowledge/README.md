@@ -7,7 +7,7 @@
 | `AGENTS.md` | **会改变行为的硬性规则**。写错了会做错事的那些 |
 | `.agents/knowledge/`（本目录） | **最新的技术事实**。协议契约、逆向结论、架构现状、环境实测、已删清单、被否方案——只留最新事实，不记「什么时候定的」 |
 | `.agents/memory/` | **决策日志**。按日记录决策的变动、谁拍的板、为什么改（一一日一文件） |
-| `analysis/` | **逆向证据**。端点 catalog（机器可读）、探针原文、live-probe 汇总——结论在这里，证据在 analysis。逆向过程曾按日归档的证据记录（findings）与机器生成的中间输出（recon / strings / native reports+work）已删除，现行结论全部并入本目录，产物可用 `tools/scan.sh` / `tools/unpack.sh` 重新生成 |
+| `analysis/` | **逆向证据**。端点 catalog（机器可读）与 live-probe 汇总——结论在这里，证据在 analysis。逆向过程曾按日归档的证据记录（findings）、机器生成的中间输出（recon / strings / native reports+work）与探针原文目录（probe-out / probe-specs）已删除：现行结论全部并入本目录，探针批次的实验设计见 [[api-endpoint-contracts]]「探针批次地图」 |
 
 **一个事实两个维度的分法**：它**现在是什么** → 本目录；它**怎么变成这样的**（决策过程、反转、来由）→ memory 日志。知识必须自洽，不需要读日志就能照着做。
 
@@ -16,7 +16,7 @@
 - **一个文件一个主题**，文件名 kebab-case 主题词。主题可聚合多条相关事实——查一个主题只来一个地方。
 - **正文只描述现状**。写「为什么」指的是仍然成立的设计理由；决策来龙去脉归 memory 日志。
 - **更新时改写正文、刷新 `updated`，不追加**。
-- 链接其他知识用 `[[name]]`；引用逆向证据直接给 `analysis/` 路径（catalog、probe-out、recon）。
+- 链接其他知识用 `[[name]]`；引用逆向证据直接给 `analysis/` 路径（catalog、live-probe-results）。
 - frontmatter 带 `name` / `description` / `updated`：`updated` 由 knowledge-rotate 滚动复查刷新（`AGENTS.md` §7）。
 - **不写**：git 提交号、任务进度、密钥与任何凭据、真实校名、dex/jadx 的 file:line（反编译产物本地重建后行号会漂，结论按知识表述；确需出处时写类名与方法名）。
 

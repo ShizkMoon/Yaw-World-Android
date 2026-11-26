@@ -149,7 +149,7 @@ owner 明确交代过的边界要守住。例：记录页/跑步页那次只要�
 **区分「过程产物」和「结果」**（这条边界决定一个文件进不进仓库）：
 
 - **过程产物**：分析对象本身与逆向现场——APK、根目录元数据（`manifest.json` 之类）、脱壳 dump、抓包、工具脚本重新生成的机器输出（recon 的 badging / manifest 树 / zip 清单、strings 字符串表、native reports 与分析脚本）。只在本地（`apk/` 与 `.gitignore` 钉住的其他目录）出现，不进仓库；`analysis/recon/`、`analysis/strings/`、`analysis/native/reports/`、`analysis/native/work/` 已于 2026-11-26 从仓库删除并钉住。
-- **结果**：从过程产物里得出的可读结论——`.agents/knowledge/` 的条目、端点 catalog、探针产物（`analysis/api/probe-out/` 与 `probe-specs/`、`live-probe-results.json`）。照常入库，是贡献者与仓库主共享的全部。
+- **结果**：从过程产物里得出的可读结论——`.agents/knowledge/` 的条目、端点 catalog、`live-probe-results.json`（真机 16 case 汇总）。照常入库，是贡献者与仓库主共享的全部。探针原文目录（`analysis/api/probe-out/`、`probe-specs/`）已于 2026-11-26 从仓库删除并钉住——结论在 knowledge 各条目，批次实验设计见 [[api-endpoint-contracts]]「探针批次地图」，原文随 git 历史可考。
 - 判断标准：**它是不是有人重读的结论，而不是某次分析的现场**。拿不准就放 `apk/` 或既有忽略目录，在 knowledge 对应条目里引用它即可。
 
 分析对象（7.3.93 与 7.4.01）的版本、大小、APK SHA-256 与签名证书 SHA-256 钉在 `.agents/knowledge/reverse-scope.md`，用于核对自取的 APK 与当初分析的对象是否同一份。注意别混淆：`client/app/src/main/jniLibs/SHA256SUMS` 是 core `.so` 的产物契约（见 §2.6 挡路点 2），与本条无关。
@@ -163,7 +163,7 @@ owner 明确交代过的边界要守住。例：记录页/跑步页那次只要�
 ### 2.1 四层
 
 ```
-analysis/   逆向证据（端点 catalog、探针产物、脱壳产物、字符串表）
+analysis/   逆向证据（端点 catalog、live-probe 汇总、脱壳产物）
    ↓ 结论
 core/       Rust crate `campusrun-core`：信封、解密、KDF、轨迹、判定引擎、包体生成
    ↓ C ABI + JNI
@@ -480,4 +480,4 @@ eviltransform-0.1.1.tar.gz
 - **不要再建 `docs/` 或 `analysis/findings/` 目录**，也不要把技术结论写进 `README.md` 正文之外——新事实的落点见文件顶部「新事实先写进 knowledge」。
 - **不要恢复 `archive/` 目录**（`.gitignore` 的 `**/archive/` 规则钉住）。旧文档 / 旧任务回执 / 旧证据记录吸收结论后删除原文件，不留归档。
 - 吸收一批文档的流程仍适用（曾用于 docs、archive 与 findings，以后用于任何批量文本）：逐篇精读 → 只沉淀结论与教训（不抄任务回执）→ 能并进现有知识条目的就并 → `git grep` 清死链 → `git rm` 让删除进版本库。决策脉络记进 `.agents/memory/` 当天日志。真实校名按 §1.2 脱敏。
-- 引用旧 docs 编号或 findings 文件的历史记录是当时快照，**不回写**；catalog 里的证据指针现指向 `knowledge:条目名` 与 `analysis/api/probe-out/` 原文。
+- 引用旧 docs 编号或 findings 文件的历史记录是当时快照，**不回写**；catalog 里的证据指针现指向 `knowledge:条目名`（探针原文的批次实验设计收敛在 [[api-endpoint-contracts]]「探针批次地图」）。

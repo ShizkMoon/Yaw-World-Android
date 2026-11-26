@@ -6,7 +6,18 @@ updated: 2026-11-26
 
 # 逐端点契约（实测字段表）
 
-> 机器可读骨架见 `analysis/api/endpoint-catalog.json`（89 条，confidence 六级：confirmed / business-error / routed / absent / static / unconfirmed；逐级定义与 static 细分 `static_basis: dart_aot 69 / dex 3` 在 catalog 顶层 `confidence_axis` 字段）与 `analysis/api/endpoint-relations.json`（7 条跨端点关系：同资源/回退/替代/前置）；探针原始输出在 `analysis/api/probe-out/<时间戳>/`、探针 spec 在 `analysis/api/probe-specs/`。**字段类型、单位与陷阱只在本篇**。静态证据的字段名来自反编译实体（502 个类，见 [[analysis-target]]），标注「实体推断」的未经服务端对拍。
+> 机器可读骨架见 `analysis/api/endpoint-catalog.json`（89 条，confidence 六级：confirmed / business-error / routed / absent / static / unconfirmed；逐级定义与 static 细分 `static_basis: dart_aot 69 / dex 3` 在 catalog 顶层 `confidence_axis` 字段）与 `analysis/api/endpoint-relations.json`（7 条跨端点关系：同资源/回退/替代/前置）。**字段类型、单位与陷阱只在本篇**。静态证据的字段名来自反编译实体（502 个类，见 [[analysis-target]]），标注「实体推断」的未经服务端对拍。探针原始输出曾按时间戳批次入库（`analysis/api/probe-out/`），2026-11-26 起不再入库——全部结论已并进本篇与 [[run-session-contract]]，批次实验设计见下方「探针批次地图」。
+
+## 探针批次地图（2026-10-30 真实账号采集）
+
+探针原始输出是 2026-10-30 一天内对服务端的系统性证据采集（`ShizkMoon` 的真实账号，`com.campusrun.client.debug` 探针，原文随 git 历史可考）。四组差分实验，组内是「同一 spec 换一个变量重跑」：
+
+| 组 | 批次（时间戳前缀） | 变量 | 验证什么 | 结论落点 |
+| --- | --- | --- | --- | --- |
+| 首轮摸底 | 055551 → 055732 → 055827 → 060008（续跑） | 无（带真实会话逐端点打一遍）；060008 把 sid=0 修正为真实 sid=9617 重测 | catalog 各 confirmed 端点的响应形状（9 键 / 52 键 / 19 键×9 条等） | 本篇逐端点字段表 + `analysis/api/live-probe-results.json`（16 case 汇总，仍入库） |
+| 路由存在性 | 073104、082355（同构） | 未登录冷启动 + 已知路由对照 + 伪造路径对照 | 401+path 回显=路由存在、404+"No message available"=不存在；082355 专扫 destinationRun/points 的 8 个路径变体全 404 → absent 实锤 | [[api-contract-basics]]「路由探测判据」、本篇 absent 行 |
+| 带鉴权重跑 | 093041 | 073104 同 spec 补真 token | 取点 200/10000 返回 5 点；空 sign 与错 path 的 sign 都 10137 → sign 必须对且与 path 绑定；five/points 的 roomId 语义 | [[run-session-contract]]、README 已知限制 #2 |
+| runModePolicy 全扫 | 094135、094106（同构，前者全量后者交叉） | runMode 0–9 / selectUnid 18401–18404 交叉 | `policy ∈ {0,1}` 恒定、`runAreaModels` 恒 null → 服务端当前不下发 policy=2（排除「只是这个校区」） | [[run-session-contract]] policy 节、README 已知限制 #1 |
 
 ## 用户与个人信息
 

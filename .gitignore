@@ -112,3 +112,8 @@ analysis/recon/
 analysis/strings/
 analysis/native/reports/
 analysis/native/work/
+
+# 2026-11-26 第三批：探针原文与 spec 目录。结论在 knowledge 各条目，批次实验设计见
+# [[api-endpoint-contracts]]「探针批次地图」；重新采集时产物落设备 /sdcard，别拉回仓库。
+analysis/api/probe-out/
+analysis/api/probe-specs/

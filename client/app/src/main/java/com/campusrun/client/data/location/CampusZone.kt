@@ -79,8 +79,10 @@ data class RunCheckpoint(
          * overrode the tracker's 30 m (`radiusMeters.takeIf { it > 0.0 }`), so the two code paths
          * disagreed. One number now.
          *
-         * The server does not send `radius` today (`analysis/api/probe-out/20261030-185519/`,
-         * `grep -c radius` = 0), so this default is the value that decides whether a point passes.
+         * The server does not send `radius` today (probe evidence log, 2026-10-30:
+         * `grep -c radius` = 0 across the zonelist responses; see
+         * `.agents/knowledge/api-endpoint-contracts.md`, "探针批次地图"), so this
+         * default is the value that decides whether a point passes.
          */
         const val DEFAULT_RADIUS_METERS: Double = CHECKPOINT_RADIUS_METERS
     }
