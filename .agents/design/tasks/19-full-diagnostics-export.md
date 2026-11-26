@@ -1,6 +1,6 @@
 # Task 19 — 内置「全量日志导出」（0.3.0 发布前置）
 
-Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。先读：`data/diagnostics/DiagnosticsStore.kt`、`data/diagnostics/DiagnosticsExport.kt`、 `CampusRunApplication.kt`、`data/api/WireLogInterceptor.kt`、`ui/run/RunViewModel.kt:860-960`、 `ui/profile/AboutDiagnostics.kt`、`历史文档（已删）、 `.agents/design/tasks/16-diagnostics-upload-recovery.md`。
+Worktree: `仓库内 `client/`（历史任务卡，工作区已不存在）`。先读：`data/diagnostics/DiagnosticsStore.kt`、`data/diagnostics/DiagnosticsExport.kt`、 `CampusRunApplication.kt`、`data/api/WireLogInterceptor.kt`、`ui/run/RunViewModel.kt:860-960`、 `ui/profile/AboutDiagnostics.kt`、`历史文档（已删）、 `.agents/design/tasks/16-diagnostics-upload-recovery.md`。
 
 ## 现场问题
 

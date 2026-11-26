@@ -2501,7 +2501,7 @@
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:449-451 (BaseUserInfoEntity); route probed 401 - knowledge:api-endpoint-contracts §0.2 row 1",
         "doc_section": "§3.2.2",
         "live_probe": {
-          "findings": "analysis/findings/2026-10-30-live-probe.md §1",
+          "knowledge": "knowledge:api-endpoint-contracts §1",
           "probe_out": [
             "analysis/api/probe-out/20261030-055551/01-p1-home-base-user.http.txt"
           ],
@@ -2542,7 +2542,7 @@
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:648-652; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/run/mode/RunHistoryPImpl.java:350-362; route 401 - knowledge:api-endpoint-contracts §0.2 row 2",
         "doc_section": "§3.4.2",
         "live_probe": {
-          "findings": "analysis/findings/2026-10-30-live-probe.md §6",
+          "knowledge": "knowledge:api-endpoint-contracts §6",
           "probe_out": [
             "analysis/api/probe-out/20261030-055551/05-p6-record-summary.http.txt",
             "analysis/api/probe-out/20261030-060008/01-p6b-record-summary-sid9617.http.txt"
@@ -2586,7 +2586,7 @@
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:271-275; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/register/BindAccountActivity.java:86,291; route 401 - knowledge:api-endpoint-contracts §0.2 row 3. NOTE catalog params say unid:string but dex declares int mUnId",
         "doc_section": "§3.2.4",
-        "route_probe": "HTTP 401 (ClientParameterException, path echoed) in analysis/findings/2026-10-30-endpoint-probe.md §3 / knowledge:api-endpoint-contracts §0.2 row 3. Route exists; never authenticated. Deliberately not live-probed: write operation."
+        "route_probe": "HTTP 401 (ClientParameterException, path echoed) in knowledge:api-endpoint-contracts §3 / knowledge:api-endpoint-contracts §0.2 row 3. Route exists; never authenticated. Deliberately not live-probed: write operation."
       },
       "notes": "Body built in BindAccountActivity.java:290-296 as HashMap{unid,campusid,name,nickname} via AppExtendKt.OooO. Despite the name it returns the full UserInfo (school/campus binding), not just an id. Not captured live (401). NOT TESTED on purpose (2026-10-30): write operation (rebinds the real account's campus). Untested by design."
     },
@@ -2617,7 +2617,7 @@
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:656-660 (TeaClassResModel); route 401 - knowledge:api-endpoint-contracts §0.2 row 4",
         "doc_section": "§3.3.1",
         "live_probe": {
-          "findings": "analysis/findings/2026-10-30-live-probe.md §3",
+          "knowledge": "knowledge:api-endpoint-contracts (老师与选课) §3",
           "probe_out": [
             "analysis/api/probe-out/20261030-055551/03-p3-student-class.http.txt"
           ],
@@ -2658,7 +2658,7 @@
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:799-803; body field names unconfirmed; route 401 - knowledge:api-endpoint-contracts §0.2 row 5",
         "doc_section": "§3.3.2",
-        "route_probe": "HTTP 401 (ClientParameterException, path echoed) in analysis/findings/2026-10-30-endpoint-probe.md §3 / knowledge:api-endpoint-contracts §0.2 row 5. Route exists; never authenticated. Deliberately not live-probed: write operation."
+        "route_probe": "HTTP 401 (ClientParameterException, path echoed) in knowledge:api-endpoint-contracts (老师与选课) §3 / knowledge:api-endpoint-contracts §0.2 row 5. Route exists; never authenticated. Deliberately not live-probed: write operation."
       },
       "notes": "PARAM FIELD NAMES UNCONFIRMED: cid/mid are inferred from TeaClassResModel/TeacherResModel and client RemoteTeacherRepository, not from a decompiled call site (uploadStudentClass is a String passthrough; the ChooseCourseEvt event class is absent from the extracted entity dex). Do not ship this write path before a live capture. NOT TESTED on purpose (2026-10-30): write operation (changes the real course binding). Untested by design; the body field names remain unconfirmed."
     },
@@ -2688,7 +2688,7 @@
         },
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:183-187; no body; route 401 - knowledge:api-endpoint-contracts §0.2 row 6",
         "doc_section": "§3.3.3",
-        "route_probe": "HTTP 401 (ClientParameterException, path echoed) in analysis/findings/2026-10-30-endpoint-probe.md §3 / knowledge:api-endpoint-contracts §0.2 row 6. Route exists; never authenticated. Deliberately not live-probed: write operation."
+        "route_probe": "HTTP 401 (ClientParameterException, path echoed) in knowledge:api-endpoint-contracts (老师与选课) §3 / knowledge:api-endpoint-contracts §0.2 row 6. Route exists; never authenticated. Deliberately not live-probed: write operation."
       },
       "notes": "No body: the server cancels the class bound to the token's own student. Call sites MyCourseActivity.cancelClass and ChooseTeacherActivity.cancelClass (both jadx native-stub artifacts; bodies are absent). This is a state-changing call - the read-only client must not call it. NOT TESTED on purpose (2026-10-30): write operation (cancels the real course binding). Untested by design."
     },
@@ -2726,7 +2726,7 @@
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:575-579; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/run/mode/RunHistoryPImpl.java:2040-2050; type enum analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/run/RunHistoryFragment.java:225-229; route 401 - knowledge:api-endpoint-contracts §0.2 row 7",
         "doc_section": "§3.4.5",
         "live_probe": {
-          "findings": "analysis/findings/2026-10-30-live-probe.md §4",
+          "knowledge": "knowledge:api-endpoint-contracts §4",
           "probe_out": [
             "analysis/api/probe-out/20261030-055551/04-p4-run-records.http.txt"
           ],
@@ -2769,7 +2769,7 @@
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:475-479; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/mvi/run/mode/RunHistoryDetailPImpl.java:3124-3143; route 401 - knowledge:api-endpoint-contracts §0.2 row 8. Dart twin uses /api/v70260/runnings/get_one_record",
         "doc_section": "§3.4.6",
         "live_probe": {
-          "findings": "analysis/findings/2026-10-30-live-probe.md §5",
+          "knowledge": "knowledge:api-endpoint-contracts §5",
           "probe_out": [
             "analysis/api/probe-out/20261030-055732/01-p5-one-record-rrid1.http.txt"
           ],
@@ -2846,7 +2846,7 @@
         },
         "doc_source": "knowledge:api-endpoint-contracts §2.2 (404) + §0.5 (unreachable branch at analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonApiManager$requestFivePoint$1.java:99-110)",
         "live_probe": {
-          "findings": "analysis/findings/2026-10-30-run-points-probe.md §4；带鉴权复现 analysis/findings/2026-10-30-run-points-probe-authed.md §B.2/§C.2",
+          "knowledge": "knowledge:run-session-contract §4；带鉴权复现 knowledge:run-session-contract §B.2/§C.2",
           "probe_out": [
             "analysis/api/probe-out/20261030-093041/05-k1-destrun-sign-area-1.http.txt",
             "analysis/api/probe-out/20261030-073104/03-a3-destrun-sign.http.txt",
@@ -2900,7 +2900,7 @@
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:750-754; body analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonApiManager$requestFivePoint$1.java:77-83,88-95; sign analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/core/Utils.java:248-259; route 401 - knowledge:api-endpoint-contracts §0.2 row 11",
         "doc_section": "§3.4.7",
         "live_probe": {
-          "findings": "analysis/findings/2026-10-30-run-points-probe-authed.md §B.2/§C.1/§E",
+          "knowledge": "knowledge:run-session-contract §B.2/§C.1/§E",
           "probe_out": [
             "analysis/api/probe-out/20261030-093041/06-k2-dist2000-sign-area-none.http.txt",
             "analysis/api/probe-out/20261030-093041/08-k4-dist2000-nosign-control.http.txt",
@@ -2957,7 +2957,7 @@
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:324-328; DEAD CODE: CommonApiManager$getDueRunFivePoint$1 never instantiated - knowledge:api-endpoint-contracts §0.5; route 401 - §0.2 row 12",
         "doc_section": "§4.3",
         "live_probe": {
-          "findings": "analysis/findings/2026-10-30-run-points-probe-authed.md §B.1/§B.2",
+          "knowledge": "knowledge:run-session-contract §B.1/§B.2",
           "probe_out": [
             "analysis/api/probe-out/20261030-093041/10-k6-five-points-roomid-unid.http.txt",
             "analysis/api/probe-out/20261030-093041/11-k7-five-points-roomid-1.http.txt"
@@ -3003,7 +3003,7 @@
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:455-459 (List<MyCampusBean>); route 401 (catalog notes). Replacement for the absent campusZoneList",
         "doc_section": "§3.2.5",
         "live_probe": {
-          "findings": "analysis/findings/2026-10-30-live-probe.md §8",
+          "knowledge": "knowledge:api-endpoint-contracts §8",
           "probe_out": [
             "analysis/api/probe-out/20261030-055551/07-p8-campus-zonelist.http.txt"
           ],
@@ -3042,7 +3042,7 @@
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:352-356 (GeoFenceBean2); route 401 (catalog notes)",
         "doc_section": "§3.4.8",
         "live_probe": {
-          "findings": "analysis/findings/2026-10-30-live-probe.md §9",
+          "knowledge": "knowledge:api-endpoint-contracts §9",
           "probe_out": [
             "analysis/api/probe-out/20261030-055551/08-p9-geofence-run.http.txt"
           ],
@@ -3079,7 +3079,7 @@
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:372-376 (HomePageInfo); route not probed",
         "doc_section": "§3.6.4",
         "live_probe": {
-          "findings": "analysis/findings/2026-10-30-live-probe.md §12",
+          "knowledge": "knowledge:api-endpoint-contracts §12",
           "probe_out": [
             "analysis/api/probe-out/20261030-055827/01-p12-home-page.http.txt"
           ],
@@ -3212,7 +3212,7 @@
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:654-656 (BasicBean<UserInfo>)",
         "doc_section": "§3.2.1",
         "live_probe": {
-          "findings": "analysis/findings/2026-10-30-live-probe.md §2",
+          "knowledge": "knowledge:api-endpoint-contracts §2",
           "probe_out": [
             "analysis/api/probe-out/20261030-055551/02-p2-user-info.http.txt"
           ],
@@ -3253,7 +3253,7 @@
         "doc_source": "analysis/jadx-business/sources/com/zjwh/android_wh_physicalfitness/net/CommonServer.java:618-620 (BasicBean<SemesterInfoModelV2>)",
         "doc_section": "§3.4.1",
         "live_probe": {
-          "findings": "analysis/findings/2026-10-30-live-probe.md §7",
+          "knowledge": "knowledge:api-endpoint-contracts §7",
           "probe_out": [
             "analysis/api/probe-out/20261030-055551/06-p7-personal-semester-sid0.http.txt",
             "analysis/api/probe-out/20261030-055732/03-p7b-personal-semester-empty.http.txt",

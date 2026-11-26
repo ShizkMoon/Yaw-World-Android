@@ -13,7 +13,7 @@ internal const val MIN_ANALYSIS_SEGMENT_SECONDS = 10
 /**
  * 一行上传数据所属的**分析分段号**（官方 `queueNum`），0 基。
  *
- * 官方语义（`analysis/findings/2026-11-02-queue-num.md`）：
+ * 官方语义（``.agents/knowledge/collect-engine.md``）：
  *
  * - 开跑时归零（`core/sport/plugin/OooO0O0.java:20-24`）；
  * - **有效 GPS 点**到达、且 `跑步秒 - 上次分析锚点 >= timeInterval` 时，先结算旧段再 `+1`
@@ -34,7 +34,7 @@ internal const val MIN_ANALYSIS_SEGMENT_SECONDS = 10
  *   的那一刻不同，误差 ±1 行；
  * - [timeIntervalSeconds] 小于 [MIN_ANALYSIS_SEGMENT_SECONDS] 时恒 0（官方不启用分段）。
  *
- * 这是**已证明最接近**的口径（方案 A/B 见 findings §6），不是伪造：两个 10 秒数组与 `run_data`
+ * 这是**已证明最接近**的口径（方案 A/B 见 `.agents/knowledge/collect-engine.md`），不是伪造：两个 10 秒数组与 `run_data`
  * 三处都调用这一个函数，物理上不可能分叉。
  */
 internal fun analysisQueueNum(runningSeconds: Long, timeIntervalSeconds: Int): Int {

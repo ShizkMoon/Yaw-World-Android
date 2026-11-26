@@ -1,6 +1,6 @@
 # Task 12 — 动效与连贯度：跑步页 + 两栏外壳
 
-Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`（Android，Kotlin + Compose + MD3 1.4.0 Expressive）。先读：`.agents/design/run-shell-spec.md`、`ui/theme/Motion.kt`、`ui/CampusRunApp.kt`、`ui/run/RunScreen.kt`、 `ui/run/components/{RunHeader,RunControls,RunMetrics,RunStatus,RunFormat}.kt`、`ui/map/RunMapView.kt`、 `app/src/test/java/com/campusrun/client/ui/run/RunScreenSourceTest.kt`、`screenshots/16..31`。
+Worktree: `仓库内 `client/`（历史任务卡，工作区已不存在）`（Android，Kotlin + Compose + MD3 1.4.0 Expressive）。先读：`.agents/design/run-shell-spec.md`、`ui/theme/Motion.kt`、`ui/CampusRunApp.kt`、`ui/run/RunScreen.kt`、 `ui/run/components/{RunHeader,RunControls,RunMetrics,RunStatus,RunFormat}.kt`、`ui/map/RunMapView.kt`、 `app/src/test/java/com/campusrun/client/ui/run/RunScreenSourceTest.kt`、`screenshots/16..31`。
 
 用户诉求原话：「优化下动画和UI的连贯度，以及去学习这类运动类型的应用是如何设计前端的，去模仿学习（特别是MD3/3e）」。本任务不是重做视觉世界（现有配色/布局/文案是设计权威，保留），而是**把已有的动效补成一套连贯的、有节制的运动系统**，并修掉跨屏的接缝。
 

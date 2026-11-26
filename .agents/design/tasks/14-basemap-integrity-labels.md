@@ -1,6 +1,6 @@
 # Task 14 — 底图完整性与点位标注跟随地图
 
-Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。先读：`data/location/CampusBasemap.kt`、`data/location/CampusRoads.kt`、`data/map/OfflineMapStyle.kt`、 `ui/map/RunMapView.kt`、`ui/run/RunViewModel.kt`（`ensureBasemap` / `ensureRoads`）、 `tools/osm/campus-roads.py`、底图相关记录（已删，结论见 knowledge deleted-things）。
+Worktree: `仓库内 `client/`（历史任务卡，工作区已不存在）`。先读：`data/location/CampusBasemap.kt`、`data/location/CampusRoads.kt`、`data/map/OfflineMapStyle.kt`、 `ui/map/RunMapView.kt`、`ui/run/RunViewModel.kt`（`ensureBasemap` / `ensureRoads`）、 `tools/osm/campus-roads.py`、底图相关记录（已删，结论见 knowledge deleted-things）。
 
 ## 用户原话
 

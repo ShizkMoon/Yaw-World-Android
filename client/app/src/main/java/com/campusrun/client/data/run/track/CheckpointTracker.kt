@@ -25,7 +25,7 @@ import com.google.gson.JsonParser
  * (The other `25.0d` in `FivePointPlugin.java:201` is a map-zoom threshold, not a pass test.)
  *
  * See ``.agents/knowledge/run-session-contract.md`` §4.2/§4.3 and
- * `analysis/findings/2026-10-30-checkpoint-radius-25m.md`.
+ * ``.agents/knowledge/run-session-contract.md``.
  */
 const val CHECKPOINT_RADIUS_METERS = 25.0
 

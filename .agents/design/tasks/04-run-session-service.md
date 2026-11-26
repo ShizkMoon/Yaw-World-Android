@@ -1,6 +1,6 @@
 # Task 04 — foreground run session (lock-screen recording) + RunViewModel restructure
 
-Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client  ← resolve the real path from your cwd; it is the `client/` directory of this repo. Read first: `ui/run/RunViewModel.kt`, `data/location/AndroidLocationSource.kt`, `data/location/LocationProvider.kt`, `data/run/track/**`, `MainActivity.kt`, `app/src/main/AndroidManifest.xml`, `历史文档（已删）.
+Worktree: 仓库内 `client/`（历史任务卡，工作区已不存在）  ← resolve the real path from your cwd; it is the `client/` directory of this repo. Read first: `ui/run/RunViewModel.kt`, `data/location/AndroidLocationSource.kt`, `data/location/LocationProvider.kt`, `data/run/track/**`, `MainActivity.kt`, `app/src/main/AndroidManifest.xml`, `历史文档（已删）.
 
 Coworkers are editing the same worktree concurrently: task 01 owns `data/run/track/**`, `data/run/upload/RunUploadQueue.kt`, `data/AppContainer.kt`; task 03 owns `ui/CampusRunApp.kt` and is adding `navigation-compose` to `app/build.gradle.kts`. Do not edit those files. You may add dependencies to `app/build.gradle.kts` only for `androidx.lifecycle:lifecycle-service:2.9.2` and `androidx.core:core-ktx:1.17.0` (both verified) — announce them in your report.
 

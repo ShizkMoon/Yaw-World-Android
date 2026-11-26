@@ -9,7 +9,7 @@
 | `AGENTS.md` | **会改变行为的硬性规则**。写错了会做错事的那些 |
 | `.agents/knowledge/` | **最新的技术事实**。只留现状，不带决策历史，是唯一技术细节来源 |
 | `.agents/memory/`（本目录） | **决策日志**。决策变动、来由、反转；一一日一文件 |
-| `analysis/` | **逆向证据**。findings 与 catalog；结论在 knowledge，证据在这里 |
+| `analysis/` | **逆向证据**。catalog 与探针产物；结论在 knowledge，证据在这里 |
 
 ## 约定
 

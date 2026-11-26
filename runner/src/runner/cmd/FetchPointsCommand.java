@@ -30,7 +30,7 @@ import java.util.function.Supplier;
  * 4. `POST api/v560/get/1/distance/{minDistance}` — the five mandatory checkpoints.
  *
  * Step 4 has never been accepted by the live server (`10137 请求不合法`, see
- * `analysis/findings/2026-11-02-unauthorized.md`), so a 10137 here is recorded, not treated as a
+ * ``.agents/knowledge/run-session-contract.md``), so a 10137 here is recorded, not treated as a
  * runner bug: the fence alone is enough to generate a track, the checkpoints only decide whether
  * the run can be marked complete.
  *
@@ -197,7 +197,7 @@ public final class FetchPointsCommand {
         body.put("selectedUnid", api.session().unid);
         // `Utils.Oooo0o()` = `UUID.randomUUID().toString()`, generated per request. Empty is
         // accepted: `uuid=""` with a true sign answered 10000 (probe u1,
-        // `analysis/findings/2026-10-30-run-points-probe-authed.md`).
+        // ``.agents/knowledge/run-session-contract.md``).
         body.put("uuid", "");
         // `mRunec`, the id of the live run session (`RunEndStartViewModel.getMRunec()`). Empty
         // outside a run; probe k2 answered 10000 with it empty.
@@ -208,7 +208,7 @@ public final class FetchPointsCommand {
         body.put("runAreaId", fences.get(0).id);
         // `Utils.OooO0Oo(path)` = md5_lower_hex(("https://run.gxapp.iydsj.com" + path)
         // .replace("https", "http") + getSecretKey(5)), salt from the signer:
-        // "2slhe02lsfiwowlcixisla_sls-_slaor" (`analysis/findings/2026-10-29-native-salt.md:10`).
+        // "2slhe02lsfiwowlcixisla_sls-_slaor" (``.agents/knowledge/api-contract-basics.md`:10`).
         // The server binds the digest to the path: an empty sign or another path's sign is 10137
         // (probe k4/k5).
         String sign;

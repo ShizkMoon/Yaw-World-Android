@@ -118,7 +118,7 @@ public final class SignService {
         if (envelope == null || envelope.isEmpty()) {
             throw new IllegalStateException("libnetseckit returned an empty envelope: the APK it "
                     + "parsed has no assets/pic_error_78219.png, which is the licence anchor "
-                    + "(analysis/findings/2026-11-17-netseckit-validation.md §5)");
+                    + "(`.agents/knowledge/native-so-boundaries.md` §5)");
         }
         return envelope;
     }
@@ -200,7 +200,7 @@ public final class SignService {
      * NetEase whitebox decrypt of a server response envelope (`{"r":..,"s":..,"v":101}`).
      *
      * Returns null when the channel produces nothing, which is what
-     * `analysis/findings/2026-11-17-netseckit-validation.md` §2 recorded for request-shaped
+     * ``.agents/knowledge/native-so-boundaries.md`` §2 recorded for request-shaped
      * envelopes. The response envelope is a different shape and had not been tried before the
      * runner needed it; callers must treat null as "not decryptable here" and fall back.
      */

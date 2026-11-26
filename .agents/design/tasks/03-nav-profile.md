@@ -1,6 +1,6 @@
 # Task 03 — two-destination shell (跑步 / 我的), teacher as a second-level page, MD3 Expressive theme
 
-Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client. Read first: `.agents/design/run-shell-spec.md` (authoritative), `ui/CampusRunApp.kt`, `ui/profile/ProfileScreen.kt`, `ui/teacher/TeacherScreen.kt`, `ui/theme/Theme.kt`, `app/src/androidTest/java/com/campusrun/client/MainFlowTest.kt`, `client/README.md`. Coworkers are editing other files in the same worktree: `data/**` and `build.gradle.kts` (deps) are being changed concurrently. Do not edit `data/**` or `build.gradle.kts`; if a build fails only because a dependency another worker is adding is not resolvable yet, wait 60 s and retry (max 3), and say so in the report.
+Worktree: 仓库内 `client/`（历史任务卡，工作区已不存在）. Read first: `.agents/design/run-shell-spec.md` (authoritative), `ui/CampusRunApp.kt`, `ui/profile/ProfileScreen.kt`, `ui/teacher/TeacherScreen.kt`, `ui/theme/Theme.kt`, `app/src/androidTest/java/com/campusrun/client/MainFlowTest.kt`, `client/README.md`. Coworkers are editing other files in the same worktree: `data/**` and `build.gradle.kts` (deps) are being changed concurrently. Do not edit `data/**` or `build.gradle.kts`; if a build fails only because a dependency another worker is adding is not resolvable yet, wait 60 s and retry (max 3), and say so in the report.
 
 ## Target (ownership — edit only these)
 - `app/src/main/java/com/campusrun/client/ui/CampusRunApp.kt`

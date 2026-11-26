@@ -1,6 +1,6 @@
 # Task 15 — 结束路径一致 + 底部安全区 + 序号居中断言
 
-Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。先读：`ui/CampusRunApp.kt`（`Scaffold` 的 `topBar` / `bottomBar`）、 `ui/run/RunScreen.kt`、`ui/run/components/RunControls.kt`（`HoldToFinishButton`）、 `ui/run/components/RunDialogs.kt`（`FinishRunDialog`）、 `data/run/session/RunNotification.kt`、`data/run/session/RunSessionService.kt`、 `data/run/session/RunSessionCommands.kt`、`MainActivity.kt`、 `.agents/design/tasks/13-transition-physics-longpress.md` §2。
+Worktree: `仓库内 `client/`（历史任务卡，工作区已不存在）`。先读：`ui/CampusRunApp.kt`（`Scaffold` 的 `topBar` / `bottomBar`）、 `ui/run/RunScreen.kt`、`ui/run/components/RunControls.kt`（`HoldToFinishButton`）、 `ui/run/components/RunDialogs.kt`（`FinishRunDialog`）、 `data/run/session/RunNotification.kt`、`data/run/session/RunSessionService.kt`、 `data/run/session/RunSessionCommands.kt`、`MainActivity.kt`、 `.agents/design/tasks/13-transition-physics-longpress.md` §2。
 
 ## 现场证据（本轮实测）
 

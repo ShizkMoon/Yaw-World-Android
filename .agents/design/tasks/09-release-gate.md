@@ -1,6 +1,6 @@
 # Task 09 — Release gate: verify, document, bump, package
 
-Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client` (Android app; repo root is the parent). Run this **after** task 08 (ux-fix) is merged into the worktree. You are the last gate before a public GitHub Release, so every claim you make must come from a command you ran in this session.
+Worktree: `仓库内 `client/`（历史任务卡，工作区已不存在）` (Android app; repo root is the parent). Run this **after** task 08 (ux-fix) is merged into the worktree. You are the last gate before a public GitHub Release, so every claim you make must come from a command you ran in this session.
 
 ## 1. Verify (record exact commands + tail of output)
 - `./gradlew :app:testDebugUnitTest --offline` → all tests pass; report count (expected ≥ 480 now).

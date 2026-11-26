@@ -110,10 +110,7 @@ eviltransform-*.tar.gz
 # 2026-11-25 已从各批次删除，重新采集时别再让它进来。
 analysis/api/probe-out/**/*-done.http.txt
 
-# 归档目录不再入库：旧文档/旧任务回执的可吸收结论已转进 .agents/knowledge/，
-# docs/ 与 client/docs/ 已于 2026-11-26 整体删除，技术细节唯一来源是 .agents/knowledge/。别再加回来。
+# 归档目录不再入库：旧文档/旧任务回执/旧证据记录的可吸收结论已转进 .agents/knowledge/，
+# docs/、client/docs/ 与 analysis/findings/ 已于 2026-11-26 整体删除，技术细节唯一来源是 .agents/knowledge/。别再加回来。
 **/archive/
-
-# 初期 app 的前端效果截图（e2e round2/3/4 的产物）已随对应任务回执一起删除：
-# 引用方文档都不在了，图形与现行 app 相去甚远，别再让截图进库。
-analysis/findings/_shots/
+analysis/findings/

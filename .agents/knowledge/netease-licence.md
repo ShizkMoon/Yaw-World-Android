@@ -45,3 +45,5 @@ SDK 判定宿主是否合法只做三件事：
 ## 服务端接受度（已实测确认）
 
 客户端自生成的 `headerSign` 被网关接受：`login` / `user/info` / `student/get/class` / `recordssummary` 全 200/10000（2026-10-30 真机 live）。缺签名时网关回 **200 + 空体**——空 200 不是业务成功，这个对照是排查网关行为的基本判据（另见 [[server-behavior]]）。
+
+**NeteaseCipher 的预检已删**（假阴性根因）：`extractNativeLibs=false` 的包在 Android 14+ 上 `nativeLibraryDir` 恒为空目录，「列目录找 `*netseckit*`」的预检必然假阴性（原版 app 同样为空）。现行设计 = 无预检、直接加载、catch `UnsatisfiedLinkError` 降级 null、失败打一行日志。**现在信封链走 Rust core，`NeteaseCipher` 只是对照实验路径**。

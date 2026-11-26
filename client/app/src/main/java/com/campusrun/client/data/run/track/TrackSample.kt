@@ -42,7 +42,7 @@ data class TrackSample(
     /**
      * 收点打分制的 `locationType == 1` **近似**：平台 `Location.getProvider()`，`"gps"` 视为
      * GPS。官方 `AMapLocation.getLocationType()` 的 `1` 包含「GPS 为主 + 网络/缓存补偿」，与
-     * provider 不等价（`analysis/findings/2026-11-02-point-filter-scoring-plan.md` §1.4）。
+     * provider 不等价（``.agents/knowledge/collect-engine.md`` §1.4）。
      *
      * 默认 `"unknown"`：旧记录与直接构造的样本没有这个事实，按「不是 GPS」处理 —— 与「未知按最
      * 差算」同向。它不参与签名，也不进行字段。

@@ -8,7 +8,7 @@ import org.junit.Test
 /**
  * 分析分段号（官方 `queueNum`）的可证明口径。
  *
- * 规格见 `analysis/findings/2026-11-02-queue-num.md`：0 基，`timeInterval < 10` 不启用分段恒 0；
+ * 规格见 ``.agents/knowledge/collect-engine.md``：0 基，`timeInterval < 10` 不启用分段恒 0；
  * 官方换号由有效 GPS 点触发、与 10 秒边界异步，所以只要求「段数一致、换号处至多差一行」。
  * 三处（`step_freq_json`、`speed_json`、`run_data`）必须调用同一个 [analysisQueueNum]。
  *

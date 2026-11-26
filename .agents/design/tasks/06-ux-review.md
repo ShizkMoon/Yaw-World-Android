@@ -1,6 +1,6 @@
 # Task 06 — adversarial UX review (findings only, no edits)
 
-Worktree: /home/shizuku/Repo/sports-world-campus-analysis/client. Read first: `.agents/design/run-shell-spec.md` (the contract), `client/README.md`, `ui/CampusRunApp.kt`, `ui/run/RunScreen.kt`, `ui/profile/*.kt`, `ui/teacher/TeacherScreen.kt`, and the screenshots in `/tmp/campusrun-shots/` plus any newer ones under `client/screenshots/`. Reference method: 《别让我思考》 (Krug) — first-viewport comprehension, one primary action, no dead ends, obvious > self-evident.
+Worktree: 仓库内 `client/`（历史任务卡，工作区已不存在）. Read first: `.agents/design/run-shell-spec.md` (the contract), `client/README.md`, `ui/CampusRunApp.kt`, `ui/run/RunScreen.kt`, `ui/profile/*.kt`, `ui/teacher/TeacherScreen.kt`, and the screenshots in `/tmp/campusrun-shots/` plus any newer ones under `client/screenshots/`. Reference method: 《别让我思考》 (Krug) — first-viewport comprehension, one primary action, no dead ends, obvious > self-evident.
 
 ## Scope
 Review ONLY; do not modify product files. You may write a report file at `client/历史文档（已删） if useful, and you may keep scratch files under /tmp.

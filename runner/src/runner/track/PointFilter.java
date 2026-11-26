@@ -7,7 +7,7 @@ package runner.track;
  * The native code adds four weighted tiers and accepts the fix only when the total is **strictly
  * greater** than 65 (`cmp w8, 0x41` + `cset hi`), and only when the fix came from the GPS and is not
  * a byte-for-byte repeat of the previous one. The tiers, from
- * `analysis/findings/2026-11-02-native-point-filter.md` §3:
+ * ``.agents/knowledge/run-session-contract.md`` §3:
  *
  * | dimension | official source | value → points |
  * | --- | --- | --- |

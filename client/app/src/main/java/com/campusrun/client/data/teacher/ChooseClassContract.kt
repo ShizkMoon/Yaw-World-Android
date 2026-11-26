@@ -15,7 +15,7 @@ import com.google.gson.JsonObject
  * **Confirmed on 2026-10-30** with a live account: `POST {"cid":<class>,"mid":<teacher>}` answered
  * `{"error":10000,"message":"成功","data":null}` and the next `student/get/class` read came back with
  * that teacher `myTeacher: true` and that class `myClass: true`. See
- * `analysis/findings/2026-10-30-teacher-bind-live.md`.
+ * ``.agents/knowledge/api-endpoint-contracts.md``.
  *
  * The client still does not take that on faith. It sends the candidates **in order of evidence**,
  * stops at the first one whose effect it can see, and reports the rest. "Can see" means a fresh

@@ -1,6 +1,6 @@
 # Task 18 — 动效与跑步页布局重构（去 AI 味）
 
-Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。
+Worktree: `仓库内 `client/`（历史任务卡，工作区已不存在）`。
 
 先读（按顺序）：`ui/theme/Motion.kt`、`ui/CampusRunApp.kt`、`ui/run/RunScreen.kt`、 `ui/run/components/RunHeader.kt`、`ui/run/components/RunMetrics.kt`、 `ui/run/components/RunControls.kt`、`ui/run/components/RunStatus.kt`、 `ui/map/RunMapView.kt`（重点看 `textureMode` 那一行和它的注释）、 `ui/components/Common.kt`、`ui/profile/ProfileScreen.kt`、`util/BuildLabels.kt`、 `历史文档（已删） §3–4、`.agents/design/tasks/13-transition-physics-longpress.md`。
 

@@ -12,11 +12,15 @@ updated: 2026-11-26
 
 ## 凭据文件不进仓库
 
-`tools/.pair.json`、`tools/.fp*.out|err` 这类解出来的文件里有真实 `uid` / `token` / `tokenSign` / `deviceName` / 完整信封。`analysis/findings/` 的正文做过打码，但**旁边的一次性输出文件容易漏**——清理时不能只查 findings 正文。
+`tools/.pair.json`、`tools/.fp*.out|err` 这类解出来的文件里有真实 `uid` / `token` / `tokenSign` / `deviceName` / 完整信封。历史 findings 的正文做过打码（已删），但**旁边的一次性输出文件容易漏**——清理时不能只查「看起来像报告」的文件。
 
 ## 用户可见文案不吃错误响应体
 
 错误文案只带 HTTP 状态码：响应体可能回显账号字段，而文案会被 UI 直接渲染。
+
+## 客户端运行时日志自带脱敏
+
+`WireLogInterceptor` 响应体**不打印**（只打长度 + 信封 `error`/`message` 截 60 字）、URL 只打参数名不打值；`SensitiveLog.sensitiveKeys` 含 `name/teacherName/studentName/className/telephone/psign/alias`。写联调脚本时沿用这套口径，不要把响应体贴进日志或导出。
 
 ## 提交前看 `git status`，按路径 add
 

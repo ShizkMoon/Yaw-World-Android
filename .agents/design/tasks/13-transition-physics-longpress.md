@@ -1,6 +1,6 @@
 # Task 13 — 转场物理修正 + 长按结束 + 审查项落地
 
-Worktree: `/home/shizuku/Repo/sports-world-campus-analysis/client`。基线：task 12 已交付（`MotionBudget`、40dp 次级槽、地图 reduce-motion、截图 16–35），但**以下三组改动一条都没进代码**—— task 12 的 worker 在追加消息送达前就结束了，本轮全部重做。先读： `.agents/design/tasks/12-motion-continuity.md`（§0 动效论点、§6b 追加需求）、`ui/CampusRunApp.kt`、 `ui/run/components/{RunControls,RunDialogs,RunScreen,RunFormat}.kt`、`ui/theme/Motion.kt`、 `screenshots/32-transition-tab.png`、`screenshots/33-transition-forward.png`、`历史文档（已删）。
+Worktree: `仓库内 `client/`（历史任务卡，工作区已不存在）`。基线：task 12 已交付（`MotionBudget`、40dp 次级槽、地图 reduce-motion、截图 16–35），但**以下三组改动一条都没进代码**—— task 12 的 worker 在追加消息送达前就结束了，本轮全部重做。先读： `.agents/design/tasks/12-motion-continuity.md`（§0 动效论点、§6b 追加需求）、`ui/CampusRunApp.kt`、 `ui/run/components/{RunControls,RunDialogs,RunScreen,RunFormat}.kt`、`ui/theme/Motion.kt`、 `screenshots/32-transition-tab.png`、`screenshots/33-transition-forward.png`、`历史文档（已删）。
 
 ## 0. 先说清楚现在为什么"不顺、没有前后关系"（已核实，按这个改）
 

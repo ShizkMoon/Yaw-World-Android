@@ -53,7 +53,7 @@ Debug 包名是 `com.campusrun.client.debug`，Release 是 `com.campusrun.client
 - `usesCleartextTraffic=false`，明文 HTTP 不会工作。
 - 配置后 `AppContainer` 装配 `RemoteAuthRepository` / `RemoteTeacherRepository` / `RemoteProfileRepository` / `RemoteCheckpointRepository`（`RemoteRunRepository` 契约仍在，但 UI 不再使用）；任何网络/解析失败都留在 Live 模式并显示错误。
 
-> **验证边界（2026-11-23 更新）**：`headerSign` 由 core 生成。23 个公共头由 `core/src/headers.rs` 拼好，`core/src/envelope.rs` 用移植进 Rust 的 netseckit 通道 101 信封封一遍，客户端只拿到现成的一整块头和现成的信封。线上请求不再经过易盾 SDK； `build-with-sdk.sh` 与 `tools/make-license.sh` 只是设备侧对照实验的工具（实验见 ``.agents/knowledge/netease-licence.md``），不参与 Live 构建。服务端接受度**已确认**（2026-10-30 真机 live： `login` / `user/info` / `student/get/class` / `recordssummary` 全 200/10000，见 `../analysis/findings/2026-10-30-client-live-e2e.md` §3）。
+> **验证边界（2026-11-23 更新）**：`headerSign` 由 core 生成。23 个公共头由 `core/src/headers.rs` 拼好，`core/src/envelope.rs` 用移植进 Rust 的 netseckit 通道 101 信封封一遍，客户端只拿到现成的一整块头和现成的信封。线上请求不再经过易盾 SDK； `build-with-sdk.sh` 与 `tools/make-license.sh` 只是设备侧对照实验的工具（实验见 ``.agents/knowledge/netease-licence.md``），不参与 Live 构建。服务端接受度**已确认**（2026-10-30 真机 live： `login` / `user/info` / `student/get/class` / `recordssummary` 全 200/10000，见 `../`.agents/knowledge/emulator-debugging.md`` §3）。
 
 ### 含易盾 SDK 的构建
 
@@ -208,7 +208,7 @@ tokenSign = md5(preSign).lowercaseHex
 
 - 解析候选字段：`teacherResModels`、`classResModels`、`teachers`、`list`。
 - 教师字段：`mid` / `teacherName` / `title` / `department` / `className` 等。
-- 选课确认使用 `{cid, mid}`，键名来自 `ClassReqModel` 的两个字段，等级 **`likely`（最佳假设，不可当契约）**：该类在 entity dex 里没有任何外部构造点，无法证明 native 的 `uploadData` 用了它；键序 `unknown` （构造器实参序是 `mid` 先）。**仍需一次明文抓包确认**（App 自带 `Log.d("----->>>加密前body …")`，不需要 root）。见 `../`.agents/knowledge/api-endpoint-contracts.md`` §0.1 与 `../analysis/findings/2026-10-30-uploaddata-native-verify.md`。缺少 `cid`/`mid` 时直接报 TODO，不提交空对象。
+- 选课确认使用 `{cid, mid}`，键名来自 `ClassReqModel` 的两个字段，等级 **`likely`（最佳假设，不可当契约）**：该类在 entity dex 里没有任何外部构造点，无法证明 native 的 `uploadData` 用了它；键序 `unknown` （构造器实参序是 `mid` 先）。**仍需一次明文抓包确认**（App 自带 `Log.d("----->>>加密前body …")`，不需要 root）。见 `../`.agents/knowledge/api-endpoint-contracts.md`` §0.1 与 `../`.agents/knowledge/api-endpoint-contracts.md``。缺少 `cid`/`mid` 时直接报 TODO，不提交空对象。
 
 ### 跑步（定点跑）
 
@@ -245,8 +245,8 @@ tokenSign = md5(preSign).lowercaseHex
 
 ## 未确认 / TODO
 
-- ~~`headerSign` 的**服务端接受度**~~ **已解决（2026-10-30）**：本地生成的易盾密文已被网关接受，真机 live 下 `login` → `user/info` / `student/get/class` / `recordssummary` 全 200/10000 （`analysis/findings/2026-10-30-client-live-e2e.md` §3）。
-- **易盾 SDK 已不在请求路径上（2026-11-23）**：`headerSign`、包体信封与响应信封都由 core 的纯 Rust 实现给出（`core/src/headers.rs`、`core/src/crypto.rs`、`core/src/envelope.rs`），客户端不再加载 `libnetseckit`，也就没有 `nativeLibraryInstalled()` 那类预检，没有 `createWithLoader` 的降级分支，也没有 `headerSign disabled` 这条日志。当时那段预检的结论（`nativeLibraryDir` 在 Android 14+ 恒为空，必然假阴性）留在 `analysis/findings/2026-10-30-client-live-e2e.md` §2。
+- ~~`headerSign` 的**服务端接受度**~~ **已解决（2026-10-30）**：本地生成的易盾密文已被网关接受，真机 live 下 `login` → `user/info` / `student/get/class` / `recordssummary` 全 200/10000 （``.agents/knowledge/emulator-debugging.md`` §3）。
+- **易盾 SDK 已不在请求路径上（2026-11-23）**：`headerSign`、包体信封与响应信封都由 core 的纯 Rust 实现给出（`core/src/headers.rs`、`core/src/crypto.rs`、`core/src/envelope.rs`），客户端不再加载 `libnetseckit`，也就没有 `nativeLibraryInstalled()` 那类预检，没有 `createWithLoader` 的降级分支，也没有 `headerSign disabled` 这条日志。当时那段预检的结论（`nativeLibraryDir` 在 Android 14+ 恒为空，必然假阴性）留在 ``.agents/knowledge/emulator-debugging.md`` §2。
 - `DeviceId` 仍是每安装一次的随机 32 位 hex，不是官方 OAID/指纹算法。
 - ~~请求体/响应体加密：服务端可能使用易盾/SecretUtils；当前只处理明文 JSON，加密响应标记 `needsDecryption`~~ **已解决（2026-11-23）**：加解密由 core 的纯 Rust 实现承接（同上条）；core 解不开的响应仍标记 `needsDecryption`（`ApiEnvelope.kt:54`）。
 - 绑定/解绑请求体的键序：`{cid, mid}` 与 `{mid, cid}` 都实测成功，服务端不依赖键序； `api/v43/student/cancel/class` 客户端**确定不发 body**（Retrofit 层无参数），服务端是否要求 body 未知。两者都**没有抓包确认**；缺少 `cid`/`mid` 时直接报 TODO，不提交空对象。
@@ -254,7 +254,7 @@ tokenSign = md5(preSign).lowercaseHex
 - `api/v560/get/destinationRun/points`：**线上不存在（`absent`）**，不是"待确认"——带真 token + 真 `sign` 复现 404，且服务端当前不下发 `policy=2`（`runMode 0–9` 全扫只回 0/1）。`policy==2` 直接停止，不调用。
 - `api/v55/runnings/recordssummary/semester` 的请求体（学期 id 字段）。
 - `api/v76/user/homePageBaseUserInfo` 的精确字段名（多候选，未用真实账号验证）。
-- 服务端打卡半径字段名（`radius`/`radiusMeters`/`range` 三个候选都读）：服务端今天**完全不发**这个字段，兜底是官方客户端判定常量 **25 m**（`<=`，见 `analysis/findings/2026-10-30-checkpoint-radius-25m.md`）。
+- 服务端打卡半径字段名（`radius`/`radiusMeters`/`range` 三个候选都读）：服务端今天**完全不发**这个字段，兜底是官方客户端判定常量 **25 m**（`<=`，见 ``.agents/knowledge/run-session-contract.md``）。
 - 原版 `SportJniUtils.isValidPoint` 的精度/速度阈值：当前按经验值（精度 ≤ 50 m，单段 > 100 m 只画不计）。
 - token 刷新、设备绑定/切换（18001/18002/18003）、`DeviceId` 的真实指纹算法。
 - 生产级 token 存储（当前 SharedPreferences，TODO 换 EncryptedSharedPreferences/Keystore）。

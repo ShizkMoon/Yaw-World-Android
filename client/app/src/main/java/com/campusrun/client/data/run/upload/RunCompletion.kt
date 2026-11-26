@@ -221,7 +221,7 @@ object RunCompletion {
      * that the original accepts. The mode stays [RoundingMode.HALF_UP] as it was before this task —
      * official rounds up, so the two disagree only for a distance inside the 1490..1495 m band
      * against a 1500 m rule (≤ 5 m), and changing it would also move the random/sequential verdicts.
-     * Recorded as a known deviation in the P12 findings (§5).
+     * Recorded as a known deviation (`.agents/knowledge/run-session-contract.md`).
      */
     private fun distanceEnough(distanceMeters: Double, selDistanceMeters: Int): Boolean =
         round2(distanceMeters / 1000.0 + 1e-7) >= round2(selDistanceMeters / 1000.0 + 1e-7)

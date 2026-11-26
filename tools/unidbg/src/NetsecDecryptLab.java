@@ -29,7 +29,7 @@ import javax.crypto.spec.SecretKeySpec;
  *
  * Background: 0x33fd8 takes its AES key from its own frame at x29+0x2248 and
  * never writes that slot, so the channel 0 worker (0xe43fc) always ends with a
- * failed padding check and returns "". analysis/findings/2026-11-17-netseckit-validation.md
+ * failed padding check and returns "". `.agents/knowledge/native-so-boundaries.md`
  * §2.7 records the probe.
  *
  *   1. prewarm  call the three JNIFactory natives whose only argument is the
