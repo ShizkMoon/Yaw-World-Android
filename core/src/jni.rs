@@ -192,6 +192,36 @@ mod bridge {
         jstr(&mut env, &crate::ffi::obs_put_json(&input))
     }
 
+    /// Read one run's OBS track object and decode it into renderer-ready series.
+    /// Same input and output as the C ABI's `campus_obs_run_read`: the OBS form
+    /// GETs the presigned URL, the legacy `jsonFromObs = 0` detail form needs no
+    /// network. A missing or refused ticket comes back as `{"error":…}`.
+    /// Java signature: String obsRunRead(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_obsRunRead(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::obs_read::run_read_json(&input))
+    }
+
+    /// The `obs/temporary/url` request body for a **Get** ticket over one run object.
+    /// Same input and output as the C ABI's `campus_obs_read_ticket_body`:
+    /// `{"startTime":<ms>,"uuid":"…","sportType":1}` (or `{"objectKey":…}`) in,
+    /// the body string out.
+    /// Java signature: String obsReadTicketBody(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_obsReadTicketBody(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::obs_read_ticket_body_json(&input))
+    }
+
     /// The haversine of one pinned pair, as f64 bits.
     /// Same input and the same implementation as the C ABI's `campus_geo_distance`:
     /// `{"from":[lat,lng],"to":[lat,lng]}` in, `{"meters","bits":"0x…"}` out. The
@@ -345,7 +375,7 @@ mod bridge {
     }
 
     /// Parse the published school → road-network manifest.
-    /// `requestJson` is `{"manifest":"<document>"| null}`; answers `{"entries":[..]}`.
+    /// `requestJson` is `{"manifest":"<document>"| null}`; answers `{"entries":[..]}`.
     /// Java signature: String schoolCatalog(String requestJson)
     #[no_mangle]
     pub extern "C" fn Java_com_campusrun_client_data_api_NativeCore_schoolCatalog(

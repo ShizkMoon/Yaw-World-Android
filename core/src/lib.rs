@@ -17,6 +17,7 @@ mod geo;
 pub mod headers;
 pub mod http;
 mod jni;
+mod obs_read;
 mod report;
 pub mod session;
 pub mod source;
@@ -24,5 +25,6 @@ mod track;
 
 pub use crypto::*;
 pub use envelope::*;
+pub use obs_read::*;
 pub use report::*;
 pub use track::*;
