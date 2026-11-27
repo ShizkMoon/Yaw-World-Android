@@ -27,9 +27,6 @@ local.properties
 # scratch: probe payloads, saved APKs, disassembly dumps (never commit)
 .probe/
 
-# 编译出来的工具二进制（源码在同目录，go build 即可复现）
-tools/memdump/memdump
-
 # Python 工具（tools/osm 等）的字节码缓存
 __pycache__/
 

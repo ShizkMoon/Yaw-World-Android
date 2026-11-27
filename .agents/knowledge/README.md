@@ -46,7 +46,7 @@
 | [[client-data-mappings]] | 页面↔端点↔实体映射：EntityCodec、Profile/Teacher/RunHistory 映射与回退链 |
 | [[record-generate-upload]] | 记录页生成只画不写、上传才落盘；六状态机；reroll 1 秒换种子 |
 | [[run-gate-and-abandon]] | 起跑门禁与放弃本次的现行设计 |
-| [[unidbg-and-sign]] | 签名归 core、unidbg SignService 外部仲裁（仓库仅存 Java）、JNI 符号钉包名 |
+| [[unidbg-and-sign]] | 签名归 core、JNI 符号钉包名；曾经的 unidbg 外部仲裁已退役 |
 | [[runner-e2e]] | e2e runner（core 的 bin）子命令契约、轨迹口径、日志格式、10121 单设备保护 |
 | [[maplibre-dasharray]] | MapLibre 丢弃带 dasharray 的整层；虚线用几何切段 |
 | [[test-writing-discipline]] | 协程 ticker 不能 advanceUntilIdle、断言要证明自己有效 |

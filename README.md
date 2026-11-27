@@ -7,7 +7,7 @@
 
 两端共用一个 Rust 协议核心（`core/`）：`{d,h,k,p,t}` 请求信封、`{r,s,v}` 响应解密、KDF 与轨迹生成都在里面，通过 C ABI 和 JNI 暴露。分层与真实类布局见 `.agents/knowledge/core-migration-target.md` 与 `core-abi-surface.md`。
 
-分析对象是 **7.3.93**（versionCode 407）；另有一份 **7.4.01**（versionCode 409）用于交叉复核协议与跑 unidbg 对照。本文没标版本的数字都来自 7.3.93。7.3.93 的 SHA-256 为 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`，7.4.01 为 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`。分析对象及其过程产物（APK、脱壳 dump、抓包）不随仓库走，只存在于本地（`apk/` 与 `.gitignore` 钉住的目录）；仓库里入库的只有逆向的**结果**（`.agents/knowledge/` 的结论）。逆向流程（脱壳、jadx、apksigner）由仓库主在自己的环境里完成，贡献者直接使用知识库里的结论。
+分析对象是 **7.3.93**（versionCode 407）；另有一份 **7.4.01**（versionCode 409）用于交叉复核协议。本文没标版本的数字都来自 7.3.93。7.3.93 的 SHA-256 为 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`，7.4.01 为 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`。分析对象及其过程产物（APK、脱壳 dump、抓包）不随仓库走，只存在于本地（`apk/` 与 `.gitignore` 钉住的目录）；仓库里入库的只有逆向的**结果**（`.agents/knowledge/` 的结论）。逆向流程（脱壳、jadx、apksigner）由仓库主在自己的环境里完成，贡献者直接使用知识库里的结论。
 
 项目最初从「去广告」起步，**去广告已不在交付范围**：广告 SDK 清单、聚合层结构、patch 策略、Hook 方案这些早期研究的结论已转进 `.agents/knowledge/`，旧文档已从仓库移除，不再维护。
 
@@ -38,17 +38,17 @@
 | 7.3.93 | versionCode `407`，330,321,806 B，SHA-256 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`，minSdk 26 / targetSdk 33。逆向分析对象 |
 | 7.4.01 | versionCode `409`，331,188,204 B，SHA-256 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`，`primaryCpuAbi=arm64-v8a`。交叉复核样本 |
 
-安装包不随仓库走（逆向过程产物只在本地）：需要复现逆向流程时自己取 APK（官方渠道或自己设备上的 base.apk），放到任意本地路径后显式传给工具脚本（`./tools/unpack.sh /path/to/base.apk`）。
+安装包不随仓库走（逆向过程产物只在本地）；仓库里入库的只有逆向的**结果**（`.agents/knowledge/` 的结论）与**开发工具**（见 `tools/` 行）。
 
 ## 仓库结构
 
 | 路径 | 内容 | 入库 |
 | --- | --- | --- |
-| `.scratch/` | 逆向等非客户端开发行为的过程产物草稿目录（脱壳 dump、抓包、机器输出、探针原文、一次性脚本），内部结构自由；结论吸纳进知识库后草稿可删。逆向工具的默认输出也在这里（`unpack.sh` / `scan.sh` 不传第二个参数时落 `.scratch/`） | 否，整目录 gitignore |
+| `.scratch/` | 逆向等非客户端开发行为的过程产物草稿目录（脱壳 dump、抓包、机器输出、探针原文、一次性脚本），内部结构自由；结论吸纳进知识库后草稿可删 | 否，整目录 gitignore |
 | `core/` | Rust crate `campusrun-core`（信封、解密、KDF、轨迹），C ABI + JNI | 源码入库，`target/` 忽略 |
 | `client/` | Android 客户端（Kotlin + Compose） | 源码 + 三个 `libcampusrun_core.so` 入库，`build/` 忽略 |
 | `runner/` | e2e runner 的运行时状态（bin 源码在 `core/src/bin/runner/`） | 整目录忽略：`state/`、`logs/`、`secrets.local.properties` |
-| `tools/` | `unidbg`（官方 `.so` 的 arm64 模拟器，白盒信封的外部仲裁，`./run.sh serve`）、`geetest`（滑块自动化）、`make-license.sh` 与 `apksig-embed`（SDK 对照包）、`unpack.sh` / `scan.sh` / `verify.sh` / `dump-dex.sh` / `memdump/`（脱壳与 recon 复现）、`verify-dump.py` 等验证脚本、`kdf-vectors.txt`（core KDF 回归契约）；用法见各脚本头注释，定性依据见 `.agents/knowledge/` | 源码入库，`lib/`、`tmp/`、`out/` 忽略 |
+| `tools/` | `geetest`（runner 登录滑块自动化）、`kdf-vectors.txt`（core KDF 回归契约）；用法见各脚本头注释，定性依据见 `.agents/knowledge/` | 源码入库，`out/` 忽略 |
 | `.agents/` | AI 工作流：`knowledge/`（技术知识库）、`memory/`（决策日志）、`skills/`、`design/`（任务卡底稿） | 入库 |
 
 技术事实与协议契约的查找入口是 [`.agents/knowledge/README.md`](.agents/knowledge/README.md)（索引按主题分组）；决策脉络按日在 [`.agents/memory/`](.agents/memory/)。
@@ -57,33 +57,13 @@
 
 ## 快速开始
 
-环境自检（解包流程由仓库主在自己的环境完成，脚本接受显式 APK 路径）：
-
-```bash
-./tools/env-check.sh
-./tools/unpack.sh /path/to/base.apk
-./tools/scan.sh /path/to/base.apk
-```
-
-构建客户端：
-
-演示模式（不需要服务器，可完整点击）：
+构建客户端（Live 模式必须显式给 HTTPS Base URL）：
 
 ```bash
 cd client
-./gradlew assembleDebug
-```
-
-Live 模式（必须显式给 HTTPS Base URL）：
-
-```bash
-cd client
-./build-with-sdk.sh assembleDebug \
+./gradlew assembleDebug \
   -PSPORTS_WORLD_API_BASE_URL=https://run.gxapp.iydsj.com
-# 产物：client/build/sdk-out/app-debug-sdk.apk
 ```
-
-`build-with-sdk.sh` 会检查 `BuildConfig.SPORTS_WORLD_API_BASE_URL` 是否真的写进了包，并在缺 `libnetseckit` 的 ABI 上提示官方 SDK 不可用。当前信封链走 Rust core，不需要那份 SDK；脚本的提示只影响 `NeteaseCipher` 这条对照路径。
 
 跑单测：
 
@@ -135,7 +115,7 @@ adb shell ls /sdcard/Android/data/com.campusrun.client.debug/files/probe-out/
 2. **`POST /api/v560/get/{key}/distance/{distance}` 可用，前提是 `sign` 对**。第一轮 10137 的唯一变量就是 `sign`：真 `sign` → **200/10000 并返回 5 个点**，空 `sign` 或「用别条 path 的 `sign`」都 10137；`runAreaId` 取 `-1`/`0`、`uuid=""` 均不影响。知识库里判级 `business-error`（真实样本里仍见过 10137）。同一账号 **5 分钟内最多取 3 次点**，第 4 次回 `10603`。
 3. **写操作只实测了上传这一条**。`save/record` 已在 runner 上跑通（2026-11-18 回 `error=10000`），`choose/class`、`cancel/class` 仍只有静态契约（`.agents/knowledge/api-endpoint-contracts.md`），`choose/class` 的 body 字段名静态不可恢复。
 4. **`message/allUnreadNum` 跨域未测**。该端点在 discovery 域，探针的 base URL 固定为 run 域，只能测到路由存在。
-5. **客户端不再带官方白盒 SDK**。release 包删掉了 `libnetseckit` 与授权素材（commit `a195333`），信封由 `libcampusrun_core.so` 产出；需要对照官方实现时用 `tools/unidbg` 或给 debug 包补 SDK。
+5. **客户端不再带官方白盒 SDK**。release 包删掉了 `libnetseckit` 与授权素材（commit `a195333`），信封由 `libcampusrun_core.so` 产出。曾经的 unidbg 外部仲裁已于 2026-11-28 退役（随逆向工具不入库的方向删除，git 历史可考）。
 
 ## 证据口径
 

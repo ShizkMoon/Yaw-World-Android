@@ -28,7 +28,7 @@ client 地图的数据来源只有两个：**服务端跑圈**（围栏 / 打卡
 
 ## tools/ 废弃档工具（2026-11-27 删）
 
-按「服务对象已删或方向退出范围即删」清理，结论保留在各知识条目：`frida/` 四个脚本与 `build-patched.sh`（去广告路线，脚本自身就警告重打包不可用）、`osm/campus-roads.py`（产物随底图删除，[[deleted-things]] 本篇底图节）、`qemu-boot-attempt.sh` 与 `ndkfix/`（脱壳环境攻关遗留，[[unpack-failed-routes]]）、`secprobe/` 整个 Gradle 工程（私有素材被 gitignore，无可运行素材）、`dexdump/scanner.go`（被 `memdump/main.go` 覆盖）、`TryDec.java` / `RsaBlock.java`（一次性实验，结论在 [[api-contract-basics]] / [[native-so-boundaries]]）、`apksig-embed/` 五个实验脚本（二分攻关结论在 [[netease-licence]]，只留 `make_license_apk.py`）。`tools-guide` 技能随之删除——分类问题随废弃档清空而消失，工具用法看各脚本头注释与 knowledge。
+按「服务对象已删或方向退出范围即删」清理，结论保留在各知识条目：`frida/` 四个脚本与 `build-patched.sh`（去广告路线，脚本自身就警告重打包不可用）、`osm/campus-roads.py`（产物随底图删除，[[deleted-things]] 本篇底图节）、`qemu-boot-attempt.sh` 与 `ndkfix/`（脱壳环境攻关遗留，[[unpack-failed-routes]]）、`secprobe/` 整个 Gradle 工程（私有素材被 gitignore，无可运行素材）、`dexdump/scanner.go`（被 `memdump/main.go` 覆盖）、`TryDec.java` / `RsaBlock.java`（一次性实验，结论在 [[api-contract-basics]] / [[native-so-boundaries]]）、`apksig-embed/` 五个实验脚本（二分攻关结论在 [[netease-licence]]，只留 `make_license_apk.py`）。`tools-guide` 技能随之删除——分类问题随废弃档清空而消失，工具用法看各脚本头注释与 knowledge。2026-11-28 二批：逆向工具整体退役（unpack/scan/verify/env-check/dump-dex/scan-anon/memdump/dexparse/verify-k-wrap/verify-dump/make-license/apksig-embed/build-with-sdk），geetest 的 6 个一次性探针与原型（probe-load/probe2/probe_dump/dom_dump/cv_exp/proto_cv/proto_cv2/png/crop）、孤儿 fixture `published-campus.map.json`；用户拍板「逆向过程产物与逆向工具不入库」，逆向结果照常进 knowledge。同日追加：`tools/unidbg/` 三件套（最后的 Java 源码）与 `assets/nedig.properties`（官方原样带入的网易加密配置，零代码引用）一并退役。
 
 ## 归档目录
 

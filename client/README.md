@@ -39,17 +39,7 @@ Debug 包名是 `com.campusrun.client.debug`，Release 是 `com.campusrun.client
 - `usesCleartextTraffic=false`，明文 HTTP 不会工作。
 - `AppContainer` 装配 `RemoteAuthRepository` / `RemoteTeacherRepository` / `RemoteProfileRepository` / `RemoteCheckpointRepository`（`RemoteRunRepository` 契约仍在，但 UI 不再使用）；任何网络/解析失败都明确报错，不静默回退。
 
-> **验证边界（2026-11-23 更新）**：`headerSign` 由 core 生成。23 个公共头由 `core/src/headers.rs` 拼好，`core/src/envelope.rs` 用移植进 Rust 的 netseckit 通道 101 信封封一遍，客户端只拿到现成的一整块头和现成的信封。线上请求不再经过易盾 SDK； `build-with-sdk.sh` 与 `tools/make-license.sh` 只是设备侧对照实验的工具（实验见 ``.agents/knowledge/netease-licence.md``），不参与 Live 构建。服务端接受度**已确认**（2026-10-30 真机 live： `login` / `user/info` / `student/get/class` / `recordssummary` 全 200/10000，见 `../`.agents/knowledge/emulator-debugging.md`` §3）。
-
-### 含易盾 SDK 的构建
-
-SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后合并：
-
-```bash
-./build-with-sdk.sh assembleDebug        # → build/sdk-out/app-debug-sdk.apk
-```
-
-脚本会挑一个空闲的 `classesN.dex` 槽位塞入 SDK dex（AGP 自己会产出多个 dex，固定用 `classes2.dex` 会覆盖掉 androidx.startup 的类），然后 `zipalign` + `apksigner` 重签。许可证文件由 `../tools/make-license.sh` 生成到 `app/src/main/assets/license.apk`。
+> **验证边界（2026-11-23 更新）**：`headerSign` 由 core 生成。23 个公共头由 `core/src/headers.rs` 拼好，`core/src/envelope.rs` 用移植进 Rust 的 netseckit 通道 101 信封封一遍，客户端只拿到现成的一整块头和现成的信封。线上请求不再经过易盾 SDK（曾有的 `build-with-sdk.sh` / `tools/make-license.sh` 设备侧对照实验工具已于 2026-11-28 删，实验结论见 ``.agents/knowledge/netease-licence.md``）。服务端接受度**已确认**（2026-10-30 真机 live： `login` / `user/info` / `student/get/class` / `recordssummary` 全 200/10000，见 `../`.agents/knowledge/emulator-debugging.md`` §3）。
 
 ## 已实现
 

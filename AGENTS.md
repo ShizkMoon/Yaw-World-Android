@@ -106,7 +106,7 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 
 - 清单里只留**摘要**：`SchoolKey.digestOf()` 是 SHA-256，单向不可逆，写下来不泄露校名。
 - 测试用**合成校名**（如 `Demo University Main Campus`）钉归一化规则，不用真实校名。
-- fixture 文件名也不要用拼音，用 `published-campus.map.json` 这类中性名。
+- fixture 文件名也不要用拼音，用中性名（`published-campus.map.json` 的形状；该文件已删，约定仍有效）。
 - **地图只剩跑圈与校内路网两个数据源**（2026-11-25 底图整体删除）：`assets/campus-roads.json`、Overpass 远程底图与 OSM 测试语料均已不存在，不要在它们的位置上再加底图。
 - **本文件自身也不能写真实校名**，所以自查命令不把校名抄成模式，而是列出相关文件人工确认：
 
@@ -147,7 +147,7 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 
 ### 1.5 逆向归仓库主，过程产物落 `.scratch/`
 
-**贡献者不参与逆向分析，只读它的结果。** 2026-11-25 起 `apk/` 整目录 gitignore（入库的 `.gitkeep` 已删），根目录的 `SHA256SUMS`、`fetch-apk.sh` 与 `manifest.json` 已删——仓库内不再有分析对象的落脚点。需要复现某个证据时，自己取 APK（官方渠道或自己设备上的 base.apk）、显式传路径给工具（`./tools/unpack.sh /path/to/base.apk`），不要在仓库里重建 `apk/` 落脚点或恢复那几个文件。
+**贡献者不参与逆向分析，只读它的结果。** 2026-11-25 起 `apk/` 整目录 gitignore（入库的 `.gitkeep` 已删），根目录的 `SHA256SUMS`、`fetch-apk.sh` 与 `manifest.json` 已删——仓库内不再有分析对象的落脚点。**2026-11-28 起逆向工具也不入库**（unpack/scan/verify/dump-dex/memdump/dexparse/verify-k-wrap/verify-dump/make-license/build-with-sdk 全删）：逆向结论照常进 knowledge，但复现流程不再由本仓库的工具链承担，需要时用开源研究的现成工具或本地一次性脚本。不要在仓库里重建 `apk/` 落脚点或恢复那几个文件。
 
 **`.scratch/` 是逆向等【非客户端开发行为】的过程产物草稿目录**（2026-11-26 起）：脱壳 dump、抓包、探针原文、机器输出（recon / strings）、反汇编现场、一次性脚本与分析中转文件，统一落这里，**内部结构自由**（按批次、按日期、按工具随便组织）。**截图同样只落 `.scratch/`**——联调验收与 UI 评审的逐状态矩阵（此前 `client/screenshots/` 的 79 张矩阵与根目录 2 张已按此删除），仓库不保留截图；正式发布时文档内插图的规范另行规定。工作流是「在 `.scratch/` 里干粗活 → 有用的结果结论吸纳进 `.agents/knowledge/` → 草稿留在本地或随手删」。它整目录 gitignore，绝不入库。
 
@@ -250,7 +250,7 @@ core 内部按职责分五层：
 4. **已解决（批次 B-5，2026-11-24）**：`RunReportBuilder.buildInKotlin` 已从 `src/main` 删除，生产回落消失，`build()` 无 core 即拒绝上传（`UploadResult.Failed`）。JVM 测试通过 `core/target/debug/campusrun_core.dll`（`build.gradle.kts` 塞进测试 JVM 的 `java.library.path`）直接打真 core，不再有 Kotlin 参考实现。
 5. **已解决（批次 B-3，2026-11-24）**：`CoreGateway` 曾用 `CoreDevice` / `CoreSession` 逐字段手抄 `session.rs`，靠 JSON 形状维持，两边各改一处就静默漂移。现在会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对会被拒并报字段名）；正文的容器形状判定（`data` 是对象还是数组、行在 `list` 还是 `records`）由 `campus_entity_decode` 回答，runner 与客户端共用同一份。**没有搬字段表**：`UserInfo` 57 个字段是界面视图模型，搬进 Rust 只是把「两份要对齐的清单」跨了语言。
 
-**runner 是 core 自己的 CLI**（2026-11-27 起）：`core/src/bin/runner/` + 库模块 `runnercmd/`，与客户端 JNI 共用同一批函数（`api::prepare`/`api_call_prepared`/`login`/`build_report`/`track::generate_json`）；自检 `selftest` 做网关形状检查。仓库内 Java 只剩 tools/unidbg 的 SignService 三件套（白盒仲裁）。
+**runner 是 core 自己的 CLI**（2026-11-27 起）：`core/src/bin/runner/` + 库模块 `runnercmd/`，与客户端 JNI 共用同一批函数（`api::prepare`/`api_call_prepared`/`login`/`build_report`/`track::generate_json`）；自检 `selftest` 做网关形状检查。仓库内已无 Java 源码（2026-11-28 起，unidbg 三件套随逆向工具退役删除）。
 
 ---
 

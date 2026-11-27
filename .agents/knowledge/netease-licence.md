@@ -22,7 +22,7 @@ SDK 判定宿主是否合法只做三件事：
 
 650 个 assets 条目二分删除定位到唯一必需资源 `assets/pic_error_78219.png`。合成包验证：仅该资源 + 官方签名块 = PASS（677 KB）；改名 FAIL（名字固定）、同尺寸全零 FAIL（内容参与校验）、真内容翻 1 字节 / 截短 1 字节 PASS（校验是模糊的）、随机内容 FAIL。**结论：必须带官方原样的这一个资源。**
 
-`tools/make-license.sh` 从 330 MB 原包裁出这份许可证 APK。没有许可证文件时 `whitebox ready=false`，请求不带 `headerSign`，UI 不假装成功。
+`tools/make-license.sh`（已随 2026-11-28 逆向工具退役删除）曾从 330 MB 原包裁出这份许可证 APK。没有许可证文件时 `whitebox ready=false`，请求不带 `headerSign`，UI 不假装成功。
 
 ## 身份伪装范围（六项）
 
