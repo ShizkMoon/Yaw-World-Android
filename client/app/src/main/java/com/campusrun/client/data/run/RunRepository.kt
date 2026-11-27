@@ -28,6 +28,12 @@ data class RunRecordDetail(
     val statusInfo: String?,
     val appealStatus: Int,
     val canAppeal: Boolean,
+    /** metres climbed, the server's own median-3 figure; 0 when the server sent nothing. */
+    val totalAscentMeters: Int = 0,
+    /** the server's power estimate (weight-derived); 0 when absent. */
+    val averagePowerWatts: Int = 0,
+    /** 达标（complete），详情键 complete(bool)；历史页的徽章判据。 */
+    val complete: Boolean = false,
 )
 
 interface RunRepository {
@@ -62,6 +68,7 @@ object RunHistoryMapping {
             coachName = "",
             routeName = "",
             origin = RunOrigin.REMOTE,
+            complete = bean.complete,
         )
     }
 
@@ -81,6 +88,9 @@ object RunHistoryMapping {
             statusInfo = bean.statusInfo?.takeIf(String::isNotBlank),
             appealStatus = bean.appealStatus,
             canAppeal = bean.canAppeal == 1,
+            totalAscentMeters = bean.totalAscent,
+            averagePowerWatts = bean.avgPower,
+            complete = bean.complete,
         )
     }
 

@@ -95,6 +95,8 @@ data class RunRecord(
     val coachName: String,
     val routeName: String,
     val origin: RunOrigin = RunOrigin.DEMO,
+    /** 达标（records 列表键 complete）；本机构造的记录没有服务端判定，恒 false。 */
+    val complete: Boolean = false,
 )
 
 enum class RunStatus {
