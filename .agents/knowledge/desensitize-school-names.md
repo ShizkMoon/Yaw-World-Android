@@ -10,7 +10,7 @@ updated: 2026-11-26
 
 - 清单里只留 SHA-256 摘要（`SchoolKey.digestOf()`），单向不可逆。
 - 测试用合成校名（`Demo University Main Campus`）钉归一化规则。
-- fixture 文件名用 `published-campus.map.json` 这类中性名。
+- fixture 文件名用中性名（如 `published-campus.map.json` 这样的形状——该文件本体已删，命名约定仍有效）。
 - `AGENTS.md` 自己也不能写真实校名：自查命令不把校名抄成模式，改用 CJK 字符区间加文件清单人工确认。
 - 用户可见的错误文案只带 HTTP 状态码、不吃错误响应体：响应体可能回显账号字段，而文案会被 UI 直接渲染。
 
