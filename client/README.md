@@ -109,7 +109,7 @@ SDK 以独立 dex 形式提供，AGP 的 dex 管线吃不下，需要构建后�
 ### 我的
 
 - 个人信息（`api/v76/user/homePageBaseUserInfo`，字段多候选）、本学期里程/次数（`api/v55/runnings/recordssummary/semester`，带进度条）。
-- **我的老师**（`ui/teacher/TeacherScreen.kt`）是「我的」的二级页。历史记录页已删（0.4.0）：`RemoteRunRepository` 契约仍在，UI 没有入口，读历史用 runner 的 `list-records` / `get-record`。
+- **我的老师**（`ui/teacher/TeacherScreen.kt`）与**跑步记录**（`ui/history/HistoryScreen.kt`）都是「我的」的二级页。历史页 2026-11-27 回归：列表（分页、日期分组、达标徽章）+ 详情（轨迹地图 / 六格总览 / 每公里表 / 配速·步频·海拔曲线），数据走 `RunHistoryRepository`，轨迹由 core 的 `obsRunRead` 从 OBS 对象解出。
 - 关于对话框：版本 + 上传说明。
 - 退出登录。
 

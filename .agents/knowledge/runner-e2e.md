@@ -1,10 +1,10 @@
 ---
 name: runner-e2e
-description: runner 四个子命令的使用契约：login 退出码 2、fetch-points、gen-run 逐字节可复现、upload body 不可重建
-updated: 2026-11-26
+description: runner 跑链验证器的使用契约：login 退出码 2、fetch-points、gen-run 逐字节可复现、upload body 不可重建；历史读取已归客户端
+updated: 2026-11-27
 ---
 
-# runner 端到端（账号登录 → 拉点位 → 生成轨迹 → 上传）
+# runner 跑链验证器（账号登录 → 拉点位 → 生成轨迹 → 上传）
 
 > 构建命令与签名后端见 [[unidbg-and-sign]]；core 路由表见 [[core-abi-surface]]。凭据在 `runner/secrets.local.properties`（`account`/`password`）或环境变量 `RUNNER_ACCOUNT`/`RUNNER_PASSWORD`（优先），日志只出掩码账号。`runner/state/`、`runner/logs/`、`runner/out/` 不入库。
 
@@ -32,4 +32,4 @@ updated: 2026-11-26
 
 ## 现行边界
 
-同账号一小时二次登录回 `10121`（账号级单设备保护）：重登等一小时或在原设备退出。整条链已 core 实跑验证（login 10000、PUT 200、save/record 10000、fetch-body 回读自己的 run_data）。
+同账号一小时二次登录回 `10121`（账号级单设备保护）：重登等一小时或在原设备退出。整条链已 core 实跑验证（login 10000、PUT 200、save/record 10000）。2026-11-27 起历史读取归客户端历史页与 core 的 `campus_obs_run_read`：runner 的 `list-records` / `get-record` / `fetch-body` 与 `ObsDownloader` 已删，`fetch-body` 回读 run_data 的证据由客户端详情页（或手动 OBS GET）复现。
