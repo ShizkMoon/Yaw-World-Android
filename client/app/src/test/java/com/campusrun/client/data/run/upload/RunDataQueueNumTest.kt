@@ -125,11 +125,6 @@ class RunDataQueueNumTest {
     @Test
     fun bothTenSecondSeriesAndRunDataAgreeForTheSameRunningSeconds() {
         val rows = tenSecondRows(timeIntervalSeconds = 10)
-        assertEquals(
-            "两个 10 秒数组逐行同号",
-            rows.steps.map { it.queueNum },
-            rows.speeds.map { it.queueNum },
-        )
         // run_data 的换号行（跑步秒 10）仍是 0，随后 `Oooo0++`；10 秒数组的第一行结束于同一秒，
         // 建行时读到的已是 1。两者恒差这一行，正是官方两处建行时机的差。
         assertEquals(

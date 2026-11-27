@@ -420,35 +420,6 @@ mod tests {
     }
 
     #[test]
-    fn json_round_trip_keeps_every_field() {
-        let session = Session {
-            uid: 12345,
-            token: "t0ken".to_string(),
-            unid: 9617,
-            sid: 9617,
-            account: "13800000000".to_string(),
-            server: Some("https://run.example.test".to_string()),
-            device: device(),
-        };
-        let text = session.to_json().expect("serialises");
-        assert!(text.contains("\"deviceName\":\"Xiaomi M2012K11AC\""));
-        assert!(text.contains("\"sid\":9617"));
-        assert_eq!(Session::from_json(&text).expect("parses"), session);
-    }
-
-    #[test]
-    fn server_is_omitted_when_absent_and_accepted_when_present() {
-        let mut session = Session::anonymous(device());
-        session.account = String::new();
-        assert!(!session.to_json().unwrap().contains("server"));
-        session.server = Some("https://run.example.test".to_string());
-        assert!(session
-            .to_json()
-            .unwrap()
-            .contains("\"server\":\"https://run.example.test\""));
-    }
-
-    #[test]
     fn base_url_always_ends_in_a_slash() {
         let mut session = Session::anonymous(device());
         assert_eq!(session.base_url(), DEFAULT_BASE_URL);

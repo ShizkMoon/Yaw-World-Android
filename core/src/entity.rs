@@ -25,10 +25,9 @@
 //! the part that has an answer independent of the fields: is this member an object or an array, and
 //! where are the rows.
 //!
-//! The one field-level read that *does* belong here is [`session_of_login`], because it is a
-//! contract the server has renamed under us (`token`/`accessToken`/`access_token`,
-//! `uid`/`userId`/`id`) and it already exists twice, in `core/src/session.rs` and in the runner's
-//! `Session.fromLoginData`.
+//! The one field-level read that *does* belong here is the login session, but it lives in
+//! `Session::from_login_data` (`core/src/session/mod.rs`) — the only implementation, kept that way
+//! after a verbatim second copy here (and its two tests) was removed.
 
 use serde_json::Value;
 
@@ -173,46 +172,6 @@ pub fn decode(endpoint: &str, shape: Shape, data_json: Option<&str>) -> Result<C
     }
 }
 
-/// The session a successful login answer describes, as the five fields the header block signs with.
-///
-/// This is `Session::from_login_data` (`core/src/session.rs`) restated over a parsed `data` member,
-/// for callers that already hold one. The fallback names are the server's own renames, not a guess:
-/// `token` / `accessToken` / `access_token` and `uid` / `userId` / `id`
-/// (`runner/src/runner/cmd/LoginCommand.java:184-203`). A missing `unid` is not a failure — 0 means
-/// "no campus" to the runner too.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LoginFields {
-    pub uid: i32,
-    pub token: String,
-    pub unid: i32,
-}
-
-/// [`LoginFields`] out of a login answer's `data` member, or why it is not there.
-pub fn session_of_login(data_json: Option<&str>) -> Result<LoginFields, String> {
-    let text = data_json.ok_or_else(|| "login answer carries no data".to_string())?;
-    let data: Value = serde_json::from_str(text).map_err(|error| format!("login data: {error}"))?;
-    let token = ["token", "accessToken", "access_token"]
-        .iter()
-        .filter_map(|key| data.get(*key).and_then(Value::as_str))
-        .find(|text| !text.is_empty())
-        .ok_or_else(|| "login answer carries no token".to_string())?;
-    let uid = ["uid", "userId", "id"]
-        .iter()
-        .filter_map(|key| data.get(*key).and_then(Value::as_i64))
-        .find(|uid| *uid != 0)
-        .ok_or_else(|| "login answer carries no uid".to_string())?;
-    let unid = ["unid", "schoolId"]
-        .iter()
-        .filter_map(|key| data.get(*key).and_then(Value::as_i64))
-        .find(|unid| *unid != 0)
-        .unwrap_or(0);
-    Ok(LoginFields {
-        uid: uid as i32,
-        token: token.to_string(),
-        unid: unid as i32,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,38 +272,5 @@ mod tests {
         for data in [None, Some("null"), Some("[]"), Some("{}"), Some("1793310952348")] {
             assert!(decode("gmttime", Shape::Any, data).is_ok(), "{data:?}");
         }
-    }
-
-    #[test]
-    fn login_fields_read_the_servers_renames() {
-        let fields = session_of_login(Some(r#"{"token":"6a1c","uid":14689001,"unid":18402}"#))
-            .expect("parses");
-        assert_eq!(
-            fields,
-            LoginFields {
-                uid: 14689001,
-                token: "6a1c".to_string(),
-                unid: 18402,
-            }
-        );
-        let camel = session_of_login(Some(r#"{"accessToken":"t","userId":7}"#)).expect("parses");
-        assert_eq!((camel.uid, camel.token.as_str(), camel.unid), (7, "t", 0));
-        let snake =
-            session_of_login(Some(r#"{"access_token":"t","id":8,"schoolId":9}"#)).expect("parses");
-        assert_eq!((snake.uid, snake.unid), (8, 9));
-    }
-
-    #[test]
-    fn login_fields_without_a_token_or_uid_are_an_error() {
-        assert!(session_of_login(Some(r#"{"uid":1}"#))
-            .unwrap_err()
-            .contains("token"));
-        assert!(session_of_login(Some(r#"{"token":"t","uid":0}"#))
-            .unwrap_err()
-            .contains("uid"));
-        assert!(session_of_login(None).unwrap_err().contains("no data"));
-        // An unid is optional: 0 means "no campus" on the runner side too.
-        let no_unid = session_of_login(Some(r#"{"token":"t","uid":3}"#)).expect("parses");
-        assert_eq!(no_unid.unid, 0);
     }
 }

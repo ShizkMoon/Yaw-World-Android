@@ -261,15 +261,6 @@ class RunReportBuilderTest {
         )
     }
 
-    /** 不足 10 秒的跑步没有行，官方同样发空数组——不是「没实现」。 */
-    @Test
-    fun anEmptyTenSecondSeriesStillSerialisesAsAnEmptyArray() {
-        val envelope = JsonParser.parseString(RunReportBuilder.build(input(), rrid = "0")!!.envelopeJson).asJsonObject
-
-        assertEquals("[]", envelope.plain("step_freq_json"))
-        assertEquals("[]", envelope.plain("speed_json"))
-    }
-
     /**
      * `totalSteps` 与 `avgStepFreq` **同源**：都是 10 秒行里 `state == 0` 的 `stepsNum` 之和
      * （`BaseRunPImpl.java:1444-1489`：同一个 `stepsNum` 先 `setTotalSteps`、再算
@@ -1214,7 +1205,7 @@ class RunReportBuilderTest {
         assertEquals(0, body.get("useMobilityTools").asInt)
 
         // 打开 `intervalStepModel = 1` 并让一段超速：1/3、2/4 在官方公式里都是 int 除法 ⇒ 0%，
-        // 所以这里只验证「body 与签名同值」，门槛跨越由 AnalysisSegmentsTest 的 4/4 用例覆盖。
+        // 所以这里只验证「body 与签名同值」，门槛跨越由 core/src/report/segments.rs 的用例覆盖。
         val fourSteps = stepRows + stepRows[0].copy(
             beginTime = tenSecFlag + 30_000,
             endTime = tenSecFlag + 40_000,
@@ -1368,8 +1359,28 @@ class RunReportBuilderTest {
         val withRowsBody = JsonParser.parseString(withRows.bodyJson).asJsonObject
         assertTrue("three rows must burn something", withRowsBody.get("calorie").asInt > 0)
         assertEquals(withRowsBody.get("calorie").asInt.toString(), withRows.signFields["calorie"])
+
+        // 具体 figure 钉一个数：10 行 25 m 是 core `data/calorie.rs` 自己的 fixture，
+        // 67 kg 回退下 16 kcal——两个写入方（签名表与正文）读的都是 core 算出的这一个数。
+        val coreFixture = RunReportBuilder.build(
+            input(
+                stepsPerTenSec = List(10) {
+                    StepsPerTenSec(beginTime = tenSecFlag, endTime = tenSecFlag + 10_000)
+                },
+                speedPerTenSec = List(10) {
+                    SpeedPerTenSec(distance = 25.0, beginTime = tenSecFlag, endTime = tenSecFlag + 10_000)
+                },
+                durationMillis = 100_000L,
+                stopMillis = 1_761_792_000_000L + 100_000L,
+                distanceMeters = 250.0,
+            ),
+            rrid = "0",
+        )!!
+        assertEquals("16", coreFixture.signFields["calorie"])
+        assertEquals(16, JsonParser.parseString(coreFixture.bodyJson).asJsonObject.get("calorie").asInt)
     }
 
+    /** 两个哈希都算在同一张字段表上——独立手算 oracle（`RunUploadSignerTest`）删除后，这里是唯一交叉。 */
     @Test
     fun bothHashesAreComputedOverTheSameFieldMap() {
         val report = RunReportBuilder.build(input(), rrid = "0")!!

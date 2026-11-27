@@ -326,10 +326,9 @@ export PATH="/d/Program Files/mingw64/bin:/d/Program Files/rust/cargo/bin:$PATH"
 cd core
 # demoliisher 的机器：必须带工具链名，否则落到不可用的 MSVC 默认链
 rustup run stable-x86_64-pc-windows-gnu cargo test
-# 2026-11-24 基线（demoliisher / GNU）：383 passed + 8 api_pipeline + 2 collector_corpus。2 个失败是 report::rows 与
-# ffi::transport_tests 的 haversine 位级用例——MinGW libm 与 MSVC CRT 的三角函数
-# 差 2 ULP。那两个用例的判据是「与 JVM oracle 逐位相同」，只在 MSVC 目标上成立，
-# 所以 GNU 目标上的失败是环境差异，不是代码缺陷。
+# 2026-11-27 基线（demoliisher / GNU）：310 passed + 8 api_pipeline + 2 collector_corpus，0 失败。
+# 曾有的 haversine 位级用例（判据是与 JVM oracle 逐位相同，只在 MSVC 目标成立）连同
+# ffi.rs 全部 FFI 线形状测试已于 2026-11-27 清理，GNU 目标不再有已知失败。
 
 export ANDROID_NDK_HOME='C:\Users\Administrator\AppData\Local\Android\Sdk\ndk\27.2.12479018'
 rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \

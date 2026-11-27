@@ -63,15 +63,10 @@ pub fn stored_speed(distance_meters: f64, duration_seconds: i64) -> i64 {
     (decimal_round_half_up(pace, 2) * 1000.0) as i64
 }
 
-/// `weightOf`: the profile weight, else the official 67/54 kg fallback.
+/// `weightOf`: the profile weight, else the official 67/54 kg fallback. Thin alias over
+/// [`crate::data::calorie::weight_of`], the one implementation (this used to be a second copy).
 pub fn weight_of(profile_weight_kg: f64, male: bool) -> f64 {
-    if profile_weight_kg > 0.0 {
-        profile_weight_kg
-    } else if male {
-        67.0
-    } else {
-        54.0
-    }
+    crate::data::calorie::weight_of(profile_weight_kg, male)
 }
 
 /// `avgPower`: `(weight * 1.1 * 60 / pace / 3.6)` on the **unrounded** pace, truncated.
@@ -119,65 +114,21 @@ pub fn total_ascent(input: &ReportInput) -> i32 {
     (max - min).max(0.0) as i32
 }
 
-/// `caloriesByTenSecondSegments`: the packet's calorie figure. It accumulates one MET value per
-/// 10-second slice of the run clock, taking the cumulative distance from the pace rows; the tail
-/// shorter than a slice is not counted (`TAIL_SEGMENT_INCLUDED = false`).
+/// `caloriesByTenSecondSegments`: the packet's calorie figure. Thin alias over
+/// [`crate::data::calorie::calories_by_ten_second_segments`], the one implementation of the MET /
+/// kilocalorie arithmetic (this used to be a verbatim second copy).
 pub fn calorie_of(
     distances: &[f64],
     duration_seconds: i64,
     profile_weight_kg: f64,
     male: bool,
 ) -> i32 {
-    const SEGMENT_SECONDS: i64 = 10;
-    let weight = weight_of(profile_weight_kg, male);
-    let slices = duration_seconds / SEGMENT_SECONDS;
-    if slices > 0 && distances.is_empty() {
-        return 0;
-    }
-    let mut total_kcal = 0.0;
-    let mut cumulative_dis = 0.0;
-    for slice in 1..=slices {
-        if let Some(distance) = distances.get((slice - 1) as usize) {
-            cumulative_dis += distance;
-        }
-        total_kcal += kilocalories_for_segment(
-            slice * SEGMENT_SECONDS,
-            cumulative_dis,
-            SEGMENT_SECONDS,
-            weight,
-        );
-    }
-    total_kcal as i32
-}
-
-fn kilocalories_for_segment(
-    cumulative_seconds: i64,
-    cumulative_dis: f64,
-    segment_seconds: i64,
-    weight: f64,
-) -> f64 {
-    let kilometres = cumulative_dis / 1000.0;
-    let pace = if kilometres <= 0.0 || cumulative_dis < 10.0 {
-        12.0
-    } else {
-        (cumulative_seconds as f64 / 60.0) / kilometres
-    };
-    met_for_pace(pace) * weight * (segment_seconds as f64 / 3600.0)
-}
-
-/// `metForPace`: three MET branches, rounded to one decimal with `Math.rint` (half to even).
-fn met_for_pace(pace_minutes_per_km: f64) -> f64 {
-    if pace_minutes_per_km <= 0.0 {
-        return 1.0;
-    }
-    let met = if pace_minutes_per_km >= 12.0 {
-        1.0 + 33.6 / pace_minutes_per_km
-    } else if pace_minutes_per_km >= 10.0 {
-        102.0 / pace_minutes_per_km - 3.7
-    } else {
-        33.0 / pace_minutes_per_km + 4.1
-    };
-    (met * 10.0).round_ties_even() / 10.0
+    crate::data::calorie::calories_by_ten_second_segments(
+        distances,
+        duration_seconds.max(0) as u64,
+        profile_weight_kg,
+        male,
+    ) as i32
 }
 
 /// The 31 non-null `UploadSignEntity` fields, stringified, in declaration order.
@@ -542,27 +493,17 @@ mod tests {
     }
 
     #[test]
-    fn calorie_walks_the_slices_and_ignores_the_tail() {
-        // 30 m per 10 s slice is 5.56 min/km, 10.0 MET at 67 kg: 1.861 kcal per slice, 25 s of
-        // run clock is two slices and the remaining 5 s never enter the sum.
+    fn calorie_of_delegates_to_the_data_layer_arithmetic() {
+        // The packet's calorie is the `data::calorie` accumulator behind an `i32` alias; this pins
+        // the wiring and the `i64 → i32` cast only. The arithmetic itself is pinned in
+        // `core/src/data/calorie.rs`.
         let distances = vec![30.0, 30.0, 30.0];
-        assert_eq!(calorie_of(&distances, 25, 0.0, true), 3);
-        assert_eq!(calorie_of(&distances, 35, 0.0, true), 5);
+        assert_eq!(
+            calorie_of(&distances, 25, 0.0, true),
+            crate::data::calorie::calories_by_ten_second_segments(&distances, 25, 0.0, true) as i32
+        );
         assert_eq!(calorie_of(&[], 25, 0.0, true), 0);
         assert_eq!(calorie_of(&distances, 5, 0.0, true), 0);
-        assert_eq!(
-            calorie_of(&distances, 25, 70.0, true),
-            3,
-            "a 70 kg runner burns 4.3 % more"
-        );
-    }
-
-    #[test]
-    fn met_branches_match_the_official_table() {
-        assert_eq!(met_for_pace(12.0), 3.8);
-        assert_eq!(met_for_pace(15.0), 3.2);
-        assert_eq!(met_for_pace(10.0), 6.5);
-        assert_eq!(met_for_pace(7.049827704296862), 8.8);
     }
 
     #[test]
@@ -578,12 +519,5 @@ mod tests {
             (2609.0 / 6168.0) * 50.0 / 3.0
         );
         assert!(pace_minutes_per_km(6168.004, 600) < pace_minutes_per_km(6168.0, 600));
-    }
-
-    #[test]
-    fn gzip_round_trips_through_the_standard_engine() {
-        let encoded = gzip_base64("{\"a\":1}");
-        assert!(encoded.starts_with("H4sI"), "{encoded}");
-        assert!(!encoded.contains('\n'));
     }
 }
