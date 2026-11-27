@@ -33,9 +33,9 @@ updated: 2026-11-26
 | 跑区围栏 / 打卡点 | core（`geofence` / `fivePoint`，`sign` 走 `campus_path_sign`） | Kotlin |
 | 上传 | core 全链（含包体与签名） | — |
 
-## runner 是第二个消费者
+## runner 是 core 自己的 CLI（2026-11-27 起）
 
-runner 与客户端同构：Java 协议实现已删，全部请求经 `runner/.../api/CoreGateway.java`（JNA）走同一张行名表。core 独立后 runner 吃同一份产物契约（[[core-artifact-contract]]）。
+runner 不再是第二个消费者，它就在 core 里：`core/src/bin/runner/` + 库模块 `runnercmd/`，与客户端 JNI 共用同一批函数。core 独立成仓库时 runner 随行，`runner/` 工作目录只留运行时状态（state/logs/secrets，gitignore）。
 
 ## 判断一段逻辑归谁
 

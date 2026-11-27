@@ -39,11 +39,8 @@ tools/geetest/out/
 # fill-login skill: 模拟器联调账密，只被 .agents/skills/fill-login 的脚本读取，绝不入库
 .agents/secrets/
 
-# runner: local secrets, session state and per-run HTTP dumps (never commit)
-runner/secrets.local.properties
-runner/state/
-runner/logs/
-runner/out/
+# runner 运行时状态（bin 源码在 core/src/bin/runner/，那里不受本规则影响）
+/runner/
 
 # unidbg: 脱壳临时 zip 与运行产物，单文件上百 MB 不入库
 tools/unidbg/tmp/

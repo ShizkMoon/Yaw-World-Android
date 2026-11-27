@@ -39,15 +39,15 @@
 | --- | --- |
 | [[core-migration-target]] | core/Kotlin 边界现状：五层、归 Kotlin 三样、session/ 待建边界与 RunSessionController 不搬的理由 |
 | [[core-artifact-contract]] | 三份 `.so` 的字节+源码双钉子，重编后三件事 |
-| [[core-abi-surface]] | C ABI 约定、JNI 面、runner 10 行路由与客户端 22 行映射、登录链三特例、位级一致性事实 |
+| [[core-abi-surface]] | C ABI 约定、JNI 面、runner 与客户端的消费方式、登录链三特例、位级一致性事实 |
 | [[collect-engine]] | 采集判定引擎唯一规则文档：八入口、11 键出口、拒因顺序、十秒窗口、恢复语义、金标语料 |
 | [[third-party-http]] | 第三方 HTTP 在 `source/` 层；core 只发单个请求，编排留 Kotlin |
 | [[client-architecture]] | 客户端现状：无历史页、跑圈 GeoJSON 四份现拼、有效运动范围链路、无 OEM 皮肤层 |
 | [[client-data-mappings]] | 页面↔端点↔实体映射：EntityCodec、Profile/Teacher/RunHistory 映射与回退链 |
 | [[record-generate-upload]] | 记录页生成只画不写、上传才落盘；六状态机；reroll 1 秒换种子 |
 | [[run-gate-and-abandon]] | 起跑门禁与放弃本次的现行设计 |
-| [[unidbg-and-sign]] | runner 签名链路、签名后端三档、JNI 符号钉包名 |
-| [[runner-e2e]] | runner 四个子命令的使用契约、轨迹口径、日志格式、10121 单设备保护 |
+| [[unidbg-and-sign]] | 签名归 core、unidbg SignService 外部仲裁（仓库仅存 Java）、JNI 符号钉包名 |
+| [[runner-e2e]] | e2e runner（core 的 bin）子命令契约、轨迹口径、日志格式、10121 单设备保护 |
 | [[maplibre-dasharray]] | MapLibre 丢弃带 dasharray 的整层；虚线用几何切段 |
 | [[test-writing-discipline]] | 协程 ticker 不能 advanceUntilIdle、断言要证明自己有效 |
 | [[client-build-constraints]] | 构建必须带 base URL 参数、DLL 要 jni-bridge、fixtures 钉原样字节 |

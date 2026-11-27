@@ -3,7 +3,7 @@
 本仓库做两件事，且只做这两件：
 
 1. **对原 app 的全方位逆向 / 反编译分析**：加固壳、业务 dex、native 库、Flutter AOT、登录与签名、风控与跑步校验，以及各端点的契约。
-2. **一个第三方原生 MD3 客户端**（`client/`，Kotlin + Compose）和**一套无头 runner**（`runner/`，Java 21）：客户端做校园定点跑（点位、时长、距离）、老师绑定（记录成绩）、个人信息读取；runner 在命令行跑通同一条链路（每个请求都由 Rust core 组装并发送）。没有广告、统计、推送、社交。
+2. **一个第三方原生 MD3 客户端**（`client/`，Kotlin + Compose）和**一个 e2e runner**（Rust CLI，随 core 构建）：客户端做校园定点跑（点位、时长、距离）、老师绑定（记录成绩）、个人信息读取；runner 在命令行跑通同一条链路（就在 core 的 crate 里，与客户端共用同一批函数）。没有广告、统计、推送、社交。
 
 两端共用一个 Rust 协议核心（`core/`）：`{d,h,k,p,t}` 请求信封、`{r,s,v}` 响应解密、KDF 与轨迹生成都在里面，通过 C ABI 和 JNI 暴露。分层与真实类布局见 `.agents/knowledge/core-migration-target.md` 与 `core-abi-surface.md`。
 
@@ -25,7 +25,7 @@
 | 老师绑定 | 两条写接口调用形态钉死（`choose/class` 唯一 `@Body`；`cancel/class` 无参无 body）；`choose/class` 的 body 字段名被加固器抽成 native，静态不可恢复 | `.agents/knowledge/api-endpoint-contracts.md`（老师与选课） |
 | 客户端 | 0.5.1 / versionCode 7：跑步 / 记录 / 我的三栏，老师在二级页（历史记录页已删，读历史用 runner）；记录页按账号 `campusName` 自动叠加所属学校的 `campus-nav` 校内路网（校名 digest → jsDelivr 清单，取一次后离线缓存，新学校只加清单一行）；记录页「生成」只把轨迹画在图上、不动存储，「上传」才落盘并进上传链；跑完与记录页都按官方链路（时间门控 → OBS → `save/record`）上传；轨迹由 `libcampusrun_core.so` 生成，无 core 即拒绝上传（Kotlin 参考实现已删）；release 包已不带官方 netseckit | `client/README.md`、`.agents/knowledge/client-architecture.md`、`client-data-mappings.md` |
 | Rust 协议核心 | `campusrun-core` 0.1.0：`{d,h,k,p,t}` 信封、`{r,s,v}` 解密、响应 KDF（`libnetseckit` 例程 `0x3b4b8` 的移植）、轨迹生成、采集判定引擎、`data/` 纯数据层；40 个 C ABI 函数（含 14 个 `campus_data_*`、8 个 `campus_collector_*`）+ 35 个 JNI 符号，`arm64-v8a` / `armeabi-v7a` / `x86_64` 三个 `.so` 入库，字节与源码版本双钉死 | `.agents/knowledge/core-abi-surface.md`、`core/src/ffi.rs`、`core/src/jni.rs` |
-| runner | Java 21 CLI，跑链验证器：`login → fetch-points → gen-run → upload`（`e2e` 串四步，`logout` 释放账号锁）。2026-11-27 起 Java 协议实现整体删除，全部请求经 JNA 走 Rust core——e2e 验证的就是客户端的正式路径；2026-11-18 本机 `save/record` 回 `{"error":10000,"data":{"rrid":1368712352}}` | `.agents/knowledge/runner-e2e.md`、`runner/run.sh` |
+| runner | Rust CLI（core 的 bin），跑链验证器：`login → fetch-points → gen-run → upload`（`e2e` 串四步，`logout` 释放账号锁）。与客户端共用同一批 core 函数——e2e 验证的就是客户端的正式路径；2026-11-18 本机 `save/record` 回 `{"error":10000,"data":{"rrid":1368712352}}` | `.agents/knowledge/runner-e2e.md`、`core/src/bin/runner/` |
 
 ## 样本
 
@@ -47,7 +47,7 @@
 | `.scratch/` | 逆向等非客户端开发行为的过程产物草稿目录（脱壳 dump、抓包、机器输出、探针原文、一次性脚本），内部结构自由；结论吸纳进知识库后草稿可删。逆向工具的默认输出也在这里（`unpack.sh` / `scan.sh` 不传第二个参数时落 `.scratch/`） | 否，整目录 gitignore |
 | `core/` | Rust crate `campusrun-core`（信封、解密、KDF、轨迹），C ABI + JNI | 源码入库，`target/` 忽略 |
 | `client/` | Android 客户端（Kotlin + Compose） | 源码 + 三个 `libcampusrun_core.so` 入库，`build/` 忽略 |
-| `runner/` | 无头 CLI（Java 21），e2e harness | 源码入库，`out/`、`state/`、`logs/`、`secrets.local.properties` 忽略 |
+| `runner/` | e2e runner 的运行时状态（bin 源码在 `core/src/bin/runner/`） | 整目录忽略：`state/`、`logs/`、`secrets.local.properties` |
 | `tools/` | `unidbg`（官方 `.so` 的 arm64 模拟器，白盒信封的外部仲裁，`./run.sh serve`）、`geetest`（滑块自动化）、`make-license.sh` 与 `apksig-embed`（SDK 对照包）、`unpack.sh` / `scan.sh` / `verify.sh` / `dump-dex.sh` / `memdump/`（脱壳与 recon 复现）、`verify-dump.py` 等验证脚本、`kdf-vectors.txt`（core KDF 回归契约）；用法见各脚本头注释，定性依据见 `.agents/knowledge/` | 源码入库，`lib/`、`tmp/`、`out/` 忽略 |
 | `.agents/` | AI 工作流：`knowledge/`（技术知识库）、`memory/`（决策日志）、`skills/`、`design/`（任务卡底稿） | 入库 |
 
@@ -96,10 +96,10 @@ cd client
 跑 runner：
 
 ```bash
-./runner/run.sh build
-./runner/run.sh selftest
-./runner/run.sh login
-./runner/run.sh e2e
+cd core && cargo build --release --bin runner
+./target/release/runner.exe selftest
+./target/release/runner.exe login
+./target/release/runner.exe e2e
 ```
 
 真机跑 EndpointProbe：探针内置在 debug 客户端里（`client/app/src/main/java/com/campusrun/client/data/api/EndpointProbe.kt`），吃手机上一个 `probe.json`：

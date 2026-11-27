@@ -29,7 +29,7 @@ updated: 2026-11-26
 
 ## 语料三方钉
 
-`core/fixtures/run_report_corpus.json` v2 六组，三方钉同一份：core `corpus.rs`（cargo test）、Kotlin `RunReportCorpusParityTest`（JVM 打真 core DLL）、runner `RunnerSelfTest`（JNA 打真 core DLL）。
+`core/fixtures/run_report_corpus.json` v2 六组，两方钉同一份：core `corpus.rs`（cargo test）与 Kotlin `RunReportCorpusParityTest`（JVM 打真 core DLL）。runner 的 `selftest` 是同一断言的 CLI 面（进程内重建，2026-11-27 起 runner 就是 core 的 bin，不再有独立的 JNA 侧）。
 
 ## 12 列与 11 键
 
