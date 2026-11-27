@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
@@ -83,6 +84,7 @@ fun ProfileScreen(
     profileViewModel: ProfileViewModel,
     selectedTeacher: Teacher?,
     onChooseTeacher: () -> Unit,
+    onOpenHistory: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val state by profileViewModel.uiState.collectAsStateWithLifecycle()
@@ -145,6 +147,7 @@ fun ProfileScreen(
                     teacherCount = snapshot?.teacherCount,
                     teacherError = snapshot?.teacherError,
                     onChooseTeacher = onChooseTeacher,
+                    onOpenHistory = onOpenHistory,
                     onSignOut = { showSignOutDialog = true },
                 )
             }
@@ -366,6 +369,7 @@ private fun ProfileActions(
     teacherCount: TeacherCount?,
     teacherError: String?,
     onChooseTeacher: () -> Unit,
+    onOpenHistory: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     Card(
@@ -389,6 +393,14 @@ private fun ProfileActions(
                 trailing = selectedTeacher?.name ?: "未绑定",
                 onClick = onChooseTeacher,
                 modifier = Modifier.testTag("profile_teacher_row"),
+            )
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            ProfileActionRow(
+                icon = Icons.Rounded.History,
+                title = "跑步记录",
+                subtitle = "云端同步的历史跑步，含轨迹与每公里数据",
+                onClick = onOpenHistory,
+                modifier = Modifier.testTag("profile_history_row"),
             )
             HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             ProfileActionRow(

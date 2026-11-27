@@ -81,6 +81,24 @@ object NativeCore {
     external fun obsPut(requestJson: String): String
 
     /**
+     * 读一条跑步记录的 OBS 轨迹对象并解成渲染就绪的序列。`requestJson` 是
+     * `{"ticket":<obsTicket 的 data>,"objectKey":"run_data/…/uuid.json"}`（或用
+     * `{"startTime","uuid","sportType"}` 由 core 构造键），或 legacy 记录的
+     * `{"detail":<recordDetail 的 data>}`（jsonFromObs=0，轨迹内联，不联网）。
+     * 返回 `{"source","runData":[行],"steps","speeds","laps","segments","fixedPoints",
+     * "columnBytes":{列:字节数}}`，或 `{"error":".."}`。规则在 `core/src/obs_read.rs`。
+     */
+    external fun obsRunRead(requestJson: String): String
+
+    /**
+     * 一次 Get 票据的 `obs/temporary/url` 请求体。`requestJson` 是
+     * `{"startTime":<epoch ms>,"uuid":"..","sportType":1}`（或 `{"objectKey":..}`），返回
+     * 请求体字符串（`method:"Get"`、`contentType:"application/json"`）。与写路径的 PUT body
+     * 只差这两个字段；随后的票据请求走普通 `obsTicket` 行，回执交给 [obsRunRead]。
+     */
+    external fun obsReadTicketBody(requestJson: String): String
+
+    /**
      * 跑域请求体签名：`md5((origin + path).replace("https","http") + salt5)`。
      * `requestJson` 是 `{"path":..,"origin":?,"salt":?}`，返回 `{"sign":..}`。
      */

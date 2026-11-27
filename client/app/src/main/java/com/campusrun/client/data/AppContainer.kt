@@ -47,6 +47,7 @@ import com.campusrun.client.data.run.track.TrackStore
 import com.campusrun.client.data.run.upload.HttpRunUploadGateway
 import com.campusrun.client.data.run.upload.PendingUploadRecovery
 import com.campusrun.client.data.run.upload.RunnerProfile
+import com.campusrun.client.data.run.history.RunHistoryRepository
 import com.campusrun.client.data.run.upload.RunUploadQueue
 import com.campusrun.client.data.run.upload.RunUploadRepository
 import com.campusrun.client.data.run.upload.UploadContext
@@ -115,6 +116,9 @@ class AppContainer(context: Context) {
     )
 
     val teacherRepository: TeacherRepository = RemoteTeacherRepository(api)
+
+    /** The read side of run history: records paging, detail, and the OBS track. */
+    val runHistoryRepository: RunHistoryRepository? = api?.let(::RunHistoryRepository)
 
     /** Every finished run is written here; the upload queue later rewrites its snapshot in place. */
     val trackStore = TrackStore(appContext)

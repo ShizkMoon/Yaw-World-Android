@@ -251,7 +251,7 @@ ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest \
 
 | 命令 | 结果 |
 | --- | --- |
-| `testDebugUnitTest --offline` | **760 个测试 / 84 个类，0 失败**（2 项跳过）（2026-11-27 实跑） |
+| `testDebugUnitTest --offline` | **766 个测试 / 85 个类，0 失败**（2 项跳过）（2026-11-27 实跑） |
 | `assembleDebug` + `assembleDebugAndroidTest --offline` | BUILD SUCCESSFUL |
 | `lintDebug --offline` | **0 errors / 21 warnings**（依赖可升级版本与目录提示为主） |
 | `connectedDebugAndroidTest` | 9/9 通过（2026-11-01 那次；其后演示模式与主流程测试删除，现 androidTest 8 个 `@Test`：source 桥 / 采集引擎 / 包体对照，需真机跑） |

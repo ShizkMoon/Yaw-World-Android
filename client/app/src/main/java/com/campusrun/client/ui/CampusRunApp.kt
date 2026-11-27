@@ -63,6 +63,9 @@ import com.campusrun.client.ui.profile.ProfileScreen
 import com.campusrun.client.ui.record.RecordGenScreen
 import com.campusrun.client.ui.record.RecordGenViewModel
 import com.campusrun.client.ui.run.RunScreen
+import com.campusrun.client.ui.history.HistoryDetailScreen
+import com.campusrun.client.ui.history.HistoryScreen
+import com.campusrun.client.ui.history.RunHistoryViewModel
 import com.campusrun.client.ui.run.RunViewModel
 import com.campusrun.client.ui.teacher.TeacherScreen
 import com.campusrun.client.ui.teacher.TeacherViewModel
@@ -108,6 +111,9 @@ private fun SignedInApp(
 ) {
     val runViewModel: RunViewModel = viewModel(factory = RunViewModel.factory(container))
     val teacherViewModel: TeacherViewModel = viewModel(factory = TeacherViewModel.factory(container))
+    val historyViewModel: RunHistoryViewModel = viewModel(
+        factory = RunHistoryViewModel.factory(container.runHistoryRepository),
+    )
     val profileViewModel: ProfileViewModel = viewModel(
         factory = ProfileViewModel.factory(
             container = container,
@@ -239,6 +245,11 @@ private fun SignedInApp(
                                 launchSingleTop = true
                             }
                         },
+                        onOpenHistory = {
+                            navController.navigate(Routes.HISTORY) {
+                                launchSingleTop = true
+                            }
+                        },
                         onSignOut = onSignOut,
                     )
                 }
@@ -249,6 +260,30 @@ private fun SignedInApp(
                     TeacherScreen(
                         viewModel = teacherViewModel,
                         onMessage = notify,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+            }
+
+            composable(Routes.HISTORY) {
+                OpaquePage {
+                    HistoryScreen(
+                        viewModel = historyViewModel,
+                        onBack = { navController.popBackStack() },
+                        onOpenRecord = { uuid, rrid ->
+                            historyViewModel.open(uuid, rrid)
+                            navController.navigate(Routes.HISTORY_DETAIL) {
+                                launchSingleTop = true
+                            }
+                        },
+                    )
+                }
+            }
+
+            composable(Routes.HISTORY_DETAIL) {
+                OpaquePage {
+                    HistoryDetailScreen(
+                        viewModel = historyViewModel,
                         onBack = { navController.popBackStack() },
                     )
                 }
@@ -409,6 +444,8 @@ private object Routes {
     const val RECORD = "record"
     const val PROFILE = "profile"
     const val TEACHER = "profile/teacher"
+    const val HISTORY = "profile/history"
+    const val HISTORY_DETAIL = "profile/history/detail"
 }
 
 /**
