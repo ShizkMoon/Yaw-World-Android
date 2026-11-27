@@ -1,7 +1,7 @@
 ---
 name: reverse-scope
 description: 逆向分工与过程产物/结果边界：过程产物落 .scratch/ 草稿目录，分析对象元数据钉在本篇
-updated: 2026-11-26
+updated: 2026-11-27
 ---
 
 # 逆向归仓库主，过程产物落 `.scratch/`

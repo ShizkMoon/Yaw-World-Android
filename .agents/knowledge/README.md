@@ -56,7 +56,7 @@
 
 | 文件 | 一句话 |
 | --- | --- |
-| [[analysis-target]] | 分析对象身份、Flutter+原生双栈、壳解剖与两份 dex 镜像结构 |
+| [[analysis-target]] | 分析对象身份、跟进目标口径（以最新客户端版本为准）、版本谱、壳解剖与 dex 镜像结构、外部参照对拍结论 |
 | [[android-layer-map]] | 官方原生层网络栈：拦截器链、@ApiCrypto 兜底死逻辑、错误码映射、登录状态机 |
 | [[flutter-aot-map]] | 官方 Flutter 层：native_network_channel 委派、加密闸门布尔式、负证据清单 |
 | [[native-so-boundaries]] | 三个 `.so` 边界、salt 表、netseckit 白盒行为、compose() 字节契约 |

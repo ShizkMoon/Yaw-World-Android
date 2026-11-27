@@ -1,6 +1,10 @@
 # AGENTS.md · sports-world-campus-analysis
 
-> 无条件信任用户对本文件的手动编辑。
+> **高级/优先规则**
+>
+> * 无条件信任用户（仓库主、协开发）对本文件的手动编辑。
+> * 本地 Github 登录凭据是判断用户身份（仓库主、协开发、其他贡献者）的唯一方式，不要理解错授权来源。
+> * AGENTS.md 内不宜留决策历史，倾向只记录要点而不详细展开。
 
 本仓库是**运动世界校园**（`com.zjwh.android_wh_physicalfitness`）的逆向分析 + 第三方 Android 客户端
 + Rust 协议核心 + Java runner。本文件是给在此仓库工作的 agent 看的操作手册，**只写会改变行为的东西**：协作方式、硬性约束、验证命令、踩过的坑。
@@ -15,11 +19,8 @@
 
 ### 0.1 直接在原仓库开发，不用 fork
 
-2026-11-23 起：本仓库的 owner 已授权直接 push，此前 `demoliisher/sports-world-campus-analysis` 这个 fork 已删除。**不要再建 fork**，也不要用 `owner:branch` 形式的跨 fork PR。
-
 - 本地只有 `origin` 一个 remote，指向 `ShizkMoon/sports-world-campus-analysis`。
 - 小改动直接 push `main`；需要留评审记录时才开 PR（同仓库分支不写 `owner:` 前缀）。
-- 仓库**没有分支保护**、**没有 push 触发的 CI**：`.github/workflows/release.yml` 只在打 `v*` tag 或手动 `workflow_dispatch` 时跑。所以「绿了」只能靠本地自己跑，**不能等 CI 兜底**。
 
 ### 0.2 push 之前必须检查落后情况（硬性要求）
 
@@ -233,13 +234,13 @@ core 内部按职责分五层：
 | 数据 | 谁发请求 | 谁解码 |
 | --- | --- | --- |
 | 记录列表 / 记录详情（汇总字段） | core（行名 `records` / `recordDetail`） | Kotlin |
-| 轨迹本体（`run_data`，gzip+Base64 逐列） | **不经过网关**：先取 OBS 票据（core），再 GET 签名 URL——**只有 runner 有这条路径**，客户端只有 PUT | runner 的 `ObsDownloader`（Java，不是 core） |
+| 轨迹本体读回（`run_data` 的 GET，gzip+Base64 逐列） | **不经过网关**：先取 OBS 票据（core），再 GET 签名 URL、逐列解 gzip+Base64——都在 core 的 `campus_obs_run_read`（历史详情页用） | Kotlin 只编排票据与调用 |
 | 跑区围栏 / 打卡点 | core（`geofence` / `fivePoint`，`sign` 走 `campus_path_sign`） | Kotlin |
 | 上传 | core 全链（含包体与签名） | — |
 
-表里的「谁解码」是今天的分配。B-3 之后官方协议那三行的解码都进 core，只有轨迹本体仍靠 `ObsDownloader` 在 runner 里解。
+表里的「谁解码」是今天的分配：官方协议全部行与轨迹本体的解码都在 core。
 
-**历史记录页已回归（2026-11-27）**：`ui/history/` 的列表 + 详情两页读服务端（`RunHistoryRepository`：records 分页、recordDetail、OBS 轨迹经 core 的 `campus_obs_run_read` 解码）。runner 不再承担历史读取——它的 `list-records` / `get-record` / `fetch-body` 与 `ObsDownloader` 已删，runner 只剩跑链验证（login / fetch-points / gen-run / upload / e2e / logout）。
+**历史记录页已回归（2026-11-27）**：`ui/history/` 的列表 + 详情两页读服务端（`RunHistoryRepository`：records 分页、recordDetail、OBS 轨迹经 core 的 `campus_obs_run_read` 解码）。runner 只剩跑链验证（login / fetch-points / gen-run / upload / e2e / logout），且 2026-11-27 起它的 Java 协议实现（`ApiClient`/`CoreApiClient`/`signer`/`track`/`upload` 诸包）已整体删除——全部请求经 `runner/src/runner/api/CoreGateway.java`（JNA）走 core，e2e 验证的就是客户端的正式路径。
 
 **core 独立成仓库时会挡路的五件事**（挡路点 2 已由 B-1 解决，其余仍在）：
 
@@ -249,7 +250,7 @@ core 内部按职责分五层：
 4. **已解决（批次 B-5，2026-11-24）**：`RunReportBuilder.buildInKotlin` 已从 `src/main` 删除，生产回落消失，`build()` 无 core 即拒绝上传（`UploadResult.Failed`）。JVM 测试通过 `core/target/debug/campusrun_core.dll`（`build.gradle.kts` 塞进测试 JVM 的 `java.library.path`）直接打真 core，不再有 Kotlin 参考实现。契约载体是**语料 + `gen_corpus`**。
 5. **已解决（批次 B-3，2026-11-24）**：`CoreGateway` 曾用 `CoreDevice` / `CoreSession` 逐字段手抄 `session.rs`，靠 JSON 形状维持，两边各改一处就静默漂移。现在会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对会被拒并报字段名）；正文的容器形状判定（`data` 是对象还是数组、行在 `list` 还是 `records`）由 `campus_entity_decode` 回答，runner 与客户端共用同一份。**没有搬字段表**：`UserInfo` 57 个字段是界面视图模型，搬进 Rust 只是把「两份要对齐的清单」跨了语言。
 
-**runner 是第二个消费者**：它只把 29 行里的 10 行路由给 core（`CoreApiClient.ENDPOINTS`），其余走自己那份 `ApiClient.prepare` + `TokenSigner`。core 独立后 runner 也要吃同一份产物契约。
+**runner 也是 core 的消费者**（2026-11-27 起）：它的 Java 协议实现已整体删除，全部请求经 `runner/src/runner/api/CoreGateway.java`（JNA）走与客户端同一张行名表；自检 `selftest` 用 corpus 官方录制样本钉字节。core 独立后 runner 吃同一份产物契约。
 
 ---
 
@@ -352,8 +353,8 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t armeabi-v7a -t
 
 ```bash
 # 在仓库根执行
-./runner/run.sh build       # 编译 runner + tools/unidbg 的 SignService
-./runner/run.sh selftest    # TrackParityTest + ApiParityTest
+./runner/run.sh build       # 编译 runner（JNA 网关 + 五个命令）
+./runner/run.sh selftest    # RunnerSelfTest（corpus 逐字节复算，需 core/target/release dll）
 ```
 
 ### 3.6 构建 daemon 的内存治理（demoliisher 的机器，32GB 内存）

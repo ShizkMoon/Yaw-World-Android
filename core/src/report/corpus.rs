@@ -1,10 +1,10 @@
 //! The committed fixture corpus: five recorded runs and the exact texts each side must produce.
 //!
-//! Three implementations build the same upload packet — the Kotlin client
-//! (`RunReportBuilder.kt`), the Java runner (`RunBodyBuilder.java`) and this crate. A shared
-//! corpus is the only way a drift in one of them shows up as a test failure instead of a wrong
-//! packet on a real upload, so the file is generated here, committed at
-//! `core/fixtures/run_report_corpus.json`, and asserted from all three test suites.
+//! Three consumers assert the same packet bytes — this crate's own tests, the Kotlin client's
+//! `RunReportCorpusParityTest` (JVM against the core DLL) and the runner's `RunnerSelfTest`
+//! (JNA against the same DLL). A shared corpus is the only way a drift shows up as a test
+//! failure instead of a wrong packet on a real upload, so the file is generated here, committed
+//! at `core/fixtures/run_report_corpus.json`, and asserted from all three test suites.
 //!
 //! The inputs are synthetic but shaped like real records: GPS fixes every two seconds along a
 //! straight line, one 10-second window per 10 seconds of the run clock, and the rule thresholds

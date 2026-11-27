@@ -1,7 +1,7 @@
 ---
 name: run-session-contract
 description: 跑步会话契约：policy 链、取点七字段与离线 sign、isValidPoint 权重表、上传顺序与 gmttime 语义、签名键集合
-updated: 2026-11-26
+updated: 2026-11-27
 ---
 
 # 跑步会话契约（起跑 → 取点 → 判定 → 结束 → 上传）
@@ -18,6 +18,7 @@ body `{runMode, ruleUpdateTime, geoFenceUpdateTime, selectUnid, operateType}`（
 
 - `key` 硬编码 `1`；`distance` = `RunRuleModel.minDistance`（**单位米**，本账号 1500）。**必须来自 runModePolicy 真实响应**——没拿到就发请求会变成 `distance/0`。
 - body 七字段（顺序固定）：`longitude/latitude`（GCJ-02）、`selectedUnid`（int）、`uuid`（每次取点新生成）、`runec`（恒 `""`）、`runAreaId`（`-1` 或 `RunAreaModels.id`，从不写 0）、`sign`。
+- **`runAreaId` 的选择规则**（旁证：外部参照 2026-11-27 按 `RunStartViewModel` 行为复刻，与本账号 `runAreaModels` 恒 null 的实测不冲突）：`runAreaModels` 里先取 `select==true` 的；无选中则取唯一 `valid==true` 的；多个 valid 不自动选；所选围栏 `id` 必须在该区域的 `fenceIds` 里。本账号 `runAreaModels` 恒 null → 走 `-1`；规则只在服务端将来下发区域时生效。
 - **`sign` 离线可算、与 path 绑定**：`MD5_hex_lower( ("https://run.gxapp.iydsj.com"+path).replace("https","http") + salt5 )`（salt5 见 [[api-contract-basics]]）。现成向量：`/api/v560/get/1/distance/2000` → `45732c140c185c94e096316a297a6065`；`/api/v560/get/destinationRun/points` → `959eb81bf04b7cf124f1a7c58ff5e7c0`。
 - `10137 请求不合法` 的**唯一变量是 sign**：真 sign 下 200/10000，`runAreaId=0`/`-1`、`uuid=""`、`runec=""` 均无影响——**不需要活的跑步会话**。
 - 响应 `{pointsResModels[{lon,lat,isFixed,pointName,glon,glat}], prizeResModel, sportStartTime}`；3 次样本每次 5 个点、`isFixed=1` 恰好 1 个但位置随机。坐标警告见 [[geo-datums]]。
@@ -65,7 +66,7 @@ body `{runMode, ruleUpdateTime, geoFenceUpdateTime, selectUnid, operateType}`（
 - `save/record` 的 body 就是生成时写下的那一份字节：两个签名覆盖字段值，**重建即破签**。
 - `10304` 重复 = 已上传，视为成功。
 - `验证签名失败` → 重算 signature 后 `POST api/runnings/upload/originalSign` 传 `{uuid, originalSign}` 兜底一次。命名陷阱：这里传的 `originalSign` 是**带盐**的 signature 值。
-- `allLocJson` 在正文里**恒为空是原版设计**——轨迹的唯一载体是 OBS 对象（LocJsonEntity → gzip → Base64(NO_WRAP) → `PUT <type>/<startTime>/<uuid>.json` text/plain）。
+- `allLocJson` 在正文里**恒为空是原版设计**——轨迹的唯一载体是 OBS 对象（LocJsonEntity → gzip → Base64(NO_WRAP) → `PUT <type>/<startTime>/<uuid>.json` text/plain）。**运动期静默**（旁证：外部参照 7.3.92 抓包 HAR）：7~10 分钟运动期间客户端不发任何跑步 HTTP，GPS 由本地传感器采样，跑完才走 OBS+结算——时序基线照此，不要在跑动中插入协议请求。
 
 **当前与官方的已知残差**（都是 `error=10000` 语义下服务端未拒的口径差，记录在案）：`errorCode/geeToken` 写死 `("",-999)`（恰为官方 GeeGuard 回执失败的可达值）；`address` 恒 `""`（官方取首点逆地理，我们无数据源不编）。
 

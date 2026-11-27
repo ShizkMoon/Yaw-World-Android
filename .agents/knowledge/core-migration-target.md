@@ -29,13 +29,13 @@ updated: 2026-11-26
 | 数据 | 谁发请求 | 谁解码 |
 | --- | --- | --- |
 | 记录列表 / 记录详情（汇总字段） | core（行名 `records` / `recordDetail`） | Kotlin |
-| 轨迹本体（`run_data`，gzip+Base64 逐列） | **不经过网关**：先取 OBS 票据（core），再 GET 签名 URL——**只有 runner 有这条路径**，客户端只有 PUT | runner 的 `ObsDownloader`（Java，不是 core） |
+| 轨迹本体读回（`run_data` 的 GET，gzip+Base64 逐列） | **不经过网关**：票据（core）→ GET 签名 URL → 逐列解 gzip+Base64，全在 core 的 `campus_obs_run_read` | Kotlin 只编排 |
 | 跑区围栏 / 打卡点 | core（`geofence` / `fivePoint`，`sign` 走 `campus_path_sign`） | Kotlin |
 | 上传 | core 全链（含包体与签名） | — |
 
 ## runner 是第二个消费者
 
-runner 只把 29 行里的 10 行路由给 core（`CoreApiClient.ENDPOINTS`），其余走自己那份 `ApiClient.prepare` + `TokenSigner`。core 独立后 runner 也要吃同一份产物契约（[[core-artifact-contract]]）。
+runner 与客户端同构：Java 协议实现已删，全部请求经 `runner/.../api/CoreGateway.java`（JNA）走同一张行名表。core 独立后 runner 吃同一份产物契约（[[core-artifact-contract]]）。
 
 ## 判断一段逻辑归谁
 

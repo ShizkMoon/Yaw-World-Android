@@ -6,8 +6,8 @@
 //!
 //! The corpus only changes when the packet format legitimately changes. When it does, all three
 //! implementations have to be updated together: the Rust test `report::corpus::tests` fails first,
-//! then the Kotlin `RunReportCorpusParityTest` and the runner's `TrackParityTest` fail until they
-//! match the new file.
+//! then the Kotlin `RunReportCorpusParityTest` (JVM against the core DLL) and the runner's
+//! `RunnerSelfTest` (JNA against the same DLL) fail until they match the new file.
 
 use std::path::PathBuf;
 

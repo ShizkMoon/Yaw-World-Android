@@ -1,23 +1,19 @@
 package runner;
 
-import runner.api.ApiClient;
+import com.alibaba.fastjson.JSONObject;
+
+import runner.api.CoreGateway;
 import runner.api.Endpoints;
 import runner.api.HttpDump;
 import runner.api.ServerClock;
-import runner.api.ServerTime;
+import runner.api.RunnerSelfTest;
 import runner.cmd.FetchPointsCommand;
-import runner.cmd.LogoutCommand;
 import runner.cmd.GenRunCommand;
 import runner.cmd.LoginCommand;
+import runner.cmd.LogoutCommand;
 import runner.cmd.UploadCommand;
 import runner.device.DeviceProfile;
 import runner.session.Session;
-import runner.signer.HybridSigner;
-import runner.signer.RustSigner;
-import runner.signer.SignerBackend;
-import runner.signer.UnidbgSigner;
-import runner.track.RunBodyBuilder;
-import runner.upload.ReverseGeocoder;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -41,22 +37,18 @@ import java.util.Arrays;
  *
  * `runner e2e` runs the same four in order against one dump directory and stops at the first step
  * whose answer is not usable.
+ *
+ * Every request is assembled, sealed and sent by the Rust core ({@link CoreGateway}); this class
+ * only carries the wiring: which session, which dump directory, which command.
  */
 public final class RunnerMain {
     private final Path repoRoot;
     private final Path runnerRoot;
-    private final SignerBackend signer;
     private final DeviceProfile defaultDevice;
 
     private RunnerMain(Path repoRoot, Path runnerRoot) {
         this.repoRoot = repoRoot;
         this.runnerRoot = runnerRoot;
-        String backend = System.getProperty("runner.signer", "hybrid");
-        this.signer = switch (backend) {
-            case "rust" -> new RustSigner();
-            case "unidbg" -> new UnidbgSigner();
-            default -> new HybridSigner();
-        };
         this.defaultDevice = DeviceProfile.xiaomiM2012K11AC();
     }
 
@@ -95,6 +87,9 @@ public final class RunnerMain {
                 return logout(dumpFor(args));
             case "e2e":
                 return e2e(args);
+            case "selftest":
+                RunnerSelfTest.main(args);
+                return 0;
             case "help":
             default:
                 System.out.println(usage());
@@ -103,29 +98,25 @@ public final class RunnerMain {
     }
 
     private int login(String[] args, HttpDump dump) {
-        Path sessionFile = sessionFile();
-        ApiClient api = new ApiClient(dump, signer, Endpoints.BASE_URL, defaultDevice, "");
-        dump.note("api-backend", "api=" + api.backend().label() + "\n");
-        boolean encryptBodies = !hasFlag(args, "--plain-body");
-        boolean sendHeaderSign = !hasFlag(args, "--no-header-sign");
-        boolean skipGeeCheck = hasFlag(args, "--skip-geecheck");
-        String gee = option(args, "--gee");
-        return new LoginCommand(api, secretsFile(), sessionFile, dump.dir(),
-                encryptBodies, sendHeaderSign, skipGeeCheck,
-                gee == null ? null : Path.of(gee),
+        CoreGateway gateway = gateway(sessionFile(), defaultDevice);
+        return new LoginCommand(gateway, dump, secretsFile(), sessionFile(), dump.dir(),
+                hasFlag(args, "--skip-geecheck"),
+                option(args, "--gee") == null ? null : Path.of(option(args, "--gee")),
                 option(args, "--uuid"),
                 runnerRoot.resolve("state").resolve("login-attempt.json")).run();
     }
 
     private int fetchPoints(String[] args, HttpDump dump) {
-        ApiClient api = authenticatedClient(dump);
+        CoreGateway gateway = gateway(sessionFile(), defaultDevice);
         Path pointsDir = runnerRoot.resolve("logs").resolve("points");
         Path stateFile = runnerRoot.resolve("state").resolve("points.json");
-        return new FetchPointsCommand(api, pointsDir, stateFile, hasFlag(args, "--keep-going")).run();
+        return new FetchPointsCommand(gateway, dump, pointsDir, stateFile,
+                hasFlag(args, "--keep-going")).run();
     }
 
     /**
-     * Local step: reads the points file, writes the run packet.
+     * Local step: reads the points file, asks the core for the fixes and the packet, writes the
+     * run file.
      *
      * <p>两个网络调用都可以没有：`gmttime` 拿不到就把 `startTime` 退回本机墙钟（官方
      * `ServerDate` 的未同步分支），逆地理失败就把 `address` 写空串（官方逆地理失败态）。两者
@@ -149,15 +140,15 @@ public final class RunnerMain {
         int runAreaId = optionInt(args, "--run-area", -1);
         String tokenFile = option(args, "--gee-token-file");
         String geeToken = tokenFile == null ? "" : readGeeToken(Path.of(tokenFile));
-        int errorCode = optionInt(args, "--error-code", RunBodyBuilder.ERROR_CODE_UNCHECKED);
+        int errorCode = optionInt(args, "--error-code", -999);
         boolean offline = hasFlag(args, "--offline");
-        boolean core = hasFlag(args, "--core");
         Long serverMillis = offline || start != null ? null : serverMillisOrNull(dump);
-        ReverseGeocoder geocoder = offline ? null : new ReverseGeocoder(ReverseGeocoder.configuredAmapKey());
-        return new GenRunCommand(points, out, session, new RunBodyBuilder(signer.salt()),
+        String amapKey = offline ? "" : configuredAmapKey();
+        CoreGateway gateway = gateway(sessionFile(), session.device);
+        return new GenRunCommand(gateway, dump, points, out, session,
                 distance, duration, start, uuid, runAreaId,
-                new ServerClock(), serverMillis, geocoder,
-                geeToken, errorCode, core).run();
+                new ServerClock(), serverMillis, amapKey,
+                geeToken, errorCode).run();
     }
 
     /**
@@ -178,7 +169,16 @@ public final class RunnerMain {
      */
     private Long serverMillisOrNull(HttpDump dump) {
         try {
-            return ServerTime.fetch(authenticatedClient(dump));
+            CoreGateway gateway = gateway(sessionFile(), defaultDevice);
+            JSONObject envelope = gateway.post("gmttime", null, dump, "gmttime");
+            Object data = envelope.get("data");
+            if (data instanceof Number number) {
+                return number.longValue();
+            }
+            if (data instanceof String text && text.matches("[0-9]+")) {
+                return Long.parseLong(text);
+            }
+            return null;
         } catch (RuntimeException e) {
             System.out.println("gmttime unavailable (" + e.getMessage()
                     + "); startTime uses the device clock");
@@ -186,20 +186,31 @@ public final class RunnerMain {
         }
     }
 
+    /** `AMAP_WEB_KEY`：环境变量优先，其次 `-Damap.web.key`；都没有返回空串。 */
+    private static String configuredAmapKey() {
+        String fromEnv = System.getenv("AMAP_WEB_KEY");
+        if (fromEnv != null && !fromEnv.isBlank()) {
+            return fromEnv.trim();
+        }
+        String fromProperty = System.getProperty("amap.web.key");
+        return fromProperty == null ? "" : fromProperty.trim();
+    }
+
     private int upload(String[] args, HttpDump dump) throws InterruptedException {
-        ApiClient api = authenticatedClient(dump);
-        dump.note("api-backend", "api=" + api.backend().label() + "\n");
+        Session session = Session.load(sessionFile());
+        CoreGateway gateway = gateway(sessionFile(), session.device);
         Path input = Path.of(option(args, "--input") == null
                 ? runnerRoot.resolve("state").resolve("run.json").toString()
                 : option(args, "--input"));
         boolean printOnly = hasFlag(args, "--print-only");
         long wait = optionInt(args, "--wait", (int) UploadCommand.defaultPauseSeconds());
-        return new UploadCommand(api, input, printOnly, wait).run();
+        return new UploadCommand(gateway, dump, input, printOnly, wait).run();
     }
 
     private int logout(HttpDump dump) {
-        ApiClient api = authenticatedClient(dump);
-        return new LogoutCommand(api).run();
+        Session session = Session.load(sessionFile());
+        CoreGateway gateway = gateway(sessionFile(), session.device);
+        return new LogoutCommand(gateway, dump).run();
     }
 
     /** The four steps in order against one dump directory, stopping at the first unusable answer. */
@@ -235,6 +246,16 @@ public final class RunnerMain {
 
     private Path secretsFile() {
         return runnerRoot.resolve("secrets.local.properties");
+    }
+
+    /** A gateway bound to the stored session, or a clear failure when there is none. */
+    private CoreGateway gateway(Path sessionFile, DeviceProfile device) {
+        if (!Files.isRegularFile(sessionFile)) {
+            // The login row still needs a header block: the app sends it from the logged-out
+            // state (`uid -1`, no token), which is what an anonymous session is.
+            return new CoreGateway(Session.anonymous(device));
+        }
+        return new CoreGateway(Session.load(sessionFile));
     }
 
     /** `--key value` or `--key=value`; null when absent. */
@@ -274,6 +295,8 @@ public final class RunnerMain {
                 "  gen-run        --distance <m> --duration <s> -> runner/state/run.json",
                 "  upload         --input <run.json> -> gmttime, OBS PUT, save/record",
                 "  e2e            all four in order against one log directory",
+                "  logout         release the server-side session",
+                "  selftest       corpus parity + gateway shape checks (needs the core dll)",
                 "",
                 "options:",
                 "  --dump <dir>   append to an existing e2e-<ts> directory",
@@ -282,8 +305,6 @@ public final class RunnerMain {
                 "  --gee <file>       GeeTest v4 result JSON; posts geevalidate before login",
                 "  --uuid <id>        pin the login attempt's uuid",
                 "  --skip-geecheck    post login without asking checkGeeUse",
-                "  --plain-body       send request bodies unencrypted (probe)",
-                "  --no-header-sign   omit the headerSign header (probe)",
                 "",
                 "gen-run options:",
                 "  --distance <m>     signed totalDis (default 2000)",
@@ -293,7 +314,6 @@ public final class RunnerMain {
                 "  --points <file>    fetch-points output (default runner/state/points.json)",
                 "  --out <file>       packet output (default runner/state/run.json)",
                 "  --offline          skip gmttime and the reverse geocode (address \"\")",
-                "  --core             build the packet again in the Rust core and compare the hashes",
                 "",
                 "upload options:",
                 "  --input <file>     packet to send (default runner/state/run.json)",
@@ -304,12 +324,12 @@ public final class RunnerMain {
                 "  --keep-going       record a refused call and continue to the next one",
                 "",
                 "environment:",
-                "  -Drunner.api=core|java   pipeline for the read side (default core);",
-                "                           java keeps the runner's own ApiClient and is the oracle",
-                "  -Drunner.api.minIntervalMs=<n>  pause between two core calls (default 0)",
-                "  -Drunner.signer=hybrid|rust|unidbg  signer of the java path (default hybrid)",
                 "  AMAP_WEB_KEY   AMap Web service key for the reverse geocode (`address`);",
-                "                 unset -> Nominatim only, and \"\" when that fails too");
+                "                 unset -> Nominatim only, and \"\" when that fails too",
+                "                 (the key or `-Damap.web.key`)",
+                "",
+                "Every request is built and sent by the Rust core",
+                "(`core/target/release/campusrun_core.dll` via JNA).");
     }
 
     /** Where the session file lives; used by every command that needs a token. */
@@ -325,22 +345,7 @@ public final class RunnerMain {
         return runnerRoot;
     }
 
-    SignerBackend signer() {
-        return signer;
-    }
-
     DeviceProfile defaultDevice() {
         return defaultDevice;
-    }
-
-    /** A client bound to the stored session, or a clear failure when there is none. */
-    ApiClient authenticatedClient(HttpDump dump) {
-        Session session = Session.load(sessionFile());
-        ApiClient api = new ApiClient(dump, signer, Endpoints.BASE_URL, session.device, session.account);
-        api.setSession(session);
-        if (!Files.isRegularFile(sessionFile())) {
-            throw new IllegalStateException("no session at " + sessionFile());
-        }
-        return api;
     }
 }

@@ -29,7 +29,7 @@ updated: 2026-11-26
 
 ## 语料三方钉
 
-`core/fixtures/run_report_corpus.json` v2 六组，三方钉同一份：core `corpus.rs`、Kotlin `RunReportCorpusParityTest`、runner `TrackParityTest`。
+`core/fixtures/run_report_corpus.json` v2 六组，三方钉同一份：core `corpus.rs`（cargo test）、Kotlin `RunReportCorpusParityTest`（JVM 打真 core DLL）、runner `RunnerSelfTest`（JNA 打真 core DLL）。
 
 ## 12 列与 11 键
 
