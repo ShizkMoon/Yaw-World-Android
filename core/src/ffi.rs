@@ -441,6 +441,64 @@ pub fn obs_put_json(input: &str) -> String {
     obs_put_with(&crate::http::UreqHttpClient::new(), input)
 }
 
+/// Read one run's OBS track object back and decode it into renderer-ready series.
+///
+/// Input JSON (either form): `{"ticket":<obsTicket data>,"objectKey":"run_data/…/uuid.json"}`
+/// (or `startTime`+`uuid`+`sportType` instead of the key), or `{"detail":<recordDetail data>}`
+/// for the legacy `jsonFromObs = 0` records whose track rides in the detail body. The ticket is
+/// the raw `data` member of the obsTicket answer — ask for it with the ordinary `obsTicket`
+/// endpoint row and the body from [`crate::obs_read::read_ticket_body`].
+///
+/// Output JSON: `{"source","runData":[rows],"steps","speeds","laps","segments","fixedPoints",
+/// "columnBytes":{key:bytes}}`, or `{"error":"…"}`. A non-2xx from OBS is an error sentence (the
+/// presigned URL is one-shot), and the eleven columns decode gzip+Base64 exactly as the official
+/// `core/o0Oo0oo` does.
+#[no_mangle]
+pub extern "C" fn campus_obs_run_read(input: *const c_char) -> *mut c_char {
+    match str_of(input) {
+        Some(s) => cstr(&crate::obs_read::run_read_json(s)),
+        None => cstr(&err("invalid input")),
+    }
+}
+
+/// The `obs/temporary/url` request body for a **Get** ticket over one run object.
+///
+/// Input JSON: `{"startTime":<epoch ms>,"uuid":"…","sportType":1}` (or
+/// `{"objectKey":"run_data/…"}` for a prebuilt key). Output JSON: the body string, with
+/// `method:"Get"` and the read content type — distinct from the write path's
+/// `text/plain` PUT body in those two fields only.
+#[no_mangle]
+pub extern "C" fn campus_obs_read_ticket_body(input: *const c_char) -> *mut c_char {
+    match str_of(input) {
+        Some(s) => cstr(&obs_read_ticket_body_json(s)),
+        None => cstr(&err("invalid input")),
+    }
+}
+
+/// Body of [`campus_obs_read_ticket_body`], shared with the JNI `obsReadTicketBody` export.
+pub fn obs_read_ticket_body_json(input: &str) -> String {
+    let request: serde_json::Value = match serde_json::from_str(input) {
+        Ok(value) => value,
+        Err(error) => return err(&format!("invalid input: {error}")),
+    };
+    let object_key = match request.get("objectKey").and_then(serde_json::Value::as_str) {
+        Some(key) if !key.is_empty() => key.to_string(),
+        _ => {
+            let start = match request.get("startTime").and_then(serde_json::Value::as_i64) {
+                Some(start) => start,
+                None => return err("missing objectKey (or startTime+uuid)"),
+            };
+            let uuid = match request.get("uuid").and_then(serde_json::Value::as_str) {
+                Some(uuid) if !uuid.is_empty() => uuid,
+                _ => return err("missing uuid"),
+            };
+            let sport = request.get("sportType").and_then(serde_json::Value::as_i64).unwrap_or(1);
+            crate::obs_read::object_key_of(start, uuid, sport)
+        }
+    };
+    crate::obs_read::read_ticket_body(&object_key)
+}
+
 fn obs_put_with(client: &dyn crate::http::HttpClient, input: &str) -> String {
     let request: serde_json::Value = match serde_json::from_str(input) {
         Ok(value) => value,
