@@ -27,20 +27,14 @@ local.properties
 # scratch: probe payloads, saved APKs, disassembly dumps (never commit)
 .probe/
 
-# Python 工具（tools/osm 等）的字节码缓存
+# Python 工具的字节码缓存
 __pycache__/
 
-# GeeTest solver: per-attempt measurements, screenshots and bridge reports (never commit)
-tools/geetest/out/
-
-# fill-login skill: 模拟器联调账密，只被 .agents/skills/fill-login 的脚本读取，绝不入库
+# fill-login / import-session 技能：模拟器联调账密与会话凭据，只被技能脚本读写，绝不入库
 .agents/secrets/
 
 # runner 运行时状态（bin 源码在 core/src/bin/runner/，那里不受本规则影响）
 /runner/
-
-# unidbg: 脱壳临时 zip 与运行产物，单文件上百 MB 不入库
-tools/unidbg/tmp/
 
 # 本地临时截图（曾经被误提交）
 .tmp_phone*.png
@@ -53,12 +47,6 @@ client/.kotlin/
 
 # 联调现场：uiautomator dump、截图、一次性脚本（曾经整目录入库，见 2026-11-23 那次清理）
 .w/
-
-# 抓包 / 解密的临时产物：.pair.json 与 .fp*.out/.err 里是真实 sessionKey、token 与信封密文，
-# 曾经误提交（2026-11-23 已删）。文件名以点开头，别再用 `git add -A tools/` 把它们带回来。
-tools/.pair.json
-tools/.fp*.out
-tools/.fp*.err
 
 # 只在本地存在、上游 `5765b13` 有意从 release 里摘掉的二进制：调试包要它们，入库不该要。
 # 现在它们是未跟踪状态，`git add -A` 会把它们重新加进来，所以在这里钉住。

@@ -1,7 +1,7 @@
 ---
 name: geo-datums
 description: 地理坐标三套基准：围栏/点位 GCJ-02+BD-09 双写、轨迹 GCJ-02、GeoJSON 是 [lon, lat]
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # 地理坐标有三套基准

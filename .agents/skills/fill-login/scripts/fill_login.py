@@ -1,10 +1,11 @@
 """Sign the debug client in: fill the two login fields, then submit.
 
-Reads the credentials from the workspace-local ``.secrets/test-account.json`` (gitignored,
-outside every committed path), locates the two login ``EditText`` nodes from a uiautomator
-dump, types the values through ``adb shell input text`` — exactly what a user's fingers would
-do, with no app-side support — and then taps the sign-in button. The values never appear in
-stdout; only their lengths are reported, so the transcript stays free of the credentials.
+Reads the credentials from the workspace-local ``.agents/secrets/test-account.json``
+(gitignored, outside every committed path), locates the two login ``EditText`` nodes from a
+uiautomator dump, types the values through ``adb shell input text`` — exactly what a user's
+fingers would do, with no app-side support — and then taps the sign-in button. The values
+never appear in stdout; only their lengths are reported, so the transcript stays free of the
+credentials.
 
 Usage:
     python fill_login.py              # fill both fields and submit

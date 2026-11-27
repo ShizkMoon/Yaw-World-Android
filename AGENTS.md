@@ -250,7 +250,7 @@ core 内部按职责分五层：
 4. **已解决（批次 B-5，2026-11-24）**：`RunReportBuilder.buildInKotlin` 已从 `src/main` 删除，生产回落消失，`build()` 无 core 即拒绝上传（`UploadResult.Failed`）。JVM 测试通过 `core/target/debug/campusrun_core.dll`（`build.gradle.kts` 塞进测试 JVM 的 `java.library.path`）直接打真 core，不再有 Kotlin 参考实现。
 5. **已解决（批次 B-3，2026-11-24）**：`CoreGateway` 曾用 `CoreDevice` / `CoreSession` 逐字段手抄 `session.rs`，靠 JSON 形状维持，两边各改一处就静默漂移。现在会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对会被拒并报字段名）；正文的容器形状判定（`data` 是对象还是数组、行在 `list` 还是 `records`）由 `campus_entity_decode` 回答，runner 与客户端共用同一份。**没有搬字段表**：`UserInfo` 57 个字段是界面视图模型，搬进 Rust 只是把「两份要对齐的清单」跨了语言。
 
-**runner 是 core 自己的 CLI**（2026-11-27 起）：`core/src/bin/runner/` + 库模块 `runnercmd/`，与客户端 JNI 共用同一批函数（`api::prepare`/`api_call_prepared`/`login`/`build_report`/`track::generate_json`）；自检 `selftest` 做网关形状检查。仓库内已无 Java 源码（2026-11-28 起，unidbg 三件套随逆向工具退役删除）。
+**runner 是 core 自己的 CLI**（2026-11-27 起）：`core/src/bin/runner/` + 库模块 `runnercmd/`，与客户端 JNI 共用同一批函数（`api::prepare`/`api_call_prepared`/`login`/`build_report`/`track::generate_json`）；**没有密码登录，core 也不接触模拟器**——登录参数由调用方传参：客户端经 JNI 传自己的会话值，runner 读 `.agents/secrets/session.json`（由 `.agents/skills/import-session` 技能从模拟器 debug 包的 prefs 导入，token 配 app 的 deviceId，见 [[runner-e2e]]），自检 `selftest` 做网关形状检查。仓库内已无 Java 源码（2026-11-28 起，unidbg 三件套随逆向工具退役删除）。
 
 ---
 
@@ -326,10 +326,12 @@ export PATH="/d/Program Files/mingw64/bin:/d/Program Files/rust/cargo/bin:$PATH"
 cd core
 # demoliisher 的机器：必须带工具链名，否则落到不可用的 MSVC 默认链
 rustup run stable-x86_64-pc-windows-gnu cargo test
-# 2026-11-28 基线（demoliisher / GNU）：304 passed + 8 api_pipeline，0 失败。
+# 2026-11-28 基线（demoliisher / GNU）：302 passed + 1 runner bin + 8 api_pipeline，0 失败。
 # haversine 位级用例与 ffi.rs 全部 FFI 线形状测试已于 2026-11-27 清理；
-# 两个语料 fixture（run_report_corpus / collector_corpus）及其对拍测试已于 2026-11-28
-# 整体删除（用户拍板：黑箱字节对拍由未来的数据可视化复检替代），GNU 目标不再有已知失败。
+# 两个语料 fixture（run_report_corpus / collector_corpus）、KDF 向量重放测试
+# （tools/kdf-vectors.txt）与 runner 密码登录链已于 2026-11-28 删除（前者用户拍板由数据可视化
+# 复检替代黑箱对拍、向量与登录链 APP 实际运行用不上即删）；同日 import-session 也移出 core
+# （登录参数由调用方传参，技能编排见 [[runner-e2e]]），GNU 目标不再有已知失败。
 
 export ANDROID_NDK_HOME='C:\Users\Administrator\AppData\Local\Android\Sdk\ndk\27.2.12479018'
 rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
@@ -359,7 +361,7 @@ rustup run stable-x86_64-pc-windows-gnu cargo build --release --bin runner   # c
 ./target/release/runner.exe selftest   # 网关形状检查（进程内，无需外部 DLL）
 ```
 
-子命令（login / fetch-points / gen-run / upload / e2e / logout / selftest）与凭据约定见 [[runner-e2e]]。`runner/` 目录只放运行时状态（state/logs/secrets），整目录 gitignore。
+子命令（fetch-points / gen-run / upload / e2e / logout / selftest）与登录参数约定见 [[runner-e2e]]。`runner/` 目录只放运行时状态（state/logs），整目录 gitignore；登录参数在 gitignore 的 `.agents/secrets/session.json`，由 `.agents/skills/import-session` 技能从模拟器 debug 包导入。
 
 ### 3.6 构建 daemon 的内存治理（demoliisher 的机器，32GB 内存）
 

@@ -1,6 +1,6 @@
 ---
 name: fill-login
-description: Use when the Sports World debug client on the emulator needs to be signed in — fills the login screen's account and password fields by simulating hand typing over adb, reading credentials from the workspace-local .secrets/test-account.json so no value ever passes through the agent's context. Fills the two fields only; it never submits the form.
+description: Use when the Sports World debug client on the emulator needs to be signed in — fills the login screen's account and password fields by simulating hand typing over adb, reading credentials from the workspace-local .agents/secrets/test-account.json so no value ever passes through the agent's context. Fills the two fields only; it never submits the form.
 metadata:
   version: "1.0.0"
   date: "2026-11-24"

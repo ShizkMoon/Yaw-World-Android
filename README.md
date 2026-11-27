@@ -25,7 +25,7 @@
 | 老师绑定 | 两条写接口调用形态钉死（`choose/class` 唯一 `@Body`；`cancel/class` 无参无 body）；`choose/class` 的 body 字段名被加固器抽成 native，静态不可恢复 | `.agents/knowledge/api-endpoint-contracts.md`（老师与选课） |
 | 客户端 | 0.5.1 / versionCode 7：跑步 / 记录 / 我的三栏，老师在二级页（历史记录页已删，读历史用 runner）；记录页按账号 `campusName` 自动叠加所属学校的 `campus-nav` 校内路网（校名 digest → jsDelivr 清单，取一次后离线缓存，新学校只加清单一行）；记录页「生成」只把轨迹画在图上、不动存储，「上传」才落盘并进上传链；跑完与记录页都按官方链路（时间门控 → OBS → `save/record`）上传；轨迹由 `libcampusrun_core.so` 生成，无 core 即拒绝上传（Kotlin 参考实现已删）；release 包已不带官方 netseckit | `client/README.md`、`.agents/knowledge/client-architecture.md`、`client-data-mappings.md` |
 | Rust 协议核心 | `campusrun-core` 0.1.0：`{d,h,k,p,t}` 信封、`{r,s,v}` 解密、响应 KDF（`libnetseckit` 例程 `0x3b4b8` 的移植）、轨迹生成、采集判定引擎、`data/` 纯数据层；40 个 C ABI 函数（含 14 个 `campus_data_*`、8 个 `campus_collector_*`）+ 35 个 JNI 符号，`arm64-v8a` / `armeabi-v7a` / `x86_64` 三个 `.so` 入库，字节与源码版本双钉死 | `.agents/knowledge/core-abi-surface.md`、`core/src/ffi.rs`、`core/src/jni.rs` |
-| runner | Rust CLI（core 的 bin），跑链验证器：`login → fetch-points → gen-run → upload`（`e2e` 串四步，`logout` 释放账号锁）。与客户端共用同一批 core 函数——e2e 验证的就是客户端的正式路径；2026-11-18 本机 `save/record` 回 `{"error":10000,"data":{"rrid":1368712352}}` | `.agents/knowledge/runner-e2e.md`、`core/src/bin/runner/` |
+| runner | Rust CLI（core 的 bin），跑链验证器：登录态由 `.agents/skills/import-session` 技能从模拟器的 debug 包导入（免密码免滑块，core 只收调用方传参），之后 `fetch-points → gen-run → upload`（`e2e` 串后三步，`logout` 释放服务端会话）。与客户端共用同一批 core 函数——e2e 验证的就是客户端的正式路径；2026-11-28 导入会话实跑 `zonelist`/`geofence` 全过，2026-11-18 本机 `save/record` 回 `{"error":10000,"data":{"rrid":1368712352}}` | `.agents/knowledge/runner-e2e.md`、`core/src/bin/runner/` |
 
 ## 样本
 
@@ -47,8 +47,7 @@
 | `.scratch/` | 逆向等非客户端开发行为的过程产物草稿目录（脱壳 dump、抓包、机器输出、探针原文、一次性脚本），内部结构自由；结论吸纳进知识库后草稿可删 | 否，整目录 gitignore |
 | `core/` | Rust crate `campusrun-core`（信封、解密、KDF、轨迹），C ABI + JNI | 源码入库，`target/` 忽略 |
 | `client/` | Android 客户端（Kotlin + Compose） | 源码 + 三个 `libcampusrun_core.so` 入库，`build/` 忽略 |
-| `runner/` | e2e runner 的运行时状态（bin 源码在 `core/src/bin/runner/`） | 整目录忽略：`state/`、`logs/`、`secrets.local.properties` |
-| `tools/` | `geetest`（runner 登录滑块自动化）、`kdf-vectors.txt`（core KDF 回归契约）；用法见各脚本头注释，定性依据见 `.agents/knowledge/` | 源码入库，`out/` 忽略 |
+| `runner/` | e2e runner 的运行时状态（bin 源码在 `core/src/bin/runner/`） | 整目录忽略：`state/`、`logs/` |
 | `.agents/` | AI 工作流：`knowledge/`（技术知识库）、`memory/`（决策日志）、`skills/`、`design/`（任务卡底稿） | 入库 |
 
 技术事实与协议契约的查找入口是 [`.agents/knowledge/README.md`](.agents/knowledge/README.md)（索引按主题分组）；决策脉络按日在 [`.agents/memory/`](.agents/memory/)。
@@ -78,7 +77,8 @@ cd client
 ```bash
 cd core && cargo build --release --bin runner
 ./target/release/runner.exe selftest
-./target/release/runner.exe login
+# 登录态取自模拟器上的 debug 包（app 登录一次，滑块自动过），导入成登录参数文件：
+python .agents/skills/import-session/scripts/import_session.py
 ./target/release/runner.exe e2e
 ```
 

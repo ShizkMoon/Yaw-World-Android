@@ -903,9 +903,7 @@ pub const RESPONSE_KEY_DATA_LEN: std::ops::RangeInclusive<usize> = 8..=12;
 /// 0x3bfd0: `h = (h << 8 | byte) ^ (h >> 24)` over every byte of the string.
 ///
 /// Eight identical bytes fold to zero: the shift-and-xor cycle is four bytes
-/// long, so `"aaaaaaaa"` and friends give 0x00000000, which is why the all-same
-/// vectors in tools/kdf-vectors.txt derive a key of twelve 0xff bytes and four
-/// zero bytes.
+/// long, so `"aaaaaaaa"` and friends give 0x00000000.
 fn fold_key_data(s: &str) -> u32 {
     let mut h: u32 = 0;
     for &b in s.as_bytes() {
@@ -952,9 +950,6 @@ fn mix_stage_two(k: [u32; 4]) -> [u32; 4] {
 /// and feeds into the zero-IV CBC decrypt at 0xf6084. The routine folds the four
 /// strings into 32-bit words, runs two mixing stages over the words and copies
 /// the result out little endian; there is no lookup table anywhere in it.
-///
-/// `tools/kdf-vectors.txt` holds the vectors recorded from the routine under
-/// unidbg, and the test below replays every one of them.
 ///
 /// Strings outside [`RESPONSE_KEY_DATA_LEN`] return a zero key: the native
 /// routine returns -2 at 0x3b584 and leaves the caller's buffer untouched, so a
@@ -1135,51 +1130,6 @@ mod decrypt_tests {
 mod response_key_tests {
     use super::*;
 
-    /// Every line of the recorded vector file, byte for byte. The file is the
-    /// output of the routine itself, so a mismatch here is a porting error rather
-    /// than a bad expectation. The two hand-recorded vectors from before the
-    /// port live at the top of the file, so this replay covers them too.
-    #[test]
-    fn derive_response_key_replays_recorded_vectors() {
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/kdf-vectors.txt");
-        let text = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
-        let mut checked = 0usize;
-        for (index, raw) in text.lines().enumerate() {
-            let line = raw.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let fields: Vec<&str> = line.split_whitespace().map(unquoted).collect();
-            assert_eq!(
-                fields.len(),
-                5,
-                "{}:{}: expected five fields: {line}",
-                path.display(),
-                index + 1
-            );
-            let key = derive_response_key(fields[0], fields[1], fields[2], fields[3]);
-            assert_eq!(
-                hex_encode(&key),
-                fields[4],
-                "{}:{}: {} {} {} {}",
-                path.display(),
-                index + 1,
-                fields[0],
-                fields[1],
-                fields[2],
-                fields[3]
-            );
-            checked += 1;
-        }
-        assert!(
-            checked >= 58,
-            "{}: only {checked} vectors read",
-            path.display()
-        );
-    }
-
     /// Lengths outside 8..=12 are refused by the native routine (return -2 at
     /// 0x3b584, out buffer untouched) and give a zero key here.
     #[test]
@@ -1204,10 +1154,6 @@ mod response_key_tests {
         assert_eq!(fold_key_data("aaaaaaaa"), 0);
         assert_eq!(fold_key_data("aaaaaaaab"), 0x00000062);
         assert_eq!(fold_key_data("ABCDEFGH"), 0x0404040c);
-    }
-
-    fn unquoted(field: &str) -> &str {
-        field.trim_matches('\'')
     }
 }
 

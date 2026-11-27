@@ -1,7 +1,7 @@
 ---
 name: desensitize-school-names
 description: 真实校名/校区名不进仓库（含拼音缩写与文件名）；摘要单向不可逆；测试用合成校名
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # 真实校名、校区必须脱敏

@@ -629,8 +629,8 @@ fn api_call_traced_with(client: &dyn crate::http::HttpClient, input: &str) -> St
 /// Input JSON: `{"session":<Session>,"account":"..","password":"..","loginType":1,"uuid":"..",
 /// "smsCode":".."}`. `session` is the anonymous one (`Session::anonymous`, `uid` -1, no token):
 /// the device block inside it is where `device_model`, `os_version` and the header block come
-/// from, and it is the profile the server binds the token to, so it must be the one
-/// `runner/state/device.json` holds rather than a fresh one.
+/// from, and it is the profile the server binds the token to, so it must be the caller's own
+/// device identity (the client passes its device values; the runner never logs in).
 ///
 /// Output JSON: `{"request":<the build document>,"result":<the ApiResult document>,"session":
 /// <Session>|null,"sessionError":".."}`, or `{"error":..}` when the input is not a login.

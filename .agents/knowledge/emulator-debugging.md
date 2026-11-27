@@ -1,7 +1,7 @@
 ---
 name: emulator-debugging
 description: 模拟器/真机联调事实：Live 渠道与手动登录、arm-only 白盒、adb 坑、真机验收的注入与 dump 坑、并发 Gradle 隔离
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # 模拟器与真机联调
@@ -9,11 +9,12 @@ updated: 2026-11-26
 ## 渠道与登录
 
 - 客户端只有 **Live 一条渠道**。构建必须带 `-PSPORTS_WORLD_API_BASE_URL=https://run.gxapp.iydsj.com`；不带该参数编出的包启动即在 `AppContainer.init` 的 `check` 处报错。`RunOrigin.DEMO` 是**记录来源枚举**（标记本机未上传），与已删的演示模式无关，别删。
-- 装完 debug 包后**停在登录页等用户手动登录**（含 GeeTest 滑块），**不要替用户输入凭据**。
+- 装完 debug 包后停在登录页：测试账号用 `.agents/skills/fill-login` 的脚本填（账密在 gitignore 的 `.agents/secrets/`，脚本只回显长度）；**不要替用户输入用户本人的凭据**。滑块由 app 自动过（`geetest_auto_switch` 默认开）。
+- runner 需要登录态时**不重登**：跑 `.agents/skills/import-session` 技能（无参数文件时自动 `adb run-as` 拉两份 prefs、解析写 `.agents/secrets/session.json`，[[runner-e2e]]），token 与 app 的 deviceId 绑定原样保留。
 - debug 构建只要外部 files 目录里存在**精确文件名** `autologin.json` 就自动 `signIn`；改成 `.real`/`.hold` 后缀不算禁用，禁用必须让这个精确名不存在（冷启动会消耗一次登录窗口）。
 - **DebugOverrides 调试开关**：`files/overrides.json` 可覆盖 `signMode`（hash/tree/linked/lite/noauth）、`bodyJson`、`encryptBody`、`loginType`、`deviceName`、`osVersion`；解析失败静默回退默认 body。logcat 三个 tag：`WireLog`（SecureHeadersInterceptor 之前执行，不打印请求体）、`SignPayload`（Authorization 恒显示 `Basic ***`）、`CryptoBody`。实现在 `client/app/src/main/java/com/campusrun/client/data/api/DebugOverrides.kt`。
 - **`pm clear` 会连用户放进 `files/` 的凭据文件一起删且不可逆**（ext_data_rw 整体 remove）——需要「未登录冷启动」时用 `am force-stop` + 临时改名凭据文件，不要 `pm clear`。
-- **Live 只能在 arm 设备验**：`libnetseckit-4.2.4.so` 只打包了 arm64-v8a / armeabi-v7a，x86_64 AVD 上没有，`headerSign` 恒不可用。不要为 x86_64 造假白盒，最多加可读日志说明能力缺失。
+- **白盒库 arm-only 的旧边界已随 release 摘除 netseckit 消解**（信封归 `libcampusrun_core.so`，见 [[unidbg-and-sign]]）：x86_64 debug 模拟器 Live 登录实测可用（2026-11-24、2026-11-28）。release 仍只发 arm 双 ABI（`abiFilters`），x86_64 只有 debug 包。
 - **MIUI 安装确认弹窗**：`settings put secure adb_install_need_confirm 0` 不生效，每次 `adb install` 要 `uiautomator dump` 读坐标后 `input tap`；`pm install` 成功后回读 `dumpsys package lastUpdateTime` 确认。
 - 重装**完整包**（含 SDK dex）：`base.apk` 只剩 8 个 dex 的瘦身包登录挂死。
 

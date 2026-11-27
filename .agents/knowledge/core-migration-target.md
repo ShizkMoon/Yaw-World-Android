@@ -1,7 +1,7 @@
 ---
 name: core-migration-target
 description: core/Kotlin 边界现状：五层分层、归 Kotlin 三样、跑圈数据下载分工、runner 是第二个消费者
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # core 与 Kotlin 的边界现状
@@ -35,7 +35,7 @@ updated: 2026-11-26
 
 ## runner 是 core 自己的 CLI（2026-11-27 起）
 
-runner 不再是第二个消费者，它就在 core 里：`core/src/bin/runner/` + 库模块 `runnercmd/`，与客户端 JNI 共用同一批函数。core 独立成仓库时 runner 随行，`runner/` 工作目录只留运行时状态（state/logs/secrets，gitignore）。
+runner 不再是第二个消费者，它就在 core 里：`core/src/bin/runner/` + 库模块 `runnercmd/`，与客户端 JNI 共用同一批函数。core 独立成仓库时 runner 随行，`runner/` 工作目录只留运行时状态（state/logs，gitignore；登录参数在 gitignore 的 `.agents/secrets/session.json`，由 import-session 技能从模拟器 debug 包导入——core 只收调用方传参，不接触模拟器）。
 
 ## 判断一段逻辑归谁
 

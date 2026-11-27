@@ -84,7 +84,7 @@ const fn post_path(name: &'static str, path: &'static str) -> Endpoint {
 }
 
 /// `POST api/v70100/login` — the overload with `@Header("Authorization")`, which the password
-/// flow uses (`runner/src/runner/cmd/LoginCommand.java:151-158`).
+/// flow uses.
 pub const LOGIN: Endpoint = Endpoint {
     basic_auth: true,
     ..post("login", "api/v70100/login")
