@@ -15,12 +15,12 @@
 //!    `{r,s,v}` through the whitebox, Base64-of-JSON as-is, plain JSON as-is.
 //!
 //! A GET carries no body and no redirect following: the app's API client is
-//! `HttpClient.Redirect.NEVER` (`runner/src/runner/api/ApiClient.java:66`), unlike the OBS
-//! download in [`crate::http`].
+//! `HttpClient.Redirect.NEVER`, unlike the OBS download in [`crate::http`].
 //!
-//! The login path of this phase stops at the body builders ([`check_gee_use_body`],
-//! [`gee_validate_body`], [`login_body`], [`basic_authorization`]) plus their tests. Sending
-//! them is the same [`api_call`] as every other row once a session exists to sign with.
+//! The login path of this phase stops at the body builders ([`login_body`],
+//! [`basic_authorization`]) plus their tests. Sending them is the same [`api_call`] as every
+//! other row once a session exists to sign with. The `checkGeeUse`/`geevalidate` bodies are
+//! built by the client's auth layer (see `.agents/knowledge/login-flow-contract.md`).
 
 use crate::api::endpoints::{self, Endpoint, Method};
 use crate::envelope;
@@ -656,42 +656,6 @@ pub fn record_detail_body(uuid: &str, rrid: i64) -> String {
     ])
 }
 
-/// `{"username":..,"uuid":..,"unid":"","type":2}` — the slider check before login.
-///
-/// `unid` is the empty string, not a number: the official body sends `""` and the server
-/// branches on that.
-pub fn check_gee_use_body(account: &str, uuid: &str) -> String {
-    ordered_object(&[
-        ("username", Value::from(account)),
-        ("uuid", Value::from(uuid)),
-        ("unid", Value::from("")),
-        ("type", Value::from(2)),
-    ])
-}
-
-/// The four members a GeeTest v4 solve produces (``.agents/knowledge/geetest-automation.md``).
-pub struct GeeResult<'a> {
-    pub lot_number: &'a str,
-    pub captcha_output: &'a str,
-    pub pass_token: &'a str,
-    pub gen_time: &'a str,
-}
-
-/// The nine-field `geevalidate` body — `runner/src/runner/cmd/LoginCommand.java:234-242`.
-pub fn gee_validate_body(result: &GeeResult<'_>, uuid: &str, account: &str) -> String {
-    ordered_object(&[
-        ("lotNumber", Value::from(result.lot_number)),
-        ("captchaOutput", Value::from(result.captcha_output)),
-        ("passToken", Value::from(result.pass_token)),
-        ("genTime", Value::from(result.gen_time)),
-        ("isOffline", Value::from(false)),
-        ("osType", Value::from(0)),
-        ("businessType", Value::from(0)),
-        ("uuid", Value::from(uuid)),
-        ("username", Value::from(account)),
-    ])
-}
-
 /// `Utils.OooOo(loginType, uuid, smscode)`: `{"loginType":n,"device_model":..,"os_version":..}`
 /// plus `uuid` and, for the SMS flow, `smscode`. Empty members are omitted, exactly as the
 /// `TextUtils.isEmpty` guards do (`core/Utils.java:409-415`).
@@ -716,7 +680,7 @@ pub fn login_body(
 }
 
 /// `Authorization: Basic base64(account:password)` for the `@Header("Authorization")` overload of
-/// `login` (`runner/src/runner/cmd/LoginCommand.java:150-153`).
+/// `login`.
 pub fn basic_authorization(account: &str, password: &str) -> String {
     use base64::{engine::general_purpose::STANDARD, Engine};
     format!(
@@ -1036,32 +1000,6 @@ mod tests {
         assert_eq!(
             record_detail_body("16be2063-999a-4a1f-b2df-91383aa66a87", 7),
             r#"{"uuid":"16be2063-999a-4a1f-b2df-91383aa66a87","rrid":7,"calculateBadge":false}"#
-        );
-    }
-
-    #[test]
-    fn check_gee_use_body_keeps_unid_as_an_empty_string() {
-        assert_eq!(
-            check_gee_use_body("13800000000", "16be2063-999a-4a1f-b2df-91383aa66a87"),
-            r#"{"username":"13800000000","uuid":"16be2063-999a-4a1f-b2df-91383aa66a87","unid":"","type":2}"#
-        );
-    }
-
-    #[test]
-    fn gee_validate_body_is_the_nine_fields() {
-        let result = GeeResult {
-            lot_number: "lot",
-            captcha_output: "cap",
-            pass_token: "pass",
-            gen_time: "gen",
-        };
-        assert_eq!(
-            gee_validate_body(&result, "uuid-1", "13800000000"),
-            concat!(
-                r#"{"lotNumber":"lot","captchaOutput":"cap","passToken":"pass","genTime":"gen","#,
-                r#""isOffline":false,"osType":0,"businessType":0,"uuid":"uuid-1","#,
-                r#""username":"13800000000"}"#
-            )
         );
     }
 

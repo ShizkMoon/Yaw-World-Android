@@ -36,11 +36,8 @@
 pub mod checkpoints;
 
 use serde::{Deserialize, Serialize};
-use std::fs;
-use std::io;
-use std::path::Path;
 
-/// Gateway the app talks to (`runner/src/runner/api/Endpoints.java:11`).
+/// Gateway the app talks to.
 pub const DEFAULT_BASE_URL: &str = "https://run.gxapp.iydsj.com/";
 
 /// The nine device fields the header block sends, in `NativeNetworkCommonHeaders.build()` order.
@@ -151,9 +148,8 @@ pub struct Session {
     pub unid: i32,
     /// Semester id of the current term; `0` means "all semesters" to the records endpoint.
     ///
-    /// `runner/state/session.json` carries no `sid` (the runner passes its own on the command
-    /// line and sends `0` by default), so a missing member reads as `0` rather than making the
-    /// whole document unreadable.
+    /// The runner's session params carry no `sid` and the runner sends `0`, so a missing
+    /// member reads as `0` rather than making the whole document unreadable.
     #[serde(default)]
     pub sid: i32,
     #[serde(default)]
@@ -239,27 +235,11 @@ impl Session {
         serde_json::from_str(text).map_err(SessionError::Json)
     }
 
-    pub fn save(&self, path: &Path) -> Result<(), SessionError> {
-        let text = self.to_json()?;
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent).map_err(SessionError::Io)?;
-            }
-        }
-        fs::write(path, text).map_err(SessionError::Io)
-    }
-
-    pub fn load(path: &Path) -> Result<Self, SessionError> {
-        let text = fs::read_to_string(path).map_err(SessionError::Io)?;
-        Self::from_json(&text)
-    }
-
     /// The session a `error == 10000` login answer describes.
     ///
     /// `data_json` is the answer's `data` member. The server has sent the token as `token`,
     /// `accessToken` and `access_token` at different times, and the uid as `uid`, `userId` and
-    /// `id`; the fallbacks are the runner's, which is the oracle this has to agree with
-    /// (`runner/src/runner/cmd/LoginCommand.java:184-203`). `sid` stays 0: the semester id is
+    /// `id`, so each is read through that list of names. `sid` stays 0: the semester id is
     /// not in the login answer, it is `semesterInfoModel.sid` of `api/v77/home/page`.
     pub fn from_login_data(
         data_json: &str,
@@ -298,7 +278,6 @@ impl Session {
 
 #[derive(Debug)]
 pub enum SessionError {
-    Io(io::Error),
     Json(serde_json::Error),
     /// The login answer carried no usable member under the given name (`"token"`, `"uid"`).
     Missing(&'static str),
@@ -309,7 +288,6 @@ pub enum SessionError {
 impl std::fmt::Display for SessionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            SessionError::Io(error) => write!(f, "session io: {error}"),
             SessionError::Json(error) => write!(f, "session json: {error}"),
             SessionError::Missing(field) => {
                 write!(f, "login answer carries no {field}")
@@ -451,24 +429,6 @@ mod tests {
             Session::from_json(text),
             Err(SessionError::Json(_))
         ));
-    }
-
-    #[test]
-    fn save_and_load_round_trip_on_disk() {
-        let dir = std::env::temp_dir().join("campusrun-session-test");
-        let path = dir.join("session.json");
-        let session = Session {
-            uid: 7,
-            token: "abc".to_string(),
-            unid: 1,
-            sid: 2,
-            account: "a".to_string(),
-            server: None,
-            device: device(),
-        };
-        session.save(&path).expect("saves");
-        assert_eq!(Session::load(&path).expect("loads"), session);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

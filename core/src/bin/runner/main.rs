@@ -4,11 +4,14 @@
 //! cargo run --manifest-path core/Cargo.toml --bin runner -- <command> [options]
 //! ```
 //!
-//! Commands: `login` (exit 2 when the slider is owed), `fetch-points`, `gen-run`, `upload`,
-//! `e2e` (all four against one dump directory), `logout`, `selftest`. Every request is built,
-//! sealed and sent by the API layer this binary lives in — there is no gateway, no second
-//! implementation, no JNA translation layer. State, logs and secrets stay under `runner/`
-//! (`state/`, `logs/`, `secrets.local.properties`), git-ignored as before.
+//! There is no password login here and no emulator access either: the login parameters are
+//! passed in from `.agents/secrets/session.json`, which the `import-session` workspace skill
+//! (`.agents/skills/import-session/`) pulls out of the debug app on the emulator — the slider
+//! is solved by the app itself, and every command rides that token under the app's deviceId.
+//! Commands: `fetch-points`, `gen-run`, `upload`, `e2e` (the last three in order against one
+//! dump directory), `logout`, `selftest`. Every request is built, sealed and sent by the API
+//! layer this binary lives in — there is no gateway, no second implementation, no JNA
+//! translation layer. State and logs stay under `runner/` (`state/`, `logs/`), git-ignored.
 
 mod args;
 mod cmd;
@@ -18,7 +21,6 @@ use args::Args;
 fn main() {
     let args = Args::parse();
     let code = match args.command.as_str() {
-        "login" => cmd::login(&args),
         "fetch-points" => cmd::fetch_points(&args),
         "gen-run" => cmd::gen_run(&args),
         "upload" => cmd::upload(&args),
@@ -37,21 +39,21 @@ fn usage() -> String {
     [
         "usage: runner <command> [options]",
         "",
-        "  login          password login; writes runner/state/session.json",
         "  fetch-points   zonelist + geofence + five points -> runner/logs/points/",
         "  gen-run        --distance <m> --duration <s> -> runner/state/run.json",
         "  upload         --input <run.json> -> gmttime, OBS PUT, save/record",
-        "  e2e            all four in order against one log directory",
+        "  e2e            fetch-points, gen-run, upload in order against one log directory",
         "  logout         release the server-side session",
         "  selftest       gateway shape checks (needs the core built)",
         "",
         "options:",
         "  --dump <dir>   append to an existing e2e-<ts> directory",
         "",
-        "login options:",
-        "  --gee <file>       GeeTest v4 result JSON; posts geevalidate before login",
-        "  --uuid <id>        pin the login attempt's uuid",
-        "  --skip-geecheck    post login without asking checkGeeUse",
+        "session:",
+        "  The login parameters come from .agents/secrets/session.json (gitignored), written",
+        "  by the import-session skill (.agents/skills/import-session) out of the debug app's",
+        "  prefs on the emulator. Without that file every authenticated command prints a hint",
+        "  and exits 2.",
         "",
         "gen-run options:",
         "  --distance <m>     signed totalDis (default 2000)",
@@ -71,7 +73,6 @@ fn usage() -> String {
         "  --keep-going       record a refused call and continue to the next one",
         "",
         "environment:",
-        "  RUNNER_ACCOUNT / RUNNER_PASSWORD   credentials (else runner/secrets.local.properties)",
         "  AMAP_WEB_KEY                       AMap Web key for the reverse geocode; unset ->",
         "                                     Nominatim only, and \"\" when that fails too",
         "",

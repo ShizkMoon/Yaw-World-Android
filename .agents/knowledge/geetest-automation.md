@@ -1,7 +1,7 @@
 ---
 name: geetest-automation
-description: GeeTest v4 滑块自动化：纯 JS 过不了必须原生注入、缺口定位算法、闭环拖动、重试预算与 uuid 绑定
-updated: 2026-11-26
+description: GeeTest v4 滑块自动化（客户端内）：纯 JS 过不了必须原生注入、缺口定位算法、闭环拖动、重试预算与 uuid 绑定
+updated: 2026-11-28
 ---
 
 # GeeTest v4 滑块自动化
@@ -12,7 +12,7 @@ updated: 2026-11-26
 - **拖动只许向右**：往回拉 slice 不动；闭环逼近（每步读回 slice 真实 x，步长 = 剩余 × 0.55，夹在 [2, 55] CSS px），从左侧收敛保证不过冲。过冲没救，只能重开挑战。
 - **必须等入场动画结束**：slice 从右端滑回起点并静止 ≥400 ms（`waitSettled`）才能拖。
 - **成功判据唯一**：页面 `onSuccess` → `captchaObj.getValidate()` 四字段齐（`lot_number/pass_token/gen_time/captcha_output`），任一为空算失败。
-- **`geevalidate` 把验证状态挂在 uuid 上**：滑块结果与 `login-attempt.json` 必须是同一个 uuid，换 uuid 等于白验（[[login-flow-contract]]）。
+- **`geevalidate` 把验证状态挂在 uuid 上**：`checkGeeUse`、`geevalidate`、`login` 三个请求必须用同一个 uuid（客户端在 `RemoteAuthRepository` 生成一次），换 uuid 等于白验（[[login-flow-contract]]）。
 
 ## 缺口定位（页面内 `gt4-autosolve.js` 的 `measure()`）
 
@@ -20,15 +20,7 @@ updated: 2026-11-26
 
 ## 重试预算
 
-Android 3 次 / 桌面 4 次。失败（无缺口、弱匹配、拖动后超时无结果、`onError/onFail`）→ reload 换新挑战。预算用尽给「再试一次」，**手动拖拽始终可用**；开关 `geetest_auto_switch` 默认自动，关掉即停手交人工。
-
-## 桌面侧专属坑（`tools/geetest/solve.sh` + CDP）
-
-- `page.mouse.move()` 约 900 ms 会超时，须用 `Input.dispatchMouseEvent`。
-- `measure()` 返回对象里 `btnX` 是左边缘（页面回报里才是中心）。
-- 同 URL 二次 `goto()` 可能 no-op，要 `reload()`。
-- `/verify` fail 是哑消息（抓不到请求）。
-- 结果文件 `runner/state/geetest-result.json` 双字段名：`lotNumber/...`（给 geevalidate body）+ `lot_number/...`（原样）。
+Android 3 次。失败（无缺口、弱匹配、拖动后超时无结果、`onError/onFail`）→ reload 换新挑战。预算用尽给「再试一次」，**手动拖拽始终可用**；开关 `geetest_auto_switch` 默认自动，关掉即停手交人工。
 
 ## 截图回退（PixelCopy 路径）
 
@@ -36,4 +28,4 @@ Android 3 次 / 桌面 4 次。失败（无缺口、弱匹配、拖动后超时�
 
 ## 文件落点
 
-Android：`ui/auth/GeeTest*`、`data/auth/GeeTest*`、`assets/gt4-index.html`（官方未改动副本）与 `gt4-autosolve.js`。桌面：`tools/geetest/solve.sh`（ego-browser 加载 APK 里的官方 gt4-index.html，页面内算缺口，CDP 真实鼠标拖动）。
+Android：`ui/auth/GeeTest*`、`data/auth/GeeTest*`、`assets/gt4-index.html`（官方未改动副本）与 `gt4-autosolve.js`。曾经的桌面求解器 `tools/geetest/`（ego-browser + CDP 真实鼠标）已于 2026-11-28 随 runner 密码登录链退役——runner 的会话改为从模拟器 debug 包导入（[[runner-e2e]]），滑块由 app 自己过；桌面坑位结论随 git 历史可考。

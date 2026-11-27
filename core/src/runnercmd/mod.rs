@@ -1,14 +1,16 @@
 //! The headless e2e harness, formerly `runner/` (Java), now a binary of this crate.
 //!
 //! Every request is assembled, sealed and sent by the same functions the FFI exports wrap
-//! (`api::prepare` / `api_call_prepared` / `login`), so there is no gateway translation layer:
-//! the harness calls the API layer directly. What survives from the Java runner is the flow
-//! (which call follows which, what a refusal means, where the session lands) and the two pieces
-//! of `gen-run` the core does not own: the fence inset and the ten-second step windows.
+//! (`api::prepare` / `api_call_prepared`), so there is no gateway translation layer: the
+//! harness calls the API layer directly. There is no password login here and no emulator
+//! access either: the login parameters are **passed in by the caller**, the same way the
+//! Kotlin client hands its own session values across the JNI boundary. On Windows the caller
+//! is the `import-session` workspace skill (`.agents/skills/import-session/`) — it pulls the
+//! debug app's prefs and writes `.agents/secrets/session.json`, which `load_session` reads.
 //!
-//! Subcommands: `login` (exit 2 when the slider is owed), `fetch-points`, `gen-run`
-//! (local; `--start`/`--uuid` pin it byte for byte), `upload`, `e2e` (all four against one
-//! dump directory), `logout`, `selftest`.
+//! Subcommands: `fetch-points`, `gen-run`
+//! (local; `--start`/`--uuid` pin it byte for byte), `upload`, `e2e` (fetch-points, gen-run,
+//! upload against one dump directory), `logout`, `selftest`.
 //!
 //! HTTP exchanges land in `runner/logs/e2e-<ts>/<nn>-<slug>.http.txt`, one file per call, in
 //! the shape the 2026-10-30 probe captures used — same layout the Java `HttpDump` wrote, so
@@ -24,12 +26,52 @@ pub use gen_run::{fetch_points, gen_run, upload, DEFAULT_PAUSE_SECONDS};
 use crate::api::{self, ApiResult, CallRequest};
 use crate::http::HttpClient;
 use crate::session::{DeviceProfile, Session};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::time::Duration;
 
-/// The runner's fixed identity: the client's reference device, `deviceId` minted once and kept
-/// in `runner/state/device.json` (a fresh id per login would trip the 10121 single-device guard).
+/// The login parameters a caller passes in (`.agents/secrets/session.json`, written by the
+/// `import-session` skill out of the debug app's prefs). The core never reads the emulator:
+/// token / uid / unid / server arrive already extracted, plus the app's `deviceId` so every
+/// request rides the device identity the token is bound to (a foreign deviceId is what the
+/// 10121 single-device guard punishes).
+#[derive(Debug, Deserialize)]
+pub struct SessionParams {
+    pub token: String,
+    pub uid: i32,
+    #[serde(default)]
+    pub account: String,
+    /// School id; the app stores it as a string, the skill normalizes it (absent -> 0).
+    #[serde(default)]
+    pub unid: i32,
+    /// Gateway host override; `null` when the app stored none.
+    #[serde(default)]
+    pub server: Option<String>,
+    pub device_id: String,
+}
+
+impl SessionParams {
+    /// The core session this file describes: `sid` 0 (the runner convention), the device
+    /// profile rebuilt from the file's `deviceId` — its other eight fields keep the
+    /// reference-device shape; the binding key is the `deviceId`, the rest only has to be
+    /// self-consistent within a request.
+    pub fn session(&self) -> Session {
+        Session {
+            uid: self.uid,
+            token: self.token.clone(),
+            unid: self.unid,
+            sid: 0,
+            account: self.account.clone(),
+            server: self.server.clone(),
+            device: DeviceProfile::reference(&self.device_id, now_millis()),
+        }
+    }
+}
+
+/// The runner's selftest identity: a `deviceId` minted once and kept in
+/// `runner/state/device.json` (authenticated commands don't use it — they ride the app's
+/// `deviceId` from the session params instead).
 pub fn reference_device(state_dir: &Path) -> DeviceProfile {
     let file = state_dir.join("device.json");
     let device_id = match std::fs::read_to_string(&file) {
@@ -51,14 +93,25 @@ pub fn reference_device(state_dir: &Path) -> DeviceProfile {
     DeviceProfile::reference(&device_id, now_millis())
 }
 
-/// The session the file describes, or the anonymous one when there is none yet (the login row
-/// still sends a header block: `uid -1`, empty token, the real device).
-pub fn load_session(state_dir: &Path, device: &DeviceProfile) -> Session {
-    let file = state_dir.join("session.json");
-    match Session::load(&file) {
-        Ok(session) => session,
-        Err(_) => Session::anonymous(device.clone()),
+/// The session the params file describes, or `None` when the file is absent (the skill hasn't
+/// run yet — every runner row is an authenticated one, so the commands refuse instead of
+/// falling back to the anonymous shape). A file that is present but unreadable is a hard
+/// error: shape drift between the skill and this struct must be visible, not papered over.
+pub fn load_session(params_file: &Path) -> Option<Session> {
+    let text = std::fs::read_to_string(params_file).ok()?;
+    let params: SessionParams = serde_json::from_str(&text).unwrap_or_else(|error| {
+        panic!(
+            "{} is not the params JSON the import-session skill writes: {error}",
+            params_file.display()
+        )
+    });
+    if params.token.is_empty() {
+        panic!(
+            "{} carries an empty token; re-run the import-session skill",
+            params_file.display()
+        );
     }
+    Some(params.session())
 }
 
 /// `POST` one row through the core, dump the exchange, and turn a non-`10000` answer into a
@@ -146,150 +199,6 @@ pub fn server_millis_of(envelope: &Value) -> Option<i64> {
     }
 }
 
-/// Password login: `checkGeeUse` → (slider) → `geevalidate` → `login`, saving the session.
-/// Exit codes follow the Java runner: 0 logged in, 2 the uuid still owes a slider.
-#[allow(clippy::too_many_arguments)]
-pub fn login(
-    client: &dyn HttpClient,
-    secrets: &Secrets,
-    runner_root: &Path,
-    skip_gee_check: bool,
-    gee_file: Option<&Path>,
-    uuid_override: Option<&str>,
-    device: &DeviceProfile,
-    dump: &mut dump::HttpDump,
-) -> i32 {
-    const CAPTCHA_ID: &str = "3b02ad39bd099fd3a8336d9347a189ab";
-    let account = secrets.account.as_str();
-    let password = secrets.password.as_str();
-    let attempt_file = runner_root.join("state").join("login-attempt.json");
-    let uuid = uuid_override
-        .map(String::from)
-        .unwrap_or_else(|| match gee_file {
-            Some(_) => {
-                let text = std::fs::read_to_string(&attempt_file)
-                    .expect("--gee needs the attempt it belongs to: run login once first");
-                let uuid = serde_json::from_str::<Value>(&text)
-                    .expect("read the attempt")
-                    .get("uuid")
-                    .and_then(Value::as_str)
-                    .map(String::from)
-                    .expect("the attempt carries no uuid");
-                uuid
-            }
-            None => uuid_v4(),
-        });
-
-    println!("login account={} uuid={}", mask(account), uuid);
-    let before = Session::anonymous(device.clone());
-    let mut gee_use = false;
-    if !skip_gee_check {
-        let body = api::check_gee_use_body(&account, &uuid);
-        let envelope =
-            match post_row(client, &before, "checkGeeUse", Some(&body), &[], dump, "checkGeeUse") {
-                Ok(envelope) => envelope,
-                Err(message) => {
-                    println!("checkGeeUse failed: {message}");
-                    return 1;
-                }
-            };
-        match envelope.get("data") {
-            Some(Value::Bool(flag)) => gee_use = *flag,
-            other => {
-                println!("checkGeeUse: data is not a boolean: {other:?}");
-                return 1;
-            }
-        }
-    }
-    println!("checkGeeUse={gee_use}");
-    if !gee_use {
-        // The flag is inverted: `false` means this uuid still owes the server a solved slider.
-        let challenge = json!({
-            "captchaId": CAPTCHA_ID,
-            "uuid": uuid,
-            "account": mask(&account),
-            "geeValidate": "api/v70270/security/geevalidate",
-            "solverMustProduce": "lotNumber,captchaOutput,passToken,genTime",
-        });
-        write_json_pretty(&attempt_file, &challenge);
-        write_json_pretty(&dump.dir().join("geetest-challenge.json"), &challenge);
-        println!("captcha required: captchaId={CAPTCHA_ID} uuid={uuid}");
-        let Some(gee_path) = gee_file else {
-            println!(
-                "next: solve the slider for that uuid (`.agents/knowledge/geetest-automation.md`), \
-                 save the v4 result JSON, then run `runner login --gee <result.json>`"
-            );
-            return 2;
-        };
-        let result: Value = serde_json::from_str(
-            &std::fs::read_to_string(&gee_path).expect("read --gee"),
-        )
-        .expect("--gee is not JSON");
-        let missing = ["lotNumber", "captchaOutput", "passToken", "genTime"]
-            .iter()
-            .find(|key| result.get(*key).and_then(Value::as_str).is_none());
-        if let Some(key) = missing {
-            println!("gee result lacks {key}: {}", gee_path.display());
-            return 1;
-        }
-        let gee = api::GeeResult {
-            lot_number: result["lotNumber"].as_str().unwrap_or(""),
-            captcha_output: result["captchaOutput"].as_str().unwrap_or(""),
-            pass_token: result["passToken"].as_str().unwrap_or(""),
-            gen_time: result["genTime"].as_str().unwrap_or(""),
-        };
-        let body = api::gee_validate_body(&gee, &uuid, &account);
-        match post_row(client, &before, "geevalidate", Some(&body), &[], dump, "geevalidate") {
-            Ok(envelope) => println!("geevalidate ok data={}", envelope.get("data").map(|d| d.to_string()).unwrap_or_default()),
-            Err(message) => {
-                println!("geevalidate refused: {message}");
-                return 1;
-            }
-        }
-    }
-
-    let outcome = api::login(
-        client,
-        &before,
-        &account,
-        &password,
-        1,
-        &uuid,
-        None,
-    );
-    dump.write_login(&outcome);
-    if outcome.session.is_none() {
-        println!(
-            "login failed: error={} message={}{}",
-            outcome.result.error,
-            outcome.result.message,
-            if outcome.session_error.is_empty() {
-                String::new()
-            } else {
-                format!(" ({})", outcome.session_error)
-            }
-        );
-        if outcome.result.error_code() == Some(10003) {
-            println!(
-                "error=10003 is the slider window: solve again for uuid={uuid} and post that \
-                 result right away (`.agents/knowledge/geetest-automation.md`)"
-            );
-        }
-        return 1;
-    }
-    let session = outcome.session.expect("checked");
-    let file = runner_root.join("state").join("session.json");
-    session.save(&file).expect("write the session");
-    println!(
-        "logged in uid={} tokenLen={} unid={} session={}",
-        session.uid,
-        session.token.len(),
-        session.unid,
-        file.display()
-    );
-    0
-}
-
 /// Release the server-side session (`api/v6/user/logout`, no body — `null` is how the core
 /// spells the bodyless row; `"{}"` would send a body the dex never sends).
 pub fn logout(
@@ -307,49 +216,6 @@ pub fn logout(
             1
         }
     }
-}
-
-/// Credentials: environment first (`RUNNER_ACCOUNT` / `RUNNER_PASSWORD`), then
-/// `runner/secrets.local.properties` (`account=` / `password=`). Nothing but a masked
-/// account reaches the log.
-pub struct Secrets {
-    pub account: String,
-    pub password: String,
-}
-
-pub fn secrets_of(runner_root: &Path) -> Secrets {
-    let account = std::env::var("RUNNER_ACCOUNT")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .map(|v| v.trim().to_string())
-        .unwrap_or_else(|| property_of(&runner_root.join("secrets.local.properties"), "account"));
-    let password = std::env::var("RUNNER_PASSWORD")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .map(|v| v.trim().to_string())
-        .unwrap_or_else(|| property_of(&runner_root.join("secrets.local.properties"), "password"));
-    Secrets { account, password }
-}
-
-fn property_of(file: &Path, key: &str) -> String {
-    let text = std::fs::read_to_string(file)
-        .unwrap_or_else(|_| panic!("missing {key}: put it in {} or set the RUNNER_* variable", file.display()));
-    text.lines()
-        .find_map(|line| {
-            let line = line.trim();
-            let (name, value) = line.split_once('=')?;
-            (name.trim() == key).then(|| value.trim().to_string())
-        })
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| panic!("missing {key} in {}", file.display()))
-}
-
-fn write_json_pretty(file: &Path, value: &Value) {
-    if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent).expect("create the parent directory");
-    }
-    let text = serde_json::to_string_pretty(value).expect("serialise");
-    std::fs::write(file, text).expect("write the file");
 }
 
 pub fn mask(account: &str) -> String {
@@ -427,5 +293,34 @@ impl Geocoder {
         }
         self.last_nominatim = Some(std::time::Instant::now());
         crate::source::geocode::nominatim_reverse(&self.client, lat, lng, budget).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_params_file_becomes_a_core_session() {
+        let params: SessionParams = serde_json::from_str(
+            r#"{"token":"tok123","uid":9617,"account":"13800000000","unid":18402,"server":null,"device_id":"0123abc"}"#,
+        )
+        .expect("the params shape parses");
+        let session = params.session();
+        assert_eq!(session.uid, 9617);
+        assert_eq!(session.token, "tok123");
+        assert_eq!(session.account, "13800000000");
+        assert_eq!(session.unid, 18402);
+        assert_eq!(session.sid, 0);
+        assert_eq!(session.server, None);
+        assert_eq!(session.device.device_id, "0123abc");
+    }
+
+    #[test]
+    fn a_params_file_without_device_id_is_refused() {
+        // Every request must ride the device the token is bound to; a missing deviceId is
+        // shape drift from the skill, not a defaultable absence.
+        let missing = serde_json::from_str::<SessionParams>(r#"{"token":"tok","uid":1}"#);
+        assert!(missing.is_err(), "device_id is required");
     }
 }

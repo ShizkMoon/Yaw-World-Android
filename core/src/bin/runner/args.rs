@@ -1,7 +1,7 @@
 //! Command-line surface: `--key value` or `--key=value`, bare flags, and the paths the
 //! commands share. Nothing here is protocol.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub struct Args {
     pub command: String,
@@ -101,6 +101,12 @@ impl Args {
         self.runner_root.join("state")
     }
 
+    /// The login parameters the import-session skill writes — repo-root relative, like the
+    /// default `runner/` root (both assume the runner is invoked from the repository root).
+    pub fn session_file(&self) -> PathBuf {
+        PathBuf::from(".agents/secrets/session.json")
+    }
+
     pub fn logs_root(&self) -> PathBuf {
         self.runner_root.join("logs")
     }
@@ -133,12 +139,6 @@ impl Args {
             .map(|v| v.trim().to_string())
             .filter(|v| !v.is_empty())
             .unwrap_or_default()
-    }
-
-    /// Refuses to write outside the state directory when a caller passes a relative path that
-    /// escapes it — a guard, not a sandbox: explicit absolute paths are honoured.
-    pub fn inside_state(&self, file: &Path) -> bool {
-        file.starts_with(&self.runner_root)
     }
 }
 

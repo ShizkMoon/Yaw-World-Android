@@ -5,10 +5,10 @@
 //! known to send. No socket is opened, so the file runs offline.
 //!
 //! The fixture is the reference device and a logged-in session, the same one
-//! `core/src/headers.rs` and `core/tests/java/HeaderSignParity.java` share.
+//! `core/src/headers.rs` uses.
 
 use campusrun_core::api::{
-    self, endpoints, ApiResult, CallRequest, Endpoint, GeeResult, HomeSidError,
+    self, endpoints, ApiResult, CallRequest, Endpoint, HomeSidError,
 };
 use campusrun_core::http::{HttpClient, HttpError, HttpRequest, HttpResponse};
 use campusrun_core::session::{DeviceProfile, Session};
@@ -121,15 +121,9 @@ fn a_records_call_goes_out_signed_and_encrypted() {
 }
 
 #[test]
-fn the_login_chain_builds_three_bodies_and_one_authorization_header() {
-    // checkGeeUse answers a Base64 body; login answers plain JSON.
+fn the_login_row_carries_its_body_and_authorization_header() {
+    // login answers plain JSON.
     let client = MockClient::new(vec![
-        Ok(HttpResponse {
-            status: 200,
-            headers: Vec::new(),
-            // {"error":10000,"message":"成功","data":true}
-            body: b"eyJlcnJvciI6MTAwMDAsIm1lc3NhZ2UiOiLmiJDlip8iLCJkYXRhIjp0cnVlfQ==".to_vec(),
-        }),
         Ok(HttpResponse {
             status: 200,
             headers: Vec::new(),
@@ -137,18 +131,6 @@ fn the_login_chain_builds_three_bodies_and_one_authorization_header() {
         }),
     ]);
     let session = session();
-
-    let check = api::api_call(
-        &client,
-        &session,
-        &CallRequest::new(
-            &endpoints::CHECK_GEE_USE,
-            &api::call::check_gee_use_body("13800000000", "uuid-1"),
-        )
-        .at(FIXTURE_NONCE, NOW_MS),
-    );
-    assert!(check.ok(), "{check:?}");
-    assert_eq!(check.data_json.as_deref(), Some("true"));
 
     let result = api::api_call(
         &client,
@@ -161,9 +143,9 @@ fn the_login_chain_builds_three_bodies_and_one_authorization_header() {
         .at(FIXTURE_NONCE, NOW_MS),
     );
     assert!(result.ok(), "{result:?}");
-    assert_eq!(client.count(), 2);
+    assert_eq!(client.count(), 1);
 
-    let login = client.request(1);
+    let login = client.request(0);
     let names = header_names(&login);
     // Retrofit attaches Authorization before the interceptor runs, so it is the 24th header and
     // headerSign, computed last, is the 25th.
@@ -174,19 +156,6 @@ fn the_login_chain_builds_three_bodies_and_one_authorization_header() {
         login.headers[23].1.as_str(),
         "Basic MTM4MDAwMDAwMDA6c2VjcmV0"
     );
-
-    // The geevalidate body is the nine-field document; nothing is sent for it here.
-    let gee = GeeResult {
-        lot_number: "lot",
-        captcha_output: "cap",
-        pass_token: "pass",
-        gen_time: "gen",
-    };
-    let body: Value =
-        serde_json::from_str(&api::gee_validate_body(&gee, "uuid-1", "13800000000")).expect("json");
-    assert_eq!(body.as_object().expect("object").len(), 9);
-    assert_eq!(body["isOffline"], Value::from(false));
-    assert_eq!(body["osType"], Value::from(0));
 }
 
 #[test]

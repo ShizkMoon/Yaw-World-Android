@@ -1,7 +1,7 @@
 ---
 name: flutter-aot-map
 description: 官方 Flutter 层协议事实：native_network_channel 委派、bootstrap 字段、加密闸门布尔式、OBS 预签名链、负证据清单
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # 官方 Flutter 层（Dart AOT）协议事实

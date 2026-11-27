@@ -47,7 +47,7 @@
 | [[record-generate-upload]] | 记录页生成只画不写、上传才落盘；六状态机；reroll 1 秒换种子 |
 | [[run-gate-and-abandon]] | 起跑门禁与放弃本次的现行设计 |
 | [[unidbg-and-sign]] | 签名归 core、JNI 符号钉包名；曾经的 unidbg 外部仲裁已退役 |
-| [[runner-e2e]] | e2e runner（core 的 bin）子命令契约、轨迹口径、日志格式、10121 单设备保护 |
+| [[runner-e2e]] | e2e runner（core 的 bin）子命令契约、会话从模拟器 debug 包导入、轨迹口径、日志格式、10121 单设备保护 |
 | [[maplibre-dasharray]] | MapLibre 丢弃带 dasharray 的整层；虚线用几何切段 |
 | [[test-writing-discipline]] | 协程 ticker 不能 advanceUntilIdle、断言要证明自己有效 |
 | [[client-build-constraints]] | 构建必须带 base URL 参数、DLL 要 jni-bridge、fixtures 钉原样字节 |
@@ -71,7 +71,7 @@
 | [[repo-collaboration]] | 无 CI、上游 force-push 后逐条核对、squash、daemon 治理、Markdown 不折行 |
 | [[cargo-toolchain]] | 两台机器的工具链路径与目标，结论不可互换 |
 | [[emulator-debugging]] | Live 渠道与登录、arm-only 白盒、真机验收坑、并发 Gradle 隔离 |
-| [[geetest-automation]] | 滑块自动化：必须原生注入、缺口定位、闭环拖动、桌面专属坑 |
+| [[geetest-automation]] | 滑块自动化（客户端内）：必须原生注入、缺口定位、闭环拖动；桌面求解器已退役 |
 | [[official-sample-distribution]] | 真机样本分布：同期 cohort 规则、生成器常量依据、只记档的四条 |
 | [[sensitive-data-hygiene]] | 位置指纹、凭据文件、文案不吃响应体、按路径 add、环境标账号 |
 | [[school-roads-manifest]] | 路网清单单源、取数缓存链、traverse 语义与图层分组 |

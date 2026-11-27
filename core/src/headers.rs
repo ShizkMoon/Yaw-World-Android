@@ -101,8 +101,8 @@ impl HeaderBlock {
     }
 
     /// The plaintext `headerSign` covers: a Gson-serialised `HashMap` of this block, in Java
-    /// iteration order. This is byte-for-byte what
-    /// `core/tests/java/HeaderSignParity.java` prints for the same map.
+    /// iteration order. This is byte-for-byte what Java's Gson prints for the same map; the
+    /// test module pins the reference fixture.
     pub fn sign_plaintext(&self) -> String {
         let mut map = JavaHashMap::new();
         for (key, value) in &self.pairs {
@@ -396,9 +396,9 @@ pub fn gson_escape(value: &str, out: &mut String) {
 mod tests {
     use super::*;
 
-    /// The fixture shared with `core/tests/java/HeaderSignParity.java`: reference device, a
-    /// fixed nonce, uid 12345 and a short token. Every expected value in this module was printed
-    /// by that program against Gson 2.11.0 (the version `converter-gson:2.12.0` pulls).
+    /// The reference fixture: reference device, a fixed nonce, uid 12345 and a short token. The
+    /// expected values in this module were captured against Gson 2.11.0 (the version
+    /// `converter-gson:2.12.0` pulls), whose `HashMap` iteration order they pin.
     fn fixture_session() -> Session {
         Session {
             uid: 12345,
@@ -416,7 +416,7 @@ mod tests {
 
     #[test]
     fn token_sign_matches_java() {
-        // printf from HeaderSignParity: TOKEN_SIGN 31a0b027411fc98ce6bc52316c5b4456
+        // TOKEN_SIGN 31a0b027411fc98ce6bc52316c5b4456
         assert_eq!(
             token_sign_pre_sign(12345, "abc123def456", FIXTURE_TIME_STAMP, SALT5),
             "timeStamp=1793000000000&token=abc123def456&uid=123452slhe02lsfiwowlcixisla_sls-_slaor"
@@ -437,7 +437,7 @@ mod tests {
 
     #[test]
     fn path_sign_matches_java() {
-        // printf from HeaderSignParity: PATH_SIGN 7d85e343c25f86411f082361e6e65830
+        // PATH_SIGN 7d85e343c25f86411f082361e6e65830
         assert_eq!(
             path_sign(
                 "https://run.gxapp.iydsj.com",
@@ -560,7 +560,6 @@ mod tests {
             FIXTURE_TIME_STAMP,
             FIXTURE_NONCE,
         );
-        // SIGN_KEY_ORDER from HeaderSignParity.
         assert_eq!(
             headers
                 .sign_order()
@@ -593,7 +592,6 @@ mod tests {
                 "logicPixel",
             ]
         );
-        // SIGN_MAP from HeaderSignParity, byte for byte.
         assert_eq!(
             headers.sign_plaintext(),
             concat!(
@@ -613,7 +611,7 @@ mod tests {
     #[test]
     fn authorization_is_signed_where_java_puts_it() {
         // Retrofit attaches the header before the interceptor runs, so it is part of the sign
-        // map. SIGN_MAP_AUTH from HeaderSignParity pins its position: after timeStamp, before uid.
+        // map; its pinned position is after timeStamp, before uid.
         let mut headers = common_headers(
             Some(&fixture_session()),
             &DeviceProfile::reference(
