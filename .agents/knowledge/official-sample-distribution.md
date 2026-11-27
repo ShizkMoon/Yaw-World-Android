@@ -27,9 +27,9 @@ updated: 2026-11-26
 - `extension_json` 空 gzip 与缺键两形都收、包不写该键。
 - `status=1` 与里程/完成度无函数关系，不反推——且 `RunBodyBuilder` 的 `status`（=useMobilityTools）与记录详情 `status` **同名不同义**。
 
-## 语料三方钉
+## 语料钉（已退役）
 
-`core/fixtures/run_report_corpus.json` v2 六组，两方钉同一份：core `corpus.rs`（cargo test）与 Kotlin `RunReportCorpusParityTest`（JVM 打真 core DLL）。runner 的 `selftest` 是同一断言的 CLI 面（进程内重建，2026-11-27 起 runner 就是 core 的 bin，不再有独立的 JNA 侧）。
+`core/fixtures/run_report_corpus.json` v2 六组官方录制样本及其三方对拍（core `corpus.rs`、Kotlin `RunReportCorpusParityTest`、runner selftest）已于 2026-11-28 整体删除：用户拍板黑箱字节对拍由数据可视化复检替代。样本的分布结论（上两节）仍是从 24 条真机样本得出的有效事实，与其载体是否在库无关。
 
 ## 12 列与 11 键
 

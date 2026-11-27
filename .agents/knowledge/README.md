@@ -40,7 +40,7 @@
 | [[core-migration-target]] | core/Kotlin 边界现状：五层、归 Kotlin 三样、session/ 待建边界与 RunSessionController 不搬的理由 |
 | [[core-artifact-contract]] | 三份 `.so` 的字节+源码双钉子，重编后三件事 |
 | [[core-abi-surface]] | C ABI 约定、JNI 面、runner 与客户端的消费方式、登录链三特例、位级一致性事实 |
-| [[collect-engine]] | 采集判定引擎唯一规则文档：八入口、11 键出口、拒因顺序、十秒窗口、恢复语义、金标语料 |
+| [[collect-engine]] | 采集判定引擎唯一规则文档：八入口、11 键出口、拒因顺序、十秒窗口、恢复语义 |
 | [[third-party-http]] | 第三方 HTTP 在 `source/` 层；core 只发单个请求，编排留 Kotlin |
 | [[client-architecture]] | 客户端现状：无历史页、跑圈 GeoJSON 四份现拼、有效运动范围链路、无 OEM 皮肤层 |
 | [[client-data-mappings]] | 页面↔端点↔实体映射：EntityCodec、Profile/Teacher/RunHistory 映射与回退链 |

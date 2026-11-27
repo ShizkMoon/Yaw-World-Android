@@ -13,8 +13,7 @@ import org.junit.Test
  * 三处（`step_freq_json`、`speed_json`、`run_data`）必须调用同一个 [analysisQueueNum]。
  *
  * 10 秒窗口本身怎么切、行结束时按哪个跑步秒打号、磁盘接回的旧行保留原号，这些是判定层的活，
- * 已经搬家：`core/src/collect/sampler.rs` 的单测与 `core/fixtures/collector_corpus.json` 的
- * 每一行 `queueNum` 钉住它们。这里只留纯函数的映射与序列化键名。
+ * 已经搬家：`core/src/collect/sampler.rs` 的单测钉住它们。这里只留纯函数的映射与序列化键名。
  */
 class AnalysisQueueNumTest {
     @Test

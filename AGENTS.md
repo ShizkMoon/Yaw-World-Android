@@ -242,15 +242,15 @@ core 内部按职责分五层：
 
 **历史记录页已回归（2026-11-27）**：`ui/history/` 的列表 + 详情两页读服务端（`RunHistoryRepository`：records 分页、recordDetail、OBS 轨迹经 core 的 `campus_obs_run_read` 解码）。runner 只剩跑链验证（login / fetch-points / gen-run / upload / e2e / logout），且 2026-11-27 起 runner 已 Rust 化为 core 自己的 bin（`core/src/bin/runner/`），与客户端共用同一批 core 函数，e2e 验证的就是客户端的正式路径。
 
-**core 独立成仓库时会挡路的五件事**（挡路点 2 已由 B-1 解决，其余仍在）：
+**core 独立成仓库时会挡路的五件事**（挡路点 2 与 3 已解决，其余仍在）：
 
 1. **JNI 符号名把 Kotlin 包名钉进了 ABI**（`Java_com_campusrun_client_data_api_NativeCore_*`， 35 个）。改包名不会编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
 2. **`.so` 是手工 `cargo ndk` 编好入库的**（`jniLibs/<abi>/`），gradle 里没有编译它的 task。**已解决（批次 B-1，2026-11-24）**：产物契约落在三处——`client/app/src/main/jniLibs/SHA256SUMS` 列出每个 ABI 的 sha256，`verifyCoreChecksums`（`preBuild` 依赖）在缺文件或哈希不符时直接构建失败，`NativeCore.expectedCoreVersion` 钉住「这份 `.so` 是哪套源码编的」。**重编 `.so` 后必须同时改 `SHA256SUMS` 与这个常量**，漏一个启动就 `IllegalStateException`。
-3. **Kotlin 单测按相对路径读 core 的语料**（`File("core/fixtures/run_report_corpus.json")`）。拆了就断，而复制一份又制造第二个真相源——正确做法是语料跟着 core 走，客户端只消费。
-4. **已解决（批次 B-5，2026-11-24）**：`RunReportBuilder.buildInKotlin` 已从 `src/main` 删除，生产回落消失，`build()` 无 core 即拒绝上传（`UploadResult.Failed`）。JVM 测试通过 `core/target/debug/campusrun_core.dll`（`build.gradle.kts` 塞进测试 JVM 的 `java.library.path`）直接打真 core，不再有 Kotlin 参考实现。契约载体是**语料 + `gen_corpus`**。
+3. **已解决（2026-11-28）**：Kotlin 单测曾按相对路径读 core 的语料 fixture（`File("core/fixtures/...")`）。语料测试已整体删除（见 §3.3 基线注释），跨仓库拆分不再有这个挡路点。
+4. **已解决（批次 B-5，2026-11-24）**：`RunReportBuilder.buildInKotlin` 已从 `src/main` 删除，生产回落消失，`build()` 无 core 即拒绝上传（`UploadResult.Failed`）。JVM 测试通过 `core/target/debug/campusrun_core.dll`（`build.gradle.kts` 塞进测试 JVM 的 `java.library.path`）直接打真 core，不再有 Kotlin 参考实现。
 5. **已解决（批次 B-3，2026-11-24）**：`CoreGateway` 曾用 `CoreDevice` / `CoreSession` 逐字段手抄 `session.rs`，靠 JSON 形状维持，两边各改一处就静默漂移。现在会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对会被拒并报字段名）；正文的容器形状判定（`data` 是对象还是数组、行在 `list` 还是 `records`）由 `campus_entity_decode` 回答，runner 与客户端共用同一份。**没有搬字段表**：`UserInfo` 57 个字段是界面视图模型，搬进 Rust 只是把「两份要对齐的清单」跨了语言。
 
-**runner 是 core 自己的 CLI**（2026-11-27 起）：`core/src/bin/runner/` + 库模块 `runnercmd/`，与客户端 JNI 共用同一批函数（`api::prepare`/`api_call_prepared`/`login`/`build_report`/`track::generate_json`）；自检 `selftest` 用 corpus 官方录制样本钉字节。仓库内 Java 只剩 tools/unidbg 的 SignService 三件套（白盒仲裁）。
+**runner 是 core 自己的 CLI**（2026-11-27 起）：`core/src/bin/runner/` + 库模块 `runnercmd/`，与客户端 JNI 共用同一批函数（`api::prepare`/`api_call_prepared`/`login`/`build_report`/`track::generate_json`）；自检 `selftest` 做网关形状检查。仓库内 Java 只剩 tools/unidbg 的 SignService 三件套（白盒仲裁）。
 
 ---
 
@@ -326,9 +326,10 @@ export PATH="/d/Program Files/mingw64/bin:/d/Program Files/rust/cargo/bin:$PATH"
 cd core
 # demoliisher 的机器：必须带工具链名，否则落到不可用的 MSVC 默认链
 rustup run stable-x86_64-pc-windows-gnu cargo test
-# 2026-11-27 基线（demoliisher / GNU）：310 passed + 8 api_pipeline + 2 collector_corpus，0 失败。
-# 曾有的 haversine 位级用例（判据是与 JVM oracle 逐位相同，只在 MSVC 目标成立）连同
-# ffi.rs 全部 FFI 线形状测试已于 2026-11-27 清理，GNU 目标不再有已知失败。
+# 2026-11-28 基线（demoliisher / GNU）：304 passed + 8 api_pipeline，0 失败。
+# haversine 位级用例与 ffi.rs 全部 FFI 线形状测试已于 2026-11-27 清理；
+# 两个语料 fixture（run_report_corpus / collector_corpus）及其对拍测试已于 2026-11-28
+# 整体删除（用户拍板：黑箱字节对拍由未来的数据可视化复检替代），GNU 目标不再有已知失败。
 
 export ANDROID_NDK_HOME='C:\Users\Administrator\AppData\Local\Android\Sdk\ndk\27.2.12479018'
 rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
@@ -355,7 +356,7 @@ runner 是 core 的 bin（`core/src/bin/runner/`），随 core 构建与测试�
 ```bash
 cd core
 rustup run stable-x86_64-pc-windows-gnu cargo build --release --bin runner   # core/target/release/runner.exe
-./target/release/runner.exe selftest   # 网关形状检查 + corpus 对拍（进程内，无需外部 DLL）
+./target/release/runner.exe selftest   # 网关形状检查（进程内，无需外部 DLL）
 ```
 
 子命令（login / fetch-points / gen-run / upload / e2e / logout / selftest）与凭据约定见 [[runner-e2e]]。`runner/` 目录只放运行时状态（state/logs/secrets），整目录 gitignore。
@@ -399,7 +400,7 @@ eviltransform-0.1.1.tar.gz
 
 ### 4.2 `core.autocrlf = true`，但有例外
 
-本机 `core.autocrlf=true`。`core/fixtures/**` 在 `.gitattributes` 里被钉成 `-text`（原样字节），因为那里是逐字节比对的语料 fixture——**不要把这条规则删掉**，否则 autocrlf 的克隆会把它们换成 CRLF 打炸测试。
+本机 `core.autocrlf=true`。`.gitattributes` 里 `client/app/src/main/jniLibs/SHA256SUMS` 钉成 `-text`（原样字节）——行尾 CR 会让 `sha256sum -c` 报格式错误。`core/fixtures/**` 曾有同样一条（字节对拍语料），语料删除后规则已一并移除。
 
 ### 4.4 别把工作区文件提交进仓库
 

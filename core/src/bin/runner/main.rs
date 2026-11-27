@@ -43,7 +43,7 @@ fn usage() -> String {
         "  upload         --input <run.json> -> gmttime, OBS PUT, save/record",
         "  e2e            all four in order against one log directory",
         "  logout         release the server-side session",
-        "  selftest       gateway shape checks + corpus parity (needs the core built)",
+        "  selftest       gateway shape checks (needs the core built)",
         "",
         "options:",
         "  --dump <dir>   append to an existing e2e-<ts> directory",

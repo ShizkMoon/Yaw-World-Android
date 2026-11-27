@@ -85,8 +85,8 @@ class RunSessionController(
     private val checkpointRadiusMeters: Double = CHECKPOINT_RADIUS_METERS,
     /**
      * 判定层：默认是 Rust 引擎（`core/src/collect/mod.rs`）。JVM 单测注入脚本化实现，因为
-     * `System.loadLibrary` 在测试 JVM 上不成立，而判定本身的正确性已经由语料钉住
-     * （`core/tests/collector_corpus.rs`）。
+     * `System.loadLibrary` 在测试 JVM 上不成立，而判定本身的正确性钉在
+     * `core/src/collect/` 的单测里。
      */
     private val engine: RunCollectorEngine = NativeRunCollector,
 ) {

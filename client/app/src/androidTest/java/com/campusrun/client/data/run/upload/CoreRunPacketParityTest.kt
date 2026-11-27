@@ -22,10 +22,10 @@ import org.junit.runner.RunWith
 /**
  * Device-side checks on the packet core builds, which the desktop JVM cannot make.
  *
- * B-5 删掉了 Kotlin oracle（`buildInKotlin`），包体只剩 core 一处实现，字节级的对测由
- * [RunReportCorpusParityTest]（JVM，走桌面 DLL 与语料）完成。这一份留下的是**设备上才有意义**的
- * 两条：ART 的 bionic libm 与 core 链接的是同一个库，逐点距离的位级必须一致（桌面 JVM 是
- * HotSpot 的实现，比不了）；以及真机上 `NativeCore.buildRunPacket` 加载得住、输入能答全。
+ * B-5 删掉了 Kotlin oracle（`buildInKotlin`），包体只剩 core 一处实现，规则断言由
+ * `core/src/report/` 的单测完成。这一份留下的是**设备上才有意义**的两条：ART 的 bionic libm 与
+ * core 链接的是同一个库，逐点距离的位级必须一致（桌面 JVM 是 HotSpot 的实现，比不了）；以及
+ * 真机上 `NativeCore.buildRunPacket` 加载得住、输入能答全。
  */
 @RunWith(AndroidJUnit4::class)
 class CoreRunPacketParityTest {
@@ -161,9 +161,8 @@ class CoreRunPacketParityTest {
      * core 链接的是同一个 bionic，桌面 JVM 则是 HotSpot 的实现。所以这条只在设备上有意义，
      * 也正是它要钉的东西（JVM 单测里 `System.loadLibrary` 必然失败，比不了）。
      *
-     * 判据是「相等」，不是某个字面 bits：JVM 侧 oracle（`core/src/report/rows.rs` 的
-     * `haversine_matches_the_java_oracle_bit_for_bit`，`0x402a8710916b1b9f`）测的是桌面 JVM，
-     * 与 ART 相差 2 ULP；跨平台的绝对值由那条测试和语料钉，设备上钉的是「core 与 ART 不打架」。
+     * 判据是「相等」，不是某个字面 bits：跨平台的绝对值由 `core/src/report/` 的单测钉，设备上
+     * 钉的是「core 与 ART 不打架」。
      *
      * 实测（AVD x86_64 API 36，2026-11-23）：两边同为 `0x402a8710916b1ba1`（13.26379827911825 m）。
      * aarch64 待真机：arm64 的 bionic `cos` 与 x86_64 的可以不同，而 core 与 ART 在真机上仍是同一个

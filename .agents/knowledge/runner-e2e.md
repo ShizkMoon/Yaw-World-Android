@@ -30,7 +30,7 @@ updated: 2026-11-27
 
 ## 自检
 
-`runner selftest`：网关形状检查（未知行名、缺占位符都是 core 的原话错误）+ corpus 六组官方录制样本重建对拍（`cargo test` 的 `report::corpus` 已钉，selftest 是同一断言的 CLI 面）。无需外部 DLL——就在 core 自己的进程里。
+`runner selftest`：网关形状检查（未知行名、缺占位符都是 core 的原话错误）。无需外部 DLL——就在 core 自己的进程里。
 
 ## 现行边界
 

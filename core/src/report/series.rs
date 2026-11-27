@@ -24,9 +24,9 @@ pub struct Window {
     pub steps_num: i32,
     pub begin_time: i64,
     pub end_time: i64,
-    /// 客户端行自己的 `id` 与 `flag` 列。缺省（语料就是缺省）时本行写行号与 `flagMillis`；
+    /// 客户端行自己的 `id` 与 `flag` 列。缺省时本行写行号与 `flagMillis`；
     /// 客户端把它存过的值带过来，`step_freq_json` / `speed_json` 才能与它落盘的行逐字节相同。
-    /// `skip_serializing_if` 让语料那份 `input` 逐字节不变：这两个键缺省时不写，与旧文档同形。
+    /// `skip_serializing_if` 让缺省值不占键位，文档形状保持精简。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

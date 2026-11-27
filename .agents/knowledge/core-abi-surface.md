@@ -23,7 +23,7 @@ updated: 2026-11-27
 
 ## runner 与客户端都在 core 上（2026-11-27 起）
 
-runner 是 **core 自己的 bin**（`core/src/bin/runner/`，编排逻辑在库的 `core/src/runnercmd/`）：Java 协议实现已整体删除，连 JNA 网关层也没有——命令直接调 core 的 API 层，与客户端 JNI 共用同一批函数（`api::prepare`/`api_call_prepared`/`login`/`build_report`/`track::generate_json`）。自检 `runner selftest`：网关形状检查 + corpus 六组官方录制样本重建对拍。
+runner 是 **core 自己的 bin**（`core/src/bin/runner/`，编排逻辑在库的 `core/src/runnercmd/`）：Java 协议实现已整体删除，连 JNA 网关层也没有——命令直接调 core 的 API 层，与客户端 JNI 共用同一批函数（`api::prepare`/`api_call_prepared`/`login`/`build_report`/`track::generate_json`）。自检 `runner selftest`：网关形状检查。
 
 gen-run 需要的两件 core 侧业务已进库：**8 m 边内法线 miter 内缩**（`runnercmd::fence::inset_ring`）与**十秒窗口的步数合成**（`runnercmd::windows`：步长 1.15 m ±8%、上限 36 步、3 窗走/停段）——core 把 windows 当输入、不发明步数的历史定位不变，只是生产者从 Java 搬进了 core。
 
@@ -44,7 +44,7 @@ gen-run 需要的两件 core 侧业务已进库：**8 m 边内法线 miter 内�
 ## 位级一致性事实（改形态层前必读）
 
 - 行距与方位角一律用 `std` 的三角函数（无直接 libm 依赖）。
-- `Math.toRadians(x)` 在该 JDK 与 `x * (PI/180)` 逐位相同；**不要**写成 `x / 180.0 * PI`（可能差 1 ULP，一个 ULP 就够改掉 `totalDis` 末位）。桌面侧的位级钉子（rows.rs 与 ffi.rs 的两条 haversine 用例）已于 2026-11-27 删除：判据「与 JVM oracle 逐位相同」只在 MSVC 目标成立，GNU 目标差 2 ULP 是环境差异，两条在 demoliisher 的机器上无法通过。位级一致性的现行判据是语料对拍与设备端 `CoreRunPacketParityTest`（下条）。
+- `Math.toRadians(x)` 在该 JDK 与 `x * (PI/180)` 逐位相同；**不要**写成 `x / 180.0 * PI`（可能差 1 ULP，一个 ULP 就够改掉 `totalDis` 末位）。桌面侧的位级钉子（rows.rs 与 ffi.rs 的两条 haversine 用例）已于 2026-11-27 删除：判据「与 JVM oracle 逐位相同」只在 MSVC 目标成立，GNU 目标差 2 ULP 是环境差异，两条在 demoliisher 的机器上无法通过。位级一致性的现行判据是设备端 `CoreRunPacketParityTest`（下条）；语料对拍（run_report_corpus / collector_corpus 两个 fixture）已于 2026-11-28 整体删除，改由数据可视化复检承担对人类可读的合法性检查。
 - ART/bionic 与桌面 JVM 差 2 ULP（同一份源码，Android 链 bionic、ART 用同一份；桌面 JVM 实现不同）：设备上的一致性由 `CoreRunPacketParityTest.artTrigAndCoreAgreeOnThePinnedHaversineBits` 钉（断言 ART bits == core bits，不写字面值）。aarch64 真机待验。
 - **等价性对照表已退役**（2026-11-27 起 Java 侧的唯一轨迹/建包参考实现已删，线上的轨迹与包体只有 core 一份实现）：曾经的三个前置条件（末行 type=6、type=7 谓词、续跑行）是 Rust 移植时与 Java 参考实现的对拍记录，现在只是历史记录；几何与判定规则本身以 `collect/`、`report/` 的测试为准。
 
