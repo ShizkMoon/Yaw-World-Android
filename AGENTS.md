@@ -7,7 +7,7 @@
 > * AGENTS.md 内不宜留决策历史，倾向只记录要点而不详细展开。
 
 本仓库是**运动世界校园**（`com.zjwh.android_wh_physicalfitness`）的逆向分析 + 第三方 Android 客户端
-+ Rust 协议核心 + Java runner。本文件是给在此仓库工作的 agent 看的操作手册，**只写会改变行为的东西**：协作方式、硬性约束、验证命令、踩过的坑。
++ Rust 协议核心（内含 e2e runner CLI）。本文件是给在此仓库工作的 agent 看的操作手册，**只写会改变行为的东西**：协作方式、硬性约束、验证命令、踩过的坑。
 
 仓库结构与文档索引以 [`README.md`](README.md) 为准，不在这里重复。
 
@@ -176,7 +176,7 @@ analysis/   逆向过程产物草稿（已退役，只留 gitignore 规则）→
 core/       Rust crate `campusrun-core`：信封、解密、KDF、轨迹、判定引擎、包体生成
    ↓ C ABI + JNI
 client/     Android 客户端（Kotlin + Compose + MapLibre）
-runner/     无头 Java CLI，e2e harness
+runner/     运行时状态目录（e2e runner 的 bin 在 core/src/bin/runner/）
 ```
 
 ### 2.2 两条网络路径都在 Rust，Kotlin 不再发 HTTP
@@ -240,7 +240,7 @@ core 内部按职责分五层：
 
 表里的「谁解码」是今天的分配：官方协议全部行与轨迹本体的解码都在 core。
 
-**历史记录页已回归（2026-11-27）**：`ui/history/` 的列表 + 详情两页读服务端（`RunHistoryRepository`：records 分页、recordDetail、OBS 轨迹经 core 的 `campus_obs_run_read` 解码）。runner 只剩跑链验证（login / fetch-points / gen-run / upload / e2e / logout），且 2026-11-27 起它的 Java 协议实现（`ApiClient`/`CoreApiClient`/`signer`/`track`/`upload` 诸包）已整体删除——全部请求经 `runner/src/runner/api/CoreGateway.java`（JNA）走 core，e2e 验证的就是客户端的正式路径。
+**历史记录页已回归（2026-11-27）**：`ui/history/` 的列表 + 详情两页读服务端（`RunHistoryRepository`：records 分页、recordDetail、OBS 轨迹经 core 的 `campus_obs_run_read` 解码）。runner 只剩跑链验证（login / fetch-points / gen-run / upload / e2e / logout），且 2026-11-27 起 runner 已 Rust 化为 core 自己的 bin（`core/src/bin/runner/`），与客户端共用同一批 core 函数，e2e 验证的就是客户端的正式路径。
 
 **core 独立成仓库时会挡路的五件事**（挡路点 2 已由 B-1 解决，其余仍在）：
 
@@ -250,7 +250,7 @@ core 内部按职责分五层：
 4. **已解决（批次 B-5，2026-11-24）**：`RunReportBuilder.buildInKotlin` 已从 `src/main` 删除，生产回落消失，`build()` 无 core 即拒绝上传（`UploadResult.Failed`）。JVM 测试通过 `core/target/debug/campusrun_core.dll`（`build.gradle.kts` 塞进测试 JVM 的 `java.library.path`）直接打真 core，不再有 Kotlin 参考实现。契约载体是**语料 + `gen_corpus`**。
 5. **已解决（批次 B-3，2026-11-24）**：`CoreGateway` 曾用 `CoreDevice` / `CoreSession` 逐字段手抄 `session.rs`，靠 JSON 形状维持，两边各改一处就静默漂移。现在会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对会被拒并报字段名）；正文的容器形状判定（`data` 是对象还是数组、行在 `list` 还是 `records`）由 `campus_entity_decode` 回答，runner 与客户端共用同一份。**没有搬字段表**：`UserInfo` 57 个字段是界面视图模型，搬进 Rust 只是把「两份要对齐的清单」跨了语言。
 
-**runner 也是 core 的消费者**（2026-11-27 起）：它的 Java 协议实现已整体删除，全部请求经 `runner/src/runner/api/CoreGateway.java`（JNA）走与客户端同一张行名表；自检 `selftest` 用 corpus 官方录制样本钉字节。core 独立后 runner 吃同一份产物契约。
+**runner 是 core 自己的 CLI**（2026-11-27 起）：`core/src/bin/runner/` + 库模块 `runnercmd/`，与客户端 JNI 共用同一批函数（`api::prepare`/`api_call_prepared`/`login`/`build_report`/`track::generate_json`）；自检 `selftest` 用 corpus 官方录制样本钉字节。仓库内 Java 只剩 tools/unidbg 的 SignService 三件套（白盒仲裁）。
 
 ---
 
@@ -351,15 +351,19 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t armeabi-v7a -t
 
 ### 3.5 runner
 
+runner 是 core 的 bin（`core/src/bin/runner/`），随 core 构建与测试：
+
 ```bash
-# 在仓库根执行
-./runner/run.sh build       # 编译 runner（JNA 网关 + 五个命令）
-./runner/run.sh selftest    # RunnerSelfTest（corpus 逐字节复算，需 core/target/release dll）
+cd core
+rustup run stable-x86_64-pc-windows-gnu cargo build --release --bin runner   # core/target/release/runner.exe
+./target/release/runner.exe selftest   # 网关形状检查 + corpus 对拍（进程内，无需外部 DLL）
 ```
+
+子命令（login / fetch-points / gen-run / upload / e2e / logout / selftest）与凭据约定见 [[runner-e2e]]。`runner/` 目录只放运行时状态（state/logs/secrets），整目录 gitignore。
 
 ### 3.6 构建 daemon 的内存治理（demoliisher 的机器，32GB 内存）
 
-Gradle 与 Kotlin 构建守护进程空闲时也常驻内存（实测各 ~1.4GB / ~1.9GB，堆上限 `-Xmx3g` 来自 `client/gradle.properties`），本仓库里只有 `client/` 会触发它们：跑一次 client 构建（命令行、Studio sync、gradlew）会起一个 Gradle daemon，Gradle 版本或 JVM 不匹配现有 daemon 时还会再起一个；构建第一次编到 Kotlin 源码时会另 fork 一个 Kotlin 编译 daemon。runner 用裸 `javac` 构建（`runner/run.sh`），不产生任何 daemon。daemon 空闲 3h（Gradle）/ 2h（Kotlin）会自灭，但自灭前一直占着内存，**AI 应主动管理它们的去留**。
+Gradle 与 Kotlin 构建守护进程空闲时也常驻内存（实测各 ~1.4GB / ~1.9GB，堆上限 `-Xmx3g` 来自 `client/gradle.properties`），本仓库里只有 `client/` 会触发它们：跑一次 client 构建（命令行、Studio sync、gradlew）会起一个 Gradle daemon，Gradle 版本或 JVM 不匹配现有 daemon 时还会再起一个；构建第一次编到 Kotlin 源码时会另 fork 一个 Kotlin 编译 daemon。runner 已并入 core 的 cargo 构建，不产生任何 daemon。daemon 空闲 3h（Gradle）/ 2h（Kotlin）会自灭，但自灭前一直占着内存，**AI 应主动管理它们的去留**。
 
 **判断标准只有一条：接下来还会不会构建 client。** 连续迭代 client（改码→编译→装模拟器）时留着 daemon，这是它们唯一的价值时刻；转去做别的（写文档、跑 runner、分析协议）、开模拟器或 Studio 前内存紧、收工或会话结束时都清掉。**杀错的代价几乎为零**（下次构建自动重建，只慢 10–60s），所以拿不准就清。
 

@@ -11,8 +11,9 @@ pub mod call;
 pub mod endpoints;
 
 pub use call::{
-    api_call, api_call_prepared, fetch_home_sid, gee_validate_body, get_user_info, interpret,
-    list_records, login, login_body, login_outcome, prepare, prepare_login, record_detail,
-    ApiResult, CallRequest, GeeResult, HomeSidError, LoginOutcome, PreparedCall,
+    api_call, api_call_prepared, check_gee_use_body, fetch_home_sid, gee_validate_body,
+    get_user_info, interpret, list_records, login, login_body, login_outcome, ordered_object,
+    prepare, prepare_login, record_detail, ApiResult, CallRequest, GeeResult, HomeSidError,
+    LoginOutcome, PreparedCall,
 };
 pub use endpoints::{by_name, is_normal_url, Endpoint, Method, ALL, NORMAL_URL};

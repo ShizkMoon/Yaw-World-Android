@@ -19,6 +19,7 @@ pub mod http;
 mod jni;
 mod obs_read;
 mod report;
+pub mod runnercmd;
 pub mod session;
 pub mod source;
 mod track;

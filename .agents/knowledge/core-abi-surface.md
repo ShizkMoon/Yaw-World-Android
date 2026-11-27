@@ -1,6 +1,6 @@
 ---
 name: core-abi-surface
-description: core 的 C ABI 目录要点、JNI 面、runner 与客户端的行名消费、登录链三特例、位级一致性事实
+description: core 的 C ABI 目录要点、JNI 面、runner 与客户端的消费方式、登录链三特例、位级一致性事实
 updated: 2026-11-27
 ---
 
@@ -15,6 +15,7 @@ updated: 2026-11-27
 - `campus_data_*` 系列（14 个）：`{"ok":false}` 不是错误（无可画要素/无条目），不建目录、不读时钟。
 - `campus_api_call_traced`：给要落 dump 的调用方——再装配一次会换 nonce，dump 里的请求服务端就没见过。
 - `campus_encrypt_debug`：额外回会话密钥，只给离线实验用。
+- `campus_gen_track` 走 `track::legacy_json`（allLocJson 行形状），`campus_build_run_packet` 走包体。**客户端 JNI 的 `genRunTrack` 走 `track::generate_json`（TrackFix 形状）**——2026-11-27 起 runner 也走 `generate_json`；此前 Java runner 经 `campus_gen_track` 拿 legacy 行再用 TrackFix 的键名去读（`lat/lng/t`），读出来全是 `-1/0`，那个包是坏的。`campus_gen_track` 现在没有消费者，留作 FFI 兼容。
 
 ## JNI 面
 
@@ -22,11 +23,9 @@ updated: 2026-11-27
 
 ## runner 与客户端都在 core 上（2026-11-27 起）
 
-runner 的 Java 协议实现已整体删除（`ApiClient`/`CoreApiClient`/`signer`/`track`/`upload` 诸包）：**runner 与客户端一样，全部请求经 core 发出**，没有第二实现、没有 oracle 开关。runner 的网关是 `runner/src/runner/api/CoreGateway.java`（JNA 调 `campus_api_call_traced` / `campus_login` / `campus_home_sid` / `campus_entity_decode` / `campus_path_sign` / `campus_build_run_packet` / `campus_gen_track` / `campus_obs_put` / `campus_source_amap` / `campus_source_nominatim`），行名与客户端的 `CoreGateway` 同一张表。自检 `./runner/run.sh selftest` 跑 `RunnerSelfTest`：网关形状检查 + corpus 六组官方录制样本逐字节复算。
+runner 是 **core 自己的 bin**（`core/src/bin/runner/`，编排逻辑在库的 `core/src/runnercmd/`）：Java 协议实现已整体删除，连 JNA 网关层也没有——命令直接调 core 的 API 层，与客户端 JNI 共用同一批函数（`api::prepare`/`api_call_prepared`/`login`/`build_report`/`track::generate_json`）。自检 `runner selftest`：网关形状检查 + corpus 六组官方录制样本重建对拍。
 
-**`-Djna.encoding=UTF-8` 必须带**（`runner/run.sh` 已写死）：JNA 的字符串映射编码由 `jna.encoding` 控制，不跟随 `file.encoding`；缺了它 Windows 默认 ANSI（GBK），中文正文经 JNA 进 core 即变 `?`，body/签名全错（corpus parity 当场暴露）。
-
-gen-run 仍留在 Java 的唯一业务件是**十秒窗口的步数合成**（`GenRunCommand.tenSecondWindows`：步长 1.15 m ±8% 抖动、上限 36 步、3 窗走/停段），core 把 windows 当输入、不发明步数。
+gen-run 需要的两件 core 侧业务已进库：**8 m 边内法线 miter 内缩**（`runnercmd::fence::inset_ring`）与**十秒窗口的步数合成**（`runnercmd::windows`：步长 1.15 m ±8%、上限 36 步、3 窗走/停段）——core 把 windows 当输入、不发明步数的历史定位不变，只是生产者从 Java 搬进了 core。
 
 ## 客户端行名映射（22 行 + 3 个非行入口）
 
@@ -47,12 +46,7 @@ gen-run 仍留在 Java 的唯一业务件是**十秒窗口的步数合成**（`G
 - 行距与方位角一律用 `std` 的三角函数（无直接 libm 依赖）。
 - `Math.toRadians(x)` 在该 JDK 与 `x * (PI/180)` 逐位相同；**不要**写成 `x / 180.0 * PI`（可能差 1 ULP，一个 ULP 就够改掉 `totalDis` 末位）。钉子：`core/src/report/rows.rs` 的 haversine 用例（判据是与 JVM oracle 逐位相同，只在 MSVC 目标成立；GNU 目标差 2 ULP 是已知环境差异）。
 - ART/bionic 与桌面 JVM 差 2 ULP（同一份源码，Android 链 bionic、ART 用同一份；桌面 JVM 实现不同）：设备上的一致性由 `CoreRunPacketParityTest.artTrigAndCoreAgreeOnThePinnedHaversineBits` 钉（断言 ART bits == core bits，不写字面值）。aarch64 真机待验。
-- **core 与 Java 只在三个前置条件下等价**（差异只记录不修——修哪一侧都让另一侧对不上官方既有字节）：
-  1. 末行 `type=6`：core 给「最后一个被接受行」，Java 给「最后一个样本行」——形态层不在末行追加被拒行；
-  2. `type=7` 谓词：core 多一条 `!starts_new_segment()`，被 `measured_hops` 把段起点那一跳的 countedSteps 定 0 对冲——正文里不能有段起点；
-  3. 续跑行（type 8）：core 的续跑分支早于配速门（跳距计 0 也保持 8）——生成器不造续跑行。
-  失效场景：末行被拒、出现分段、喂未完成段——两侧的 `pathLength`/`stepsPerTenSec` 先分叉。
-  （2026-11-27 起 Java 侧的唯一轨迹/建包实现已删，这份对照表降级为历史记录：线上的轨迹与包体只有 core 一份实现，等价性约束随 Java 参考实现一起退役。）
+- **等价性对照表已退役**（2026-11-27 起 Java 侧的唯一轨迹/建包参考实现已删，线上的轨迹与包体只有 core 一份实现）：曾经的三个前置条件（末行 type=6、type=7 谓词、续跑行）是 Rust 移植时与 Java 参考实现的对拍记录，现在只是历史记录；几何与判定规则本身以 `collect/`、`report/` 的测试为准。
 
 ## 跨端路线
 
