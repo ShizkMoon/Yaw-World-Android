@@ -25,7 +25,7 @@
 | 老师绑定 | 两条写接口调用形态钉死（`choose/class` 唯一 `@Body`；`cancel/class` 无参无 body）；`choose/class` 的 body 字段名被加固器抽成 native，静态不可恢复 | `.agents/knowledge/api-endpoint-contracts.md`（老师与选课） |
 | 客户端 | 0.5.1 / versionCode 7：跑步 / 记录 / 我的三栏，老师在二级页（历史记录页已删，读历史用 runner）；记录页按账号 `campusName` 自动叠加所属学校的 `campus-nav` 校内路网（校名 digest → jsDelivr 清单，取一次后离线缓存，新学校只加清单一行）；记录页「生成」只把轨迹画在图上、不动存储，「上传」才落盘并进上传链；跑完与记录页都按官方链路（时间门控 → OBS → `save/record`）上传；轨迹由 `libcampusrun_core.so` 生成，无 core 即拒绝上传（Kotlin 参考实现已删）；release 包已不带官方 netseckit | `client/README.md`、`.agents/knowledge/client-architecture.md`、`client-data-mappings.md` |
 | Rust 协议核心 | `campusrun-core` 0.1.0：`{d,h,k,p,t}` 信封、`{r,s,v}` 解密、响应 KDF（`libnetseckit` 例程 `0x3b4b8` 的移植）、轨迹生成、采集判定引擎、`data/` 纯数据层；40 个 C ABI 函数（含 14 个 `campus_data_*`、8 个 `campus_collector_*`）+ 35 个 JNI 符号，`arm64-v8a` / `armeabi-v7a` / `x86_64` 三个 `.so` 入库，字节与源码版本双钉死 | `.agents/knowledge/core-abi-surface.md`、`core/src/ffi.rs`、`core/src/jni.rs` |
-| runner | Java 21 CLI，`login → fetch-points → gen-run → upload` 全链路已通：2026-11-18 本机 `save/record` 回 `{"error":10000,"data":{"rrid":1368712352}}`；`get-record` 可拉回记录，`logout` 释放账号锁 | `.agents/knowledge/runner-e2e.md`、`runner/run.sh` |
+| runner | Java 21 CLI，跑链验证器：`login → fetch-points → gen-run → upload`（`e2e` 串四步，`logout` 释放账号锁）；2026-11-18 本机 `save/record` 回 `{"error":10000,"data":{"rrid":1368712352}}`。历史记录读取已归客户端历史页与 core（读路径 `list-records` / `get-record` / `fetch-body` 已删） | `.agents/knowledge/runner-e2e.md`、`runner/run.sh` |
 
 ## 样本
 

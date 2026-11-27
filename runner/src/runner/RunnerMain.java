@@ -6,9 +6,6 @@ import runner.api.HttpDump;
 import runner.api.ServerClock;
 import runner.api.ServerTime;
 import runner.cmd.FetchPointsCommand;
-import runner.cmd.FetchBodyCommand;
-import runner.cmd.GetRecordCommand;
-import runner.cmd.ListRecordsCommand;
 import runner.cmd.LogoutCommand;
 import runner.cmd.GenRunCommand;
 import runner.cmd.LoginCommand;
@@ -94,12 +91,6 @@ public final class RunnerMain {
                 return genRun(args, dumpFor(args));
             case "upload":
                 return upload(args, dumpFor(args));
-            case "get-record":
-                return getRecord(args, dumpFor(args));
-            case "list-records":
-                return listRecords(args, dumpFor(args));
-            case "fetch-body":
-                return fetchBody(args, dumpFor(args));
             case "logout":
                 return logout(dumpFor(args));
             case "e2e":
@@ -211,64 +202,6 @@ public final class RunnerMain {
         return new LogoutCommand(api).run();
     }
 
-    private int getRecord(String[] args, HttpDump dump) {
-        ApiClient api = authenticatedClient(dump);
-        long rrid = Long.parseLong(option(args, "--rrid") == null
-                ? "0" : option(args, "--rrid"));
-        if (rrid == 0) {
-            System.out.println("usage: runner get-record --rrid <id>");
-            return 2;
-        }
-        return new GetRecordCommand(api, rrid).run();
-    }
-
-    /**
-     * The history page's list call, one page at a time. `sid` is the semester switcher's value and
-     * `0` is its "all semesters" entry; `type` is the client's 1/2/3 (all / by month / by week).
-     * `--sid current` asks the server for the semester it is in, which is `api/v77/home/page`'s
-     * `semesterInfoModel.sid` and the only place that value is correct.
-     */
-    private int listRecords(String[] args, HttpDump dump) {
-        ApiClient api = authenticatedClient(dump);
-        dump.note("api-backend", "api=" + api.backend().label() + "\n");
-        String sidOption = option(args, "--sid");
-        int sid;
-        if (sidOption == null || sidOption.isBlank()) {
-            sid = 0;
-        } else if (sidOption.equals("current")) {
-            sid = api.homeSid();
-            System.out.println("sid=current resolved to " + sid + " via " + Endpoints.HOME_PAGE);
-        } else {
-            sid = Integer.parseInt(sidOption);
-        }
-        int type = optionInt(args, "--type", 1);
-        int pageSize = optionInt(args, "--page-size", 20);
-        int pages = optionInt(args, "--pages", 10);
-        String out = option(args, "--out");
-        Path outFile = Path.of(out == null
-                ? repoRoot.resolve(".tmp").resolve("official-samples").resolve("records.json").toString()
-                : out);
-        return new ListRecordsCommand(api, sid, type, pageSize, pages, outFile).run();
-    }
-
-    /** Reads original packets back: detail call, presigned `GET`, one verbatim file per column. */
-    private int fetchBody(String[] args, HttpDump dump) {
-        ApiClient api = authenticatedClient(dump);
-        dump.note("api-backend", "api=" + api.backend().label() + "\n");
-        String rrids = option(args, "--rrid");
-        if (rrids == null) {
-            System.out.println("usage: runner fetch-body --rrid <id[,id...]> [--out <dir>]");
-            return 2;
-        }
-        String out = option(args, "--out");
-        Path outDir = Path.of(out == null
-                ? repoRoot.resolve(".tmp").resolve("official-samples").toString()
-                : out);
-        return new FetchBodyCommand(api, FetchBodyCommand.parseRrids(rrids), outDir,
-                hasFlag(args, "--legacy-detail"),
-                !hasFlag(args, "--no-fallback-keys")).run();
-    }
-
     /** The four steps in order against one dump directory, stopping at the first unusable answer. */
     private int e2e(String[] args) throws InterruptedException {
         HttpDump dump = dumpFor(args);
@@ -341,24 +274,9 @@ public final class RunnerMain {
                 "  gen-run        --distance <m> --duration <s> -> runner/state/run.json",
                 "  upload         --input <run.json> -> gmttime, OBS PUT, save/record",
                 "  e2e            all four in order against one log directory",
-                "  list-records   history list -> .tmp/official-samples/records.json",
-                "  fetch-body     --rrid <id[,id]>: detail + OBS GET, one file per decoded column",
                 "",
                 "options:",
                 "  --dump <dir>   append to an existing e2e-<ts> directory",
-                "",
-                "list-records options:",
-                "  --sid <int>     semester id, 0 for all (default 0), current for the live semester",
-                "  --type <1|2|3>  all / by month / by week (default 1)",
-                "  --page-size <n> rows per page (default 20)",
-                "  --pages <n>     stop after n pages (default 10)",
-                "  --out <file>    where the combined list goes",
-                "",
-                "fetch-body options:",
-                "  --rrid <ids>       comma-separated record ids",
-                "  --out <dir>        sample directory (default .tmp/official-samples)",
-                "  --legacy-detail    ask v70260 instead of v70320",
-                "  --no-fallback-keys skip the legacy object-key namings on 404",
                 "",
                 "login options:",
                 "  --gee <file>       GeeTest v4 result JSON; posts geevalidate before login",

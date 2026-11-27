@@ -239,7 +239,7 @@ core 内部按职责分五层：
 
 表里的「谁解码」是今天的分配。B-3 之后官方协议那三行的解码都进 core，只有轨迹本体仍靠 `ObsDownloader` 在 runner 里解。
 
-**客户端今天没有历史记录页**：`RunRepository` / `RemoteRunRepository` / `RunRecordPrefs` / `RunHistoryMapping` 全部零构造点，没有任何路由或 UI 调 `loadRecords()`。要读历史只能用 runner 的 `list-records` / `get-record` / `fetch-body`。**不要把「仓库里有这个类」读成「这个功能能跑」。**
+**历史记录页已回归（2026-11-27）**：`ui/history/` 的列表 + 详情两页读服务端（`RunHistoryRepository`：records 分页、recordDetail、OBS 轨迹经 core 的 `campus_obs_run_read` 解码）。runner 不再承担历史读取——它的 `list-records` / `get-record` / `fetch-body` 与 `ObsDownloader` 已删，runner 只剩跑链验证（login / fetch-points / gen-run / upload / e2e / logout）。
 
 **core 独立成仓库时会挡路的五件事**（挡路点 2 已由 B-1 解决，其余仍在）：
 

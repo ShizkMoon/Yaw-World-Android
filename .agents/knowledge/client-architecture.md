@@ -1,16 +1,16 @@
 ---
 name: client-architecture
 description: 客户端现状事实：无历史记录页、跑圈 GeoJSON 四份现拼字符串、有效运动范围链路、OEM 皮肤层已删
-updated: 2026-11-26
+updated: 2026-11-27
 ---
 
 # 客户端架构事实
 
-## 客户端没有历史记录页
+## 历史记录页（2026-11-27 回归）
 
-`data/run/RunRepository.kt`、`RemoteRunRepository.kt`、`RunRecordPrefs.kt` 全部**零构造点**：`AppContainer` 不建它们，`CampusRunApp` 的四条路由（run / record / profile / teacher）没有一条读历史，`loadRecords()` / `loadRecordDetail()` 在 `main` 里没有任何调用者。**仓库里有这些类 ≠ 这个功能能跑。**
+`ui/history/` 两页：列表（`HistoryScreen`，records 分页、日期分组、达标徽章、整卡片点击进详情）与详情（`HistoryDetailScreen`，轨迹地图复用 `RunMapView`、六格总览、每公里五列表、配速/步频/海拔三条 Canvas 曲线）。数据在 `data/run/history/RunHistoryRepository`：records 分页（pageSize 20、短页即止、sid=0 全部学期）、`recordDetail` 摘要、OBS 轨迹（`NativeCore.obsRunRead`，core 下载并解码 11 列；legacy `jsonFromObs=0` 直接读详情内联 `allLocJson`）。
 
-要读历史只有 runner：`list-records`（`runnings/records`）、`get-record`（`runnings/get_one_record`）、`fetch-body`（详情 + OBS GET，逐列解 gzip+Base64）。这些类是有意保留的：`RunHistoryMapping` 由测试钉住契约，`RemoteRunRepository` 是将来做历史页的现成入口。**删它们之前先确认 owner 不再打算做这一页。**
+runner 不再承担历史读取：`list-records` / `get-record` / `fetch-body` 与 `ObsDownloader` 已删。`RunHistoryMapping`（旧映射，被 `RunHistoryMappingTest` 钉住）与 `RemoteRunRepository`（旧骨架）仍在，新 UI 不用它们——旧条目先留，等旧测试归并后再清。
 
 ## 跑圈 GeoJSON 不是文件，是四份现拼的字符串
 
