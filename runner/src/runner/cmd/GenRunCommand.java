@@ -3,15 +3,10 @@ package runner.cmd;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
+import runner.api.CoreGateway;
+import runner.api.HttpDump;
 import runner.api.ServerClock;
 import runner.session.Session;
-import runner.signer.CoreRunPacket;
-import runner.track.Fence;
-import runner.track.GeoPoint;
-import runner.track.RunBodyBuilder;
-import runner.track.TrackGenerator;
-import runner.track.TrackSample;
-import runner.upload.ReverseGeocoder;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -24,50 +19,67 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
-
 /**
  * Step 3: generate a compliant track inside the school fence and assemble the whole upload packet.
  *
- * The track is synthetic but every constraint the server checks is real: five-second sampling,
- * inside the ring, at least 30 s and 100 m (the official client refuses to upload anything shorter),
- * and checkpoints ordered so each one is approached in turn when the server sent them.
+ * Both halves run in the Rust core, reached through {@link CoreGateway}:
  *
- * Output is one file, `runner/state/run.json`, holding the OBS envelope, the 45-key body, the 31
- * signed fields and the two hashes, so `runner upload` needs no second pass over the geometry.
+ * - the fixes come from `campus_gen_track` (`core/src/track.rs`): five-second sampling inside the
+ *   inset ring, real GPS frame fields on every fix, deterministic in `--start`;
+ * - the packet comes from `campus_build_run_packet` (`core/src/report/`): the 45-key body, the OBS
+ *   envelope and the two signatures. The core takes the ten-second windows as input, because only
+ *   a step sensor knows the steps; the runner has none, so {@link #tenSecondWindows} invents them
+ *   from the fixes' distances and a stride draw — the one piece of this step that stays in Java.
+ *
+ * Output is one file, `runner/state/run.json`, holding the OBS envelope, the body and the two
+ * hashes, so `runner upload` needs no second pass over the geometry.
  */
 public final class GenRunCommand {
+    /** 每一步的距离，米。真机 `stepsNum` 是 0..33、均值 20.1，对应约 1.15 m 的步长。 */
+    private static final double STRIDE_METERS = 1.15;
+    /** 步长在 ±8% 内按窗口抖动：步数列与 GPS 距离只是近似对应。 */
+    private static final double STRIDE_WOBBLE = 0.08;
+    /** 10 秒窗口的步数上限：24 条真机全量统计推到 36（10 秒 36 步 = 216 spm 的可复算上沿）。 */
+    private static final int MAX_WINDOW_STEPS = 36;
+    /** 走/停段：连续 3 个窗口压到 4..8 步，段平均落到步频下限下面（真机 6/198 段的形态）。 */
+    private static final int SLOW_WINDOW_STEPS_MIN = 4;
+    private static final int SLOW_WINDOW_STEPS_MAX = 8;
+    private static final int SLOW_STRETCH_WINDOWS = 3;
+    private static final double SLOW_STRETCH_CHANCE = 0.011;
+
+    private final CoreGateway gateway;
+    private final HttpDump dump;
     private final Path pointsFile;
     private final Path outFile;
     private final Session session;
-    private final RunBodyBuilder builder;
     private final double distanceMeters;
     private final long durationSeconds;
     private final Long startMillisOverride;
     private final String uuid;
     private final int runAreaIdOverride;
     /**
-     * 官方 `core/ServerDate` 的同构。`startTime` 从它取；未同步过时它退回本机墙钟，
-     * 也就是本工具在没有 `gmttime` 时的行为与改动前逐位相同。
+     * 官方 `core/ServerDate` 的同构。`startTime` 从它取；未同步过时它退回本机墙钟。
      */
     private final ServerClock serverClock;
     /** `gmttime` 读不到（未登录/离线）时为 `null`，不是错误：官方 `onError` 也是空实现。 */
     private final Long serverMillis;
-    /** `address` 的逆地理；`null` 时整场写空串，等于官方逆地理失败的那个值。 */
-    private final ReverseGeocoder geocoder;
+    /** `address` 的逆地理；空串时整场写空串，等于官方逆地理失败的那个值。 */
+    private final String amapKey;
+    /** Nominatim 的礼貌间隔：同一进程内两次请求至少隔 1 秒（core 每次调用独立发请求）。 */
+    private static long lastNominatimMillis;
     /**
      * `geeToken` / `errorCode` 原值：官方只在 GeeGuard 回调 code==200 时把 `respondedGeeToken`
      * 和 200 写进去，其余情况是 `""` / -999（`RunSportUploadManger.java:72-73`）。
      */
     private final String geeToken;
     private final int errorCode;
-    /** `--core`: build the same packet twice, once here and once in the Rust core, and compare. */
-    private final boolean core;
 
     public GenRunCommand(
+            CoreGateway gateway,
+            HttpDump dump,
             Path pointsFile,
             Path outFile,
             Session session,
-            RunBodyBuilder builder,
             double distanceMeters,
             long durationSeconds,
             Long startMillisOverride,
@@ -75,14 +87,14 @@ public final class GenRunCommand {
             int runAreaIdOverride,
             ServerClock serverClock,
             Long serverMillis,
-            ReverseGeocoder geocoder,
+            String amapKey,
             String geeToken,
-            int errorCode,
-            boolean core) {
+            int errorCode) {
+        this.gateway = gateway;
+        this.dump = dump;
         this.pointsFile = pointsFile;
         this.outFile = outFile;
         this.session = session;
-        this.builder = builder;
         this.distanceMeters = distanceMeters;
         this.durationSeconds = durationSeconds;
         this.startMillisOverride = startMillisOverride;
@@ -90,10 +102,9 @@ public final class GenRunCommand {
         this.runAreaIdOverride = runAreaIdOverride;
         this.serverClock = serverClock;
         this.serverMillis = serverMillis;
-        this.geocoder = geocoder;
+        this.amapKey = amapKey == null ? "" : amapKey.trim();
         this.geeToken = geeToken;
         this.errorCode = errorCode;
-        this.core = core;
     }
 
     /** 上传的两个时间戳。`startTime` 在校时后的时间轴上，`stopTime` 是裸设备墙钟。 */
@@ -108,169 +119,17 @@ public final class GenRunCommand {
     }
 
     /**
-     * `--core`: build the packet a second time in the Rust core and compare the two byte for byte.
-     *
-     * The core owns the format (it is what the client's JNI layer will call), so two hashes on one
-     * run are the cheapest drift detector there is: same input, same numbers, or a printed
-     * mismatch. The envelope is left out of the comparison because its bytes are gzip+Base64, whose
-     * deflate output belongs to the runtime and not to the contract.
-     */
-    private void printCoreParity(RunBodyBuilder.Plan plan, List<TrackSample> samples,
-            RunBodyBuilder.Report report) {
-        JSONObject request = new JSONObject(true);
-        request.put("rrid", "0");
-        request.put("salt5", builder.salt5());
-        request.put("input", coreInput(plan, samples));
-        JSONObject answer;
-        try {
-            answer = JSON.parseObject(new CoreRunPacket().build(request.toJSONString()));
-        } catch (RuntimeException | UnsatisfiedLinkError error) {
-            System.out.println("core: unavailable (" + error.getMessage() + ")");
-            return;
-        }
-        if (answer == null || answer.containsKey("error")) {
-            System.out.println("core: rejected the input ("
-                    + (answer == null ? "no answer" : answer.getString("error")) + ")");
-            return;
-        }
-        String coreBody = answer.getString("body");
-        System.out.println("core body keys=" + JSON.parseObject(coreBody).size()
-                + " sha256=" + sha256(coreBody)
-                + " bytes=" + coreBody.getBytes(StandardCharsets.UTF_8).length);
-        List<String> differing = new ArrayList<>();
-        compare(differing, "body", report.bodyJson, coreBody);
-        compare(differing, "run_data", report.rows.toJSONString(), answer.getString("runData"));
-        compare(differing, "objectKey", report.objectKey, answer.getString("objectKey"));
-        compare(differing, "originalSign", report.originalSign, answer.getString("originalSign"));
-        compare(differing, "signature", report.signature, answer.getString("signature"));
-        System.out.println(differing.isEmpty()
-                ? "core parity: body, run_data, objectKey and both signatures are identical"
-                : "core parity: MISMATCH in " + differing);
-    }
-
-    /** The corpus' `input` shape (`ReportInput` in the core), filled from the plan. */
-    private JSONObject coreInput(RunBodyBuilder.Plan plan, List<TrackSample> samples) {
-        JSONObject input = new JSONObject(true);
-        input.put("uuid", plan.uuid);
-        input.put("uid", plan.uid);
-        input.put("unid", plan.unid);
-        input.put("startMillis", plan.startMillis);
-        input.put("flagMillis", plan.flagMillis == null ? plan.startMillis : plan.flagMillis);
-        input.put("stopMillis", plan.stopMillis);
-        input.put("runDurationMillis", plan.durationSeconds * 1000L);
-        input.put("samples", coreSamples(samples));
-        input.put("distanceMeters", plan.distanceMeters);
-        input.put("totalSteps", 0);
-        input.put("address", plan.address == null ? "" : plan.address);
-        input.put("fivePoints", coreFivePoints(plan.fivePoints));
-        input.put("geoFencesJson", plan.geoFencesJson);
-        input.put("runAreaId", plan.runAreaId);
-        input.put("freedomElectronicFence", plan.freedomElectronicFence);
-        input.put("selDistance", plan.selDistance);
-        input.put("policy", plan.policy);
-        input.put("selRunTime", plan.selRunTime);
-        input.put("timeIntervalSeconds", plan.timeIntervalSeconds);
-        input.put("complete", plan.complete);
-        input.put("unCompleteReason", plan.unCompleteReason);
-        input.put("unauthorized", plan.unauthorized);
-        input.put("roomId", plan.roomId);
-        input.put("themeId", plan.themeId);
-        input.put("goalId", plan.goalId);
-        input.put("sportType", plan.sportType);
-        input.put("weightKg", plan.weightKg);
-        input.put("male", plan.male);
-        input.put("windows", builder.windowsJson(plan));
-        input.put("unqualifiedRate", plan.unqualifiedRate);
-        // The runner has no separate `isOpenTimeInterval` record field; the official predicate is
-        // `timeInterval >= 10` (`SportRecord.java:263-265`), which is what the builder derives too.
-        input.put("openTimeInterval", plan.timeIntervalSeconds >= 10);
-        input.put("stepBottom", plan.stepBottom);
-        input.put("intervalStepModel", plan.intervalStepModel);
-        input.put("speedStandard", plan.speedStandard);
-        input.put("speedTop", plan.speedTop);
-        input.put("stepTop", plan.stepTop);
-        return input;
-    }
-
-    private static JSONArray coreSamples(List<TrackSample> samples) {
-        JSONArray rows = new JSONArray();
-        for (TrackSample sample : samples) {
-            JSONObject row = new JSONObject(true);
-            row.put("lat", sample.point.latitude);
-            row.put("lng", sample.point.longitude);
-            row.put("timestampMillis", sample.timestampMillis);
-            row.put("accuracyMeters", sample.accuracyMeters);
-            row.put("altitudeMeters", sample.altitudeMeters);
-            row.put("satellites", sample.satellites);
-            // The generator's shape pass writes rejected (`-1`), sparse (`2`) and out-of-fence (`3`)
-            // rows, and the core's row writer reads all of them: `rowType` decides which hops count
-            // toward `totalDis`, `locType` decides `bdG` and the stored decimals, `rowState` and
-            // `stepDistance` are copy-through columns. Writing `0`/`false` here made every blended
-            // track report a different body on the core side than on the Java side.
-            row.put("rowType", sample.rowType);
-            // The runner has no resume rows: a pause ends one record and opens another, so no
-            // sample starts a new segment.
-            row.put("startsNewSegment", false);
-            row.put("locType", sample.locationType);
-            row.put("rowState", sample.rowState);
-            row.put("stepDistance", sample.stepDistance);
-            rows.add(row);
-        }
-        return rows;
-    }
-
-    private static JSONArray coreFivePoints(List<RunBodyBuilder.FivePoint> points) {
-        JSONArray rows = new JSONArray();
-        for (RunBodyBuilder.FivePoint point : points) {
-            JSONObject row = new JSONObject(true);
-            row.put("id", point.id);
-            row.put("name", point.name);
-            row.put("gcj02Lat", point.gcj02.latitude);
-            row.put("gcj02Lng", point.gcj02.longitude);
-            row.put("isFixed", point.fixed);
-            row.put("passed", point.passed);
-            row.put("position", point.position);
-            rows.add(row);
-        }
-        return rows;
-    }
-
-    /** Records a differing text with the first offset that moved, not the whole packet. */
-    private static void compare(List<String> differing, String label, String left, String right) {
-        if (left == null ? right == null : left.equals(right)) {
-            return;
-        }
-        if (left == null || right == null) {
-            differing.add(label + " (one side null)");
-            return;
-        }
-        int limit = Math.min(left.length(), right.length());
-        int at = 0;
-        while (at < limit && left.charAt(at) == right.charAt(at)) {
-            at++;
-        }
-        int from = Math.max(0, at - 70);
-        differing.add(label + " at " + at
-                + " java ..." + left.substring(from, Math.min(left.length(), from + 150)) + "..."
-                + " core ..." + right.substring(from, Math.min(right.length(), from + 150)) + "...");
-    }
-
-    /**
      * 官方两个独立的赋值点，不是一个量推出来的：
      *
      * <ul>
      *   <li>`startTime` = `SportRecord.createTime`，建记录时用 `ServerDate.OooO0o()`
-     *       （`core/sport/OooOo.java:411-417`）。所以它是「服务器时间 + 之后走过的单调时间」；
-     *       服务器时间在这里是本次 `gmttime` 的返回值，`clock.sync` 之后 `now()` 已含单调差。</li>
+     *       （`core/sport/OooOo.java:411-417`）。所以它是「服务器时间 + 之后走过的单调时间」。</li>
      *   <li>`stopTime` = `System.currentTimeMillis()`，结束那一瞬的裸设备墙钟
      *       （`OooOo.java:536`、`Oooo000.java:145`）。不校时，也不由 `startTime + duration` 推出来。</li>
      * </ul>
      *
      * 两个量之差不等于 `totalTime` 是官方的常态（设备钟偏快时 `stopTime` 会明显偏大），不要
      * 「修正」。
-     *
-     * @param serverMillis 本次 `gmttime` 的值，`null` = 没校时，退回本机墙钟（官方的 `OooO0O0 == 0` 分支）
-     * @param deviceNowMillis 生成这一包时的手机墙钟，就是 `stopTime`
      */
     public static UploadWindow uploadWindow(
             ServerClock clock, Long serverMillis, long durationSeconds, long deviceNowMillis) {
@@ -287,13 +146,13 @@ public final class GenRunCommand {
             throw new IllegalStateException(
                     pointsFile + " has no geofence; run `runner fetch-points` first");
         }
-        List<Fence> fences = Fence.parse(fenceData);
-        if (fences.isEmpty()) {
+        JSONArray rings = fenceData.getJSONArray("geoFences");
+        if (rings == null || rings.isEmpty()) {
             throw new IllegalStateException("fence response carried no usable ring");
         }
-        Fence fence = fences.get(0);
-        List<GeoPoint> inset = fence.inset(8.0);
-        List<GeoPoint> checkpoints = checkpoints(state);
+        JSONObject ring = rings.getJSONObject(0);
+        List<double[]> polygon = insetRing(ring.getJSONArray("points"), 8.0);
+        List<double[]> checkpoints = checkpoints(state);
 
         long deviceNow = System.currentTimeMillis();
         UploadWindow window;
@@ -305,149 +164,435 @@ public final class GenRunCommand {
         }
         long start = window.startMillis;
 
-        List<TrackSample> samples = TrackGenerator.generate(
-                inset, checkpoints, distanceMeters, durationSeconds, start);
+        JSONObject fixes = JSON.parseObject(gateway.genTrack(trackInput(
+                polygon, checkpoints, distanceMeters, durationSeconds, start)));
+        if (fixes.getString("error") != null) {
+            throw new IllegalStateException("the core refused the track plan: " + fixes.getString("error"));
+        }
+        JSONArray samples = fixes.getJSONArray("samples");
 
         String address = addressOf(samples);
-        RunBodyBuilder.Plan plan = plan(state, samples, window, address, checkpoints.size());
-        RunBodyBuilder.Report report = builder.build(plan, uuid);
+        JSONObject packet = buildPacket(state, samples, window, address, checkpoints.size());
+        if (packet.getString("error") != null) {
+            throw new IllegalStateException("the core refused the packet input: " + packet.getString("error"));
+        }
 
         JSONObject out = new JSONObject(true);
-        out.put("uuid", plan.uuid);
-        out.put("uid", plan.uid);
-        out.put("unid", plan.unid);
-        out.put("startMillis", plan.startMillis);
-        out.put("stopMillis", plan.stopMillis);
-        out.put("distanceMeters", plan.distanceMeters);
-        out.put("durationSeconds", plan.durationSeconds);
-        out.put("runAreaId", plan.runAreaId);
-        out.put("objectKey", report.objectKey);
-        out.put("originalSign", report.originalSign);
-        out.put("signature", report.signature);
-        out.put("signFields", report.signFields);
-        out.put("bodyJson", report.bodyJson);
-        out.put("envelopeJson", report.envelopeJson);
-        out.put("body", JSON.parseObject(report.bodyJson));
-        out.put("rows", report.rows.size());
-        out.put("steps", report.steps);
-        out.put("calorie", report.calorie);
-        out.put("speed", report.speedStored);
-        out.put("checkpoints", checkpoints.size());
+        out.put("uuid", uuid);
+        out.put("uid", session.uid);
+        out.put("unid", session.unid);
+        out.put("startMillis", window.startMillis);
+        out.put("stopMillis", window.stopMillis);
+        out.put("distanceMeters", distanceMeters);
+        out.put("durationSeconds", durationSeconds);
+        out.put("objectKey", packet.getString("objectKey"));
+        out.put("originalSign", packet.getString("originalSign"));
+        out.put("signature", packet.getString("signature"));
+        out.put("signFields", packet.getJSONObject("signFields"));
+        out.put("bodyJson", packet.getString("body"));
+        out.put("envelopeJson", packet.getString("envelope"));
+        out.put("body", JSON.parseObject(packet.getString("body")));
+        out.put("rows", JSON.parseArray(packet.getString("runData")).size());
+        out.put("steps", packet.getIntValue("steps"));
+        out.put("calorie", packet.getIntValue("calorie"));
+        out.put("speed", packet.getLongValue("speed"));
         out.put("samples", samplesJson(samples));
         write(outFile, out.toJSONString());
 
         System.out.println("run=" + outFile);
         System.out.println("track samples=" + samples.size()
-                + " path=" + Math.round(TrackSample.pathLength(samples)) + "m"
                 + " window=" + durationSeconds + "s"
                 + " checkpoints=" + checkpoints.size());
-        System.out.println("body keys=" + JSON.parseObject(report.bodyJson).size()
-                + " sha256=" + sha256(report.bodyJson)
-                + " bytes=" + report.bodyJson.getBytes(StandardCharsets.UTF_8).length);
-        if (core) {
-            printCoreParity(plan, samples, report);
-        }
-        System.out.println("totalDis=" + report.distance + " totalTime=" + report.duration
-                + " totalSteps=" + report.steps + " calorie=" + report.calorie
-                + " speed=" + report.speedStored + " objectKey=" + report.objectKey);
-        System.out.println("startTime=" + plan.startMillis + " stopTime=" + plan.stopMillis
+        System.out.println("body keys=" + JSON.parseObject(packet.getString("body")).size()
+                + " sha256=" + sha256(packet.getString("body"))
+                + " bytes=" + packet.getString("body").getBytes(StandardCharsets.UTF_8).length);
+        System.out.println("totalDis=" + packet.getIntValue("distanceMeters")
+                + " totalTime=" + packet.getLongValue("durationSeconds")
+                + " totalSteps=" + packet.getIntValue("steps")
+                + " calorie=" + packet.getIntValue("calorie")
+                + " speed=" + packet.getLongValue("speed")
+                + " objectKey=" + packet.getString("objectKey"));
+        System.out.println("startTime=" + window.startMillis + " stopTime=" + window.stopMillis
                 + " gmttime=" + (serverMillis == null ? "none" : serverMillis.toString())
-                + " address=\"" + plan.address + "\"");
-        System.out.println("geeToken len=" + plan.geeToken.length()
-                + " errorCode=" + plan.errorCode);
+                + " address=\"" + address + "\"");
+        System.out.println("geeToken len=" + geeToken.length() + " errorCode=" + errorCode);
         return 0;
     }
 
     /**
-     * 轨迹起点的逆地理，官方同样只在定位回调里拿一次「省+市+区」。没有轨迹、没有逆地理服务或
-     * 任何失败都是空串，上传不因此停下（官方 `address` 为空是正常值）。
+     * `campus_gen_track` 的输入：GCJ-02 `[lat, lng]` 对，围栏**已内缩**（core 不管围栏在哪，
+     * 只保证每个点不出圈），必过点按 core 自己的最近邻顺序走线。
      */
-    private String addressOf(List<TrackSample> samples) {
-        if (geocoder == null || samples.isEmpty()) {
+    private static String trackInput(
+            List<double[]> polygon, List<double[]> checkpoints,
+            double distanceMeters, long durationSeconds, long startMillis) {
+        JSONObject input = new JSONObject(true);
+        input.put("distanceMeters", distanceMeters);
+        input.put("durationSeconds", durationSeconds);
+        input.put("startMillis", startMillis);
+        input.put("checkpoints", pairs(checkpoints));
+        input.put("polygon", pairs(polygon));
+        input.put("pathWaypoints", new JSONArray());
+        return input.toString();
+    }
+
+    /** `[[lat,lng],...]` of one ring, in GCJ-02. */
+    private static JSONArray pairs(List<double[]> ring) {
+        JSONArray out = new JSONArray();
+        for (double[] point : ring) {
+            JSONArray pair = new JSONArray();
+            pair.add(point[0]);
+            pair.add(point[1]);
+            out.add(pair);
+        }
+        return out;
+    }
+
+    /**
+     * 按边内法线 miter 内缩 8 米（`Fence.inset` 的同一套算术）：凹角处交点会出圈，出圈的顶点
+     * 向质心对半折回来。与质心缩放不同：凹角上缩放后的顶点落在围栏外。
+     */
+    private static List<double[]> insetRing(JSONArray vertices, double meters) {
+        if (vertices == null || vertices.size() < 3 || meters <= 0) {
+            List<double[]> out = new ArrayList<>();
+            if (vertices != null) {
+                for (int i = 0; i < vertices.size(); i++) {
+                    out.add(vertexOf(vertices.getJSONObject(i)));
+                }
+            }
+            return out;
+        }
+        int n = vertices.size();
+        List<double[]> ring = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            ring.add(vertexOf(vertices.getJSONObject(i)));
+        }
+        double[] origin = centroid(ring);
+        double lonScale = Math.cos(Math.toRadians(origin[0])) * METERS_PER_DEGREE;
+        double[][] local = new double[n][2];
+        for (int i = 0; i < n; i++) {
+            local[i][0] = (ring.get(i)[1] - origin[1]) * lonScale;
+            local[i][1] = (ring.get(i)[0] - origin[0]) * METERS_PER_DEGREE;
+        }
+        double area2 = 0;
+        for (int i = 0; i < n; i++) {
+            double[] a = local[i];
+            double[] b = local[(i + 1) % n];
+            area2 += a[0] * b[1] - b[0] * a[1];
+        }
+        // Interior is left of every edge on a counter-clockwise ring, right of it on a clockwise one.
+        double side = area2 >= 0 ? 1.0 : -1.0;
+        double[][] anchor = new double[n][2];
+        double[][] direction = new double[n][2];
+        for (int i = 0; i < n; i++) {
+            double[] a = local[i];
+            double[] b = local[(i + 1) % n];
+            double dx = b[0] - a[0];
+            double dy = b[1] - a[1];
+            double length = Math.hypot(dx, dy);
+            if (length == 0) {
+                anchor[i][0] = a[0];
+                anchor[i][1] = a[1];
+                direction[i][0] = 1;
+                direction[i][1] = 0;
+                continue;
+            }
+            double ux = dx / length;
+            double uy = dy / length;
+            direction[i][0] = ux;
+            direction[i][1] = uy;
+            anchor[i][0] = a[0] + side * -uy * meters;
+            anchor[i][1] = a[1] + side * ux * meters;
+        }
+        List<double[]> out = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            int previous = (i + n - 1) % n;
+            double[] corner = intersect(anchor[previous], direction[previous], anchor[i], direction[i]);
+            if (corner == null) {
+                corner = anchor[i];
+            }
+            out.add(new double[] {
+                    origin[0] + corner[1] / METERS_PER_DEGREE,
+                    origin[1] + corner[0] / lonScale});
+        }
+        for (int i = 0; i < n; i++) {
+            double[] vertex = out.get(i);
+            for (int attempt = 0; attempt < 6 && !ringContains(ring, vertex); attempt++) {
+                vertex[0] = (vertex[0] + origin[0]) / 2;
+                vertex[1] = (vertex[1] + origin[1]) / 2;
+                out.set(i, vertex);
+            }
+        }
+        return out;
+    }
+
+    private static double[] vertexOf(JSONObject vertex) {
+        return new double[] {vertex.getDoubleValue("glat"), vertex.getDoubleValue("glon")};
+    }
+
+    private static double[] centroid(List<double[]> ring) {
+        double lat = 0;
+        double lng = 0;
+        for (double[] point : ring) {
+            lat += point[0];
+            lng += point[1];
+        }
+        return new double[] {lat / ring.size(), lng / ring.size()};
+    }
+
+    /** Ray casting on the lat/lon plane; adequate at campus scale. */
+    private static boolean ringContains(List<double[]> ring, double[] point) {
+        boolean inside = false;
+        int n = ring.size();
+        for (int i = 0, j = n - 1; i < n; j = i++) {
+            double[] a = ring.get(i);
+            double[] b = ring.get(j);
+            if ((a[1] > point[1]) != (b[1] > point[1])
+                    && point[0] < (b[0] - a[0]) * (point[1] - a[1]) / (b[1] - a[1]) + a[0]) {
+                inside = !inside;
+            }
+        }
+        return inside;
+    }
+
+    /** Intersection of the lines `p1 + t*d1` and `p2 + s*d2`, or null when they are parallel. */
+    private static double[] intersect(double[] p1, double[] d1, double[] p2, double[] d2) {
+        double denominator = d1[0] * d2[1] - d1[1] * d2[0];
+        if (Math.abs(denominator) < 1e-9) {
+            return null;
+        }
+        double t = ((p2[0] - p1[0]) * d2[1] - (p2[1] - p1[1]) * d2[0]) / denominator;
+        return new double[] {p1[0] + t * d1[0], p1[1] + t * d1[1]};
+    }
+
+    /** `pointsResModels[]` 的 `glat/glng`（GCJ-02），core 自己做最近邻排序。 */
+    private static List<double[]> checkpoints(JSONObject state) {
+        List<double[]> out = new ArrayList<>();
+        JSONObject points = state.getJSONObject("fivePoints");
+        Object data = points == null ? null : points.get("data");
+        JSONArray models = data instanceof JSONObject
+                ? ((JSONObject) data).getJSONArray("pointsResModels")
+                : null;
+        if (models == null) {
+            return out;
+        }
+        for (int i = 0; i < models.size(); i++) {
+            JSONObject model = models.getJSONObject(i);
+            out.add(new double[] {model.getDoubleValue("glat"), model.getDoubleValue("glon")});
+        }
+        return out;
+    }
+
+    /**
+     * 轨迹起点的逆地理，官方同样只在定位回调里拿一次「省+市+区」。任何失败都是空串。
+     *
+     * <p>两个来源按客户端的固定顺序：高德（配了 {@code AMAP_WEB_KEY} 时）→ Nominatim。
+     * 响应的「市」段解析在 core（{@code campus_source_amap} / {@code campus_source_nominatim}）；
+     * Nominatim 的每秒一次限速归这里——它是进程级状态，一次 FFI 调用装不下。
+     */
+    private String addressOf(JSONArray samples) {
+        if (samples == null || samples.isEmpty()) {
             return "";
         }
-        GeoPoint start = samples.get(0).point;
-        return geocoder.resolve(start.latitude, start.longitude);
+        JSONObject first = samples.getJSONObject(0);
+        double latitude = first.getDoubleValue("lat");
+        double longitude = first.getDoubleValue("lng");
+        // 官方 `map/gaode/OooO.java:21` 的坐标门限：`lat > 1 && lng > 1`。
+        if (!(latitude > 1.0 && longitude > 1.0)
+                || Double.isNaN(latitude) || Double.isNaN(longitude)) {
+            return "";
+        }
+        if (!amapKey.isEmpty()) {
+            String city = gateway.amapAddress(amapKey, latitude, longitude);
+            if (!city.isEmpty()) {
+                return city;
+            }
+        }
+        paceNominatim();
+        return gateway.nominatimAddress(latitude, longitude);
+    }
+
+    /** Nominatim 的礼貌间隔：两次请求至少隔 1 秒。 */
+    private static void paceNominatim() {
+        long now = System.currentTimeMillis();
+        long wait = lastNominatimMillis + 1000L - now;
+        if (wait > 0) {
+            try {
+                Thread.sleep(wait);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        lastNominatimMillis = now;
+    }
+
+    /** The core's packet answer for this run: packet texts, signatures and derived scalars. */
+    private JSONObject buildPacket(
+            JSONObject state, JSONArray samples, UploadWindow window,
+            String address, int checkpointCount) {
+        JSONObject input = packetInput(state, samples, window, address, checkpointCount);
+        JSONObject request = new JSONObject(true);
+        request.put("rrid", uuid);
+        // The salt both signatures append (`RequestSigner.NATIVE_SALT`), core's own `headers::SALT5`.
+        request.put("salt5", "2slhe02lsfiwowlcixisla_sls-_slaor");
+        request.put("input", input);
+        return JSON.parseObject(gateway.buildRunPacket(request.toJSONString()));
+    }
+
+    /**
+     * The corpus' `input` shape (`ReportInput` in the core), filled from the fetched points and
+     * the generated fixes. Ten-second windows are invented here — the core takes them as input
+     * because only a pedometer knows the steps.
+     */
+    private JSONObject packetInput(
+            JSONObject state, JSONArray samples, UploadWindow window,
+            String address, int checkpointCount) {
+        JSONObject policy = state.getJSONObject("policy");
+        JSONObject rules = policy == null ? null : policy.getJSONObject("runRuleModel");
+        int policyValue = policy == null ? 0 : policy.getIntValue("policy");
+        int selDistance = rules == null ? (int) distanceMeters : rules.getIntValue("minDistance");
+        int selRunTime = rules == null ? 0 : rules.getIntValue("minRunTime");
+        int timeIntervalSeconds = rules == null ? 0 : rules.getIntValue("timeInterval");
+        int stepTop = rules == null ? 0 : rules.getIntValue("stepTop");
+        int stepBottom = rules == null ? 0 : rules.getIntValue("stepBottom");
+        int speedStandard = rules == null ? 0 : rules.getIntValue("speedStandard");
+        int intervalStepModel = rules == null ? 0 : rules.getIntValue("intervalStepModel");
+        // `UploadFormatEntity.java:487-488` 拿它和「未达标段占比」比，决定 `useMobilityTools`。
+        int unqualifiedRate = rules == null ? 0 : rules.getIntValue("unqualifiedRate");
+        // `RunUploadHelper.java:311`: the live path copies `freedomElectronicFence == 1` into
+        // `PointJsonEntity.freedomShowFence` instead of the 4-argument constructor's constant false.
+        boolean freedomElectronicFence = rules != null && rules.getIntValue("freedomElectronicFence") == 1;
+        int runAreaId = runAreaIdOverride >= 0 ? runAreaIdOverride : firstAreaId(policy);
+        // `fetch-points` writes this from the parsed rings; a hand-made points file may omit it.
+        String geoFencesJson = state.getString("geoFencesJson");
+        List<JSONObject> fivePoints = fivePoints(state);
+        boolean complete = fivePoints.isEmpty()
+                || fivePoints.stream().allMatch(p -> p.getBooleanValue("passed"));
+
+        JSONObject input = new JSONObject(true);
+        input.put("uuid", uuid);
+        input.put("uid", session.uid);
+        input.put("unid", session.unid);
+        input.put("startMillis", window.startMillis);
+        input.put("flagMillis", flagStamp(window.startMillis));
+        input.put("stopMillis", window.stopMillis);
+        input.put("runDurationMillis", durationSeconds * 1000L);
+        input.put("samples", packetSamples(samples));
+        input.put("distanceMeters", distanceMeters);
+        input.put("totalSteps", 0);
+        input.put("address", address);
+        input.put("fivePoints", fivePointRows(fivePoints));
+        input.put("geoFencesJson", geoFencesJson == null ? "" : geoFencesJson);
+        input.put("runAreaId", runAreaId);
+        input.put("freedomElectronicFence", freedomElectronicFence);
+        input.put("selDistance", selDistance);
+        input.put("policy", policyValue);
+        input.put("selRunTime", selRunTime);
+        input.put("timeIntervalSeconds", timeIntervalSeconds);
+        input.put("complete", complete);
+        // `RunRandomPImpl` code for "not all points reached" is 1
+        // (`2026-11-02-upload-body-parity.md` §4.3). Unreachable today: the generated loop
+        // visits every checkpoint.
+        input.put("unCompleteReason", complete ? 0 : 1);
+        // Body weight drives `calorie` and `avgPower`; the profile is not readable from here, so
+        // the dex's own fallback (67 kg male) applies.
+        input.put("weightKg", 0);
+        input.put("male", true);
+        input.put("windows", tenSecondWindows(samples, durationSeconds, window.startMillis));
+        input.put("unqualifiedRate", unqualifiedRate);
+        // The official predicate is `timeInterval >= 10` (`SportRecord.java:263-265`).
+        input.put("openTimeInterval", timeIntervalSeconds >= 10);
+        input.put("stepBottom", stepBottom);
+        input.put("intervalStepModel", intervalStepModel);
+        input.put("speedStandard", speedStandard);
+        input.put("speedTop", rules == null ? 0.0 : rules.getDoubleValue("speedTop"));
+        input.put("stepTop", stepTop);
+        System.out.println("checkpoints in packet=" + checkpointCount
+                + " complete=" + complete + " policy=" + policyValue
+                + " selDistance=" + selDistance + " selRunTime=" + selRunTime);
+        return input;
     }
 
     /**
      * `flag` 列的取值：官方是 `SportRecord.timestamp`，与 `startTime` 是两个字段。
      *
-     * 24 条真机记录全部比 `startTime` 早 2686..3664 ms（均值 −3180）；只看同一版本那 10 条是
-     * 2859..3664。旧窗口是 start − 3450 ± 300，上沿只到 −3150，同一版本里 3 条（−3054、−2894、
-     * −2859）和旧 14 条里一大半都落在外面。这里取 start − 3175 加 ±490 ms 的确定性抖动，覆盖
-     * −3664..−2686（同一份计划重跑得到同一个值）。
+     * 24 条真机记录全部比 `startTime` 早 2686..3664 ms（均值 −3180）。这里取 start − 3175 加
+     * ±490 ms 的确定性抖动，覆盖 −3664..−2686（同一份计划重跑得到同一个值）。
      */
     public static long flagStamp(long startMillis) {
         long jitter = Math.floorMod((startMillis / 1000L) * 2_654_435_761L, 979L) - 489L;
         return startMillis - 3175L + jitter;
     }
 
-    private RunBodyBuilder.Plan plan(
-            JSONObject state,
-            List<TrackSample> samples,
-            UploadWindow window,
-            String address,
-            int checkpointCount) {
-        RunBodyBuilder.Plan plan = new RunBodyBuilder.Plan();
-        plan.uuid = uuid;
-        plan.uid = session.uid;
-        plan.unid = session.unid;
-        plan.startMillis = window.startMillis;
-        plan.flagMillis = flagStamp(window.startMillis);
-        plan.stopMillis = window.stopMillis;
-        plan.address = address;
-        plan.geeToken = geeToken;
-        plan.errorCode = errorCode;
-        plan.distanceMeters = distanceMeters;
-        plan.durationSeconds = durationSeconds;
-        plan.samples = samples;
-
-        JSONObject policy = state.getJSONObject("policy");
-        JSONObject rules = policy == null ? null : policy.getJSONObject("runRuleModel");
-        plan.policy = policy == null ? 0 : policy.getIntValue("policy");
-        plan.selDistance = rules == null ? (int) distanceMeters : rules.getIntValue("minDistance");
-        plan.selRunTime = rules == null ? 0 : rules.getIntValue("minRunTime");
-        plan.timeIntervalSeconds = rules == null ? 0 : rules.getIntValue("timeInterval");
-        // The segment rows' `state` bits are computed from these three plus `stepTop`, and two of
-        // them are also written into every segment row (`OooO00o.java:54-62, 77-78`).
-        plan.speedTop = rules == null ? 0.0 : rules.getDoubleValue("speedTop");
-        plan.speedBottom = rules == null ? 0.0 : rules.getDoubleValue("speedBottom");
-        plan.stepTop = rules == null ? 0 : rules.getIntValue("stepTop");
-        plan.stepBottom = rules == null ? 0 : rules.getIntValue("stepBottom");
-        plan.speedStandard = rules == null ? 0 : rules.getIntValue("speedStandard");
-        plan.intervalStepModel = rules == null ? 0 : rules.getIntValue("intervalStepModel");
-        // `UploadFormatEntity.java:487-488` 拿它和「未达标段占比」比，决定 `useMobilityTools`
-        // （=1 时正文与签名的 `status` 也变成 1）。规则里没有这个键时官方写法是 0。
-        plan.unqualifiedRate = rules == null ? 0 : rules.getIntValue("unqualifiedRate");
-        // `RunUploadHelper.java:311`: the live path copies `freedomElectronicFence == 1` into
-        // `PointJsonEntity.freedomShowFence` instead of the 4-argument constructor's constant false.
-        plan.freedomElectronicFence = rules != null && rules.getIntValue("freedomElectronicFence") == 1;
-        plan.runAreaId = runAreaIdOverride >= 0 ? runAreaIdOverride : firstAreaId(policy);
-        // `fetch-points` writes this from the parsed rings; a hand-made points file may omit it and
-        // the container still needs the key present, so it falls back to the empty string.
-        String geoFencesJson = state.getString("geoFencesJson");
-        plan.geoFencesJson = geoFencesJson == null ? "" : geoFencesJson;
-        plan.fivePoints = fivePoints(state);
-        // The official record is only `complete` when every mandatory checkpoint was reached; with
-        // no checkpoint set there is nothing to fail, and the status machine ends at 1.
-        plan.complete = plan.fivePoints.isEmpty() || plan.fivePoints.stream().allMatch(p -> p.passed);
-        plan.unCompleteReason = plan.complete ? 0 : unCompleteReason(plan);
-        // Body weight drives `calorie` and `avgPower`; the profile is not readable from here, so
-        // the dex's own fallback (67 kg male) applies.
-        plan.weightKg = 0;
-        plan.male = true;
-        System.out.println("checkpoints in packet=" + checkpointCount
-                + " complete=" + plan.complete + " policy=" + plan.policy
-                + " selDistance=" + plan.selDistance + " selRunTime=" + plan.selRunTime);
-        return plan;
+    /** The fixes as `ReportInput.samples` rows; every column the packet reads rides along. */
+    private static JSONArray packetSamples(JSONArray samples) {
+        JSONArray rows = new JSONArray();
+        for (int i = 0; i < samples.size(); i++) {
+            JSONObject fix = samples.getJSONObject(i);
+            JSONObject row = new JSONObject(true);
+            row.put("lat", fix.getDoubleValue("lat"));
+            row.put("lng", fix.getDoubleValue("lng"));
+            row.put("timestampMillis", fix.getLongValue("t"));
+            row.put("accuracyMeters", fix.getDoubleValue("acc"));
+            row.put("altitudeMeters", fix.getDoubleValue("alt"));
+            row.put("satellites", fix.getIntValue("sats"));
+            row.put("rowType", fix.getIntValue("type"));
+            // The runner has no resume rows: a pause ends one record and opens another, so no
+            // sample starts a new segment.
+            row.put("startsNewSegment", false);
+            row.put("locType", fix.getIntValue("locType"));
+            row.put("rowState", fix.getIntValue("rowState"));
+            row.put("stepDistance", fix.getDoubleValue("stepDistance"));
+            rows.add(row);
+        }
+        return rows;
     }
 
-    private static int unCompleteReason(RunBodyBuilder.Plan plan) {
-        // `RunRandomPImpl` code for "not all points reached" is 1; the exact code table is in
-        // `2026-11-02-upload-body-parity.md` §4.3. Only reachable when a checkpoint set exists and
-        // one of them was not passed, which the generator cannot produce today.
-        return 1;
+    private static JSONArray fivePointRows(List<JSONObject> points) {
+        JSONArray rows = new JSONArray();
+        for (int i = 0; i < points.size(); i++) {
+            JSONObject point = points.get(i);
+            JSONObject row = new JSONObject(true);
+            row.put("id", point.getIntValue("id"));
+            row.put("name", point.getString("name"));
+            row.put("gcj02Lat", point.getDoubleValue("glat"));
+            row.put("gcj02Lng", point.getDoubleValue("glng"));
+            row.put("isFixed", point.getBooleanValue("isFixed"));
+            row.put("passed", point.getBooleanValue("passed"));
+            row.put("position", point.getIntValue("position"));
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    /** `pointsResModels[]` when `fetch-points` got an answer, in nearest-neighbour order. */
+    private static List<JSONObject> fivePoints(JSONObject state) {
+        JSONObject points = state.getJSONObject("fivePoints");
+        Object data = points == null ? null : points.get("data");
+        JSONArray models = data instanceof JSONObject
+                ? ((JSONObject) data).getJSONArray("pointsResModels")
+                : null;
+        List<JSONObject> out = new ArrayList<>();
+        if (models == null) {
+            return out;
+        }
+        for (int i = 0; i < models.size(); i++) {
+            JSONObject model = models.getJSONObject(i);
+            double glat = model.containsKey("glat") ? model.getDoubleValue("glat") : model.getDoubleValue("lat");
+            double glng = model.containsKey("glon") ? model.getDoubleValue("glon") : model.getDoubleValue("lng");
+            JSONObject point = new JSONObject(true);
+            // 点号从 1 起：真机样本是 1-5 / 11-15 / 41-45，从不为 0。
+            point.put("id", i + 1);
+            point.put("name", model.getString("pointName") == null ? "打卡点" : model.getString("pointName"));
+            point.put("glat", glat);
+            point.put("glng", glng);
+            point.put("isFixed", model.getIntValue("isFixed") == 1);
+            // The generated loop visits every checkpoint, so every one of them is passed.
+            point.put("passed", true);
+            point.put("position", i);
+            out.add(point);
+        }
+        return out;
     }
 
     private static int firstAreaId(JSONObject policy) {
@@ -464,49 +609,119 @@ public final class GenRunCommand {
         return areas.getJSONObject(0).getIntValue("id");
     }
 
-    /** `pointsResModels[]` when `fetch-points` got an answer, in nearest-neighbour order. */
-    private static List<RunBodyBuilder.FivePoint> fivePoints(JSONObject state) {
-        JSONObject points = state.getJSONObject("fivePoints");
-        Object data = points == null ? null : points.get("data");
-        JSONArray models = data instanceof JSONObject
-                ? ((JSONObject) data).getJSONArray("pointsResModels")
-                : null;
-        List<RunBodyBuilder.FivePoint> out = new ArrayList<>();
-        if (models == null) {
-            return out;
+    /**
+     * The ten-second windows the packet is built from. The official recorder closes a window every
+     * ten running seconds and stores the window's own increment (`BaseRunPImpl` 10-second loop);
+     * the runner has no step sensor, so `stepsNum` is distance divided by a stride draw.
+     */
+    private static JSONArray tenSecondWindows(JSONArray samples, long durationSeconds, long startMillis) {
+        JSONArray windows = new JSONArray();
+        if (samples == null || samples.isEmpty()) {
+            return windows;
         }
-        for (int i = 0; i < models.size(); i++) {
-            JSONObject model = models.getJSONObject(i);
-            double glat = model.containsKey("glat") ? model.getDoubleValue("glat") : model.getDoubleValue("lat");
-            double glon = model.containsKey("glon") ? model.getDoubleValue("glon") : model.getDoubleValue("lon");
-            // 点号从 1 起：真机样本是 1-5 / 11-15 / 41-45，从不为 0。
-            out.add(new RunBodyBuilder.FivePoint(
-                    i + 1,
-                    model.getString("pointName") == null ? "打卡点" : model.getString("pointName"),
-                    new GeoPoint(glat, glon, GeoPoint.Datum.GCJ02),
-                    model.getIntValue("isFixed") == 1,
-                    // The generated loop visits every checkpoint, so every one of them is passed.
-                    true,
-                    i));
+        long firstMillis = samples.getJSONObject(0).getLongValue("timestampMillis");
+        int windows10s = (int) (durationSeconds / 10);
+        int slowWindows = 0;
+        for (int i = 0; i < windows10s; i++) {
+            long from = firstMillis + i * 10_000L;
+            long to = from + 10_000L;
+            double distance = distanceWithin(samples, from, to);
+            int steps = Math.min(MAX_WINDOW_STEPS,
+                    (int) Math.round(distance / strideMeters(startMillis, i)));
+            // 走/停的一段：真机 198 个 30 秒段里有 6 段低于步频下限（`state` 带 131072、段内
+            // `speed_json` 行 `state` 为 2）。抽连续三个窗口压到 4..8 步；距离列不动，步数在这里
+            // 本来就是独立的一列（步频器数与 GPS 距离只是近似对应）。
+            if (slowWindows == 0 && slowRoll(startMillis, i) < SLOW_STRETCH_CHANCE) {
+                slowWindows = SLOW_STRETCH_WINDOWS;
+            }
+            if (slowWindows > 0) {
+                slowWindows--;
+                steps = SLOW_WINDOW_STEPS_MIN
+                        + (int) (slowRoll(startMillis, i + 7) * (SLOW_WINDOW_STEPS_MAX
+                                - SLOW_WINDOW_STEPS_MIN + 1));
+            }
+            JSONObject window = new JSONObject(true);
+            window.put("distance", distance);
+            window.put("stepsNum", steps);
+            window.put("beginTime", from);
+            window.put("endTime", to);
+            window.put("id", i + 1);
+            windows.add(window);
         }
-        return out;
+        return windows;
     }
 
-    private static List<GeoPoint> checkpoints(JSONObject state) {
-        List<GeoPoint> out = new ArrayList<>();
-        for (RunBodyBuilder.FivePoint point : fivePoints(state)) {
-            out.add(point.gcj02);
-        }
-        return out;
+    /**
+     * Stride length for one ten-second window, uniform within ±`STRIDE_WOBBLE` of the nominal and
+     * deterministic in the run's start time and the window index.
+     */
+    static double strideMeters(long startMillis, int window) {
+        long h = startMillis * 0x9E3779B97F4A7C15L + (long) window * 0xBF58476D1CE4E5B9L;
+        double unit = unitInterval(h);
+        return STRIDE_METERS * (1.0 + STRIDE_WOBBLE * (unit * 2 - 1));
     }
 
-    private static JSONArray samplesJson(List<TrackSample> samples) {
+    /** 每一步的确定性抽样，用来在窗口序列上抽走/停段，不引入 `Random` 的状态。 */
+    static double slowRoll(long startMillis, int window) {
+        long h = startMillis * 0xD6E8FEB86659FD93L + (long) window * 0x94D049BB133111EBL;
+        return unitInterval(h);
+    }
+
+    private static double unitInterval(long h) {
+        long x = h ^ (h >>> 32);
+        x *= 0xD1343397A5D6DD75L;
+        x ^= x >>> 29;
+        x *= 0xC1BB59CF0FD1FF31L;
+        x ^= x >>> 32;
+        return (x & 0x1FFFFFFFFFFFFFL) / (double) (1L << 53);
+    }
+
+    /** Distance covered inside `[from, to)` — the overlap share of every hop in between. */
+    private static double distanceWithin(JSONArray samples, long from, long to) {
+        double total = 0;
+        for (int i = 1; i < samples.size(); i++) {
+            JSONObject a = samples.getJSONObject(i - 1);
+            JSONObject b = samples.getJSONObject(i);
+            long at = a.getLongValue("timestampMillis");
+            long bt = b.getLongValue("timestampMillis");
+            if (bt <= from || at >= to) {
+                continue;
+            }
+            double leg = haversine(
+                    a.getDoubleValue("lat"), a.getDoubleValue("lng"),
+                    b.getDoubleValue("lat"), b.getDoubleValue("lng"));
+            double span = bt - at;
+            if (span <= 0) {
+                continue;
+            }
+            double overlapFrom = Math.max(at, from);
+            double overlapTo = Math.min(bt, to);
+            total += leg * Math.max(0, overlapTo - overlapFrom) / span;
+        }
+        return total;
+    }
+
+    /** The haversine in metres; the windows are approximations, so the standard formula suffices. */
+    private static double haversine(double lat1, double lng1, double lat2, double lng2) {
+        double rad = Math.PI / 180;
+        double dLat = (lat2 - lat1) * rad;
+        double dLng = (lng2 - lng1) * rad;
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return 2 * 6371008.8 * Math.asin(Math.sqrt(a));
+    }
+
+    /** Metres per degree of latitude; the local metre frame uses the same value on both axes. */
+    private static final double METERS_PER_DEGREE = 111_320.0;
+
+    private static JSONArray samplesJson(JSONArray samples) {
         JSONArray out = new JSONArray();
-        for (TrackSample sample : samples) {
+        for (int i = 0; i < samples.size(); i++) {
+            JSONObject fix = samples.getJSONObject(i);
             JSONObject row = new JSONObject(true);
-            row.put("t", sample.timestampMillis);
-            row.put("lat", sample.point.latitude);
-            row.put("lon", sample.point.longitude);
+            row.put("t", fix.getLongValue("t"));
+            row.put("lat", fix.getDoubleValue("lat"));
+            row.put("lon", fix.getDoubleValue("lng"));
             out.add(row);
         }
         return out;

@@ -1,7 +1,7 @@
 ---
 name: core-artifact-contract
 description: 三份 .so 是入库产物：SHA256SUMS 钉字节、campus_version() 钉源码，重编后三件事缺一不可
-updated: 2026-11-26
+updated: 2026-11-27
 ---
 
 # core 产物契约：三份 `.so` 是入库产物，用「字节 + 源码」两把钉子钉住

@@ -1,7 +1,7 @@
 ---
 name: client-data-mappings
 description: 客户端页面↔端点↔实体映射契约：EntityCodec 统一解码、Profile/Teacher/RunHistory 字段映射与回退链
-updated: 2026-11-26
+updated: 2026-11-27
 ---
 
 # 客户端数据映射契约

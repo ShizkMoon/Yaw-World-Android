@@ -139,7 +139,7 @@ body `{bucketName:"iydsj-hbase-hot", objectKey, method:"Put"|"Get", contentType:
 
 ### `POST api/v68/indoor/save/record`（static）
 
-室内跑，未实现。
+室内跑，未实现。旁证（外部参照 7.3.40，2026-11-27）：签名 16 键 `avgStepFreq/complete/latitude/longitude/maxRunTime/minSteps/policy/selRunTime/selectedUnid/sportType(=5)/startTime/stopTime/totalSteps/totalTime/unCompleteReason/uuid`（无 speed/selDistance/calorie 等）；`unCompleteReason`：完成 0、时长不足 10、步数不足 11；OBS 轻量分支 `uid/uuid/step_json` 三键、对象名前缀 `indoor_json/`。旁证级，实现前先用真包或抓包定谳。
 
 ## 跨端点关系（7 条，全部来自反编译调用点）
 
@@ -154,5 +154,22 @@ body `{bucketName:"iydsj-hbase-hot", objectKey, method:"Put"|"Get", contentType:
 | `upload.obs_temporary_url` → `run.history_get_one_record` | prerequisite | 轨迹先 PUT OBS 再保存记录；详情经 `jsonFromObs` 回读 |
 
 ## 探针采集环境（live-probe 16 case 元数据）
+
+**7.4.21 新端点**（2026-11-27 反编译复核，来自外部 dump `classes7.dex` 端点表字符串面——全 222 条 `api/` 串与知识库正文差分出的新增，static 级，未实测）：
+
+| 端点 | 备注 |
+| --- | --- |
+| `GET/POST api/v70400/user/info` | user/info 的 v70400 代次（我们 confirmed 的是 v70390） |
+| `api/v70410/home/config` | home/config 的 v70410 代次（discovery 域 v70250 的更新代） |
+| `api/v70380/run/alipay/auth` | 支付宝授权，**生产基址是 datapoint 域**（串前缀 `<https://datapoint.gxapp.iydsj.com`，datapoint 域又一成员） |
+| `api/v61300/user/userLogout` | 登出 v61300 代次（现有 `v6/user/logout` 仍在） |
+| `api/v61200/getSwitchTextMessage` | 开关文本消息 |
+| `api/v68/runnings/refreshRecord` | 记录刷新（v68 代次） |
+| `api/v1/runnings/getUserScore` | 用户得分查询 |
+| `api/v560/app/update/get_next` | 应用更新 |
+| `api/v70100/run/facecheck/save` | 人脸抽检保存（run 域 calendar 族旁） |
+| `api/v70101/user/{addShield,getShield}` | 用户屏蔽 |
+
+同轮确认仍在场的旧端点：`v70260/runnings/save/record`、31 签名键、OBS 11 键、`v70103/runModePolicy`、`v3/getserver/gmttime`、`v1/getGeoFenceForRun`、`v560/get/{key}/distance/{d}`（destinationRun/points 字符串仍在，线上 404 的实测结论不因此改变）。**`api/v70260/runnings/get_one_record` 字符串从 7.4.21 消失**——只剩 `v70320` 一条；core 的 `recordDetailLegacy` 行名若仍指向 v70260，该行在这版客户端已无对应。另外 `v560/running/campusZoneList` 字符串仍在（与 404 实测一致，死字符串未清）。
 
 2026-10-30 真实账号 16 case（首轮摸底组）的采集环境：设备 Xiaomi 25032RP42C（Android 17, sdk 37），探针包 `com.campusrun.client.debug 0.2.0-live-debug`，会话为真 token（36 字符）+ 白盒就绪，全部打 run 域基址。**所有 `confirmed` 判级都以这一轮为证据**——逐 case 的请求、HTTP/业务码与逐字段 `data_shape`（类型 + 脱敏样本值）曾存于 `analysis/api/live-probe-results.json`（已删，形状结论并入本篇各小节，原文随 git 历史可考）。同轮踩过的两个口径陷阱留在 case notes 里：`allUnreadNum` 探针只打 run 域而生产路径在 discovery（跨域 200 不算证据）；`home/page` 的 body-less POST 在 OkHttp 客户端侧就抛异常（不是服务端行为）。

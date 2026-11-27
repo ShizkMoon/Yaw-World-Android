@@ -1,6 +1,6 @@
 ---
 name: api-contract-basics
-description: 官方协议公共层：四域基址、BasicBean 信封、错误码、23 个公共头与 Authorization/headerSign、tokenSign/headerSign 算法、body 加密规则、uuid 角色、路由探测判据
+description: 官方协议公共层：四域基址（run/discovery/partner/datapoint）、BasicBean 信封、错误码、23 个公共头与 Authorization/headerSign、tokenSign/headerSign 算法、body 加密规则、uuid 角色、路由探测判据
 updated: 2026-11-27
 ---
 
@@ -15,8 +15,9 @@ updated: 2026-11-27
 | `run` | `https://run.gxapp.iydsj.com` | 登录、用户、跑步、班级、轨迹上传——95% 的端点 |
 | `discovery` | `https://discovery.gxapp.iydsj.com` | 社区、消息、首页扩展 |
 | `partner` | `https://partner.iydsj.com` | 人脸核验等合作方 |
+| `datapoint` | `https://datapoint.gxapp.iydsj.com` | 埋点数据面：`v76/startup/pv`、`v76/datacollection/pv`、`v70260/datacollection/ad/pv`、`v620/datacollection/geetest/deviceVerify` 的生产基址（旁证：外部参照 2026-10 抓包；`NORMAL_URL` 明文豁免按 path 匹配不分域，core 的测试示例写 run 域也能过匹配，但官方实况走 datapoint） |
 
-路径里的 `vNNNNN` 是**服务端接口代次**（越新越大），不是客户端版本：同一资源多代路径并存（`get_one_record` v70320 Java / v70260 Dart；`homePageBaseUserInfo` v76 Java / v70300 Dart），服务端两代都注册着。多版本共存时按 Java 侧优先实测的那条用。
+另有散点：`control.gxapp.iydsj.com/getMessage`（控制信令轮询，旁证）。路径里的 `vNNNNN` 是**服务端接口代次**（越新越大），不是客户端版本：同一资源多代路径并存（`get_one_record` v70320 Java / v70260 Dart；`homePageBaseUserInfo` v76 Java / v70300 Dart），服务端两代都注册着。多版本共存时按 Java 侧优先实测的那条用。
 
 ## 响应信封（BasicBean）
 

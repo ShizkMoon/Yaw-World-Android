@@ -2,11 +2,9 @@ package runner.cmd;
 
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
-import runner.api.ApiClient;
 import runner.api.ApiException;
-import runner.api.Endpoints;
-import runner.api.ServerTime;
-import runner.upload.ObsUploader;
+import runner.api.CoreGateway;
+import runner.api.HttpDump;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -25,18 +23,27 @@ import java.nio.file.Path;
  * - a step that cannot be read is reported with the raw answer, never guessed past. Every response
  *   on this gateway is whitebox-encrypted, so an unreadable body stops the chain here rather than
  *   producing a request the server will refuse for a different reason.
+ *
+ * The ticket request and `save/record` go through the core's gateway rows; the `PUT` itself is the
+ * core's `campus_obs_put` (no redirects: the `Location` would drop the signature).
  */
 public final class UploadCommand {
     /** `isSessionIdPause`: the client waits this long between the `PUT` and `save/record`. */
     private static final long DEFAULT_PAUSE_SECONDS = 30;
 
-    private final ApiClient api;
+    private static final String BUCKET = "iydsj-hbase-hot";
+    private static final String CONTENT_TYPE = "text/plain";
+
+    private final CoreGateway gateway;
+    private final HttpDump dump;
     private final Path runFile;
     private final boolean printOnly;
     private final long pauseSeconds;
 
-    public UploadCommand(ApiClient api, Path runFile, boolean printOnly, long pauseSeconds) {
-        this.api = api;
+    public UploadCommand(CoreGateway gateway, HttpDump dump, Path runFile, boolean printOnly,
+            long pauseSeconds) {
+        this.gateway = gateway;
+        this.dump = dump;
         this.runFile = runFile;
         this.printOnly = printOnly;
         this.pauseSeconds = pauseSeconds;
@@ -62,7 +69,7 @@ public final class UploadCommand {
             return 0;
         }
 
-        long serverMillis = ServerTime.fetch(api);
+        long serverMillis = gmtTime();
         long drift = serverMillis - System.currentTimeMillis();
         System.out.println("gmttime=" + serverMillis + " drift=" + drift + "ms");
         if (Math.abs(drift) > 5 * 60 * 1000L) {
@@ -70,16 +77,18 @@ public final class UploadCommand {
                     + " regenerate the run with `gen-run --start` if the server refuses the window");
         }
 
-        ObsUploader.Ticket ticket = ticket(objectKey);
-        System.out.println("obs signedUrl host=" + host(ticket.signedUrl)
-                + " headers=" + ticket.headers.keySet());
+        JSONObject ticket = ticket(objectKey);
+        JSONObject headers = ticket.getJSONObject("actualSignedRequestHeaders");
+        System.out.println("obs signedUrl host=" + host(ticket.getString("signedUrl"))
+                + " headers=" + (headers == null ? "[]" : headers.keySet()));
 
-        ObsUploader.Outcome put = ObsUploader.put(ticket, envelopeJson, api.dump(), "obs-put");
-        System.out.println("obs PUT status=" + put.status
-                + (put.failure == null ? "" : " failure=" + put.failure)
-                + (put.body.isEmpty() ? "" : " body=" + preview(put.body))
-                + (api.dump() == null ? "" : " dump=" + api.dump().dir()));
-        if (!put.isSuccess()) {
+        JSONObject put = gateway.obsPut(putInput(ticket, envelopeJson).toString());
+        System.out.println("obs PUT status=" + put.getIntValue("status")
+                + (put.getString("failure") == null ? "" : " failure=" + put.getString("failure"))
+                + (put.getString("body") == null || put.getString("body").isEmpty()
+                        ? "" : " body=" + preview(put.getString("body")))
+                + " dump=" + dump.dir());
+        if (put.getIntValue("status") != 200) {
             System.out.println("FAILED at OBS PUT; save/record not attempted");
             return 4;
         }
@@ -89,27 +98,51 @@ public final class UploadCommand {
             Thread.sleep(pauseSeconds * 1000L);
         }
 
-        var response = api.postEncrypted(Endpoints.SAVE_RUN_RECORD, bodyJson, "save-record");
-        JSONObject envelope;
         try {
-            envelope = ApiClient.requireOk(response);
+            JSONObject envelope = gateway.post("saveRecord", bodyJson, dump, "save-record");
+            System.out.println("save/record ok: " + envelope.toJSONString());
+            return 0;
         } catch (ApiException e) {
             System.out.println("save/record refused: " + e.getMessage() + " (" + e.dumpFile() + ")");
             return 5;
         }
-        System.out.println("save/record ok: " + envelope.toJSONString());
-        return 0;
     }
 
-    private ObsUploader.Ticket ticket(String objectKey) {
+    /** `GET api/v3/getserver/gmttime` through the core's row; the clock check of the upload chain. */
+    private long gmtTime() {
+        JSONObject envelope = gateway.post("gmttime", null, dump, "gmttime");
+        Object data = envelope.get("data");
+        if (data instanceof Number number) {
+            return number.longValue();
+        }
+        if (data instanceof String text && text.matches("[0-9]+")) {
+            return Long.parseLong(text);
+        }
+        throw new ApiException("gmttime returned no usable number: " + data, 200, -1, "see dump");
+    }
+
+    /** The presigned `PUT` ticket: `POST api/obs/temporary/url` with method `Put`. */
+    private JSONObject ticket(String objectKey) {
         JSONObject body = new JSONObject(true);
-        body.put("bucketName", ObsUploader.BUCKET);
+        body.put("bucketName", BUCKET);
         body.put("objectKey", objectKey);
         body.put("method", "Put");
-        body.put("contentType", ObsUploader.CONTENT_TYPE);
-        var response = api.postEncrypted(Endpoints.OBS_TEMPORARY_URL, body.toJSONString(), "obs-ticket");
-        JSONObject envelope = ApiClient.requireOk(response);
-        return ObsUploader.parseTicket(envelope.get("data"));
+        body.put("contentType", CONTENT_TYPE);
+        JSONObject envelope = gateway.post("obsTicket", body.toJSONString(), dump, "obs-ticket");
+        JSONObject data = envelope.getJSONObject("data");
+        if (data == null) {
+            throw new ApiException("obsTicket returned no data", 200, -1, "see dump");
+        }
+        return data;
+    }
+
+    /** The core's `campus_obs_put` input: signed URL, signed headers, the envelope bytes. */
+    private static JSONObject putInput(JSONObject ticket, String envelopeJson) {
+        JSONObject input = new JSONObject(true);
+        input.put("url", ticket.getString("signedUrl"));
+        input.put("headers", ticket.getJSONObject("actualSignedRequestHeaders"));
+        input.put("body", envelopeJson);
+        return input;
     }
 
     private static String host(String url) {

@@ -1,7 +1,7 @@
 ---
 name: client-build-constraints
 description: 客户端构建硬约束：必须带 API base URL 参数否则启动即崩、testDebugUnitTest 命令、core/fixtures 钉原样字节
-updated: 2026-11-26
+updated: 2026-11-27
 ---
 
 # 客户端构建硬约束

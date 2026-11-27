@@ -2,20 +2,16 @@ package runner.cmd;
 
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
-import runner.api.ApiBackend;
-import runner.api.ApiClient;
 import runner.api.ApiException;
-import runner.api.Endpoints;
+import runner.api.CoreGateway;
 import runner.api.HttpDump;
 import runner.session.Session;
-import runner.signer.SignerBackend;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.SecureRandom;
 import java.util.Properties;
 import java.util.UUID;
 
@@ -30,11 +26,14 @@ import java.util.UUID;
  *    `RemoteAuthRepository.kt:73` does with `if (!geeUse)`.
  * 2. With `data:false` the command writes the attempt (uuid, captchaId, the fields a solver has to
  *    produce) to `runner/state/login-attempt.json` and stops with exit code 2. Solving the slider is
- *    ``.agents/knowledge/geetest-automation.md``'s job; no drag path is synthesised here.
+ *    `.agents/knowledge/geetest-automation.md`'s job; no drag path is synthesised here.
  * 3. `runner login --gee <result.json>` takes that solver output, posts
  *    `api/v70270/security/geevalidate` with the *same* uuid, and only then logs in.
  * 4. `POST api/v70100/login` with `Basic base64(user:pass)`, body
  *    `{loginType, device_model, os_version, uuid}` encrypted, and the full header block.
+ *
+ * Every request is assembled, sealed and sent by the Rust core ({@link CoreGateway}); this command
+ * carries the flow: which call comes next, what the uuid binds, where the session lands.
  *
  * Credentials come from `runner/secrets.local.properties` or the environment; nothing is
  * written to the log except a masked account.
@@ -42,13 +41,11 @@ import java.util.UUID;
 public final class LoginCommand {
     private static final String CAPTCHA_ID = "3b02ad39bd099fd3a8336d9347a189ab";
 
-    private final ApiClient api;
+    private final CoreGateway gateway;
+    private final HttpDump dump;
     private final Path secretsFile;
     private final Path sessionFile;
     private final Path logsRoot;
-    /** Probe switches: which interceptor layers to run. Both on is the app's real behaviour. */
-    private final boolean encryptBodies;
-    private final boolean sendHeaderSign;
     /** Skip `checkGeeUse` and post the login body directly (probe: that call needs encryption). */
     private final boolean skipGeeCheck;
     /** A GeeTest v4 result to validate before logging in, or null to stop at the challenge. */
@@ -59,22 +56,20 @@ public final class LoginCommand {
     private final Path attemptFile;
 
     public LoginCommand(
-            ApiClient api,
+            CoreGateway gateway,
+            HttpDump dump,
             Path secretsFile,
             Path sessionFile,
             Path logsRoot,
-            boolean encryptBodies,
-            boolean sendHeaderSign,
             boolean skipGeeCheck,
             Path geeFile,
             String uuidOverride,
             Path attemptFile) {
-        this.api = api;
+        this.gateway = gateway;
+        this.dump = dump;
         this.secretsFile = secretsFile;
         this.sessionFile = sessionFile;
         this.logsRoot = logsRoot;
-        this.encryptBodies = encryptBodies;
-        this.sendHeaderSign = sendHeaderSign;
         this.skipGeeCheck = skipGeeCheck;
         this.geeFile = geeFile;
         this.uuidOverride = uuidOverride;
@@ -88,39 +83,29 @@ public final class LoginCommand {
         String uuid = uuidOverride != null ? uuidOverride
                 : geeFile != null ? uuidFromAttempt() : UUID.randomUUID().toString();
 
-        api.encryptBodies(encryptBodies).sendHeaderSign(sendHeaderSign);
-        System.out.println("login account=" + mask(account) + " uuid=" + uuid
-                + " encryptBody=" + encryptBodies + " headerSign=" + sendHeaderSign);
-        System.out.println("logs=" + api.dump().dir());
-        if (api.backend() == ApiBackend.CORE && (!encryptBodies || !sendHeaderSign)) {
-            // The probe switches exist to tell the interceptor layers apart; the core always sends
-            // both, so a core run must not be read as evidence about one of them.
-            System.out.println("note: --plain-body/--no-header-sign only apply to -Drunner.api=java;"
-                    + " the core always seals the body and signs the header block");
-        }
+        System.out.println("login account=" + mask(account) + " uuid=" + uuid);
+        System.out.println("logs=" + dump.dir());
 
         boolean geeUse = false;
         if (!skipGeeCheck) {
-        JSONObject checkBody = new JSONObject(true);
-        checkBody.put("username", account);
-        checkBody.put("uuid", uuid);
-        checkBody.put("unid", "");
-        checkBody.put("type", 2);
+            JSONObject checkBody = new JSONObject(true);
+            checkBody.put("username", account);
+            checkBody.put("uuid", uuid);
+            checkBody.put("unid", "");
+            checkBody.put("type", 2);
 
-        try {
-            ApiClient.ApiResponse check = api.postEncrypted(
-                    Endpoints.CHECK_GEE_USE, checkBody.toJSONString(), "checkGeeUse");
-            JSONObject envelope = ApiClient.requireOk(check);
-            Object data = envelope.get("data");
-            if (!(data instanceof Boolean)) {
-                System.out.println("checkGeeUse: data is not a boolean: " + envelope.toJSONString());
+            try {
+                JSONObject envelope = gateway.post("checkGeeUse", checkBody.toJSONString(), dump, "checkGeeUse");
+                Object data = envelope.get("data");
+                if (!(data instanceof Boolean)) {
+                    System.out.println("checkGeeUse: data is not a boolean: " + envelope.toJSONString());
+                    return 1;
+                }
+                geeUse = (Boolean) data;
+            } catch (ApiException e) {
+                System.out.println("checkGeeUse failed: " + e.getMessage() + " (" + e.dumpFile() + ")");
                 return 1;
             }
-            geeUse = (Boolean) data;
-        } catch (ApiException e) {
-            System.out.println("checkGeeUse failed: " + e.getMessage() + " (" + e.dumpFile() + ")");
-            return 1;
-        }
         }
 
         System.out.println("checkGeeUse=" + geeUse);
@@ -130,7 +115,7 @@ public final class LoginCommand {
             challenge.put("captchaId", CAPTCHA_ID);
             challenge.put("uuid", uuid);
             challenge.put("account", mask(account));
-            challenge.put("geeValidate", Endpoints.GEE_VALIDATE);
+            challenge.put("geeValidate", "api/v70270/security/geevalidate");
             challenge.put("solverMustProduce", "lotNumber,captchaOutput,passToken,genTime");
             writeJson(attemptFile, challenge);
             writeJson(logsRoot.resolve("geetest-challenge.json"), challenge);
@@ -147,9 +132,9 @@ public final class LoginCommand {
             }
         }
 
-        ApiClient.LoginResult result;
+        Session session;
         try {
-            result = api.login(account, password, uuid, 1);
+            session = gateway.login(dump, account, password, uuid, 1).session();
         } catch (ApiException e) {
             System.out.println("login failed: " + e.getMessage() + " (" + e.dumpFile() + ")");
             if (e.errorCode() == 10003) {
@@ -160,13 +145,9 @@ public final class LoginCommand {
             }
             return 1;
         }
-        Session session = result.session();
         session.save(sessionFile);
-        System.out.println("login HTTP " + result.response().status()
-                + " body=" + abbreviate(result.response().text()));
         System.out.println("logged in uid=" + session.uid + " tokenLen=" + session.token.length()
-                + " unid=" + session.unid + " session=" + sessionFile
-                + " api=" + api.backend().label());
+                + " unid=" + session.unid + " session=" + sessionFile);
         return 0;
     }
 
@@ -219,8 +200,7 @@ public final class LoginCommand {
             }
         }
         try {
-            JSONObject envelope = ApiClient.requireOk(
-                    api.postEncrypted(Endpoints.GEE_VALIDATE, body.toJSONString(), "geevalidate"));
+            JSONObject envelope = gateway.post("geevalidate", body.toJSONString(), dump, "geevalidate");
             System.out.println("geevalidate ok data=" + envelope.get("data"));
             return true;
         } catch (ApiException e) {
@@ -264,22 +244,5 @@ public final class LoginCommand {
             return "***";
         }
         return account.substring(0, 3) + "***" + account.substring(account.length() - 2);
-    }
-
-    private static String abbreviate(String text) {
-        if (text == null) {
-            return "<null>";
-        }
-        return text.length() <= 400 ? text : text.substring(0, 400) + "...";
-    }
-
-    static String randomHex(int bytes) {
-        byte[] buf = new byte[bytes];
-        new SecureRandom().nextBytes(buf);
-        StringBuilder sb = new StringBuilder(bytes * 2);
-        for (byte b : buf) {
-            sb.append(String.format("%02x", b));
-        }
-        return sb.toString();
     }
 }
