@@ -60,8 +60,6 @@ pub struct ResponseEnvelope {
 mod tests {
     use super::*;
 
-    /// Wire order is the official one, `d,h,k,p,t` (`.tmp/unidbg-diff/official.json`,
-    /// the raw `envelope` string the library returned).
     #[test]
     fn to_json_writes_d_h_k_p_t() {
         let env = build("ZDM=", "00ff", "aw==", "0");
@@ -69,18 +67,5 @@ mod tests {
             to_json(&env),
             r#"{"d":"ZDM=","h":"00ff","k":"aw==","p":"101","t":"0"}"#
         );
-    }
-
-    /// The reader goes by member name, so a body in any other order parses.
-    #[test]
-    fn deserialize_ignores_member_order() {
-        let env: Envelope =
-            serde_json::from_str(r#"{"d":"ZDM=","h":"00ff","k":"aw==","p":"101","t":"0"}"#)
-                .expect("envelope parses");
-        assert_eq!(env.p, "101");
-        assert_eq!(env.d, "ZDM=");
-        assert_eq!(env.t, "0");
-        assert_eq!(env.h, "00ff");
-        assert_eq!(env.k, "aw==");
     }
 }

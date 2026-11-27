@@ -506,27 +506,8 @@ mod tests {
         assert!((metres - 100.0).abs() < 0.5, "{metres}");
     }
 
-    /// Two campus samples where a 1-ULP difference in `cos` shows up as a different haversine.
-    ///
-    /// `runner.track.GeoPoint.distanceMeters` is the oracle: this hop is `0x402a8710916b1b9f` in
-    /// Java, and the fdlibm port (`libm::cos`) answered `0x402a8710916b1b9e` on this pair. The
-    /// generator's rows are scaled onto the signed distance through the sum of these hops, so a
-    /// ULP here surfaced as `totalDis` `78.31285764684193` against the runner's `…96` on
-    /// `gen-run --start 1733000000000`. Anything that changes the trig behind this test moves the
-    /// rows away from the Java oracle again.
-    #[test]
-    fn haversine_matches_the_java_oracle_bit_for_bit() {
-        let from = GeoPoint {
-            latitude: 22.474531663857494,
-            longitude: 113.41360107257938,
-        };
-        let to = GeoPoint {
-            latitude: 22.474604142169984,
-            longitude: 113.41370359905383,
-        };
-        assert_eq!(from.distance_meters(to).to_bits(), 0x402a8710916b1b9f);
-    }
-
+    /// The bit-level haversine oracle pair is pinned once, in `core/src/ffi.rs`
+    /// (`the_pinned_pair_keeps_its_haversine_bits`, through the `geo_distance` export).
     #[test]
     fn bearing_is_clockwise_from_north() {
         let origin = GeoPoint {

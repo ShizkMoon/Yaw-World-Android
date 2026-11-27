@@ -41,7 +41,7 @@
 
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 /// Sampling interval of the live recorder (``.agents/knowledge/run-session-contract.md``, `2026-11-02-sampling-interval-5s.md`).
 pub const SAMPLE_INTERVAL_MILLIS: i64 = 5000;
@@ -213,51 +213,6 @@ pub struct TrackFix {
     pub travelled: f64,
 }
 
-/// One track sample row matching the official allLocJson format.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TrackSample {
-    pub id: i64,
-    /// BD-09 pair. Not modelled, so the row carries the client's `-1` placeholder.
-    pub lat: f64,
-    pub lng: f64,
-    /// The fix itself, GCJ-02.
-    pub g_lat: f64,
-    pub g_lng: f64,
-    /// Speed over the hop that ends at this row, m/s.
-    pub speed: f64,
-    pub bd_s: f64,
-    /// Bearing from the previous fix, degrees.
-    pub bd_d: f64,
-    pub bd_g: i64,
-    pub bd_a: f64,
-    pub count: i64,
-    pub loc_type: i64,
-    pub radius: f64,
-    pub queue_num: i64,
-    pub total_dis: f64,
-    pub total_time: i64,
-    pub valid_dis: f64,
-    pub valid_time: i64,
-    pub step_distance: f64,
-    pub avg_speed: f64,
-    #[serde(rename = "type")]
-    pub r#type: i64,
-    pub state: i64,
-    pub flag: i64,
-    pub gain_time: String,
-    pub im: String,
-    pub mp: String,
-    pub ra: String,
-    pub location_id: String,
-    pub dtr: f64,
-    pub coor_type: String,
-    #[serde(rename = "lat_neg")]
-    pub lat_neg: f64,
-    #[serde(rename = "lng_neg")]
-    pub lng_neg: f64,
-}
-
 /// The plan a track is generated for. Coordinates are GCJ-02 `(lat, lon)` pairs.
 #[derive(Debug, Clone)]
 pub struct RunPlan {
@@ -304,65 +259,6 @@ pub fn generate_fixes(plan: &RunPlan) -> Result<Vec<TrackFix>, String> {
     Ok(fixes)
 }
 
-/// The same track in the legacy allLocJson row shape that `campus_gen_track` returns.
-pub fn generate(plan: &RunPlan) -> Result<Vec<TrackSample>, String> {
-    let fixes = generate_fixes(plan)?;
-    let mut rows = Vec::with_capacity(fixes.len());
-    for (i, fix) in fixes.iter().enumerate() {
-        let t_ms = i as i64 * SAMPLE_INTERVAL_MILLIS;
-        let bearing = if i == 0 {
-            0.0
-        } else {
-            let prev = fixes[i - 1];
-            round1(bearing_degrees(
-                &Pt {
-                    lat: prev.lat,
-                    lon: prev.lng,
-                },
-                &Pt {
-                    lat: fix.lat,
-                    lon: fix.lng,
-                },
-            ))
-        };
-        rows.push(TrackSample {
-            id: i as i64,
-            lat: -1.0,
-            lng: -1.0,
-            g_lat: fix.lat,
-            g_lng: fix.lng,
-            speed: fix.speed,
-            bd_s: fix.speed,
-            bd_d: bearing,
-            bd_g: fix.gps_status,
-            bd_a: fix.alt,
-            count: fix.sats,
-            loc_type: fix.loc_type,
-            radius: fix.acc,
-            queue_num: t_ms / 30000,
-            total_dis: round2(fix.travelled),
-            total_time: t_ms / 1000,
-            valid_dis: round2(fix.travelled),
-            valid_time: t_ms / 1000,
-            step_distance: fix.step_distance,
-            avg_speed: fix.speed,
-            r#type: fix.row_type,
-            state: fix.row_state,
-            flag: plan.start_millis + t_ms,
-            gain_time: format_time(plan.start_millis + t_ms),
-            im: String::new(),
-            mp: String::new(),
-            ra: String::new(),
-            location_id: String::new(),
-            dtr: 0.0,
-            coor_type: "gcj02".into(),
-            lat_neg: -1.0,
-            lng_neg: -1.0,
-        });
-    }
-    Ok(rows)
-}
-
 /// `{"samples":[{"lat","lng","alt","acc","speed","sats","type","t","bdG","locType",
 /// "rowState","stepDistance"}]}`, or `{"error":..}`.
 pub fn fixes_json(plan: &RunPlan) -> String {
@@ -377,14 +273,6 @@ pub fn fixes_json(plan: &RunPlan) -> String {
 pub fn generate_json(input: &str) -> String {
     match plan_from_json(input) {
         Ok(plan) => fixes_json(&plan),
-        Err(e) => serde_json::json!({ "error": e }).to_string(),
-    }
-}
-
-/// Generate a track in the legacy allLocJson row shape from the same request JSON.
-pub fn legacy_json(input: &str) -> String {
-    match plan_from_json(input).and_then(|plan| generate(&plan)) {
-        Ok(rows) => serde_json::json!({ "samples": rows }).to_string(),
         Err(e) => serde_json::json!({ "error": e }).to_string(),
     }
 }
@@ -1194,15 +1082,6 @@ fn round2(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
 }
 
-fn format_time(millis: i64) -> String {
-    let secs = millis / 1000;
-    let rem = secs % 86400;
-    let h = rem / 3600;
-    let m = (rem % 3600) / 60;
-    let s = rem % 60;
-    format!("{}-{:02}-{:02} {:02}:{:02}:{:02}", 2026, 11, 18, h, m, s)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1751,45 +1630,6 @@ mod tests {
         assert_eq!(
             samples.last().expect("last")["t"],
             serde_json::json!(START_MILLIS + 672 * 5000)
-        );
-    }
-
-    #[test]
-    fn the_legacy_exit_keeps_the_all_loc_row_shape() {
-        let input = serde_json::json!({
-            "distanceMeters": 2000,
-            "durationSeconds": 900,
-            "startMillis": START_MILLIS,
-            "checkpoints": checkpoints(),
-            "polygon": ring(),
-            "pathWaypoints": [],
-        })
-        .to_string();
-        let out = legacy_json(&input);
-        let v: serde_json::Value = serde_json::from_str(&out).expect("json");
-        let rows = v["samples"].as_array().expect("samples");
-        assert_eq!(rows.len(), 181);
-        assert_eq!(rows[0]["type"], serde_json::json!(5));
-        assert_eq!(rows[0]["lat"], serde_json::json!(-1.0));
-        assert!(rows[0]["gLat"].is_f64());
-        assert_eq!(rows[0]["locType"], serde_json::json!(LOCATION_TYPE_GPS));
-        assert_eq!(rows[0]["count"], serde_json::json!(START_SATELLITES));
-        assert_eq!(rows[0]["coorType"], serde_json::json!("gcj02"));
-        assert_eq!(
-            rows.last().expect("last")["totalTime"],
-            serde_json::json!(900)
-        );
-        let total = rows.last().expect("last")["totalDis"]
-            .as_f64()
-            .expect("totalDis");
-        let target = recorded_target(&plan(2000.0, 900, START_MILLIS));
-        assert!(
-            (total - target).abs() <= 0.01,
-            "totalDis {total}, target {target}"
-        );
-        assert!(
-            (total - 2000.0).abs() <= RECORDED_LENGTH_SPREAD_METERS,
-            "totalDis {total}"
         );
     }
 

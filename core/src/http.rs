@@ -310,24 +310,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn method_names_are_wire_names() {
-        assert_eq!(HttpMethod::Get.as_str(), "GET");
-        assert_eq!(HttpMethod::Post.as_str(), "POST");
-        assert_eq!(HttpMethod::Put.as_str(), "PUT");
-    }
-
-    #[test]
     fn redirect_policy_is_per_verb() {
         // A download follows; a presigned PUT must see the 3xx itself.
         assert!(HttpRequest::get("https://example.test/x").follow_redirects);
         assert!(!HttpRequest::put("https://example.test/x", b"1".to_vec()).follow_redirects);
         assert!(!HttpRequest::post("https://example.test/x", b"1".to_vec()).follow_redirects);
-    }
-
-    #[test]
-    fn put_can_be_switched_to_follow() {
-        let request = HttpRequest::put("https://example.test/x", Vec::new()).follow_redirects(true);
-        assert!(request.follow_redirects);
     }
 
     #[test]

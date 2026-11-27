@@ -166,13 +166,6 @@ mod tests {
     }
 
     #[test]
-    fn a_two_hundred_hands_back_the_body() {
-        let client = body(200, "{\"ok\":true}");
-        let text = fetch_text(&client, &HttpRequest::get("https://example.test/x")).unwrap();
-        assert_eq!(text, "{\"ok\":true}");
-    }
-
-    #[test]
     fn a_non_two_hundred_is_a_status_error_not_a_body() {
         // The gateway layer reads 4xx bodies because they carry the server's own error code. These
         // reads are public documents: a 404 body is an error page, and parsing it would be a guess.

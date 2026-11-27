@@ -1430,34 +1430,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn api_call_records_the_request_and_reads_the_answer() {
-        let client = MockClient::json(r#"{"error":10000,"message":"成功","data":[{"rrid":1}]}"#);
-        let result = list_records(&client, &session(), 1, 9617, RECORD_TYPE_ALL);
-        assert!(result.ok());
-        assert_eq!(result.endpoint, "records");
-        assert_eq!(result.message, "成功");
-        assert_eq!(result.data_json.as_deref(), Some(r#"[{"rrid":1}]"#));
-        let request = client.last();
-        assert_eq!(request.headers.len(), 24);
-        assert_eq!(request.headers[23].0, "headerSign");
-        // The body is the envelope; the member order belongs to `envelope`, not to this layer.
-        let body: Value =
-            serde_json::from_slice(request.body.as_ref().expect("a body")).expect("envelope json");
-        assert_eq!(body["p"], Value::from("101"));
-        assert!(body["d"].as_str().is_some_and(|d| !d.is_empty()));
-        assert!(body.get("pageNum").is_none());
-    }
-
-    #[test]
-    fn transport_failure_is_a_status_zero_result() {
-        let client = MockClient::new(Err(HttpError::Timeout("15s".into())));
-        let result = list_records(&client, &session(), 1, 9617, RECORD_TYPE_ALL);
-        assert!(!result.ok());
-        assert_eq!(result.status, 0);
-        assert_eq!(result.message, "timeout: 15s");
-        assert_eq!(result.raw, "");
-    }
+    // The request-shape and failure-mode tests for the full pipeline (24 headers, headerSign
+    // position, `p=101`, transport failure, unopenable envelope, home-page sid) live once, in
+    // `core/tests/api_pipeline.rs`. What remains here covers the prepare/interpret seams they do
+    // not reach.
 
     #[test]
     fn a_caller_error_never_reaches_the_client() {
@@ -1541,28 +1517,6 @@ mod tests {
     }
 
     #[test]
-    fn an_envelope_that_does_not_open_keeps_the_raw_body() {
-        // s is not a valid RSA block, so the whitebox cannot recover a key: the branch has to
-        // fail closed and leave the raw body for the caller, not pass it off as plaintext.
-        let raw = r#"{"r":"AAAA","s":"AAAA","v":101}"#;
-        let response = HttpResponse {
-            status: 200,
-            headers: Vec::new(),
-            body: raw.as_bytes().to_vec(),
-        };
-        let result = interpret(&endpoints::RECORDS, &response);
-        assert!(!result.ok());
-        assert_eq!(result.error, "");
-        assert_eq!(result.raw, raw);
-        assert!(result.decrypted.is_none());
-        assert!(
-            result.message.contains("did not open"),
-            "{}",
-            result.message
-        );
-    }
-
-    #[test]
     fn an_empty_body_says_so() {
         let response = HttpResponse {
             status: 204,
@@ -1585,26 +1539,6 @@ mod tests {
         let result = interpret(&endpoints::RECORDS, &response);
         assert!(result.message.starts_with("response is not JSON: <html>"));
         assert_eq!(result.status, 502);
-    }
-
-    #[test]
-    fn fetch_home_sid_reads_semester_info_model() {
-        let client = MockClient::json(
-            r#"{"error":10000,"message":"成功","data":{"semesterInfoModel":{"sid":9617,"semesterGoal":100000.0}}}"#,
-        );
-        assert_eq!(fetch_home_sid(&client, &session()), Ok(9617));
-        let request = client.last();
-        // The body must be an explicit `{}`, encrypted like every other row.
-        assert!(request.body.is_some());
-    }
-
-    #[test]
-    fn fetch_home_sid_reports_a_missing_field() {
-        let client = MockClient::json(r#"{"error":10000,"message":"成功","data":{}}"#);
-        match fetch_home_sid(&client, &session()) {
-            Err(HomeSidError::Missing(result)) => assert!(result.ok()),
-            other => panic!("expected Missing, got {other:?}"),
-        }
     }
 
     #[test]

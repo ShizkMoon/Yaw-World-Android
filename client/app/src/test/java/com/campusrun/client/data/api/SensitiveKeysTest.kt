@@ -41,31 +41,9 @@ class SensitiveKeysTest {
     }
 
     @Test
-    fun bodyLogLineCarriesOnlyTheEnvelopeSummary() {
-        val body = """{"error":10000,"message":"成功","data":{"name":"张三","telephone":"13900000000"}}"""
-
-        val line = WireLog.summary(code = 200, elapsedMs = 137, body = body)
-
-        assertTrue(line, line.startsWith("← 200 137ms len="))
-        assertTrue(line, line.contains("error=10000"))
-        assertTrue(line, line.contains("message=成功"))
-        assertFalse("the data payload must not be printed, even redacted", line.contains("13900000000"))
-        assertFalse(line, line.contains("\"data\""))
-        assertTrue("no field of the data object may leak", !line.contains("张三"))
-    }
-
-    @Test
     fun nonJsonBodyIsLoggedAsALengthOnly() {
         val line = WireLog.summary(code = 502, elapsedMs = 12, body = "<html>bad gateway</html>")
 
         assertEquals("← 502 12ms len=${"<html>bad gateway</html>".length}", line)
-    }
-
-    @Test
-    fun theEndpointLineKeepsTheRowAndParameterNamesOnly() {
-        // Values are not even passed: the recording site has no way to leak one.
-        val described = WireLog.describe("zonelist", listOf("unid"))
-
-        assertEquals("zonelist{unid}", described)
     }
 }

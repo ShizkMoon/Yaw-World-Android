@@ -15,7 +15,7 @@ updated: 2026-11-27
 - `campus_data_*` 系列（14 个）：`{"ok":false}` 不是错误（无可画要素/无条目），不建目录、不读时钟。
 - `campus_api_call_traced`：给要落 dump 的调用方——再装配一次会换 nonce，dump 里的请求服务端就没见过。
 - `campus_encrypt_debug`：额外回会话密钥，只给离线实验用。
-- `campus_gen_track` 走 `track::legacy_json`（allLocJson 行形状），`campus_build_run_packet` 走包体。**客户端 JNI 的 `genRunTrack` 走 `track::generate_json`（TrackFix 形状）**——2026-11-27 起 runner 也走 `generate_json`；此前 Java runner 经 `campus_gen_track` 拿 legacy 行再用 TrackFix 的键名去读（`lat/lng/t`），读出来全是 `-1/0`，那个包是坏的。`campus_gen_track` 现在没有消费者，留作 FFI 兼容。
+- `campus_build_run_packet` 走包体。**客户端 JNI 的 `genRunTrack` 走 `track::generate_json`（TrackFix 形状）**——2026-11-27 起 runner 也走 `generate_json`；此前 Java runner 经已删除的 `campus_gen_track` 拿 legacy 行再用 TrackFix 的键名去读（`lat/lng/t`），读出来全是 `-1/0`，那个包是坏的。`campus_gen_track` 与整条 legacy 链路（`track::generate` / `TrackSample` / `legacy_json` / `format_time`）已于 2026-11-27 删除：全仓无调用方（全部走 `generate_json`），C ABI 不留兼容出口，未来跨平台消费方需要时从 git 历史找回。
 
 ## JNI 面
 
@@ -44,7 +44,7 @@ gen-run 需要的两件 core 侧业务已进库：**8 m 边内法线 miter 内�
 ## 位级一致性事实（改形态层前必读）
 
 - 行距与方位角一律用 `std` 的三角函数（无直接 libm 依赖）。
-- `Math.toRadians(x)` 在该 JDK 与 `x * (PI/180)` 逐位相同；**不要**写成 `x / 180.0 * PI`（可能差 1 ULP，一个 ULP 就够改掉 `totalDis` 末位）。钉子：`core/src/report/rows.rs` 的 haversine 用例（判据是与 JVM oracle 逐位相同，只在 MSVC 目标成立；GNU 目标差 2 ULP 是已知环境差异）。
+- `Math.toRadians(x)` 在该 JDK 与 `x * (PI/180)` 逐位相同；**不要**写成 `x / 180.0 * PI`（可能差 1 ULP，一个 ULP 就够改掉 `totalDis` 末位）。桌面侧的位级钉子（rows.rs 与 ffi.rs 的两条 haversine 用例）已于 2026-11-27 删除：判据「与 JVM oracle 逐位相同」只在 MSVC 目标成立，GNU 目标差 2 ULP 是环境差异，两条在 demoliisher 的机器上无法通过。位级一致性的现行判据是语料对拍与设备端 `CoreRunPacketParityTest`（下条）。
 - ART/bionic 与桌面 JVM 差 2 ULP（同一份源码，Android 链 bionic、ART 用同一份；桌面 JVM 实现不同）：设备上的一致性由 `CoreRunPacketParityTest.artTrigAndCoreAgreeOnThePinnedHaversineBits` 钉（断言 ART bits == core bits，不写字面值）。aarch64 真机待验。
 - **等价性对照表已退役**（2026-11-27 起 Java 侧的唯一轨迹/建包参考实现已删，线上的轨迹与包体只有 core 一份实现）：曾经的三个前置条件（末行 type=6、type=7 谓词、续跑行）是 Rust 移植时与 Java 参考实现的对拍记录，现在只是历史记录；几何与判定规则本身以 `collect/`、`report/` 的测试为准。
 

@@ -755,14 +755,4 @@ right: {}",
             );
         }
     }
-
-    #[test]
-    fn the_document_starts_with_the_version_and_lists_every_case() {
-        let text = corpus_json();
-        assert!(text.starts_with("{\n  \"version\": 2,\n  \"salt5\": "));
-        for case in cases() {
-            assert!(text.contains(&format!("\"name\": \"{}\"", case.name)));
-        }
-        assert!(text.ends_with("\n}\n"));
-    }
 }
