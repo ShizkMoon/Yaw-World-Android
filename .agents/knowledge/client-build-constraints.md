@@ -22,10 +22,6 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'   # demoliisher 的机器
 - 测试总数**会随上游重构变动，不要硬记数字**，每次实跑后以结果为准。
 - 演示模式已删，JVM 测试通过 `core/target/debug/campusrun_core.dll`（`build.gradle.kts` 塞进测试 JVM 的 `java.library.path`）直接打真 core。**DLL 必须带 `--features jni-bridge` 编**：不带时 88 个 upload 测试 NPE，报错只是 `NullPointerException`，不容易联想到 feature。
 
-## core/fixtures 钉原样字节
+## core/fixtures 钉原样字节（已随语料删除）
 
-本机 `core.autocrlf=true`，但 `core/fixtures/**` 在 `.gitattributes` 里钉成 `-text`（原样字节）——那里是逐字节比对的语料 fixture，删掉这条规则会让 autocrlf 的克隆把它们换成 CRLF 打炸测试。
-
-## JVM 测试读 core 语料靠相对路径
-
-Kotlin 单测按相对路径读 `File("core/fixtures/run_report_corpus.json")`：仓库拆分会断，复制一份又是第二个真相源。语料跟着 core 走，客户端只消费。
+本机 `core.autocrlf=true`。曾经 `core/fixtures/**` 在 `.gitattributes` 里钉成 `-text`（原样字节）防语料 fixture 被 autocrlf 换行；两个语料（run_report_corpus / collector_corpus）已于 2026-11-28 整体删除，该规则与其同删。现存的字节钉只剩 `client/app/src/main/jniLibs/SHA256SUMS` 的 `-text` 规则，不要删。

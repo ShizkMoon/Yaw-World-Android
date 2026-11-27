@@ -412,7 +412,7 @@ pub fn gen_run(
         &plan,
         session,
     );
-    let report = build_report(&input, &plan.uuid, crate::corpus::SALT5);
+    let report = build_report(&input, &plan.uuid, crate::headers::SALT5);
 
     let mut out = Map::new();
     out.insert("uuid".into(), json!(plan.uuid));

@@ -167,8 +167,7 @@ data class RunReport(
  *
  * The wire-format rules (datum contract, the 31 signed keys, the 11 envelope keys, the MET table)
  * are documented where they are now implemented — `core/src/report/` (`mod.rs`, `rows.rs`,
- * `packet.rs`, `series.rs`), each pinned by `cargo test` and the corpus fixture
- * (`core/fixtures/run_report_corpus.json`).
+ * `packet.rs`, `series.rs`), each pinned by `cargo test`.
  */
 object RunReportBuilder {
     /** `sportType=1` is the scored campus run; every live record returns 1. */

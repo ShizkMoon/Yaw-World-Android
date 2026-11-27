@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
  * 再把引擎建出来的行写进 `TrackStore` 读回来。
  *
  * 这里**不重复**判定规则的断言（打分制、配速门、十秒窗口的边界算法）：那些在
- * `core/src/collect/` 的单测与 `core/fixtures/collector_corpus.json` 里逐字段钉着。这个测试回答
+ * `core/src/collect/` 的单测里逐字段钉着。这个测试回答
  * 一个单测回答不了的问题：三个 ABI 的 `.so` 真的带着采集入口、真的能在 ART 上跑完一整场、
  * 吐出来的行能被 `TrackStore` 接住。所以断言只写在契约层面：谁建行、行的类型、里程怎么累、
  * 时钟怎么冻结。

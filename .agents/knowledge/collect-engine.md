@@ -1,6 +1,6 @@
 ---
 name: collect-engine
-description: 采集判定引擎规则（core/src/collect/ 唯一规则文档）：八入口、11 键出口、拒因顺序、打分表、十秒窗口、恢复语义、金标语料
+description: 采集判定引擎规则（core/src/collect/ 唯一规则文档）：八入口、11 键出口、拒因顺序、打分表、十秒窗口、恢复语义
 updated: 2026-11-27
 ---
 
@@ -75,11 +75,11 @@ updated: 2026-11-27
 
 死掉的那段**不计入跑步时间**：RUNNING 从 `now` 重新起算、累计值只加到 `savedAt` 那刻；PAUSED 恢复了还是停着。恢复后第一条有效 fix 是行 `8`（`startsNewSegment=true`），这一跳不计里程。
 
-## 金标语料
+## 引擎正确性的判据
 
-`core/fixtures/collector_corpus.json`（11 例 135 op）：删 Kotlin 判定层前先用真 Kotlin 状态机跑出金标（生成器 `CollectorCorpusGeneratorTest`，已删），Rust 侧 `core/tests/collector_corpus.rs` 逐 op 重放逐字段比对，比较器按 `expected` 出现的键名比，无容差。场景覆盖：直行 GPS、暂停恢复、被拒点、跳变、围栏外、十秒窗口、冻结计时轴、屏幕列单调、三种恢复。
+规则的逐字段断言钉在 `core/src/collect/` 各模块的单测里；设备接线由 androidTest 的 `CollectorEngineSmokeTest`（真 `.so` 跑一整场）验证。曾经的金标语料对拍（`core/fixtures/collector_corpus.json` + `core/tests/collector_corpus.rs`，迁移前 Kotlin 状态机跑出的 11 例 135 op 金标）于 2026-11-28 整体删除：用户拍板黑箱字节对拍由数据可视化复检替代——对人眼黑箱的语料换成人可读的现场复查，bug 修复更依赖 app 的数据与日志本地存档（`TrackStore` / `RunSessionStateStore` / `DiagnosticsStore`）。
 
-`Math.toRadians(x)` 在该 JDK 与 `x * (PI / 180)` 逐位相同（Rust `to_radians` 用后者）；写成 `x / 180 * PI` 可能差 1 ULP。语料比对出现 `lat2` bits 变化先查这里。
+`Math.toRadians(x)` 在该 JDK 与 `x * (PI / 180)` 逐位相同（Rust `to_radians` 用后者）；写成 `x / 180 * PI` 可能差 1 ULP。距离或配速出现末位漂移先查这里。
 
 ## 未决
 

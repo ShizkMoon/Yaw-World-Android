@@ -19,8 +19,8 @@ import com.google.gson.JsonParser
  * `null` 变成 `UploadResult.Failed`。JVM 单测靠 `core/target/debug/campusrun_core.dll`
  * （`client/app/build.gradle.kts` 把它放进测试 JVM 的 `java.library.path`）走同一个真 core。
  *
- * 序列化只写 core 需要的键，键名与 `core/src/report/corpus.rs` 写语料时用的完全一致；语料省略
- * 而这里显式写出的只有 `flagMillis` 与每个窗口的 `id` / `flag`（见 [requestJson]）。`windows` 是
+ * 序列化只写 core 需要的键，键名与 core 的 `ReportInput` serde 形状同名同大小写；这里显式写出
+ * `flagMillis` 与每个窗口的 `id` / `flag`（serde 的缺省值省略它们，见 [requestJson]）。`windows` 是
  * 唯一的形状转换：Kotlin 存的是 `step_freq_json` / `speed_json` 两列行，core 的模型是「一个
  * 10 秒窗口一行、同时驱动两列」，见 [windowsOf]。
  */
@@ -73,13 +73,12 @@ internal object CoreRunPacket {
     }
 
     /**
-     * `{"rrid":..,"salt5":..,"input":{..}}` — the document `campus_build_run_packet` parses and the
-     * one `core/fixtures/run_report_corpus.json` stores per case.
+     * `{"rrid":..,"salt5":..,"input":{..}}` — the document `campus_build_run_packet` parses.
      *
-     * 与语料有三处字面差异：`flagMillis`，以及每个窗口的 `id` / `flag`。语料不写这三个键，core 的
-     * serde 缺省分别把它们当成 `startMillis`、行号、`flagMillis`；客户端手里是真实的行值，就写
-     * 出来。`id` 这一处是必须的：存档行从来没有被赋过 id（线上恒 0），而行号缺省是 core 自己编的，
-     * 两者并不相等——不写出去，`step_freq_json` 的 `id` 列就会与存档行不一致。
+     * 与 serde 缺省有三处字面差异：`flagMillis`，以及每个窗口的 `id` / `flag`。serde 缺省把它们
+     * 当成 `startMillis`、行号、`flagMillis`；客户端手里是真实的行值，就写出来。`id` 这一处是
+     * 必须的：存档行从来没有被赋过 id（线上恒 0），而行号缺省是 core 自己编的，两者并不相等
+     * ——不写出去，`step_freq_json` 的 `id` 列就会与存档行不一致。
      *
      * `null` 只有一个原因：10 秒两列行没法写成 core 的窗口列表（见 [windowsOf]）。那种输入
      * core 只能造出与存档行不一致的表，宁可整个失败也不发一份「差不多的包」。
@@ -154,7 +153,7 @@ internal object CoreRunPacket {
         // 写行的 `state`。这两列缺了，core 造出来的行就与存档里的行不一样。
         addProperty("locType", sample.locType)
         addProperty("rowState", sample.rowState)
-        // 步距逐行写：`ReportSample::step_distance` 没有 skip 属性，语料里每行都有这个键，两边
+        // 步距逐行写：`ReportSample::step_distance` 没有 skip 属性，serde 每行都写这个键，两边
         // 形状必须一致；真机 22 条整场是 0.0，另两条从某一行起锁成一个值。
         addProperty("stepDistance", sample.stepDistanceMeters)
     }

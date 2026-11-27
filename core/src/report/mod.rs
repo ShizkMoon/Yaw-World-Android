@@ -16,7 +16,6 @@
 //! - [`laps`] — the lap table;
 //! - [`packet`] — sign fields, the 45-key body, the envelope and the object key.
 
-pub mod corpus;
 pub mod json;
 pub mod laps;
 pub mod packet;
@@ -720,14 +719,14 @@ mod tests {
 
         // Two of four segments run at 5 m/s, i.e. 3.33 min/km, faster than the 5 min/km top.
         // 2/4 truncates to 0 percent, which is below the configured 50.
-        input.samples = test_support::four_segment_run(2);
+        input.samples = four_segment_run(2);
         input.distance_meters = 360.0;
         let report = build_report(&input, "rrid", "salt");
         assert_eq!(report.use_mobility_tools, 0);
         assert!(report.segments_json.contains("\"state\":256"));
 
         // All four unqualified: 4/4 is 100 percent and reaches the rate, so status flips to 1.
-        input.samples = test_support::four_segment_run(4);
+        input.samples = four_segment_run(4);
         input.distance_meters = 600.0;
         let report = build_report(&input, "rrid", "salt");
         assert_eq!(report.use_mobility_tools, 1);
@@ -736,38 +735,10 @@ mod tests {
             .sign_fields
             .contains(&("status".to_string(), "1".to_string())));
     }
-}
-
-/// Row builders shared by the unit tests and the corpus generator.
-#[cfg(test)]
-pub mod test_support {
-    use super::*;
-
-    /// A straight 400 m northbound run at 2 m/s over 200 s, one fix every 2 s.
-    pub fn straight_run(samples_count: usize) -> Vec<ReportSample> {
-        (0..samples_count)
-            .map(|index| {
-                let metres = 2.0 * 2.0 * index as f64;
-                ReportSample {
-                    lat: 30.5 + metres / 111_320.0,
-                    lng: 114.3,
-                    timestamp_millis: 1_730_999_000_000 + index as i64 * 2_000,
-                    accuracy_meters: Some(8.0),
-                    altitude_meters: Some(10.0 + (index % 7) as f64 * 0.4),
-                    satellites: 12,
-                    row_type: TYPE_VALID,
-                    starts_new_segment: false,
-                    loc_type: LOCATION_TYPE_GPS,
-                    row_state: 1,
-                    step_distance: 0.0,
-                }
-            })
-            .collect()
-    }
 
     /// Four 30 s segments. The first `unqualified` segments run at 5 m/s (3.33 min/km, faster than
     /// a 5 min/km `speedTop`); the rest walk at 1 m/s (16.67 min/km).
-    pub fn four_segment_run(unqualified: usize) -> Vec<ReportSample> {
+    fn four_segment_run(unqualified: usize) -> Vec<ReportSample> {
         let mut samples = Vec::new();
         let mut travelled = 0.0;
         for segment in 0..4 {

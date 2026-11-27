@@ -18,8 +18,7 @@ import com.google.gson.JsonParser
  * 跑步判定层（Rust，`core/src/collect/mod.rs`）在客户端侧的接口：一个 JSON 文档进，一个出来。
  *
  * 接口存在是为了让 JVM 单测能驱动 [RunSessionController] 而不加载 `.so`。任何实现都必须与引擎
- * 同一份契约，而契约本身已经钉死：`core/fixtures/collector_corpus.json` 是迁移前 Kotlin 判定层
- * 生成的语料，`core/tests/collector_corpus.rs` 逐字段重放，11 个场景逐位一致。
+ * 同一份契约，规则本身钉在 `core/src/collect/` 的单测里。
  *
  * 钟由调用方传（`SystemClock.elapsedRealtime()` 与 `System.currentTimeMillis()`），引擎不读平台钟。
  */

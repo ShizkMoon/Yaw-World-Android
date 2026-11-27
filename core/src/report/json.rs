@@ -36,7 +36,7 @@ impl JVal {
         }
     }
 
-    /// Two-space indented form, used by the fixture corpus so a diff is readable.
+    /// Two-space indented form, for readable diffs of a whole document.
     ///
     /// `Raw` text keeps its own line structure and only gains the leading indent of each
     /// continuation line, so `serde_json::to_string_pretty` output nests correctly.
@@ -116,7 +116,7 @@ impl JObj {
         out
     }
 
-    /// Two-space indented form of [`JObj::to_json`], so the fixture corpus diffs line by line.
+    /// Two-space indented form of [`JObj::to_json`], so whole documents diff line by line.
     pub fn to_json_pretty(&self, level: usize) -> String {
         if self.fields.is_empty() {
             return "{}".to_string();
