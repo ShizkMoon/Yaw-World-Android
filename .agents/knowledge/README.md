@@ -5,7 +5,7 @@
 | 放哪 | 放什么 |
 | --- | --- |
 | `AGENTS.md` | **会改变行为的硬性规则**。写错了会做错事的那些 |
-| `.agents/knowledge/`（本目录） | **最新的技术事实**。协议契约、逆向结论、架构现状、环境实测、已删清单、被否方案——只留最新事实，不记「什么时候定的」 |
+| `.agents/knowledge/`（本目录） | **最新的技术事实**。协议契约、逆向结论、架构现状、环境实测、已删清单——只留最新事实，不记「什么时候定的」 |
 | `.agents/memory/` | **决策日志**。按日记录决策的变动、谁拍的板、为什么改（一一日一文件） |
 | `analysis/` | **已退役**：过程产物草稿的新落点是 `.scratch/`（不入库，结论吸收进本目录后草稿可删）。曾入库的探针原文、catalog / relations / live-probe JSON、findings、recon / strings / native reports 等已全部吸收进本目录后删除并 gitignore——现行结论只在本目录，原文随 git 历史可考，探针批次的实验设计见 [[api-endpoint-contracts]]「探针批次地图」 |
 
@@ -82,6 +82,5 @@
 | [[desensitize-school-names]] | 真实校名不进仓库，摘要单向不可逆 |
 | [[reverse-scope]] | 逆向归仓库主，`apk/` 不随仓库走，过程产物/结果判据，分析对象元数据 |
 | [[deleted-things]] | 已删清单：底图链、CampusMap、演示模式、OEM 皮肤层、归档目录、tools/ 废弃档 |
-| [[rejected-designs]] | 被否掉的工程方案（合成超时、并 RunZoneCache、改契约字段、起服务器） |
 | [[out-of-scope]] | 范围红线：去广告、改原 app、假数据代跑、未授权写操作、桌面端、刷跑 |
 | [[track-humanlike-roadmap]] | 轨迹拟真远期 TODO 三批 |

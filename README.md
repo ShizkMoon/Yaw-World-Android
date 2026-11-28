@@ -1,117 +1,127 @@
-# 运动世界校园（`com.zjwh.android_wh_physicalfitness`）逆向分析与第三方客户端
+<div align="center">
 
-本仓库做两件事，且只做这两件：
+  <h1>运动世界 · 第三方客户端</h1>
 
-1. **对原 app 的全方位逆向 / 反编译分析**：加固壳、业务 dex、native 库、Flutter AOT、登录与签名、风控与跑步校验，以及各端点的契约。
-2. **一个第三方原生 MD3 客户端**（`client/`，Kotlin + Compose）：客户端做校园定点跑（点位、时长、距离）、老师绑定（记录成绩）、个人信息读取。没有广告、统计、推送、社交。
+  <p>《运动世界校园》（官方现名「运动世界」）的开源安卓客户端，配套一个 Rust 协议核心库</p>
 
-客户端运行在一个 Rust 协议核心（`core/`）上：`{d,h,k,p,t}` 请求信封、`{r,s,v}` 响应解密、KDF 与轨迹生成都在里面，通过 C ABI 和 JNI 暴露。分层与真实类布局见 `.agents/knowledge/core-migration-target.md` 与 `core-abi-surface.md`。
+</div>
 
-分析对象是 **7.3.93**（versionCode 407）；另有一份 **7.4.01**（versionCode 409）用于交叉复核协议。本文没标版本的数字都来自 7.3.93。7.3.93 的 SHA-256 为 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`，7.4.01 为 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`。分析对象及其过程产物（APK、脱壳 dump、抓包）不随仓库走，只存在于本地（`apk/` 与 `.gitignore` 钉住的目录）；仓库里入库的只有逆向的**结果**（`.agents/knowledge/` 的结论）。逆向流程（脱壳、jadx、apksigner）由仓库主在自己的环境里完成，贡献者直接使用知识库里的结论。
+## 关于本项目
 
-项目最初从「去广告」起步，**去广告已不在交付范围**：广告 SDK 清单、聚合层结构、patch 策略、Hook 方案这些早期研究的结论已转进 `.agents/knowledge/`，旧文档已从仓库移除，不再维护。
+本仓库包含两部分：
 
-## 进度（一页看完，每行都能指到证据）
+- **`client/`** — 第三方安卓客户端。Kotlin + Jetpack Compose，界面基于 Material Design 3 Expressive，地图引擎为 MapLibre。支持校园跑的记录与成绩上传、老师绑定（成绩归属）、个人信息读取与历史成绩查看。没有广告、统计、推送与社交。
+- **`core/`** — Rust 协议核心库 `campusrun-core`。承载与官方服务交互的全部协议行为：请求信封与响应解密、密钥派生、轨迹生成、采集判定引擎、上传包体，通过 C ABI 与 JNI 两层导出。core 不依赖 Android，目标是可移植到任意平台的客户端。
 
-| 方向 | 状态 | 证据 |
-| --- | --- | --- |
-| 加固识别与脱壳 | 已脱壳：业务 dex 8,958,176 B / 8,838 class_defs，易盾 SDK dex 9,690,004 B；两份 adler32 均校验通过。第二份镜像补出 `entity` 包的 502 个类 | `.agents/knowledge/unpack-failed-routes.md`（失败路线）、`analysis-target.md`（壳解剖与 dump 结构） |
-| Android 业务层 | 已摊平七层：4 个拦截器固定顺序、`ApiCryptoPolicy` 的 NORMAL_URL 兜底是死逻辑、错误码映射、请求头两套、Root 检测 6 项、GeeTest 三条触发路径、登录 6 分支状态机、token 落 `share_date` | `.agents/knowledge/android-layer-map.md` |
-| native / 三方库 | 已划清边界：`libswsport.so`（`getSecretKey(5)` = `2slhe02lsfiwowlcixisla_sls-_slaor`，`headerSign` 的 salt 来源）、`libnetseckit` 白盒放行条件（签名块 + `pic_error_78219.png`）、`libapp.so` 不持密钥 | `.agents/knowledge/native-so-boundaries.md`；另见 `api-contract-basics.md`、`netease-licence.md` |
-| Flutter AOT | 已恢复 1103 个 asm（`sportworld_flutter` 218 个）。Dart 侧没有登录/选课/选老师；跑步只有记录列表 + 单条详情两个接口 | `.agents/knowledge/flutter-aot-map.md` |
-| 登录与滑块 | 登录契约钉死（`POST /api/v70100/login`，Basic 认证 + 整体白盒密文 body + 同一次尝试的 `uuid`）；GeeTest v4 滑块原生拖动 17/17 通过，真实账号一次跑通 `geevalidate 200 → login 200 → student/get/class 200` | `.agents/knowledge/login-flow-contract.md`、`geetest-automation.md` |
-| 端点手册 | 89 条端点，按服务端证据轴分级：**10 confirmed / 72 static / 3 routed / 0 unconfirmed / 2 absent / 2 business-error**。全景表与字段级契约见知识库 | `.agents/knowledge/api-endpoint-contracts.md` |
-| 定点跑会话 | 起跑→取点→判定→结束→上传全链路已还原（`sign` 可离线算；`isValidPoint` 是加权打分 > 65；轨迹只在 OBS `run_data` 里）。线上两处都实测堵死：`runModePolicy` 只回 `policy ∈ {0,1}`、`destinationRun/points` 带鉴权仍 404；可用的是 `distance/{minDistance}` | `.agents/knowledge/run-session-contract.md` |
-| 老师绑定 | 两条写接口调用形态钉死（`choose/class` 唯一 `@Body`；`cancel/class` 无参无 body）；`choose/class` 的 body 字段名被加固器抽成 native，静态不可恢复 | `.agents/knowledge/api-endpoint-contracts.md`（老师与选课） |
-| 客户端 | 0.5.1 / versionCode 7：跑步 / 记录 / 我的三栏，老师在二级页（历史记录页已回归）；记录页按账号 `campusName` 自动叠加所属学校的 `campus-nav` 校内路网（校名 digest → jsDelivr 清单，取一次后离线缓存，新学校只加清单一行）；记录页「生成」只把轨迹画在图上、不动存储，「上传」才落盘并进上传链；跑完与记录页都按官方链路（时间门控 → OBS → `save/record`）上传；轨迹由 `libcampusrun_core.so` 生成，无 core 即拒绝上传（Kotlin 参考实现已删）；release 包已不带官方 netseckit | `client/README.md`、`.agents/knowledge/client-architecture.md`、`client-data-mappings.md` |
-| Rust 协议核心 | `campusrun-core` 0.1.0：`{d,h,k,p,t}` 信封、`{r,s,v}` 解密、响应 KDF（`libnetseckit` 例程 `0x3b4b8` 的移植）、轨迹生成、采集判定引擎、`data/` 纯数据层；40 个 C ABI 函数（含 14 个 `campus_data_*`、8 个 `campus_collector_*`）+ 35 个 JNI 符号，`arm64-v8a` / `armeabi-v7a` / `x86_64` 三个 `.so` 入库，字节与源码版本双钉死 | `.agents/knowledge/core-abi-surface.md`、`core/src/ffi.rs`、`core/src/jni.rs` |
-| e2e | 曾经的 Rust 跑链验证 CLI（2026-11-28 退役，见已知限制）：在命令行驱动 core 全链（登录态从模拟器导入），实测过 `zonelist`/`geofence`（2026-11-28）与 `save/record` 回 `{"error":10000,"data":{"rrid":1368712352}}`（2026-11-18） | `.agents/knowledge/deleted-things.md` |
+客户端的界面与交互全部落在 Kotlin 侧；所有网络请求都由 core 发出，Kotlin 只做编排。
 
-## 样本
+## 技术构成
 
-| 字段 | 值 |
-| --- | --- |
-| 包名 | `com.zjwh.android_wh_physicalfitness` |
-| ABI | `arm64-v8a`、`armeabi-v7a`、`armeabi` |
-| 签名 | APK Signature Scheme v2/v3，证书 `CN=zjwh` |
-| 证书 SHA-256 | `5c385520404ed86dd8aa6adf6c7b954662a5cb221ef79f3757a6b4c8003f101f` |
-| 7.3.93 | versionCode `407`，330,321,806 B，SHA-256 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`，minSdk 26 / targetSdk 33。逆向分析对象 |
-| 7.4.01 | versionCode `409`，331,188,204 B，SHA-256 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`，`primaryCpuAbi=arm64-v8a`。交叉复核样本 |
+<details>
+<summary>客户端（client/）</summary>
+<br>
 
-安装包不随仓库走（逆向过程产物只在本地）；仓库里入库的只有逆向的**结果**（`.agents/knowledge/` 的结论）与**开发工具**（见 `tools/` 行）。
+- Kotlin + Jetpack Compose（Material Design 3 Expressive）
+- MapLibre Android — 地图与轨迹渲染
+- 协程与 ViewModel — 状态管理
+- Gson — 对 core 返回正文的最外层 JSON 解包
+
+</details>
+
+<details>
+<summary>协议核心（core/）</summary>
+<br>
+
+- Rust 1.88（crate 名 `campusrun-core`）
+- rustls + 内置根证书 — TLS
+- C ABI 导出 + JNI 桥接（`--features jni-bridge`）
+- arm64-v8a、armeabi-v7a、x86_64 三份预编译 `libcampusrun_core.so` 随仓库分发
+
+</details>
+
+## APP 使用介绍
+
+客户端是登录页加三个底部标签：跑步、记录、我的。
+
+### 登录
+
+- 使用官方账号体系的账号密码登录。
+- 触发风控验证时自动完成极验滑块：应用内 WebView 承载官方验证组件，原生手势注入拖动，通过后自动继续登录。
+
+### 跑步（首页标签）
+
+- 地图展示「有效运动范围」圈（服务端下发的跑区围栏）与本校校内路网。
+- 未绑定老师时，开始按钮上方显示可忽略的提示与「去绑定」入口；绑定只决定成绩归属，不阻断起跑。
+- 开始后进入「暂停 / 结束」控制；「放弃本次」只在暂停状态下出现，防止误触丢掉真实成绩。
+- 跑步中实时记录轨迹与步数；结束后按官方链路上传成绩。
+- 取不到围栏时直接报错，地图上没有圈——应用不会在无围栏时假装能跑。
+
+### 记录（标签）
+
+- 用滑杆输入目标距离与时长，也可在围栏内点选途经点。
+- 「生成」把一条完整轨迹画在地图上预览，不影响任何存储；同表单每次点击生成都会换到新路线。
+- 「上传」把当前预览的那条轨迹按官方链路落盘上传；输入一变预览即失效，防止生成与上传不一致。
+- 预览轨迹标注生成来源，这条线是谁画的一直可见。
+- 按账号所属校区自动叠加校内路网（数据来自 campus-nav 项目清单，取一次后离线缓存）。
+
+### 我的（标签）
+
+- 个人信息读取与展示。
+- 老师绑定与解绑（二级页）：决定成绩归属到哪个班。
+- 历史成绩（二级页）：列表分页、按日期分组、达标徽章，点整张卡片进入详情；详情含轨迹地图、六格总览、每公里分段表与配速、步频、海拔三条曲线。
+
+## 构建与运行
+
+### 前置要求
+
+- JDK 21 与 Android SDK（或 Android Studio）。
+- 直接使用仓库内预编译的三份 `.so` 时不需要 Rust 环境；要重编 core 时需要 Rust 1.88+ 与 Android NDK r27。
+
+### 构建客户端
+
+```bash
+cd client
+./gradlew assembleDebug -PSPORTS_WORLD_API_BASE_URL=https://run.gxapp.iydsj.com
+```
+
+- `-PSPORTS_WORLD_API_BASE_URL` 必须显式给出（官方服务的 HTTPS 域名）；缺该参数编出的包启动即报错——宁可不能启动，也不录一场送不出去的跑。
+- 运行单元测试：`./gradlew :app:testDebugUnitTest`
+
+### 构建协议核心（可选）
+
+```bash
+cd core
+cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
+  -o ../client/app/src/main/jniLibs build --release --features jni-bridge
+```
+
+重编后必须同步 `client/app/src/main/jniLibs/SHA256SUMS` 与 `NativeCore.expectedCoreVersion`，缺一个启动即报错。
+
+## Roadmap
+
+进行中与计划中的事项见 [TODO.md](TODO.md)。
 
 ## 仓库结构
 
-| 路径 | 内容 | 入库 |
-| --- | --- | --- |
-| `.scratch/` | 逆向等非客户端开发行为的过程产物草稿目录（脱壳 dump、抓包、机器输出、探针原文、一次性脚本），内部结构自由；结论吸纳进知识库后草稿可删 | 否，整目录 gitignore |
-| `core/` | Rust crate `campusrun-core`（信封、解密、KDF、轨迹），C ABI + JNI | 源码入库，`target/` 忽略 |
-| `client/` | Android 客户端（Kotlin + Compose） | 源码 + 三个 `libcampusrun_core.so` 入库，`build/` 忽略 |
-| `.agents/` | AI 工作流：`knowledge/`（技术知识库）、`memory/`（决策日志）、`skills/`、`design/`（任务卡底稿） | 入库 |
-
-技术事实与协议契约的查找入口是 [`.agents/knowledge/README.md`](.agents/knowledge/README.md)（索引按主题分组）；决策脉络按日在 [`.agents/memory/`](.agents/memory/)。
-
-**`analysis/` 已退役**（2026-11-26）：它曾是逆向证据与过程产物的落点，入库内容（端点 catalog、relations、live-probe、findings、recon、strings、native reports 等）已全部吸收进知识库后删除，`.gitignore` 保留整目录规则防误 add。新的过程产物一律落 `.scratch/`。
-
-## 快速开始
-
-构建客户端（Live 模式必须显式给 HTTPS Base URL）：
-
-```bash
-cd client
-./gradlew assembleDebug \
-  -PSPORTS_WORLD_API_BASE_URL=https://run.gxapp.iydsj.com
+```text
+core/       Rust 协议核心库 campusrun-core（信封、解密、KDF、轨迹生成、判定引擎）
+client/     安卓客户端（Kotlin + Compose + MapLibre），含三份预编译 libcampusrun_core.so
+.agents/    协作工作区：knowledge/（技术知识库）、memory/（决策日志）、skills/、design/
 ```
 
-跑单测：
+`.scratch/`、`apk/` 等本地目录不入仓库。
 
-```bash
-cd client
-./gradlew :app:testDebugUnitTest        # 基线数字见 client/README 验证表
-./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug   # 一次跑全
-```
+## 参与贡献
 
-真机跑 EndpointProbe：探针内置在 debug 客户端里（`client/app/src/main/java/com/campusrun/client/data/api/EndpointProbe.kt`），吃手机上一个 `probe.json`：
+- 问题与功能建议请开 issue。
+- 代码改动直接提交 `main` 分支：本项目没有 fork 流程与 CI，提交前以本地实跑为准。
 
-```bash
-adb push probe.json /sdcard/Android/data/com.campusrun.client.debug/files/probe.json
-adb shell am force-stop com.campusrun.client.debug
-adb shell am start -n com.campusrun.client.debug/com.campusrun.client.MainActivity
-adb shell ls /sdcard/Android/data/com.campusrun.client.debug/files/probe-out/
-```
+## 许可协议
 
-`probe.json` 形如：
+尚未确定，正式发布时另行声明。
 
-```json
-{
-  "dryRun": false,
-  "cases": [
-    {"id": "home", "method": "GET", "path": "api/v76/user/homePageBaseUserInfo",
-     "query": {"uid": "<uid>"}},
-    {"id": "records", "method": "POST", "path": "api/v70230/runnings/records",
-     "body": {"pageNum": 1, "pageSize": 20, "sid": 0, "type": 1}}
-  ]
-}
-```
+## 致谢
 
-产物落在 `probe-out/<时间戳>/<序号>-<id>.http.txt`。单条 case 可带 `"overrides": {"tokenSalt": "native"}`。详细规则见 `.agents/knowledge/api-contract-basics.md`。**注意**：需要「未登录冷启动」时用 `am force-stop` + 临时改名凭据文件，不要用 `pm clear`（会连凭据一起删掉，不可逆）。
-
-过滑块：登录流程里 `checkGeeUse` 返回 `data=true` 时，客户端自己拉起 `GeeTestActivity`（自建 WebView 承载官方 `gt4-index.html`），用原生 `MotionEvent` 拖动、按 slice 实时位置逼近缺口，成功后回填 `geevalidate` 并继续登录。实现与调参见 `.agents/knowledge/geetest-automation.md`。
-
-## 已知限制
-
-1. **定点跑两条路都堵死**。①`POST /api/v560/get/destinationRun/points` **线上不存在（`absent`）**：8 个路径变体全部 404，且**带真 token + 真 `sign` 复现同一 404**（同轮其它 case 全 200），伪造路径 404 与它逐字段同形 → 不是鉴权、不是缺 `sign`；原 app 的 `type==3` 确实走这条且**无回退**。②`POST api/v70103/runModePolicy` 线上 `runMode` 0 到 9 只回 `policy ∈ {0,1}`、`runAreaModels` 恒 `null`，**服务端当前根本不下发 `policy=2`**。该端点在知识库里判级 `absent`。详见 `.agents/knowledge/run-session-contract.md`。
-2. **`POST /api/v560/get/{key}/distance/{distance}` 可用，前提是 `sign` 对**。第一轮 10137 的唯一变量就是 `sign`：真 `sign` → **200/10000 并返回 5 个点**，空 `sign` 或「用别条 path 的 `sign`」都 10137；`runAreaId` 取 `-1`/`0`、`uuid=""` 均不影响。知识库里判级 `business-error`（真实样本里仍见过 10137）。同一账号 **5 分钟内最多取 3 次点**，第 4 次回 `10603`。
-3. **写操作只实测了上传这一条**。`save/record` 已实测跑通（2026-11-18 回 `error=10000`），`choose/class`、`cancel/class` 仍只有静态契约（`.agents/knowledge/api-endpoint-contracts.md`），`choose/class` 的 body 字段名静态不可恢复。
-4. **`message/allUnreadNum` 跨域未测**。该端点在 discovery 域，探针的 base URL 固定为 run 域，只能测到路由存在。
-5. **客户端不再带官方白盒 SDK**。release 包删掉了 `libnetseckit` 与授权素材（commit `a195333`），信封由 `libcampusrun_core.so` 产出。曾经的 unidbg 外部仲裁已于 2026-11-28 退役（随逆向工具不入库的方向删除，git 历史可考）。
-
-## 证据口径
-
-文档里区分几类说法：
-
-- **已确认（confirmed）**：直接来自 APK、manifest、dex 头、字符串表、反汇编、本机命令输出，或有真实请求/响应（HTTP 200 + `error=10000`）。
-- **高置信推断（likely）**：类名、方法名、字段名齐全，但方法体或服务端实现尚未看到。
-- **待验证（unconfirmed）**：只有命名或调用链线索，需要动态 hook、抓包或服务端确认。
-
-端点清单另用服务端证据轴分级（`confirmed` / `business-error` / `routed` / `absent` / `static` / `unconfirmed`），定义见 `.agents/knowledge/api-endpoint-contracts.md` 开头的「confidence 分级」节。
+- [MapLibre](https://maplibre.org/) — 地图引擎
+- campus-nav 项目 — 校内路网清单数据源
+- [awesome-readme-template](https://github.com/Louis3797/awesome-readme-template) — 本 README 的排版模板

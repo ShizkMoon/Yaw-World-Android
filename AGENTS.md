@@ -24,7 +24,7 @@
 
 ### 0.2 push 之前必须检查落后情况（硬性要求）
 
-**每次 `git push` 之前，先 fetch 并确认上游有没有新提交。** 上游会持续前进，也**会重写历史**（2026-11-23 一天内就出现过 79 commits 的 force update，以及把 `9b04096` 改成 `96a807d`）。
+**每次 `git push` 之前，先 fetch 并确认上游有没有新提交。** 上游会持续前进，也**会重写历史**。
 
 ```bash
 git fetch origin main
@@ -37,7 +37,7 @@ git rev-list --left-right --count origin/main...main    # 左=落后几条，右
 | 落后 0 条 | 正常 push |
 | 落后 >0 条，本地是普通提交 | 先 rebase/squash 到新 `origin/main` 上，复查版本号与文档编号，再 push |
 | 落后 >0 条，且历史被重写过 | 备份后重新落到新 base 上（见 §0.4），**不要直接 `--force` 覆盖别人的提交** |
-| 需要改写已推送的历史 | 只能用 `--force-with-lease`，并显式钉住期望的远端 SHA |
+| 需要改写已推送的历史 | 只能用 `--force-with-lease`，并显式写明期望的远端 SHA |
 
 `--force-with-lease` 要**带显式期望值**，否则在别的客户端刚 fetch 过的情况下会失去保护：
 
@@ -45,23 +45,12 @@ git rev-list --left-right --count origin/main...main    # 左=落后几条，右
 git push --force-with-lease=main:<远端当前SHA> origin main
 ```
 
-实际用过的两次（2026-11-23）：
-
-```bash
-# 用 squash 后的单提交替换已合并的两条
-git fetch origin main && git log --oneline -2 origin/main   # 确认还是 21f5601
-git push --force-with-lease=main:21f5601 origin main
-
-# 撤掉误提交的工作区 AGENTS.md
-git push --force-with-lease=main:63bcbd5 origin main
-```
-
 ### 0.3 会话开头与提交询问前各检查一次远端（硬性要求）
 
 上游（owner 与其他 agent）在持续前进，远端的改动对本地这一端的变更**都有影响，甚至影响改法**——新提交可能改了同一批文件、调整了约定、重写了你正依据的文档。所以远端检查不能只在 push 前做一次，而是**每个会话两次**：
 
 1. **会话开头**：`git fetch origin main` 后概述别的贡献者提交了什么更新（谁、改了哪些文件、影响面），判断它与本会话要做的改动有无交集。有交集时先想清楚要不要 rebase、改法要不要调整，再动手。
-2. **提交询问前**：向用户征求提交同意之前**再检查一次**（防漏——从会话开头到落键之间上游可能又前进了）。落后了就先合入新 base 再询问。
+2. **提交询问前**：向用户征求提交同意之前**再检查一次**（防漏——从会话开头到执行提交之间上游可能又前进了）。落后了就先合入新 base 再询问。
 
 ```bash
 git fetch origin main
@@ -92,6 +81,10 @@ git switch -c <branch> origin/main
 git merge --squash <旧tip>      # 冲突通常只在版本号
 ```
 
+### 0.6 长期待办进 TODO.md
+
+需要跨会话推进的长期待办写进仓库根目录的 `TODO.md`，用待办列表语法（`- [ ]` / `- [x]`）管理，完成即勾选或删除条目。会话内的多步任务进度仍按 §7 随会话文件走。
+
 ---
 
 ## 1. 硬性约束
@@ -105,7 +98,7 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 **提交到仓库的文本里不能出现真实学校名或校区名**（含拼音缩写、拼音文件名）。
 
 - 清单里只留**摘要**：`SchoolKey.digestOf()` 是 SHA-256，单向不可逆，写下来不泄露校名。
-- 测试用**合成校名**（如 `Demo University Main Campus`）钉归一化规则，不用真实校名。
+- 测试用**合成校名**（如 `Demo University Main Campus`）固定归一化规则，不用真实校名。
 - fixture 文件名也不要用拼音，用中性名（`published-campus.map.json` 的形状；该文件已删，约定仍有效）。
 - **地图只剩跑圈与校内路网两个数据源**（2026-11-25 底图整体删除）：`assets/campus-roads.json`、Overpass 远程底图与 OSM 测试语料均已不存在，不要在它们的位置上再加底图。
 - **本文件自身也不能写真实校名**，所以自查命令不把校名抄成模式，而是列出相关文件人工确认：
@@ -123,11 +116,12 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 ### 1.3 提交粒度与信息
 
 - **每完成一块改动立刻提交**，不要攒着。
-- **提交前必须先问用户**：展示拟提交的文件清单与标题，得到明确同意后再 `git commit`；**推送前再问一次**。用户没说「提交」就不要 commit，更不要 push——「立刻提交」指立刻准备好提交内容，落键前必须经过用户。
+- **提交前必须先问用户**：展示拟提交的文件清单与标题，得到明确同意后再 `git commit`；**推送前再问一次**。用户没说「提交」就不要 commit，更不要 push——「立刻提交」指立刻准备好提交内容，执行前必须经过用户。
 - 标题用 Conventional Commits：`feat(scope): …` / `fix: …` / `docs: …` / `refactor: …` / `chore: …`。
 - 本仓库历史以**中文正文**为主，保持一致；标题可英文可中文，两种都被接受过。
 - 正文写「为什么」，不要只写「改了什么」——尤其是取舍与被否掉的方案。
 - **一切 Markdown 内容避免折行，尤其是中文文档。** 这不是排版偏好：GFM（GitHub）和不少编辑器**在折行处渲染出一个空格**。英文里那正好是词边界（所以英文折行无害），中文没有词间空格，那个空格就是凭空多出来的视觉污染。源码不折行是唯一与渲染器无关的写法。**改完用技能自查**：`.agents/skills/markdown-reflow/`（`scripts/scan.py` 复扫必须是 `files_with_wrap=0`；改写与验收都别手写正则，脚本已经处理了代码块、表格、嵌套列表、frontmatter 与 CRLF）。
+- **文档与提交信息用平实中文**，避免互联网公司行话（「落地」「对齐」「钉」之类），用任何人都看得懂的常用词；拿不准某个词是不是行话，就直接换成谁都看得懂的表述。
 
 #### 1.3.1 只动 AI 工作流的改动：不提交，攒着
 
@@ -147,7 +141,7 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 
 ### 1.5 逆向归仓库主，过程产物落 `.scratch/`
 
-**贡献者不参与逆向分析，只读它的结果。** 2026-11-25 起 `apk/` 整目录 gitignore（入库的 `.gitkeep` 已删），根目录的 `SHA256SUMS`、`fetch-apk.sh` 与 `manifest.json` 已删——仓库内不再有分析对象的落脚点。**2026-11-28 起逆向工具也不入库**（unpack/scan/verify/dump-dex/memdump/dexparse/verify-k-wrap/verify-dump/make-license/build-with-sdk 全删）：逆向结论照常进 knowledge，但复现流程不再由本仓库的工具链承担，需要时用开源研究的现成工具或本地一次性脚本。不要在仓库里重建 `apk/` 落脚点或恢复那几个文件。
+**贡献者不参与逆向分析，只读它的结果。** 2026-11-25 起 `apk/` 整目录 gitignore（入库的 `.gitkeep` 已删），根目录的 `SHA256SUMS`、`fetch-apk.sh` 与 `manifest.json` 已删——仓库内不再有分析对象的存放位置。**2026-11-28 起逆向工具也不入库**（unpack/scan/verify/dump-dex/memdump/dexparse/verify-k-wrap/verify-dump/make-license/build-with-sdk 全删）：逆向结论照常进 knowledge，但复现流程不再由本仓库的工具链承担，需要时用开源研究的现成工具或本地一次性脚本。不要在仓库里重建 `apk/` 的存放位置或恢复那几个文件。
 
 **`.scratch/` 是逆向等【非客户端开发行为】的过程产物草稿目录**（2026-11-26 起）：脱壳 dump、抓包、探针原文、机器输出（recon / strings）、反汇编现场、一次性脚本与分析中转文件，统一落这里，**内部结构自由**（按批次、按日期、按工具随便组织）。**截图同样只落 `.scratch/`**——联调验收与 UI 评审的逐状态矩阵（此前 `client/screenshots/` 的 79 张矩阵与根目录 2 张已按此删除），仓库不保留截图；正式发布时文档内插图的规范另行规定。工作流是「在 `.scratch/` 里干粗活 → 有用的结果结论吸纳进 `.agents/knowledge/` → 草稿留在本地或随手删」。它整目录 gitignore，绝不入库。
 
@@ -161,7 +155,11 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 - **结果**：从过程产物里得出的可读结论——`.agents/knowledge/` 的条目。照常入库，是贡献者与仓库主共享的全部。**逆向结论的单一来源是 knowledge**：89 条端点全景表与逐端点字段表在 [[api-endpoint-contracts]]，批次实验设计在其「探针批次地图」节；历史原文随 git 历史可考。
 - 判断标准：**它是不是有人重读的结论，而不是某次分析的现场**。拿不准就放 `.scratch/`，在 knowledge 对应条目里引用它即可。
 
-分析对象（7.3.93 与 7.4.01）的版本、大小、APK SHA-256 与签名证书 SHA-256 钉在 `.agents/knowledge/reverse-scope.md`，用于核对自取的 APK 与当初分析的对象是否同一份。注意别混淆：`client/app/src/main/jniLibs/SHA256SUMS` 是 core `.so` 的产物契约（见 §2.6 挡路点 2），与本条无关。
+分析对象（7.3.93 与 7.4.01）的版本、大小、APK SHA-256 与签名证书 SHA-256 记录在 `.agents/knowledge/reverse-scope.md`，用于核对自取的 APK 与当初分析的对象是否同一份。注意别混淆：`client/app/src/main/jniLibs/SHA256SUMS` 是 core `.so` 的产物契约（见 §2.6 挡路点 2），与本条无关。
+
+### 1.6 `utils/` 存与业务无关的脚本工具
+
+`utils/` 入库，存放与业务（协议逆向、客户端功能）无关的通用脚本与工具，收录判据（满足其一）：同时被多个技能依赖的公共脚本；尚未炼化为技能的脚本；多文件工具——单文件脚本直接做成技能。一次性过程产物仍进 `.scratch/`（§1.5），两者不混。它是对已退役 `tools/`（2026-11-27 废弃清空）的继任，收录规则比 `tools/` 更明确；不要恢复 `tools/` 目录。当前没有需要收录的内容时不预建目录。
 
 ---
 
@@ -212,7 +210,7 @@ client/     Android 客户端（Kotlin + Compose + MapLibre）
 
 ### 2.6 core 与 Kotlin 的边界：core 是功能完整的核心，Kotlin 只剩前端
 
-owner 在 2026-11-24 钉下目标形态：**Rust core 本身是一个功能完整的核心，能够跨平台； Kotlin 只承担前端相关的部分**。core 后续还可能单独挪到别的仓库开发，所以这条边界要当成契约维护，不是代码风格偏好。**2026-11-28 补充定调：core 是可移植到任意平台客户端开发的运动世界库，取舍准则是通用性的同时功能最精简**——Windows 桌面工具、平台专用实验代码不进 core。迁移分批进行，边界与验收标准见 [[core-migration-target]]。
+owner 在 2026-11-24 确定目标形态：**Rust core 本身是一个功能完整的核心，能够跨平台； Kotlin 只承担前端相关的部分**。core 后续还可能单独挪到别的仓库开发，所以这条边界要当成契约维护，不是代码风格偏好。**2026-11-28 补充明确：core 是可移植到任意平台客户端开发的运动世界库，取舍准则是通用性的同时功能最精简**——Windows 桌面工具、平台专用实验代码不进 core。迁移分批进行，边界与验收标准见 [[core-migration-target]]。
 
 迁移期间两侧暂时都有实现，但**新代码一律写进 core**：在 Kotlin 里再实现一份业务逻辑，等于给这一轮的删除清单添一条。
 
@@ -245,11 +243,11 @@ core 内部按职责分五层：
 
 **core 独立成仓库时会挡路的五件事**（挡路点 2 与 3 已解决，其余仍在）：
 
-1. **JNI 符号名把 Kotlin 包名钉进了 ABI**（`Java_com_campusrun_client_data_api_NativeCore_*`， 35 个）。改包名不会编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
-2. **`.so` 是手工 `cargo ndk` 编好入库的**（`jniLibs/<abi>/`），gradle 里没有编译它的 task。**已解决（批次 B-1，2026-11-24）**：产物契约落在三处——`client/app/src/main/jniLibs/SHA256SUMS` 列出每个 ABI 的 sha256，`verifyCoreChecksums`（`preBuild` 依赖）在缺文件或哈希不符时直接构建失败，`NativeCore.expectedCoreVersion` 钉住「这份 `.so` 是哪套源码编的」。**重编 `.so` 后必须同时改 `SHA256SUMS` 与这个常量**，漏一个启动就 `IllegalStateException`。
+1. **JNI 符号名把 Kotlin 包名写进了 ABI**（`Java_com_campusrun_client_data_api_NativeCore_*`， 35 个）。改包名不会编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
+2. **`.so` 是手工 `cargo ndk` 编好入库的**（`jniLibs/<abi>/`），gradle 里没有编译它的 task。**已解决（批次 B-1，2026-11-24）**：产物契约落在三处——`client/app/src/main/jniLibs/SHA256SUMS` 列出每个 ABI 的 sha256，`verifyCoreChecksums`（`preBuild` 依赖）在缺文件或哈希不符时直接构建失败，`NativeCore.expectedCoreVersion` 固定着「这份 `.so` 是哪套源码编的」。**重编 `.so` 后必须同时改 `SHA256SUMS` 与这个常量**，漏一个启动就 `IllegalStateException`。
 3. **已解决（2026-11-28）**：Kotlin 单测曾按相对路径读 core 的语料 fixture（`File("core/fixtures/...")`）。语料测试已整体删除（见 §3.3 基线注释），跨仓库拆分不再有这个挡路点。
 4. **已解决（批次 B-5，2026-11-24）**：`RunReportBuilder.buildInKotlin` 已从 `src/main` 删除，生产回落消失，`build()` 无 core 即拒绝上传（`UploadResult.Failed`）。JVM 测试通过 `core/target/debug/campusrun_core.dll`（`build.gradle.kts` 塞进测试 JVM 的 `java.library.path`）直接打真 core，不再有 Kotlin 参考实现。
-5. **已解决（批次 B-3，2026-11-24）**：`CoreGateway` 曾用 `CoreDevice` / `CoreSession` 逐字段手抄 `session.rs`，靠 JSON 形状维持，两边各改一处就静默漂移。现在会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对会被拒并报字段名）；正文的容器形状判定（`data` 是对象还是数组、行在 `list` 还是 `records`）由 `campus_entity_decode` 回答。**没有搬字段表**：`UserInfo` 57 个字段是界面视图模型，搬进 Rust 只是把「两份要对齐的清单」跨了语言。
+5. **已解决（批次 B-3，2026-11-24）**：`CoreGateway` 曾用 `CoreDevice` / `CoreSession` 逐字段手抄 `session.rs`，靠 JSON 形状维持，两边各改一处就静默漂移。现在会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对会被拒并报字段名）；正文的容器形状判定（`data` 是对象还是数组、行在 `list` 还是 `records`）由 `campus_entity_decode` 回答。**没有搬字段表**：`UserInfo` 57 个字段是界面视图模型，搬进 Rust 只是把「两份必须一致的清单」跨了语言。
 
 ---
 
@@ -388,11 +386,11 @@ eviltransform-0.1.1.tar.gz
 
 ### 4.2 `core.autocrlf = true`，但有例外
 
-本机 `core.autocrlf=true`。`.gitattributes` 里 `client/app/src/main/jniLibs/SHA256SUMS` 钉成 `-text`（原样字节）——行尾 CR 会让 `sha256sum -c` 报格式错误。`core/fixtures/**` 曾有同样一条（字节对拍语料），语料删除后规则已一并移除。
+本机 `core.autocrlf=true`。`.gitattributes` 里 `client/app/src/main/jniLibs/SHA256SUMS` 设为 `-text`（原样字节）——行尾 CR 会让 `sha256sum -c` 报格式错误。`core/fixtures/**` 曾有同样一条（字节对拍语料），语料删除后规则已一并移除。
 
 ### 4.4 别把工作区文件提交进仓库
 
-工作区根目录（`D:\Projects\sport-world-auto-rec\`）**不是 git 仓库**，它自己的 `AGENTS.md` 是纯本地文件。2026-11-23 曾误把它提交进本仓库并推送，随后用 `--force-with-lease` 回撤（备份分支 `backup/agents-md-mistake`）。
+工作区根目录（`D:\Projects\sport-world-auto-rec\`）**不是 git 仓库**，它自己的 `AGENTS.md` 是纯本地文件，不要提交进本仓库。
 
 本仓库自己的 `AGENTS.md` 和 `.agents/` 是**属于本仓库**的，正常提交。
 
@@ -402,47 +400,12 @@ eviltransform-0.1.1.tar.gz
 
 ---
 
-## 5. 重构记录
+## 5. 迁移边界（现行）
 
-两轮完成的结构性整理，加一轮进行中的业务下沉。结论记在这里，细节在 `.agents/knowledge/`（决策脉络在 `.agents/memory/` 对应日文件）。**新改动请沿用这些边界**。
+业务迁进 core 的现行边界，新改动沿用；决策脉络与否决清单见 `.agents/memory/` 各日日志（2026-11-23、2026-11-24、2026-11-28），被否掉的方案不要重新提。
 
-### 5.1 第一轮（2026-11-23）：清理
-
-`45e0051`。删联调现场与凭据文件、清掉资产里的真实地名、删死代码、修文档数字。
-
-- 删了 `.w/`（29 个文件，含真实围栏坐标 + 真实打卡点名）、`tools/.pair.json`、 `tools/.fp*.out|err`（含真实 `token` / `tokenSign` / `sessionKey`）。
-- `assets/campus-roads.json` 的 107 个 OSM 名称全部清空，`name` / `campus.n` 改成虚构演示校名；几何、frame、围栏环逐字段比对确认未变。
-- 删死代码约 500 行：`MapProjection.kt` 整份 + 它的测试、`CampusRoads` 七个零调用成员、 `OfflineMapStyle.basemapFor` 里一段恒为 false 的分支、`core/test_encrypt.rs`。
-
-### 5.2 第二轮（2026-11-23）：拆分
-
-`dd8bc4a` → `51ebf37`，五条提交，全部是移动代码 + 委托，**没有行为变更**。
-
-| 提交 | 做了什么 |
-| --- | --- |
-| `dd8bc4a` | `CampusBasemap.kt` 738 行拆成 4 个文件（接口 / 缓存 / 远端 / 纯 builder）；`test/…/ui/location/` 归位到 `data/location/`（那个包在 `main` 里根本不存在） |
-| `8865879` | 三套文件缓存并成 `KeyedFileCache`；三个 `OkHttpClient` 并成 `ThirdPartyHttp`（共享连接池、超时各自声明）；两处逐字相同的 `nextCheckpoint` 并成 `nextCheckpointOf` |
-| `17dda43` | `RunViewModel` 抽出 `RunRoadsCoordinator`（底图 + 校内路网），构造参数 17 → 14 |
-| `822c484` | `OfflineMapStyle` 抽出 `GeoJsonFeatures`（七个几何构造，含唯一一处轴序转换） |
-| `51ebf37` | `RunReportBuilder` 抽出 `CalorieMath`（MET / 千卡 / 体重回退），保留同名委托 |
-
-**三条被否掉的方案**（不要重新提）：
-
-1. **把 `buildInKotlin` 移到 test**。JVM 单测没有 `.so`，`build()` 必然回落到它，十几个测试经 `build()` 走这条路——而它同时是设备上的**生产回落路径**，不是 oracle 专用代码。（这条已于 2026-11-24 由 owner 反转并在批次 B-5 落地：整段删除，`build()` 无回落，测试改走桌面 DLL 打真 core。反转经过见决策日志 `2026-11-23` 与 `2026-11-24`。）
-2. **把 `RunZoneCache` 并进 `KeyedFileCache`**。它的条目存在同一账号文件里、整体读成列表而不是按键查，硬塞要两边改形。
-3. **把三个 OkHttp 的超时合成一个**。Overpass 一次校区查询天然慢（90 s）、CDN 上 12 KB 文档 45 s、逆地理跑在上传路径上必须让路（4 s）。合成一个数不是掐死 Overpass，就是让逆地理卡住上传一分半。
-
-### 5.3 第三轮（进行中，2026-11-24 起）：业务下沉 core
-
-方向是 **core 变功能完整的跨平台核心、Kotlin 变薄壳**，边界见 §2.6 与 [[core-migration-target]]。
-
-这一轮与 5.2 不同：**不是纯移动**。判定已在 core（[[collect-engine]]），接下来缓存、路网、逆地理、实体解码都要换语言重写，测试也跟着迁移；每批结束要删掉 Kotlin 的旧实现，而不是留着并存。
-
-三条已经拍板：
-
-- **`buildInKotlin` 的生产回落路径要撤销**（降为 test-only 或删除）。5.2 里「不能移出 main」那条否决因此失效——2026-11-24 owner 显式反转，经过见决策日志 `2026-11-24`。**已落地（批次 B-5）**：整段删除，`RunReportBuilder.kt` 只剩 225 行薄壳，`build()` 无 core 即 `UploadResult.Failed`。
-- **Kotlin 薄壳不写 JVM 测试**。业务断言落 `cargo test`，JSON 形状靠 androidTest / 联调。
-- **产物契约（批次 B-1）**：三份 `.so` 仍是手工编好入库的，Gradle **不编译**它们（core 独立后产物跟 core 走）。钉两处：`jniLibs/SHA256SUMS` + `verifyCoreChecksums`（`preBuild` 依赖）钉字节， `.so` 自报的 `<crate 版本>+<源码集哈希>` 与 `NativeCore.expectedCoreVersion` 钉源码，Live 装配时 `assertCoreVersion()` 比对。形状与理由见 knowledge [[core-artifact-contract]]。
+- **Kotlin 薄壳不写 JVM 测试**：业务断言落 `cargo test`，JSON 形状靠 androidTest / 联调。
+- 迁移方向与 core/Kotlin 边界见 §2.6 与 [[core-migration-target]]；产物契约见 §2.6 挡路点 2 与 [[core-artifact-contract]]。
 
 ---
 
@@ -476,10 +439,10 @@ eviltransform-0.1.1.tar.gz
 
 2026-11-26 起 `docs/`、`client/docs/`、`analysis/findings/` 与 `analysis/api/` 的三个 JSON（端点 catalog、relations、live-probe-results）整体删除：两位置 contributor 都是 agent 深度用户，只体验成品与描述需求迭代，仓库闭源、无人类读者；双份文档对 AI 是维护负担，按日归档的证据记录在结论被吸收后只剩维护成本。**技术细节的唯一来源是 `.agents/knowledge/`**（索引按主题分组），`analysis/` 已退役（新过程产物落 `.scratch/`，见 §1.5），`README.md` 只留面向使用者的一页（进度、仓库结构、快速开始）。历史文档与 findings 的结论已全部精读拆解：现行事实进 knowledge 各条目，原文随 git 历史可考。
 
-由此钉住的行为：
+由此确立的行为：
 
 - **不要再建 `docs/` 或 `analysis/findings/` 目录**，也不要把技术结论写进 `README.md` 正文之外——新事实的落点见文件顶部「新事实先写进 knowledge」。
 - **不要往 `analysis/` 写东西**（已退役），新的逆向过程产物落 `.scratch/`（§1.5）。
-- **不要恢复 `archive/` 目录**（`.gitignore` 的 `**/archive/` 规则钉住）。旧文档 / 旧任务回执 / 旧证据记录吸收结论后删除原文件，不留归档。
+- **不要恢复 `archive/` 目录**（`.gitignore` 的 `**/archive/` 规则约束）。旧文档 / 旧任务回执 / 旧证据记录吸收结论后删除原文件，不留归档。
 - 吸收一批文档的流程仍适用（曾用于 docs、archive 与 findings，以后用于任何批量文本）：逐篇精读 → 只沉淀结论与教训（不抄任务回执）→ 能并进现有知识条目的就并 → `git grep` 清死链 → `git rm` 让删除进版本库。决策脉络记进 `.agents/memory/` 当天日志。真实校名按 §1.2 脱敏。
 - 引用旧 docs 编号或 findings 文件的历史记录是当时快照，**不回写**；端点证据指针现指向 [[api-endpoint-contracts]]（探针原文的批次实验设计收敛在其「探针批次地图」节）。
