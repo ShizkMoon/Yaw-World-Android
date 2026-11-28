@@ -1,6 +1,6 @@
 ---
 name: core-abi-surface
-description: core 的 C ABI 目录要点、JNI 面、e2e 与客户端的消费方式、登录链三特例、位级一致性事实
+description: core 的 C ABI 目录要点、JNI 面、客户端的消费方式、登录链三特例、位级一致性事实
 updated: 2026-11-27
 ---
 
@@ -21,11 +21,9 @@ updated: 2026-11-27
 
 35 个 `Java_com_campusrun_client_data_api_NativeCore_*` 符号，Kotlin 声明 34 个 `external fun`——`decryptEnvelope` 不声明，一律用 `decryptEnvelopeWithKey`。JNI 符号名把 Kotlin 包名钉进 ABI：改包名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
 
-## e2e 与客户端都在 core 上（2026-11-27 起）
+## 客户端是 core 唯一的消费者
 
-e2e 是 **core 自己的验证 CLI**（`core/src/bin/e2e/`，编排逻辑在 bin 内的 `harness/`，不进 lib 公共面）：Java 协议实现已整体删除，连 JNA 网关层也没有——命令直接调 core 的 API 层，与客户端 JNI 共用同一批函数（`api::prepare`/`api_call_prepared`/`login`/`build_report`/`track::generate_json`）。自检 `e2e selftest`：网关形状检查。
-
-gen-run 需要的两件配套业务随 CLI 住在 bin 内：**8 m 边内法线 miter 内缩**（`harness::fence::inset_ring`）与**十秒窗口的步数合成**（`harness::windows`：步长 1.15 m ±8%、上限 36 步、3 窗走/停段）——客户端不走它们（APP 侧 Kotlin `TrackFabricator.insetFence` 是平行实现），core 把 windows 当输入、不发明步数的定位不变。
+曾经的 e2e 验证 CLI（原名 runner）已于 2026-11-28 整体退役（编排与其配套的内缩、步数合成随之消失，客户端本就走 Kotlin `TrackFabricator.insetFence` 与真实步数的平行实现）；Java 协议实现此前已随其 Rust 化删除。现在 core 的消费方只有客户端 JNI 一条。
 
 ## 客户端行名映射（22 行 + 3 个非行入口）
 

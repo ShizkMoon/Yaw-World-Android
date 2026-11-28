@@ -30,12 +30,8 @@ local.properties
 # Python 工具的字节码缓存
 __pycache__/
 
-# fill-login / import-session 技能：模拟器联调账密与会话凭据，只被技能脚本读写，绝不入库
+# fill-login 技能：模拟器联调账密与凭据，只被技能脚本读写，绝不入库
 .agents/secrets/
-
-# e2e CLI 的运行时状态（bin 源码在 core/src/bin/e2e/，那里不受本规则影响；
-# 不带前导斜杠：在任意目录跑 CLI 都会把 state/、logs/ 落在当时的 cwd 下）
-e2e/
 
 # 本地临时截图（曾经被误提交）
 .tmp_phone*.png

@@ -7,7 +7,7 @@
 > * AGENTS.md 内不宜留决策历史，倾向只记录要点而不详细展开。
 
 本仓库是**运动世界校园**（`com.zjwh.android_wh_physicalfitness`）的逆向分析 + 第三方 Android 客户端
-+ Rust 协议核心（内含 e2e 验证 CLI）。本文件是给在此仓库工作的 agent 看的操作手册，**只写会改变行为的东西**：协作方式、硬性约束、验证命令、踩过的坑。
++ Rust 协议核心。本文件是给在此仓库工作的 agent 看的操作手册，**只写会改变行为的东西**：协作方式、硬性约束、验证命令、踩过的坑。
 
 仓库结构与文档索引以 [`README.md`](README.md) 为准，不在这里重复。
 
@@ -153,6 +153,8 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 
 **`analysis/` 已退役**（2026-11-26）：历史上它是逆向证据与过程产物的落点，其入库内容（端点 catalog、relations、live-probe、findings、recon、strings、native reports 等）已全部吸收进知识库后删除，`.gitignore` 的整目录规则保留防误 add。**不要再往 `analysis/` 写任何东西，也不要重建它的目录结构**——新的过程产物一律进 `.scratch/`。
 
+**仓库内已无 Java 源码**（2026-11-28 起）：原验证 CLI 的 Java 实现与 unidbg 三件套已随逆向工具退役删除，不要在任何位置重建 Java 源码目录。
+
 **区分「过程产物」和「结果」**（这条边界决定一个文件进不进仓库）：
 
 - **过程产物**：分析对象本身与逆向现场——APK、根目录元数据（`manifest.json` 之类）、脱壳 dump、抓包、工具脚本重新生成的机器输出（recon 的 badging / manifest 树 / zip 清单、strings 字符串表）、反汇编现场与分析脚本。只在本地（`apk/` 与 `.scratch/`），不进仓库。
@@ -176,7 +178,6 @@ analysis/   逆向过程产物草稿（已退役，只留 gitignore 规则）→
 core/       Rust crate `campusrun-core`：信封、解密、KDF、轨迹、判定引擎、包体生成
    ↓ C ABI + JNI
 client/     Android 客户端（Kotlin + Compose + MapLibre）
-e2e/        运行时状态目录（e2e CLI 的 bin 在 core/src/bin/e2e/）
 ```
 
 ### 2.2 两条网络路径都在 Rust，Kotlin 不再发 HTTP
@@ -211,7 +212,7 @@ e2e/        运行时状态目录（e2e CLI 的 bin 在 core/src/bin/e2e/）
 
 ### 2.6 core 与 Kotlin 的边界：core 是功能完整的核心，Kotlin 只剩前端
 
-owner 在 2026-11-24 钉下目标形态：**Rust core 本身是一个功能完整的核心，能够跨平台； Kotlin 只承担前端相关的部分**。core 后续还可能单独挪到别的仓库开发，所以这条边界要当成契约维护，不是代码风格偏好。迁移分批进行，边界与验收标准见 [[core-migration-target]]。
+owner 在 2026-11-24 钉下目标形态：**Rust core 本身是一个功能完整的核心，能够跨平台； Kotlin 只承担前端相关的部分**。core 后续还可能单独挪到别的仓库开发，所以这条边界要当成契约维护，不是代码风格偏好。**2026-11-28 补充定调：core 是可移植到任意平台客户端开发的运动世界库，取舍准则是通用性的同时功能最精简**——Windows 桌面工具、平台专用实验代码不进 core。迁移分批进行，边界与验收标准见 [[core-migration-target]]。
 
 迁移期间两侧暂时都有实现，但**新代码一律写进 core**：在 Kotlin 里再实现一份业务逻辑，等于给这一轮的删除清单添一条。
 
@@ -240,7 +241,7 @@ core 内部按职责分五层：
 
 表里的「谁解码」是今天的分配：官方协议全部行与轨迹本体的解码都在 core。
 
-**历史记录页已回归（2026-11-27）**：`ui/history/` 的列表 + 详情两页读服务端（`RunHistoryRepository`：records 分页、recordDetail、OBS 轨迹经 core 的 `campus_obs_run_read` 解码）。e2e CLI 只剩跑链验证（login / fetch-points / gen-run / upload / e2e / logout），且 2026-11-27 起 CLI 已 Rust 化为 core 自己的 bin（`core/src/bin/e2e/`），与客户端共用同一批 core 函数，e2e 验证的就是客户端的正式路径。
+**历史记录页已回归（2026-11-27）**：`ui/history/` 的列表 + 详情两页读服务端（`RunHistoryRepository`：records 分页、recordDetail、OBS 轨迹经 core 的 `campus_obs_run_read` 解码）。
 
 **core 独立成仓库时会挡路的五件事**（挡路点 2 与 3 已解决，其余仍在）：
 
@@ -248,9 +249,7 @@ core 内部按职责分五层：
 2. **`.so` 是手工 `cargo ndk` 编好入库的**（`jniLibs/<abi>/`），gradle 里没有编译它的 task。**已解决（批次 B-1，2026-11-24）**：产物契约落在三处——`client/app/src/main/jniLibs/SHA256SUMS` 列出每个 ABI 的 sha256，`verifyCoreChecksums`（`preBuild` 依赖）在缺文件或哈希不符时直接构建失败，`NativeCore.expectedCoreVersion` 钉住「这份 `.so` 是哪套源码编的」。**重编 `.so` 后必须同时改 `SHA256SUMS` 与这个常量**，漏一个启动就 `IllegalStateException`。
 3. **已解决（2026-11-28）**：Kotlin 单测曾按相对路径读 core 的语料 fixture（`File("core/fixtures/...")`）。语料测试已整体删除（见 §3.3 基线注释），跨仓库拆分不再有这个挡路点。
 4. **已解决（批次 B-5，2026-11-24）**：`RunReportBuilder.buildInKotlin` 已从 `src/main` 删除，生产回落消失，`build()` 无 core 即拒绝上传（`UploadResult.Failed`）。JVM 测试通过 `core/target/debug/campusrun_core.dll`（`build.gradle.kts` 塞进测试 JVM 的 `java.library.path`）直接打真 core，不再有 Kotlin 参考实现。
-5. **已解决（批次 B-3，2026-11-24）**：`CoreGateway` 曾用 `CoreDevice` / `CoreSession` 逐字段手抄 `session.rs`，靠 JSON 形状维持，两边各改一处就静默漂移。现在会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对会被拒并报字段名）；正文的容器形状判定（`data` 是对象还是数组、行在 `list` 还是 `records`）由 `campus_entity_decode` 回答，e2e CLI 与客户端共用同一份。**没有搬字段表**：`UserInfo` 57 个字段是界面视图模型，搬进 Rust 只是把「两份要对齐的清单」跨了语言。
-
-**e2e CLI 是 core 自己的 bin**（2026-11-27 起；2026-11-28 由「runner」更名为「e2e」，runner 一词与「跑者」双关易混淆，且 bin 名与用途同名更直白）：`core/src/bin/e2e/`（入口 `main.rs`，编排逻辑在 bin 内的 `harness/`——同日组包后 CLI 编排不再进 lib 公共面），与客户端 JNI 共用同一批函数（`api::prepare`/`api_call_prepared`/`login`/`build_report`/`track::generate_json`）；**没有密码登录，core 也不接触模拟器**——登录参数由调用方传参：客户端经 JNI 传自己的会话值，e2e CLI 读 `.agents/secrets/session.json`（由 `.agents/skills/import-session` 技能从模拟器 debug 包的 prefs 导入，token 配 app 的 deviceId，见 [[e2e-cli]]），自检 `selftest` 做网关形状检查。仓库内已无 Java 源码（2026-11-28 起，unidbg 三件套随逆向工具退役删除）。
+5. **已解决（批次 B-3，2026-11-24）**：`CoreGateway` 曾用 `CoreDevice` / `CoreSession` 逐字段手抄 `session.rs`，靠 JSON 形状维持，两边各改一处就静默漂移。现在会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对会被拒并报字段名）；正文的容器形状判定（`data` 是对象还是数组、行在 `list` 还是 `records`）由 `campus_entity_decode` 回答。**没有搬字段表**：`UserInfo` 57 个字段是界面视图模型，搬进 Rust 只是把「两份要对齐的清单」跨了语言。
 
 ---
 
@@ -326,12 +325,11 @@ export PATH="/d/Program Files/mingw64/bin:/d/Program Files/rust/cargo/bin:$PATH"
 cd core
 # demoliisher 的机器：必须带工具链名，否则落到不可用的 MSVC 默认链
 rustup run stable-x86_64-pc-windows-gnu cargo test
-# 2026-11-28 基线（demoliisher / GNU）：302 passed + 1 e2e bin + 8 api_pipeline，0 失败。
+# 2026-11-28 基线（demoliisher / GNU）：296 passed + 8 api_pipeline，0 失败。
 # haversine 位级用例与 ffi.rs 全部 FFI 线形状测试已于 2026-11-27 清理；
 # 两个语料 fixture（run_report_corpus / collector_corpus）、KDF 向量重放测试
 # （tools/kdf-vectors.txt）与密码登录链已于 2026-11-28 删除（前者用户拍板由数据可视化
-# 复检替代黑箱对拍、向量与登录链 APP 实际运行用不上即删）；同日 import-session 也移出 core
-# （登录参数由调用方传参，技能编排见 [[e2e-cli]]），GNU 目标不再有已知失败。
+# 复检替代黑箱对拍、向量与登录链 APP 实际运行用不上即删），GNU 目标不再有已知失败。
 
 export ANDROID_NDK_HOME='C:\Users\Administrator\AppData\Local\Android\Sdk\ndk\27.2.12479018'
 rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
@@ -351,21 +349,9 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t armeabi-v7a -t
 - 装完 debug 包后**停在登录页等用户手动登录**（含 GeeTest 滑块）。**不要替用户输入凭据。**
 - `adb push` 到 `/sdcard/...` 时必须加 `MSYS_NO_PATHCONV=1`，否则 Git Bash 会把路径改写成 `C:/Program Files/Git/sdcard/...`。
 
-### 3.5 e2e
-
-e2e 是 core 的 bin（`core/src/bin/e2e/`），随 core 构建与测试：
-
-```bash
-cd core
-rustup run stable-x86_64-pc-windows-gnu cargo build --release --bin e2e   # core/target/release/e2e.exe
-./target/release/e2e.exe selftest   # 网关形状检查（进程内，无需外部 DLL）
-```
-
-子命令（fetch-points / gen-run / upload / e2e / logout / selftest）与登录参数约定见 [[e2e-cli]]。`e2e/` 目录只放运行时状态（state/logs），整目录 gitignore；登录参数在 gitignore 的 `.agents/secrets/session.json`，由 `.agents/skills/import-session` 技能从模拟器 debug 包导入。
-
 ### 3.6 构建 daemon 的内存治理（demoliisher 的机器，32GB 内存）
 
-Gradle 与 Kotlin 构建守护进程空闲时也常驻内存（实测各 ~1.4GB / ~1.9GB，堆上限 `-Xmx3g` 来自 `client/gradle.properties`），本仓库里只有 `client/` 会触发它们：跑一次 client 构建（命令行、Studio sync、gradlew）会起一个 Gradle daemon，Gradle 版本或 JVM 不匹配现有 daemon 时还会再起一个；构建第一次编到 Kotlin 源码时会另 fork 一个 Kotlin 编译 daemon。e2e CLI 已并入 core 的 cargo 构建，不产生任何 daemon。daemon 空闲 3h（Gradle）/ 2h（Kotlin）会自灭，但自灭前一直占着内存，**AI 应主动管理它们的去留**。
+Gradle 与 Kotlin 构建守护进程空闲时也常驻内存（实测各 ~1.4GB / ~1.9GB，堆上限 `-Xmx3g` 来自 `client/gradle.properties`），本仓库里只有 `client/` 会触发它们：跑一次 client 构建（命令行、Studio sync、gradlew）会起一个 Gradle daemon，Gradle 版本或 JVM 不匹配现有 daemon 时还会再起一个；构建第一次编到 Kotlin 源码时会另 fork 一个 Kotlin 编译 daemon。core 的 cargo 构建不产生任何 daemon。daemon 空闲 3h（Gradle）/ 2h（Kotlin）会自灭，但自灭前一直占着内存，**AI 应主动管理它们的去留**。
 
 **判断标准只有一条：接下来还会不会构建 client。** 连续迭代 client（改码→编译→装模拟器）时留着 daemon，这是它们唯一的价值时刻；转去做别的（写文档、跑 runner、分析协议）、开模拟器或 Studio 前内存紧、收工或会话结束时都清掉。**杀错的代价几乎为零**（下次构建自动重建，只慢 10–60s），所以拿不准就清。
 
