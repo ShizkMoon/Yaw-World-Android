@@ -42,11 +42,11 @@ mod bridge {
         let body_str = input_str(&mut env, &body);
         let channel_str = input_str(&mut env, &channel);
         let (_key, wrapper, env_obj) =
-            crate::crypto::encrypt_envelope_debug(&body_str, &channel_str);
+            crate::api::crypto::encrypt_envelope_debug(&body_str, &channel_str);
         let json = format!(
             "{{\"wrapper\":{},\"envelope\":{}}}",
             json_member(&wrapper),
-            crate::envelope::to_json(&env_obj)
+            crate::api::envelope::to_json(&env_obj)
         );
         jstr(&mut env, &json)
     }
@@ -75,7 +75,7 @@ mod bridge {
         input: JString,
     ) -> jstring {
         let s = input_str(&mut env, &input);
-        jstr(&mut env, &crate::crypto::md5_hex(s.as_bytes()))
+        jstr(&mut env, &crate::api::crypto::md5_hex(s.as_bytes()))
     }
 
     /// SHA-256 hex digest.
@@ -87,7 +87,7 @@ mod bridge {
         input: JString,
     ) -> jstring {
         let s = input_str(&mut env, &input);
-        jstr(&mut env, &crate::crypto::sha256_hex(s.as_bytes()))
+        jstr(&mut env, &crate::api::crypto::sha256_hex(s.as_bytes()))
     }
 
     /// Generate a run track for a fence and its mandatory checkpoints.
@@ -105,7 +105,7 @@ mod bridge {
         input: JString,
     ) -> jstring {
         let input_json = input_str(&mut env, &input);
-        jstr(&mut env, &crate::track::generate_json(&input_json))
+        jstr(&mut env, &crate::api::track::generate_json(&input_json))
     }
 
     /// Decrypt a {r,s,v} response envelope.
@@ -204,7 +204,7 @@ mod bridge {
         request: JString,
     ) -> jstring {
         let input = input_str(&mut env, &request);
-        jstr(&mut env, &crate::obs_read::run_read_json(&input))
+        jstr(&mut env, &crate::api::obs_read::run_read_json(&input))
     }
 
     /// The `obs/temporary/url` request body for a **Get** ticket over one run object.

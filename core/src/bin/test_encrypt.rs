@@ -12,6 +12,6 @@ fn main() {
     if body.is_empty() {
         body = r#"{"rrid":1368305053}"#.to_string();
     }
-    let env = campusrun_core::encrypt_envelope(&body, "0");
-    println!("{}", campusrun_core::to_json(&env));
+    let env = campusrun_core::api::crypto::encrypt_envelope(&body, "0");
+    println!("{}", campusrun_core::api::envelope::to_json(&env));
 }

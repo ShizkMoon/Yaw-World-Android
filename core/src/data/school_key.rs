@@ -47,7 +47,7 @@ pub fn digest_of(school: &str) -> String {
     if normalized.is_empty() {
         return String::new();
     }
-    crate::crypto::sha256_hex(normalized.as_bytes())
+    crate::api::crypto::sha256_hex(normalized.as_bytes())
 }
 
 /// `java.lang.Character.isWhitespace`: a Unicode space, line or paragraph separator that is not one

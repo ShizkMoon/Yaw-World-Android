@@ -25,7 +25,7 @@ pub mod series;
 
 use serde::Deserialize;
 
-pub use crate::crypto::md5_hex;
+pub use crate::api::crypto::md5_hex;
 pub use json::{array_of, java_double, java_float, JObj, JVal};
 pub use laps::{laps_of, AnalysisLap};
 pub use packet::{

@@ -5,7 +5,7 @@
 //! known to send. No socket is opened, so the file runs offline.
 //!
 //! The fixture is the reference device and a logged-in session, the same one
-//! `core/src/headers.rs` uses.
+//! `core/src/api/headers.rs` uses.
 
 use campusrun_core::api::{
     self, endpoints, ApiResult, CallRequest, Endpoint, HomeSidError,

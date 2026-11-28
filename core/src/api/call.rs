@@ -7,7 +7,7 @@
 //! 2. build the 23 common headers (`NativeNetworkCommonHeaders.build()` order), append
 //!    `Authorization` for the rows that carry one, so it is the 24th header and part of the
 //!    signed map;
-//! 3. `tokenSign` is already inside that block (`crate::headers::common_headers`);
+//! 3. `tokenSign` is already inside that block (`crate::api::headers::common_headers`);
 //! 4. `headerSign` = whitebox channel 0 envelope of the Gson-serialised header map, appended
 //!    as the 25th header and therefore not part of its own pre-image;
 //! 5. encrypt the body with the same channel, unless the URL is on [`endpoints::NORMAL_URL`];
@@ -23,8 +23,8 @@
 //! built by the client's auth layer (see `.agents/knowledge/login-flow-contract.md`).
 
 use crate::api::endpoints::{self, Endpoint, Method};
-use crate::envelope;
-use crate::headers::{common_headers, nonce_v4, HeaderBlock};
+use crate::api::envelope;
+use crate::api::headers::{common_headers, nonce_v4, HeaderBlock};
 use crate::http::{HttpClient, HttpRequest, HttpResponse};
 use crate::session::Session;
 use serde_json::{json, Value};
@@ -240,10 +240,10 @@ pub fn prepare(session: &Session, call: &CallRequest<'_>) -> Result<PreparedCall
 /// Encrypt one envelope, and when a dump was asked for, keep the wrapper it was built from
 /// together with whether that wrapper reads back to `body`.
 ///
-/// `encrypt_envelope_debug` is the same build as [`crate::crypto::encrypt_envelope`] with the
+/// `encrypt_envelope_debug` is the same build as [`crate::api::crypto::encrypt_envelope`] with the
 /// session key handed back, so sealing here and sealing in the production path cannot drift.
 fn seal(body: &str, debug: bool) -> (envelope::Envelope, EnvelopeSeal) {
-    let (key, wrapper, sealed) = crate::crypto::encrypt_envelope_debug(body, CHANNEL);
+    let (key, wrapper, sealed) = crate::api::crypto::encrypt_envelope_debug(body, CHANNEL);
     let opens = debug.then(|| opens_to(&key, &sealed, body, &wrapper));
     (sealed, EnvelopeSeal { wrapper, opens })
 }
@@ -253,7 +253,7 @@ fn seal(body: &str, debug: bool) -> (envelope::Envelope, EnvelopeSeal) {
 /// the base64 of the body. Only public core pieces are used; `k` stays sealed for the server.
 fn opens_to(key: &str, sealed: &envelope::Envelope, body: &str, wrapper: &str) -> bool {
     use base64::{engine::general_purpose::STANDARD, Engine};
-    if crate::crypto::md5_hex(wrapper.as_bytes()) != sealed.h {
+    if crate::api::crypto::md5_hex(wrapper.as_bytes()) != sealed.h {
         return false;
     }
     let Some(key_bytes) = key.as_bytes().get(..16) else {
@@ -265,7 +265,7 @@ fn opens_to(key: &str, sealed: &envelope::Envelope, body: &str, wrapper: &str) -
     let Ok(d) = STANDARD.decode(&sealed.d) else {
         return false;
     };
-    let Some(plain) = crate::crypto::aes128_cbc_decrypt(&key_16, &[0u8; 16], &d) else {
+    let Some(plain) = crate::api::crypto::aes128_cbc_decrypt(&key_16, &[0u8; 16], &d) else {
         return false;
     };
     if plain != wrapper.as_bytes() {
@@ -360,14 +360,14 @@ fn open_with_fields(
     fields: &[String; 4],
     order: [usize; 4],
 ) -> Option<String> {
-    let key = crate::crypto::derive_response_key(
+    let key = crate::api::crypto::derive_response_key(
         &fields[order[0]],
         &fields[order[1]],
         &fields[order[2]],
         &fields[order[3]],
     );
-    let hex = crate::crypto::hex_encode(&key);
-    crate::crypto::decrypt_response_with_key(&sealed.r, &hex)
+    let hex = crate::api::crypto::hex_encode(&key);
+    crate::api::crypto::decrypt_response_with_key(&sealed.r, &hex)
 }
 
 /// The 24 orderings of four indices, the wrapper's declared order first.
@@ -478,7 +478,7 @@ pub fn interpret(endpoint: &'static Endpoint, response: &HttpResponse) -> ApiRes
 
     // `{r,s,v}`: whitebox channel 0, the only branch that can fail closed.
     if let Some(envelope) = envelope::parse_response(trimmed) {
-        match crate::crypto::decrypt_envelope(&envelope.r, &envelope.s, &envelope.v.to_string()) {
+        match crate::api::crypto::decrypt_envelope(&envelope.r, &envelope.s, &envelope.v.to_string()) {
             Some(plain) => {
                 result.decrypted = Some(plain.clone());
                 return finish(result, &plain);
@@ -1223,7 +1223,7 @@ mod tests {
         assert_eq!(envelope.h.len(), 32);
         // The plaintext is the Gson map of the 23 headers, and it is what the envelope hashes.
         assert_eq!(
-            crate::crypto::md5_hex(prepared.header_sign_plaintext.as_bytes()).len(),
+            crate::api::crypto::md5_hex(prepared.header_sign_plaintext.as_bytes()).len(),
             32
         );
         assert!(prepared
@@ -1336,7 +1336,7 @@ mod tests {
             .iter()
             .map(|name| parsed[name].as_str().expect(name))
             .collect();
-        let key = crate::crypto::derive_response_key(
+        let key = crate::api::crypto::derive_response_key(
             fields[order[0]],
             fields[order[1]],
             fields[order[2]],
@@ -1352,7 +1352,7 @@ mod tests {
             "timeStamp": 1,
         })
         .to_string();
-        let r = STANDARD.encode(crate::crypto::aes128_cbc_encrypt(
+        let r = STANDARD.encode(crate::api::crypto::aes128_cbc_encrypt(
             key,
             &[0u8; 16],
             inner.as_bytes(),

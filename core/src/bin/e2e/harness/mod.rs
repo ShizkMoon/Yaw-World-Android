@@ -23,9 +23,9 @@ pub mod windows;
 
 pub use gen_run::{fetch_points, gen_run, upload, DEFAULT_PAUSE_SECONDS};
 
-use crate::api::{self, ApiResult, CallRequest};
-use crate::http::HttpClient;
-use crate::session::{DeviceProfile, Session};
+use campusrun_core::api::{self, ApiResult, CallRequest};
+use campusrun_core::http::HttpClient;
+use campusrun_core::session::{DeviceProfile, Session};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -255,7 +255,7 @@ pub fn uuid_v4() -> String {
 /// between Nominatim calls (the core sends each call on its own; the gate is process state).
 pub struct Geocoder {
     pub amap_key: String,
-    client: crate::http::UreqHttpClient,
+    client: campusrun_core::http::UreqHttpClient,
     last_nominatim: Option<std::time::Instant>,
 }
 
@@ -263,7 +263,7 @@ impl Geocoder {
     pub fn new(amap_key: String) -> Self {
         Self {
             amap_key,
-            client: crate::http::UreqHttpClient::new(),
+            client: campusrun_core::http::UreqHttpClient::new(),
             last_nominatim: None,
         }
     }
@@ -276,7 +276,7 @@ impl Geocoder {
         let budget = Duration::from_millis(4_000);
         if !self.amap_key.is_empty() {
             if let Ok(city) =
-                crate::source::geocode::amap_reverse(&self.client, &self.amap_key, lat, lng, budget)
+                campusrun_core::source::geocode::amap_reverse(&self.client, &self.amap_key, lat, lng, budget)
             {
                 if !city.is_empty() {
                     return city;
@@ -291,7 +291,7 @@ impl Geocoder {
             }
         }
         self.last_nominatim = Some(std::time::Instant::now());
-        crate::source::geocode::nominatim_reverse(&self.client, lat, lng, budget).unwrap_or_default()
+        campusrun_core::source::geocode::nominatim_reverse(&self.client, lat, lng, budget).unwrap_or_default()
     }
 }
 

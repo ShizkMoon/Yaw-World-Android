@@ -1,14 +1,26 @@
-//! The gateway call layer: the endpoint table from `CommonServer.java`, and the request
-//! pipeline that turns one row plus a session into a signed, optionally encrypted request.
-//!
-//! Two modules, one seam each:
+//! The official-protocol layer: the endpoint table from `CommonServer.java`, the request
+//! pipeline that turns one row plus a session into a signed, optionally encrypted request,
+//! and every byte the official chain puts on the wire or reads back.
 //!
 //! - [`endpoints`] is data: paths, methods, and the four `@ApiCrypto` policy flags.
 //! - [`call`] is the pipeline: 23 common headers, `tokenSign`, `headerSign`, body envelope,
 //!   the response branches (`{r,s,v}`, Base64 of JSON, plain JSON), and the login body builders.
+//! - [`crypto`] is the envelope cryptography: AES-128-CBC, RSA key wrap, the libnetseckit KDF
+//!   port, and the md5/sha256/hex helpers every layer of the protocol uses.
+//! - [`envelope`] is the `{d,h,k,p,t}` wire shape.
+//! - [`headers`] builds the 23 common headers and the two signatures.
+//! - [`obs_read`] reads the OBS track object back (ticket, signed URL, per-column gzip+Base64).
+//! - [`report`] assembles the 45-key upload packet with its two signatures.
+//! - [`track`] generates the fixes the official client records (`genRunTrack` on the JNI side).
 
 pub mod call;
+pub mod crypto;
 pub mod endpoints;
+pub mod envelope;
+pub mod headers;
+pub mod obs_read;
+pub mod report;
+pub mod track;
 
 pub use call::{
     api_call, api_call_prepared, fetch_home_sid, get_user_info, interpret, list_records, login,

@@ -38,7 +38,7 @@ pub extern "C" fn campus_md5(input: *const c_char) -> *mut c_char {
             Some(s) => s,
             None => return cstr(&err("invalid input")),
         };
-        cstr(&json!({ "md5": crate::crypto::md5_hex(s.as_bytes()) }).to_string())
+        cstr(&json!({ "md5": crate::api::crypto::md5_hex(s.as_bytes()) }).to_string())
     }
 }
 
@@ -54,8 +54,8 @@ pub extern "C" fn campus_encrypt(input: *const c_char) -> *mut c_char {
         };
         let body = req["body"].as_str().unwrap_or("");
         let channel = req["channel"].as_str().unwrap_or("0");
-        let env_obj = crate::crypto::encrypt_envelope(body, channel);
-        cstr(&crate::envelope::to_json(&env_obj))
+        let env_obj = crate::api::crypto::encrypt_envelope(body, channel);
+        cstr(&crate::api::envelope::to_json(&env_obj))
     }
 }
 
@@ -69,12 +69,12 @@ pub extern "C" fn campus_encrypt_debug(input: *const c_char) -> *mut c_char {
         };
         let body = req["body"].as_str().unwrap_or("");
         let channel = req["channel"].as_str().unwrap_or("0");
-        let (key, wrapper, env_obj) = crate::crypto::encrypt_envelope_debug(body, channel);
+        let (key, wrapper, env_obj) = crate::api::crypto::encrypt_envelope_debug(body, channel);
         cstr(
             &json!({
                 "sessionKey": key,
                 "wrapper": wrapper,
-                "envelope": crate::envelope::to_json(&env_obj),
+                "envelope": crate::api::envelope::to_json(&env_obj),
             })
             .to_string(),
         )
@@ -101,7 +101,7 @@ pub extern "C" fn campus_decrypt(input: *const c_char) -> *mut c_char {
 
 /// Body of campus_decrypt, shared with the JNI `decryptEnvelope` export.
 pub fn decrypt_json(input: &str) -> String {
-    use crate::crypto::{
+    use crate::api::crypto::{
         decrypt_envelope_traced, AesMode, DecryptConfig, IvMode, KeyEncoding, Pkcs1Block,
     };
 
@@ -174,7 +174,7 @@ pub fn decrypt_with_key_json(input: &str) -> String {
     };
     let r = req["r"].as_str().unwrap_or("");
     let key = req["key"].as_str().unwrap_or("");
-    match crate::crypto::decrypt_response_with_key(r, key) {
+    match crate::api::crypto::decrypt_response_with_key(r, key) {
         Some(plain) => json!({ "ok": true, "plaintext": plain }).to_string(),
         None => json!({ "ok": false, "plaintext": serde_json::Value::Null }).to_string(),
     }
@@ -207,9 +207,9 @@ pub fn decrypt_with_wrapper_json(input: &str) -> String {
         }
     }
     let key =
-        crate::crypto::derive_response_key(key_data[0], key_data[1], key_data[2], key_data[3]);
-    let key_hex = crate::crypto::hex_encode(&key);
-    match crate::crypto::decrypt_response_with_key(r, &key_hex) {
+        crate::api::crypto::derive_response_key(key_data[0], key_data[1], key_data[2], key_data[3]);
+    let key_hex = crate::api::crypto::hex_encode(&key);
+    match crate::api::crypto::decrypt_response_with_key(r, &key_hex) {
         Some(plain) => json!({ "ok": true, "plaintext": plain }).to_string(),
         None => json!({ "ok": false, "plaintext": serde_json::Value::Null }).to_string(),
     }
@@ -245,8 +245,8 @@ pub fn response_key_json(input: &str) -> String {
             None => return json!({ "ok": false, "key": serde_json::Value::Null }).to_string(),
         }
     }
-    let key = crate::crypto::derive_response_key(fields[0], fields[1], fields[2], fields[3]);
-    json!({ "ok": true, "key": crate::crypto::hex_encode(&key) }).to_string()
+    let key = crate::api::crypto::derive_response_key(fields[0], fields[1], fields[2], fields[3]);
+    json!({ "ok": true, "key": crate::api::crypto::hex_encode(&key) }).to_string()
 }
 
 /// Build the run upload packet with this crate, the single source of truth for the format.
@@ -283,17 +283,17 @@ pub fn build_run_packet_json(input: &str) -> String {
         None => return err("missing salt5"),
     };
     let report_input = match request.get("input") {
-        Some(value) => match serde_json::from_value::<crate::ReportInput>(value.clone()) {
+        Some(value) => match serde_json::from_value::<crate::api::report::ReportInput>(value.clone()) {
             Ok(input) => input,
             Err(error) => return err(&format!("input: {error}")),
         },
         None => return err("missing input"),
     };
-    packet_json(&crate::build_report(&report_input, &rrid, &salt5))
+    packet_json(&crate::api::report::build_report(&report_input, &rrid, &salt5))
 }
 
-fn packet_json(report: &crate::Report) -> String {
-    use crate::json::{JObj, JVal};
+fn packet_json(report: &crate::api::report::Report) -> String {
+    use crate::api::report::json::{JObj, JVal};
 
     let mut sign_fields = JObj::new();
     for (key, value) in &report.sign_fields {
@@ -327,7 +327,7 @@ fn packet_json(report: &crate::Report) -> String {
         )
         .put(
             "status",
-            JVal::Int(crate::status_of(report.use_mobility_tools) as i64),
+            JVal::Int(crate::api::report::status_of(report.use_mobility_tools) as i64),
         );
     out.to_json()
 }
@@ -431,7 +431,7 @@ pub fn obs_put_json(input: &str) -> String {
 /// (or `startTime`+`uuid`+`sportType` instead of the key), or `{"detail":<recordDetail data>}`
 /// for the legacy `jsonFromObs = 0` records whose track rides in the detail body. The ticket is
 /// the raw `data` member of the obsTicket answer — ask for it with the ordinary `obsTicket`
-/// endpoint row and the body from [`crate::obs_read::read_ticket_body`].
+/// endpoint row and the body from [`crate::api::obs_read::read_ticket_body`].
 ///
 /// Output JSON: `{"source","runData":[rows],"steps","speeds","laps","segments","fixedPoints",
 /// "columnBytes":{key:bytes}}`, or `{"error":"…"}`. A non-2xx from OBS is an error sentence (the
@@ -440,7 +440,7 @@ pub fn obs_put_json(input: &str) -> String {
 #[no_mangle]
 pub extern "C" fn campus_obs_run_read(input: *const c_char) -> *mut c_char {
     match str_of(input) {
-        Some(s) => cstr(&crate::obs_read::run_read_json(s)),
+        Some(s) => cstr(&crate::api::obs_read::run_read_json(s)),
         None => cstr(&err("invalid input")),
     }
 }
@@ -477,10 +477,10 @@ pub fn obs_read_ticket_body_json(input: &str) -> String {
                 _ => return err("missing uuid"),
             };
             let sport = request.get("sportType").and_then(serde_json::Value::as_i64).unwrap_or(1);
-            crate::obs_read::object_key_of(start, uuid, sport)
+            crate::api::obs_read::object_key_of(start, uuid, sport)
         }
     };
-    crate::obs_read::read_ticket_body(&object_key)
+    crate::api::obs_read::read_ticket_body(&object_key)
 }
 
 fn obs_put_with(client: &dyn crate::http::HttpClient, input: &str) -> String {
@@ -567,9 +567,9 @@ pub fn geo_distance_json(input: &str) -> String {
 }
 
 /// One `[lat,lng]` pair of [`geo_distance_json`].
-fn point_of(request: &serde_json::Value, name: &str) -> Option<crate::report::GeoPoint> {
+fn point_of(request: &serde_json::Value, name: &str) -> Option<crate::api::report::GeoPoint> {
     let pair = request.get(name)?.as_array()?;
-    Some(crate::report::GeoPoint {
+    Some(crate::api::report::GeoPoint {
         latitude: pair.first()?.as_f64()?,
         longitude: pair.get(1)?.as_f64()?,
     })
@@ -606,8 +606,8 @@ pub fn path_sign_json(input: &str) -> String {
     let salt = request
         .get("salt")
         .and_then(serde_json::Value::as_str)
-        .unwrap_or(crate::headers::SALT5);
-    json!({ "sign": crate::headers::path_sign(origin, path, salt) }).to_string()
+        .unwrap_or(crate::api::headers::SALT5);
+    json!({ "sign": crate::api::headers::path_sign(origin, path, salt) }).to_string()
 }
 
 fn api_call_traced_with(client: &dyn crate::http::HttpClient, input: &str) -> String {
@@ -1775,7 +1775,7 @@ fn millis_or(request: &serde_json::Value, key: &str, default_millis: u64) -> std
 }
 
 // ---------------------------------------------------------------------------------------------
-// The entity layer (`core/src/entity.rs`): what an answered `data` member *is*.
+// The entity layer (`core/src/data/entity.rs`): what an answered `data` member *is*.
 //
 // Pure functions over text the caller already has -- nothing here sends a request or reads a file,
 // so every one of them is a `cargo test` assertion rather than a device check.
@@ -1814,16 +1814,16 @@ pub fn entity_decode_json(input: &str) -> String {
         _ => return err("missing endpoint"),
     };
     let shape = match request.get("shape").and_then(serde_json::Value::as_str) {
-        None | Some("any") => crate::entity::Shape::Any,
-        Some("object") => crate::entity::Shape::Object,
-        Some("rows") => crate::entity::Shape::Rows,
+        None | Some("any") => crate::data::entity::Shape::Any,
+        Some("object") => crate::data::entity::Shape::Object,
+        Some("rows") => crate::data::entity::Shape::Rows,
         Some(other) => return err(&format!("unknown shape: {other}")),
     };
     let data = request
         .get("data")
         .and_then(serde_json::Value::as_str)
         .filter(|text| !text.is_empty());
-    match crate::entity::decode(endpoint, shape, data) {
+    match crate::data::entity::decode(endpoint, shape, data) {
         Ok(container) => {
             let mut out = json!({
                 "ok": true,
@@ -2086,7 +2086,7 @@ fn tracker_from(
 /// The client's `GeoPoint` writes `latitude`/`longitude`; these documents use the short names
 /// because that is what the run's own state uses (`RunSessionState` and the zone parser both say
 /// `lat`/`lng`). Both spellings are accepted, so a caller can hand back what `points` answered.
-fn lat_lng_of(row: &serde_json::Value) -> Result<crate::report::GeoPoint, String> {
+fn lat_lng_of(row: &serde_json::Value) -> Result<crate::api::report::GeoPoint, String> {
     let latitude = row
         .get("lat")
         .or_else(|| row.get("latitude"))
@@ -2096,7 +2096,7 @@ fn lat_lng_of(row: &serde_json::Value) -> Result<crate::report::GeoPoint, String
         .or_else(|| row.get("longitude"))
         .and_then(serde_json::Value::as_f64);
     match (latitude, longitude) {
-        (Some(latitude), Some(longitude)) => Ok(crate::report::GeoPoint {
+        (Some(latitude), Some(longitude)) => Ok(crate::api::report::GeoPoint {
             latitude,
             longitude,
         }),
