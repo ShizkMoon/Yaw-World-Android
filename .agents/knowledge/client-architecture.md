@@ -10,7 +10,7 @@ updated: 2026-11-27
 
 `ui/history/` 两页：列表（`HistoryScreen`，records 分页、日期分组、达标徽章、整卡片点击进详情）与详情（`HistoryDetailScreen`，轨迹地图复用 `RunMapView`、六格总览、每公里五列表、配速/步频/海拔三条 Canvas 曲线）。数据在 `data/run/history/RunHistoryRepository`：records 分页（pageSize 20、短页即止、sid=0 全部学期）、`recordDetail` 摘要、OBS 轨迹（`NativeCore.obsRunRead`，core 下载并解码 11 列；legacy `jsonFromObs=0` 直接读详情内联 `allLocJson`）。
 
-e2e 不再承担历史读取：其历史读取子命令（`list-records` / `get-record` / `fetch-body`）与 `ObsDownloader` 已删。`RunHistoryMapping`（旧映射，被 `RunHistoryMappingTest` 钉住）与 `RemoteRunRepository`（旧骨架）仍在，新 UI 不用它们——旧条目先留，等旧测试归并后再清。
+`RunHistoryMapping`（旧映射，被 `RunHistoryMappingTest` 钉住）与 `RemoteRunRepository`（旧骨架）仍在，新 UI 不用它们——旧条目先留，等旧测试归并后再清。
 
 ## 跑圈 GeoJSON 不是文件，是四份现拼的字符串
 
