@@ -1,7 +1,7 @@
 ---
 name: official-sample-distribution
 description: 24 条真机样本的分布结论：同期 cohort 规则、生成器 12 条现行常量的实证依据、只记档的四条
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # 真机样本分布与生成器常量依据

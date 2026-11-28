@@ -1,7 +1,7 @@
 ---
 name: record-generate-upload
 description: 记录页生成只画不写、上传才落盘；生成后移 1 秒换种子；输入一变预览失效
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # 记录页生成与上传是两个点击
