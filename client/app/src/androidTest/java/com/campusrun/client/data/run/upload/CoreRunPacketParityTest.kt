@@ -2,9 +2,9 @@ package com.campusrun.client.data.run.upload
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.campusrun.client.data.api.NativeCore
-import com.campusrun.client.data.location.CoordinateSystem
-import com.campusrun.client.data.location.GeoMath
-import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoMath
+import com.campusrun.client.data.geo.GeoPoint
 import com.campusrun.client.data.run.track.SpeedPerTenSec
 import com.campusrun.client.data.run.track.StepsPerTenSec
 import com.campusrun.client.data.run.track.TrackSample

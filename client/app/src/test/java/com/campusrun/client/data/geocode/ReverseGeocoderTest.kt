@@ -1,4 +1,4 @@
-package com.campusrun.client.data.location
+package com.campusrun.client.data.geocode
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest

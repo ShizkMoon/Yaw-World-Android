@@ -55,7 +55,7 @@ import com.campusrun.client.data.AppContainer
 import com.campusrun.client.data.model.AuthState
 import com.campusrun.client.data.model.CampusUser
 import com.campusrun.client.data.model.RunStatus
-import com.campusrun.client.data.profile.ProfileViewModel
+import com.campusrun.client.ui.profile.ProfileViewModel
 import com.campusrun.client.ui.auth.AuthViewModel
 import com.campusrun.client.ui.auth.LoginScreen
 import com.campusrun.client.ui.auth.rememberGeeTestSolver

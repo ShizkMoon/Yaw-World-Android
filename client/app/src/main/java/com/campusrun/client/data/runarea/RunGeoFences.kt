@@ -1,4 +1,7 @@
-package com.campusrun.client.data.location
+package com.campusrun.client.data.runarea
+
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.CoordinateTransforms
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject

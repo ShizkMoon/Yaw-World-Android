@@ -1,4 +1,4 @@
-package com.campusrun.client.data.location
+package com.campusrun.client.data.geo
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

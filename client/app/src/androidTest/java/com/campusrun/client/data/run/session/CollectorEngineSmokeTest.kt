@@ -2,8 +2,8 @@ package com.campusrun.client.data.run.session
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.campusrun.client.data.location.CoordinateSystem
-import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoPoint
 import com.campusrun.client.data.location.LocationFix
 import com.campusrun.client.data.run.track.SavedRun
 import com.campusrun.client.data.run.track.TrackSample

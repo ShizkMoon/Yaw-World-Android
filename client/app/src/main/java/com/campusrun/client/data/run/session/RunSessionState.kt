@@ -1,7 +1,7 @@
 package com.campusrun.client.data.run.session
 
 import com.campusrun.client.data.location.LocationState
-import com.campusrun.client.data.location.RunCheckpoint
+import com.campusrun.client.data.runarea.RunCheckpoint
 import com.campusrun.client.data.run.track.CheckpointState
 import com.campusrun.client.data.run.track.SavedRun
 import com.campusrun.client.data.run.track.SpeedPerTenSec

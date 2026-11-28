@@ -45,10 +45,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.campusrun.client.BuildConfig
-import com.campusrun.client.data.location.GeoFrame
-import com.campusrun.client.data.location.GeoMath
-import com.campusrun.client.data.location.GeoPoint
-import com.campusrun.client.data.location.CoordinateSystem
+import com.campusrun.client.data.geo.GeoFrame
+import com.campusrun.client.data.geo.GeoMath
+import com.campusrun.client.data.geo.GeoPoint
+import com.campusrun.client.data.geo.CoordinateSystem
 import com.campusrun.client.data.map.OfflineMapStyle
 import com.campusrun.client.ui.theme.CampusMotion
 import com.campusrun.client.ui.theme.MotionBudget

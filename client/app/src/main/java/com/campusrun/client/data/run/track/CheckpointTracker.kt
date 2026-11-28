@@ -2,9 +2,9 @@ package com.campusrun.client.data.run.track
 
 import com.campusrun.client.data.api.NativeCore
 import com.campusrun.client.data.api.textAt
-import com.campusrun.client.data.location.CoordinateSystem
-import com.campusrun.client.data.location.GeoPoint
-import com.campusrun.client.data.location.RunCheckpoint
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoPoint
+import com.campusrun.client.data.runarea.RunCheckpoint
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser

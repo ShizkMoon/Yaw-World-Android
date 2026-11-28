@@ -1,4 +1,7 @@
-package com.campusrun.client.data.location
+package com.campusrun.client.data.schoolroads
+
+import com.campusrun.client.data.geocode.KeyedFileCache
+import com.campusrun.client.data.geocode.KeyPolicy
 
 import com.campusrun.client.data.api.ErrorMessages
 import com.campusrun.client.data.api.NativeCore

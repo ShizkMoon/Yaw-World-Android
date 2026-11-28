@@ -1,12 +1,12 @@
 package com.campusrun.client.ui.run
 
-import com.campusrun.client.data.location.CampusZone
-import com.campusrun.client.data.location.CoordinateSystem
-import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.runarea.CampusZone
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoPoint
 import com.campusrun.client.data.location.LocationFix
 import com.campusrun.client.data.location.LocationPermission
 import com.campusrun.client.data.location.LocationState
-import com.campusrun.client.data.location.RunZoneData
+import com.campusrun.client.data.runarea.RunZoneData
 import com.campusrun.client.data.model.RunStatus
 import com.campusrun.client.data.model.Teacher
 import com.campusrun.client.data.run.RunMode

@@ -1,4 +1,4 @@
-package com.campusrun.client.data.profile
+package com.campusrun.client.ui.profile
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.campusrun.client.data.AppContainer
+import com.campusrun.client.data.profile.ProfileRepository
+import com.campusrun.client.data.profile.ProfileSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

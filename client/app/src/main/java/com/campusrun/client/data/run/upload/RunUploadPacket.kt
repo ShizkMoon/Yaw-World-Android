@@ -195,7 +195,7 @@ object RunUploadPacket {
          */
         unauthorized: Int = 0,
         /**
-         * `SportRecord.address`，由 [com.campusrun.client.data.location.ReverseGeocoder] 现算。与
+         * `SportRecord.address`，由 [com.campusrun.client.data.geocode.ReverseGeocoder] 现算。与
          * `unauthorized` 同类：构建包时的设备/网络事实，不进 [RunUploadSnapshot]（快照要能离线重发，
          * 逆地理结果不值得为此重试一次网络）。空串 = 逆地理没成功，正是官方的失败态。
          */

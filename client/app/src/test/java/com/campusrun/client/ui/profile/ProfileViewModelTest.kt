@@ -1,6 +1,10 @@
-package com.campusrun.client.data.profile
+package com.campusrun.client.ui.profile
 
 import com.campusrun.client.MainDispatcherRule
+import com.campusrun.client.data.profile.ProfileRepository
+import com.campusrun.client.data.profile.ProfileSnapshot
+import com.campusrun.client.data.profile.ProfileUser
+import com.campusrun.client.data.profile.SemesterSummary
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy

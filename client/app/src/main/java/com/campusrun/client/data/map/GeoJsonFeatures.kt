@@ -1,7 +1,7 @@
 package com.campusrun.client.data.map
 
-import com.campusrun.client.data.location.CoordinateSystem
-import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoPoint
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 
@@ -143,7 +143,7 @@ internal object GeoJsonFeatures {
 
     /** Haversine on the same sphere as `GeoMath.distanceMeters`. */
     private fun distanceMeters(from: GeoPoint, to: GeoPoint): Double =
-        com.campusrun.client.data.location.GeoMath.distanceMeters(from, to)
+        com.campusrun.client.data.geo.GeoMath.distanceMeters(from, to)
 
     /** The point [fraction] of the way from [from] to [to], on a straight lat/lng interpolation. */
     private fun interpolate(from: GeoPoint, to: GeoPoint, fraction: Double): GeoPoint = GeoPoint(
@@ -207,7 +207,7 @@ internal object GeoJsonFeatures {
  * dashed road would read as "not usable".
  */
 internal fun schoolWayFeature(
-    way: com.campusrun.client.data.location.SchoolRoads.Way,
+    way: com.campusrun.client.data.schoolroads.SchoolRoads.Way,
     kind: String,
 ): JsonObject? {
     val properties = JsonObject().apply {

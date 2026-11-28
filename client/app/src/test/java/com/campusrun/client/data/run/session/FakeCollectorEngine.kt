@@ -1,8 +1,8 @@
 package com.campusrun.client.data.run.session
 
-import com.campusrun.client.data.location.CoordinateSystem
-import com.campusrun.client.data.location.GeoMath
-import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoMath
+import com.campusrun.client.data.geo.GeoPoint
 import com.campusrun.client.data.run.track.analysisQueueNum
 import com.google.gson.JsonArray
 import com.google.gson.JsonNull

@@ -2,9 +2,9 @@ package com.campusrun.client.data.run.session
 
 import android.os.SystemClock
 import com.campusrun.client.data.diagnostics.DiagnosticsStore
-import com.campusrun.client.data.location.CoordinateSystem
+import com.campusrun.client.data.geo.CoordinateSystem
 import com.campusrun.client.data.location.DefaultLocationProvider
-import com.campusrun.client.data.location.GeoMath
+import com.campusrun.client.data.geo.GeoMath
 import com.campusrun.client.data.location.LocationFix
 import com.campusrun.client.data.location.LocationState
 import com.campusrun.client.data.run.sensor.RunSensorRecorder
