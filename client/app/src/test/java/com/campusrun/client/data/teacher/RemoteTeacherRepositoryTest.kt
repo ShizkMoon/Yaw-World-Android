@@ -124,12 +124,7 @@ class RemoteTeacherRepositoryTest {
 
         assertEquals(TeacherMapping.UNKNOWN_TITLE, teacher.title)
         assertEquals(TeacherMapping.UNKNOWN_DEPARTMENT, teacher.department)
-        // campusId is an id, not a name: never shown as a campus.
-        assertEquals("", teacher.campus)
-        assertEquals(0.0, teacher.rating, 0.0)
-        assertEquals(0, teacher.sessionCount)
         assertNull(teacher.classId)
-        assertEquals(false, teacher.isDemo)
     }
 
     @Test

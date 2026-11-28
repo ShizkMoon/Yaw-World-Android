@@ -196,9 +196,6 @@ class TeacherViewModelTest {
         name = name,
         title = "讲师",
         department = department,
-        campus = "东湖校区",
-        rating = 4.8,
-        sessionCount = 10,
         tags = emptyList(),
     )
 

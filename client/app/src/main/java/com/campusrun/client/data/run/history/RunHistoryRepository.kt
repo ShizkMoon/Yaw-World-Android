@@ -5,10 +5,8 @@ import com.campusrun.client.data.api.ApiException
 import com.campusrun.client.data.api.ApiReply
 import com.campusrun.client.data.api.EntityCodec
 import com.campusrun.client.data.api.SportsWorldApi
-import com.campusrun.client.data.model.entity.RunHistoryBean
-import com.campusrun.client.data.run.RunHistoryMapping
 import com.campusrun.client.data.model.RunRecord
-import com.campusrun.client.data.run.RunRecordDetail
+import com.campusrun.client.data.model.entity.RunHistoryBean
 import com.campusrun.client.data.run.upload.ObsTicketCodec
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
@@ -182,48 +180,7 @@ class RunHistoryRepository(private val api: SportsWorldApi) {
     companion object {
         /** The original's hardcoded page size (`RunHistoryPImpl`). */
         const val PAGE_SIZE = 20
-
-        /**
-         * A repository whose every call fails with the same sentence: the AppContainer only
-         * has this when no gateway was assembled, which today cannot happen (the build refuses
-         * to start without a base URL) — but the constructor must stay honest about it.
-         */
-        fun unavailable(): RunHistoryRepository = RunHistoryRepository(UnavailableApi)
     }
-
-/** Every call throws: the placeholder repository behind `RunHistoryRepository.unavailable()`. */
-private object UnavailableApi : com.campusrun.client.data.api.SportsWorldApi {
-    override suspend fun checkGeeUse(body: String) = unavailable()
-    override suspend fun login(account: String, password: String, loginType: Int, uuid: String) =
-        throw IllegalStateException("no gateway")
-    override suspend fun geeValidate(body: String) = unavailable()
-    override suspend fun logout(body: String) = unavailable()
-    override suspend fun homePageBaseUserInfo(uid: String) = unavailable()
-    override suspend fun userInfo() = unavailable()
-    override suspend fun studentClass() = unavailable()
-    override suspend fun chooseStudentClass(body: String) = unavailable()
-    override suspend fun cancelStudentClass(body: String) = unavailable()
-    override suspend fun runHistory(body: String) = unavailable()
-    override suspend fun runRecord(body: String) = unavailable()
-    override suspend fun saveRunRecord(body: String) = unavailable()
-    override suspend fun campusZoneList(unid: String) = unavailable()
-    override suspend fun destinationRunPoints(body: String) = unavailable()
-    override suspend fun runModePolicy(body: String) = unavailable()
-    override suspend fun runDistancePoints(distance: Int, body: String) = unavailable()
-    override suspend fun runGeoFences(body: String) = unavailable()
-    override suspend fun semesterRunSummary(body: String) = unavailable()
-    override suspend fun semesterInfo(body: String) = unavailable()
-    override suspend fun homePage(body: String) = unavailable()
-    override suspend fun obsTemporaryUrl(body: String) = unavailable()
-    override suspend fun serverTime() = unavailable()
-    override suspend fun uploadOriginalSign(body: String) = unavailable()
-    override suspend fun obsPut(url: String, headers: Map<String, String>, body: String) =
-        throw IllegalStateException("no gateway")
-    override suspend fun pathSign(path: String) = throw IllegalStateException("no gateway")
-
-    private fun unavailable(): com.campusrun.client.data.api.ApiReply =
-        throw IllegalStateException("no gateway")
-}
 }
 
 /** One record's track series, already decoded. Coordinates are GCJ-02 (`gLat`/`gLng`). */

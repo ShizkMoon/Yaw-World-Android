@@ -83,7 +83,6 @@ class RemoteTeacherRepository(
                         teacher.name,
                         teacher.title,
                         teacher.department,
-                        teacher.campus,
                         teacher.tags.joinToString(" "),
                     ).joinToString(" ")
                     terms.all { term -> haystack.contains(term, ignoreCase = true) }

@@ -16,13 +16,9 @@ class SelectedTeacherStoreTest {
         name = "林知夏",
         title = "副教授",
         department = "体育学院 · 田径教研室",
-        campus = "东湖校区",
-        rating = 4.9,
-        sessionCount = 286,
         tags = listOf("配速稳定", "夜跑"),
         classId = 101,
         teacherMid = 1001,
-        isDemo = true,
     )
 
     @Test

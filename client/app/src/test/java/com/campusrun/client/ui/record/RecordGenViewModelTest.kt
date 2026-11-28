@@ -490,7 +490,6 @@ class RecordGenViewModelTest {
     private fun zoneData(): RunZoneData = RunZoneData(
         zone = TestGeo.zone,
         checkpoints = TestGeo.zone.checkpoints,
-        isDemo = false,
         policy = RunPolicy(
             policy = RunMode.SEQUENCE.policyValue,
             mode = RunMode.SEQUENCE,

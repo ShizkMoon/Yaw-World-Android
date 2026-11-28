@@ -52,9 +52,9 @@ object RunSessions {
                 unidProvider = {
                     container.sessionStore.session.value?.unid?.toIntOrNull() ?: -1
                 },
-                // 官方 `ServerDate.OooO00o()` 与开跑后的 `requestStartTime()` 都走 `gmttime`。
-                // 演示模式没有服务器，保持默认的 `{ null }`：起跑照常，用手机钟。
-                serverTimeSource = container.serverTimeSource ?: { null },
+                // 官方 `ServerDate.OooO00o()` 与开跑后的 `requestStartTime()` 都走 `gmttime`；
+                // 一次校正失败由控制器退回手机钟，起跑照常。
+                serverTimeSource = container.serverTimeSource,
             )
             instance = created
             created.ensureServiceForRestoredRun()

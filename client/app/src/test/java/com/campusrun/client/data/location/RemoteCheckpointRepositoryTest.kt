@@ -164,7 +164,6 @@ class RemoteCheckpointRepositoryTest {
         assertEquals(1500, data.policy.minDistanceMeters)
         assertEquals(77, data.zone?.id)
         assertEquals("东区操场", data.zone?.name)
-        assertFalse(data.isDemo)
         assertNotNull(data.fence)
     }
 

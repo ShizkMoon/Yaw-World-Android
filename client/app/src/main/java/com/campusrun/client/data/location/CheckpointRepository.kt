@@ -31,14 +31,13 @@ import kotlinx.coroutines.CancellationException
 data class RunZoneData(
     val zone: CampusZone?,
     val checkpoints: List<RunCheckpoint>,
-    val isDemo: Boolean,
     val policy: RunPolicy = RunPolicy.EMPTY,
     val fence: RunFence? = null,
     /** `SportRecord.geoFencesJson` of this area: the rings the server sent, as the record posts them. */
     val geoFencesJson: String = "",
 ) {
     companion object {
-        val EMPTY = RunZoneData(zone = null, checkpoints = emptyList(), isDemo = false)
+        val EMPTY = RunZoneData(zone = null, checkpoints = emptyList())
     }
 }
 
@@ -246,7 +245,6 @@ class RemoteCheckpointRepository(
             checkpoints = checkpoints,
         ),
         checkpoints = checkpoints,
-        isDemo = false,
         policy = policy,
         fence = fence,
         geoFencesJson = RunGeoFences.json(listOf(fence)),

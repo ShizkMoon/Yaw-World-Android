@@ -109,7 +109,7 @@ class AppContainer(context: Context) {
     val teacherRepository: TeacherRepository = RemoteTeacherRepository(api)
 
     /** The read side of run history: records paging, detail, and the OBS track. */
-    val runHistoryRepository: RunHistoryRepository? = api?.let(::RunHistoryRepository)
+    val runHistoryRepository: RunHistoryRepository = RunHistoryRepository(api)
 
     /** Every finished run is written here; the upload queue later rewrites its snapshot in place. */
     val trackStore = TrackStore(appContext)
@@ -125,15 +125,13 @@ class AppContainer(context: Context) {
     val runSensorRecorder: RunSensorRecorder = AndroidRunSensorRecorder(appContext)
 
     /** The one gateway the app uploads through; also the `gmttime` source for the run's start clock. */
-    private val runUploadGateway: HttpRunUploadGateway? = api?.let(::HttpRunUploadGateway)
+    private val runUploadGateway = HttpRunUploadGateway(api)
 
     /**
      * `ServerDate.OooO0o()` 的服务器钟。开跑的 `startTime` 用它取，校正来自 [runUploadGateway]
-     * 的 `gmttime`。演示模式没有服务器，`null` → 控制器退回手机墙钟起跑。
+     * 的 `gmttime`；一次校正失败时返回 `null`，控制器退回手机墙钟起跑。
      */
-    val serverTimeSource: (suspend () -> Long?)? = runUploadGateway?.let { gateway ->
-        { gateway.serverTimeMillis() }
-    }
+    val serverTimeSource: suspend () -> Long? = { runUploadGateway.serverTimeMillis() }
 
     /**
      * `SportRecord.unauthorized`（`OooOo.java:448`）：三个权限任何一个没授予就是 1。
@@ -162,7 +160,7 @@ class AppContainer(context: Context) {
      * run screen.
      */
     val runUploadQueue: RunUploadQueue = run {
-        val repository = RunUploadRepository(requireNotNull(runUploadGateway) { "gateway requires api" })
+        val repository = RunUploadRepository(runUploadGateway)
         val runProfile = RunProfileRepository(api)
         RunUploadQueue(
             uploader = { input -> repository.upload(input) },
