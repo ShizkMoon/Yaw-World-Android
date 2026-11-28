@@ -77,8 +77,8 @@ object SchoolRoadsCatalog {
     /**
      * The manifest: a list of schools, each with its own absolute URL.
      *
-     * There is deliberately no shared base or ref. This repository publishes one campus — the
-     * demo's own — and a campus contributed by someone else lives in their own repository, so the
+     * There is deliberately no shared base or ref. The campus-nav repository publishes one campus
+     * — its own — and a campus contributed by someone else lives in their own repository, so the
      * manifest is a list of links rather than a directory of files under one prefix.
      */
     data class Catalog(
@@ -104,8 +104,8 @@ object SchoolRoadsCatalog {
     /**
      * `{"schools": [{"digest", "label", "url"}]}` → [Catalog].
      *
-     * Each entry carries its **own** absolute URL. That is the honest shape: this repository
-     * publishes one campus (the demo's own), and a campus contributed by someone else lives in
+     * Each entry carries its **own** absolute URL. That is the honest shape: campus-nav
+     * publishes one campus (its own), and a campus contributed by someone else lives in
      * their repository — the manifest is a list of links, not a directory of files that must all
      * sit under one base.
      *

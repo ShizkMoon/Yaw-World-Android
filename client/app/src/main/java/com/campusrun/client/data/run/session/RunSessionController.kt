@@ -72,7 +72,7 @@ class RunSessionController(
     private val serverClock: ServerClock = ServerClock(),
     /**
      * 一次 `gmttime` 校正（官方 `ServerDate.OooO00o()` 与开跑后的 `requestStartTime()`）。
-     * `null` = 没拿到（网络失败/未登录/演示模式），此时继续用手机钟起跑，绝不因此拒绝上传。
+     * `null` = 没拿到（网络失败/未登录），此时继续用手机钟起跑，绝不因此拒绝上传。
      */
     private var serverTimeSource: suspend () -> Long? = { null },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -445,7 +445,7 @@ class RunSessionController(
         trackStore: RunTrackStore,
         sensorRecorder: RunSensorRecorder,
         uploadSink: RunUploadSink,
-        /** `gmttime` 来源；null 保持原值（演示模式/测试不传）。 */
+        /** `gmttime` 来源；null 保持原值（测试不传）。 */
         serverTimeSource: (suspend () -> Long?)? = null,
     ) {
         this.trackStore = trackStore

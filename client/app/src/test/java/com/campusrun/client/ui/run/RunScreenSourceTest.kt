@@ -512,7 +512,7 @@ class RunScreenSourceTest {
      * A 5 s / 30 m run is below `OutdoorRunViewModel.finishRun`'s 30 s / 100 m bound, so the
      * official client builds no packet for it and our queue refuses it too: the panel must not
      * promise a retry. A row that already has a snapshot (sent by an older build) is still the
-     * queue's business, and the demo build was never queued at all.
+     * queue's business, and a build with no upload channel was never queued at all.
      */
     @Test
     fun aRunBelowTheOfficialBoundIsNotReportedAsQueued() {
@@ -696,7 +696,7 @@ class RunScreenSourceTest {
             zone = CampusZone(id = 1, name = "江城大学 · 东湖校区", boundary = emptyList()),
             checkpoints = emptyList(),
         )
-        // A finished run that never got a fix, in the demo build (no queue → 未上传).
+        // A finished run that never got a fix, with no upload channel (no queue → 未上传).
         val finishedNoFix = statusStripModel(
             RunUiState(
                 status = RunStatus.FINISHED,

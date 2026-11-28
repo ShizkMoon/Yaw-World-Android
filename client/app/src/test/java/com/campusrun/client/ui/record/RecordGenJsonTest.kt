@@ -13,8 +13,9 @@ import org.junit.Test
  * The two halves of the `NativeCore.genRunTrack` contract that live in Kotlin: the request body the
  * core parses (GCJ-02 `[lat, lng]` pairs, metres, epoch milliseconds) and the reading of its answer.
  *
- * The core's own side of this is `core/src/track_tests.rs`; what is pinned here is that the page
- * sends what that parser expects and refuses to turn a broken answer into a record.
+ * The core's own side of this contract is pinned by core's own tests (`cargo test`); what is
+ * pinned here is that the page sends what that parser expects and refuses to turn a broken answer
+ * into a record.
  */
 class RecordGenJsonTest {
     private val eastGate = GeoPoint(30.0000, 120.0100, CoordinateSystem.GCJ02)

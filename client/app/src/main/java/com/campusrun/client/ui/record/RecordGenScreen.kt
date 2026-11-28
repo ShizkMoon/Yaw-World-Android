@@ -516,7 +516,7 @@ private fun Outcome(state: RecordGenUiState) {
 /**
  * The queue's row for the run just saved, in the runner's words.
  *
- * Null when nothing was queued at all — demo build, no session, or a plan under the upload gate —
+ * Null when nothing was queued at all — no session, or a plan under the upload gate —
  * because "0%" would blame the network for a record that never left the phone.
  */
 private fun uploadLine(state: RecordGenUiState): String? {

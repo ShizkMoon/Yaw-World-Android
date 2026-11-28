@@ -155,7 +155,7 @@ DeviceId, osType, osVersion, deviceName,
 uid, token, timeStamp, tokenSign, nonce
 ```
 
-`tokenSign` 的实现（`core/src/headers.rs` 的 `token_sign`）：
+`tokenSign` 的实现（`core/src/api/headers.rs` 的 `token_sign`）：
 
 ```text
 preSign = "timeStamp=<ms>&token=<token>&uid=<uid>" + "&wh2016_swcampus"
@@ -208,7 +208,7 @@ tokenSign = md5(preSign).lowercaseHex
 ## 未确认 / TODO
 
 - ~~`headerSign` 的**服务端接受度**~~ **已解决（2026-10-30）**：本地生成的易盾密文已被网关接受，真机 live 下 `login` → `user/info` / `student/get/class` / `recordssummary` 全 200/10000 （``.agents/knowledge/emulator-debugging.md`` §3）。
-- **易盾 SDK 已不在请求路径上（2026-11-23）**：`headerSign`、包体信封与响应信封都由 core 的纯 Rust 实现给出（`core/src/headers.rs`、`core/src/crypto.rs`、`core/src/envelope.rs`），客户端不再加载 `libnetseckit`，也就没有 `nativeLibraryInstalled()` 那类预检，没有 `createWithLoader` 的降级分支，也没有 `headerSign disabled` 这条日志。当时那段预检的结论（`nativeLibraryDir` 在 Android 14+ 恒为空，必然假阴性）留在 ``.agents/knowledge/emulator-debugging.md`` §2。
+- **易盾 SDK 已不在请求路径上（2026-11-23）**：`headerSign`、包体信封与响应信封都由 core 的纯 Rust 实现给出（`core/src/api/headers.rs`、`core/src/api/crypto.rs`、`core/src/api/envelope.rs`），客户端不再加载 `libnetseckit`，也就没有 `nativeLibraryInstalled()` 那类预检，没有 `createWithLoader` 的降级分支，也没有 `headerSign disabled` 这条日志。当时那段预检的结论（`nativeLibraryDir` 在 Android 14+ 恒为空，必然假阴性）留在 ``.agents/knowledge/emulator-debugging.md`` §2。
 - `DeviceId` 仍是每安装一次的随机 32 位 hex，不是官方 OAID/指纹算法。
 - ~~请求体/响应体加密：服务端可能使用易盾/SecretUtils；当前只处理明文 JSON，加密响应标记 `needsDecryption`~~ **已解决（2026-11-23）**：加解密由 core 的纯 Rust 实现承接（同上条）；core 解不开的响应仍标记 `needsDecryption`（`ApiEnvelope.kt:54`）。
 - 绑定/解绑请求体的键序：`{cid, mid}` 与 `{mid, cid}` 都实测成功，服务端不依赖键序； `api/v43/student/cancel/class` 客户端**确定不发 body**（Retrofit 层无参数），服务端是否要求 body 未知。两者都**没有抓包确认**；缺少 `cid`/`mid` 时直接报 TODO，不提交空对象。

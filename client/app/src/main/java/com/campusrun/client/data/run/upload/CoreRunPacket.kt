@@ -12,7 +12,7 @@ import com.google.gson.JsonParser
 /**
  * 同一份上传包体，由 campusrun-core 生成——这是唯一的实现。
  *
- * 把 [RunReportInput] 序列化成 core 的 `ReportInput`（`core/src/report/mod.rs` 的 serde 形状，
+ * 把 [RunReportInput] 序列化成 core 的 `ReportInput`（`core/src/api/report/mod.rs` 的 serde 形状，
  * camelCase），调 `NativeCore.buildRunPacket`，再把返回的 body / envelope / 签名读回
  * [RunReport]。core 不可用（库加载失败）或输入无法表达成 core 的形状时返回 `null`——
  * **没有 Kotlin 回落**：`buildInKotlin` 已在 B-5 删除，调用方（[RunUploadRepository]）把

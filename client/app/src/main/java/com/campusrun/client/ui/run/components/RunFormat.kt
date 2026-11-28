@@ -243,7 +243,7 @@ enum class UploadKind {
     /** A queue exists and the record is on it. */
     PENDING,
 
-    /** Demo build, or no queue: the record exists only on this device. */
+    /** No upload channel: the record exists only on this device. */
     LOCAL_ONLY,
 
     /** Under the official 30 s / 100 m bound: the official client would not build a packet either. */
@@ -273,12 +273,12 @@ data class UploadPresentation(
 /**
  * What the FINISHED panel says above 完成.
  *
- * The old copy branched on [RunUiState.upload] alone, so a `null` upload — demo builds, and live
- * runs with no samples — was reported as "待上传（会自动重试）" even though nothing was queued and
+ * The old copy branched on [RunUiState.upload] alone, so a `null` upload — no upload channel, and
+ * live runs with no samples — was reported as "待上传（会自动重试）" even though nothing was queued and
  * nothing ever would be. Every branch here must be true of the build and of the run:
  *
  * 1. no track → nothing to send, in any build;
- * 2. no queue ([RunUiState.uploadSupported] false, demo) → saved locally only, no retry;
+ * 2. no queue ([RunUiState.uploadSupported] false) → saved locally only, no retry;
  * 3. under the official 30 s / 100 m bound, never attempted → the official client sends nothing
  *    here either, so say 太短 rather than 待上传;
  * 4. live → the queue's state, with a retry only when retrying could change anything.
@@ -367,9 +367,9 @@ internal fun RunUiState.hasUploadableTrack(): Boolean =
  * Whether this run clears the official bound (`RunCompletion.isUploadable`), judged from the stored
  * record when there is one and from the live session otherwise.
  *
- * `lastRun` is written before the queue is consulted, so on a live build it is always the run the
- * panel is describing; the session values are the fallback for the frame between 完成 and the store
- * write, and for demo builds that never store.
+ * `lastRun` is written before the queue is consulted, so on a build with a queue it is always the
+ * run the panel is describing; the session values are the fallback for the frame between 完成 and
+ * the store write, and for states without a channel that never store.
  */
 internal fun RunUiState.runIsUploadable(): Boolean {
     val stored = lastRun

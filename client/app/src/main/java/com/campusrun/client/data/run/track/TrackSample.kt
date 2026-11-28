@@ -17,7 +17,7 @@ data class TrackSample(
      * [Double.NaN] 表示平台没给海拔（不是「海拔为零」）。官方 `bdA` 来自高德
      * `AMapLocation.getAltitude()`，类型是 `double`，Gson 必序列化，非 GPS 点返回 **0.0**，
      * 官方**从不省略这个键**。上传端因此把 NaN 写成 `0.0` 发送，与官方「高德在非 GPS 点返回 0」
-     * 同形；`totalAscent` 也按同一个「NaN → 0.0」口径参与计算（`core/src/report/packet.rs`
+     * 同形；`totalAscent` 也按同一个「NaN → 0.0」口径参与计算（`core/src/api/report/packet.rs`
      * 的 `total_ascent` 与 `bd_a_of`）。
      */
     val altitudeMeters: Double = Double.NaN,
@@ -65,7 +65,7 @@ data class TrackSample(
      * | `0` | 正常有效点 |
      * | `-1` | `SportJniUtils.isValidPoint` 判否，但官方**照样落库、照样上传** |
      * | `3` | 出了围栏（`changeInArea(false)`）：同一版本的 230 行、4.7% |
-     * | `5` | 起跑行（由报文层对首个有效行覆盖，`core/src/report/rows.rs`） |
+     * | `5` | 起跑行（由报文层对首个有效行覆盖，`core/src/api/report/rows.rs`） |
      * | `6` | 收尾行（对最后一个有效行覆盖；官方 `updateLastValidPoint` 也是改最后一条有效行） |
      * | `7` | 本跳配速 `< 2.0 min/km`（快于 30 km/h）⇒ 视为跳变，**不计入里程** |
      * | `8` | 恢复跑步（未拉活） |
@@ -229,7 +229,7 @@ object TrackMath {
      * to `totalDis`?
      *
      * 这是与「收不收这个点」分开的第二个判定，`Collector::fix`（`core/src/collect/mod.rs`）
-     * 与报文层的 `measured_hops`（`core/src/report/rows.rs`）都只调用它——两处算出的距离
+     * 与报文层的 `measured_hops`（`core/src/api/report/rows.rs`）都只调用它——两处算出的距离
      * 物理上不可能分叉。
      *
      * - `previous == null`（本段第一点）和 `elapsedMillis <= 0`（恢复基线，见

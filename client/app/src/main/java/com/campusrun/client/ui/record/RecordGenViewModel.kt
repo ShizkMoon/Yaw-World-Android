@@ -104,7 +104,7 @@ data class RecordPreview(
  * the previewed trajectory, and the last save's outcome.
  *
  * [uploadTask] is the queue's own object, copied in rather than re-derived: a generation that was
- * never queued (no session, demo build, a run under the upload gate) leaves it null while
+ * never queued (no session, a run under the upload gate) leaves it null while
  * [uploadState] is also null, and the page says which of those happened in [message].
  *
  * [preview] is the only thing 生成 writes. It is dropped whenever an input changes, so what the map
@@ -192,7 +192,7 @@ class RecordGenViewModel(
     private val checkpointRepository: CheckpointRepository,
     private val selectedTeacherStore: SelectedTeacherStore,
     private val zoneCache: RunZoneCache? = null,
-    /** Null in demo mode, where there is no server to send to. */
+    /** Null in tests that build the view model without a queue. */
     private val uploadQueue: RunUploadQueue? = null,
     private val uploadSession: () -> UserSession? = { null },
     private val uploadUnauthorized: () -> Int = { 0 },

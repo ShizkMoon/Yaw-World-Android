@@ -29,7 +29,7 @@ object NativeCore {
      * 返回 `{"samples":[{"lat","lng","alt","acc","speed","sats","type","t","bdG",
      * "locType","rowState","stepDistance"}]}`：GCJ-02 坐标、海拔米、精度米、m/s、卫星数、行类型
      * （5 起跑 / 0 正常 / 6 收尾）、epoch millis，外加报文行要的四列（`bdG` / `locType` /
-     * `rowState` / `stepDistance`，见 `core/src/track.rs:360`）。十二列是**生成器**的行，不是
+     * `rowState` / `stepDistance`，见 `core/src/api/track.rs`）。十二列是**生成器**的行，不是
      * `buildRunPacket` 的入参：那里的一份采样是十一键，`bdG` 与 `speed` 由 packet 层自己派生。
      * 计划不合法（里程 < 100 m、时长 < 30 s、围栏不足三个顶点）时返回 `{"error":..}`，
      * 调用方必须先查 `error` 再读 `samples`。
@@ -44,7 +44,7 @@ object NativeCore {
 
     /**
      * 生成一次跑步的上传包体，`requestJson` 是 `{"rrid":..,"salt5":..,"input":<ReportInput>}`，
-     * 与 C ABI 的 `campus_build_run_packet` 同一份实现（模型定义见 `core/src/report/mod.rs`）。
+     * 与 C ABI 的 `campus_build_run_packet` 同一份实现（模型定义见 `core/src/api/report/mod.rs`）。
      *
      * 返回 `{"body","envelope","objectKey","runData","stepsPerTenSec","speedPerTenSec",
      * "laps","segments","fivePointJson","locJson","signFields","originalSign","signature",
@@ -86,7 +86,7 @@ object NativeCore {
      * `{"startTime","uuid","sportType"}` 由 core 构造键），或 legacy 记录的
      * `{"detail":<recordDetail 的 data>}`（jsonFromObs=0，轨迹内联，不联网）。
      * 返回 `{"source","runData":[行],"steps","speeds","laps","segments","fixedPoints",
-     * "columnBytes":{列:字节数}}`，或 `{"error":".."}`。规则在 `core/src/obs_read.rs`。
+     * "columnBytes":{列:字节数}}`，或 `{"error":".."}`。规则在 `core/src/api/obs_read.rs`。
      */
     external fun obsRunRead(requestJson: String): String
 
@@ -121,7 +121,7 @@ object NativeCore {
     // 出口的每一行是报文里的十一键（`lat`/`lng`/`timestampMillis`/`accuracyMeters?`/
     // `altitudeMeters?`/`satellites`/`rowType`/`startsNewSegment`/`locType`/`rowState`/
     // `stepDistance`），**没有** `bdG` 与 `speed`：那两列是报文层从 `locType` + `satellites`
-    // 和几何自己派生的（`core/src/report/rows.rs:79-110`）。不要把这里的十一键和 [genRunTrack]
+    // 和几何自己派生的（`core/src/api/report/rows.rs`）。不要把这里的十一键和 [genRunTrack]
     // 的十二列混为一谈。文档不成形时返回 `{"error":..}`。
 
     /** 起跑：`{"nowElapsedMillis","nowWallMillis","timeIntervalSeconds"?,"fence"?}` 进，快照出。 */
@@ -269,9 +269,9 @@ object NativeCore {
     external fun entityDecode(requestJson: String): String
 
     /**
-     * 一次网关调用签名用的会话文档，由 `core/src/session.rs` 的 `Session` 自己拼。
+     * 一次网关调用签名用的会话文档，由 `core/src/session/mod.rs` 的 `Session` 自己拼。
      * `requestJson` 是 `{"uid","token","unid","sid","account","server","device":[九个值]}`，
-     * `device` 的顺序见 `core/src/session.rs` 的 `DEVICE_FIELDS`（个数不符会被拒）。
+     * `device` 的顺序见 `core/src/session/mod.rs` 的 `DEVICE_FIELDS`（个数不符会被拒）。
      *
      * 返回 `Session` 文档，或 `{"error":".."}`。**这份文档的形状归 core**：客户端以前用两个
      * 手抄的 data class 逐字段镜像 core 的结构体，任一边加字段都会静默丢掉，症状是服务端绑不上
