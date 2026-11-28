@@ -81,10 +81,9 @@
 
 ```bash
 cd client
-./gradlew assembleDebug -PSPORTS_WORLD_API_BASE_URL=https://run.gxapp.iydsj.com
+./gradlew assembleDebug
 ```
 
-- `-PSPORTS_WORLD_API_BASE_URL` 必须显式给出（官方服务的 HTTPS 域名）；缺该参数编出的包启动即报错——宁可不能启动，也不录一场送不出去的跑。
 - 运行单元测试：`./gradlew :app:testDebugUnitTest`
 
 ### 构建协议核心（可选）
@@ -118,10 +117,10 @@ client/     安卓客户端（Kotlin + Compose + MapLibre），含三份预编�
 
 ## 许可协议
 
-尚未确定，正式发布时另行声明。
+采用 [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)：允许非商业目的的使用、修改与再发行（含基于本项目的二次开发 APP）；商业用途不在许可范围内。全文见根目录 LICENSE。
 
 ## 致谢
 
 - [MapLibre](https://maplibre.org/) — 地图引擎
-- campus-nav 项目 — 校内路网清单数据源
+- [campus-nav](https://github.com/demoliisher/campus-nav) — 校内路网清单数据源
 - [awesome-readme-template](https://github.com/Louis3797/awesome-readme-template) — 本 README 的排版模板

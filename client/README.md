@@ -1,15 +1,15 @@
 # 校园跑 · Android 第三方客户端
 
-Kotlin + Jetpack Compose Material 3 客户端，只做两件事：**定点跑**和**记成绩**。底部只有两栏：**跑步 / 我的**；开屏直接落在跑步页。老师绑定和跑步记录是「我的」下的二级页面，不是底部入口。
+Kotlin + Jetpack Compose Material 3 客户端，只做两件事：**定点跑**和**记成绩**。底部三栏：**跑步 / 记录 / 我的**；开屏直接落在跑步页。老师绑定和历史成绩是「我的」下的二级页面。
 
 - 没有广告、统计、推送、社交；没有设置中心，主题跟随系统。
 - 地图是 MapLibre（`ui/map/RunMapView.kt`），风格内联（`assets/map/campus-map-style.json`）、几何运行时现拼，不取瓦片、不联网；地图只画服务端跑圈与校内路网两个数据源。
 - 跑步记录在锁屏/切后台时继续记录（前台服务 + 通知栏暂停/继续/结束）。
 - 跑完的记录按官方链路（时间门控 → OBS 凭证 → 上传信封 → `save/record`）自动上传（`RunUploadQueue`，失败自动重试）。
 
-客户端只有 Live 一条渠道：构建时必须显式给 `-PSPORTS_WORLD_API_BASE_URL`，不带的包**启动就报错**（`AppContainer.init` 的 `check`）——宁可不能启动，也不要录一场永远送不出去的跑。
+服务域名内置为 Kotlin 常量（`AppContainer.kt` 的 `SERVER_BASE_URL`），构建不需要域名参数。
 
-设计与取舍见 [`../`.agents/knowledge/client-data-mappings.md``](../`.agents/knowledge/client-data-mappings.md`)。
+设计与取舍见 [`../.agents/knowledge/client-data-mappings.md`](../.agents/knowledge/client-data-mappings.md)。
 
 **设计契约**：[`../.agents/design/run-shell-spec.md`](../.agents/design/run-shell-spec.md) 是导航与跑步页布局、token、文案的唯一权威（两目的地、跑步页零滚动、手腕预算 360×740）。改 `ui/` 之前先读它。
 
@@ -17,12 +17,11 @@ Kotlin + Jetpack Compose Material 3 客户端，只做两件事：**定点跑**�
 
 要求 JDK 17+、Android SDK Platform 36、Build-Tools 37.0.0。
 
-### 构建与安装（必须显式提供 Base URL）
+### 构建与安装
 
 ```bash
 cd client
-./gradlew assembleDebug \
-  -PSPORTS_WORLD_API_BASE_URL=https://<confirmed-host>/
+./gradlew assembleDebug
 ```
 
 ```bash
@@ -34,12 +33,10 @@ Debug 包名是 `com.campusrun.client.debug`，Release 是 `com.campusrun.client
 
 约束：
 
-- 只接受 `https://`，不内置生产主机。
-- `<confirmed-host>` 不是可用地址；必须由抓包/部署证据确认。
 - `usesCleartextTraffic=false`，明文 HTTP 不会工作。
 - `AppContainer` 装配 `RemoteAuthRepository` / `RemoteTeacherRepository` / `RemoteProfileRepository` / `RemoteCheckpointRepository`（`RemoteRunRepository` 契约仍在，但 UI 不再使用）；任何网络/解析失败都明确报错，不静默回退。
 
-> **验证边界（2026-11-23 更新）**：`headerSign` 由 core 生成。23 个公共头由 `core/src/headers.rs` 拼好，`core/src/envelope.rs` 用移植进 Rust 的 netseckit 通道 101 信封封一遍，客户端只拿到现成的一整块头和现成的信封。线上请求不再经过易盾 SDK（曾有的 `build-with-sdk.sh` / `tools/make-license.sh` 设备侧对照实验工具已于 2026-11-28 删，实验结论见 ``.agents/knowledge/netease-licence.md``）。服务端接受度**已确认**（2026-10-30 真机 live： `login` / `user/info` / `student/get/class` / `recordssummary` 全 200/10000，见 `../`.agents/knowledge/emulator-debugging.md`` §3）。
+> `headerSign` 由 core 生成：23 个公共头由 `core/src/api/headers.rs` 拼好，`core/src/api/envelope.rs` 用移植进 Rust 的 netseckit 通道 101 信封封一遍，客户端只拿到现成的一整块头和现成的信封，线上请求不经过易盾 SDK（设备侧对照实验的结论见 [netease-licence](../.agents/knowledge/netease-licence.md)）。服务端接受度**已确认**（2026-10-30 真机 live：`login` / `user/info` / `student/get/class` / `recordssummary` 全 200/10000，见 [emulator-debugging](../.agents/knowledge/emulator-debugging.md) §3）。
 
 ## 已实现
 
@@ -254,7 +251,7 @@ client/app/build/outputs/apk/debug/app-debug.apk
 
 发布包不随仓库走（按 tag 由仓库主编译分发）；当前版本 0.5.1 / versionCode 7。
 
-> Base URL 只从构建参数来，不要在 `gradle.properties` 里写死。仓库里有一处生产主机字面量：`core/src/session.rs` 的 `DEFAULT_BASE_URL`（`https://run.gxapp.iydsj.com/`），它既是会话的默认网关，也是跑步域请求体签名里 `origin` 的默认值（`core/src/headers.rs` 的 `path_sign`；dex 侧是 `core/Utils.OooO0Oo` 把 origin 拼进待签名串），**不是**客户端硬编码的网络目标——请求实际发往哪由 Base URL 决定。它编在打进 APK 的 `libcampusrun_core.so` 里（`strings` 可见）。渠道由构建参数决定，不由版本号决定：`-PSPORTS_WORLD_API_BASE_URL=…` 有值即实连。
+> 服务域名在 Kotlin 与 core 各写死一份同一常量：Kotlin 侧 `AppContainer.kt` 的 `SERVER_BASE_URL`，core 侧 `core/src/session/mod.rs` 的 `DEFAULT_BASE_URL`（编在打进 APK 的 `libcampusrun_core.so` 里，`strings` 可见）。core 这份既是会话的默认网关，也是跑步域请求体签名里 `origin` 的缺省值（`core/src/api/headers.rs` 的 `path_sign`；dex 侧是 `core/Utils.OooO0Oo` 把 origin 拼进待签名串）。
 
 ## 截图
 

@@ -64,21 +64,12 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/**
- * One channel: the server. A build without a base URL refuses to start (see the `init`
- * block) rather than recording runs nothing will ever receive.
- */
+/** Official server base URL; core signs requests against this same origin (`session::DEFAULT_BASE_URL`). */
+private const val SERVER_BASE_URL = "https://run.gxapp.iydsj.com"
+
+/** One channel: the official server, fixed in [SERVER_BASE_URL]. */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
-
-    init {
-        // There is one channel now. A build with no base URL is a build that cannot reach the
-        // server at all, and saying so at startup beats a run that silently records nothing.
-        check(BuildConfig.SPORTS_WORLD_API_BASE_URL.isNotBlank()) {
-            "未配置 SPORTS_WORLD_API_BASE_URL：客户端只有 Live 一条通道。" +
-                "用 -PSPORTS_WORLD_API_BASE_URL=https://run.gxapp.iydsj.com 重新构建。"
-        }
-    }
 
     val sessionStore = SessionStore(appContext)
     val deviceIdentity = DeviceIdentity(appContext)
@@ -104,14 +95,14 @@ class AppContainer(context: Context) {
         CoreGateway(
             sessions = sessionStore,
             device = deviceIdentity,
-            server = BuildConfig.SPORTS_WORLD_API_BASE_URL,
+            server = SERVER_BASE_URL,
         )
     }
 
     val authRepository: AuthRepository = RemoteAuthRepository(
         api = api,
         sessionStore = sessionStore,
-        server = BuildConfig.SPORTS_WORLD_API_BASE_URL,
+        server = SERVER_BASE_URL,
         overrides = overrides,
     )
 
