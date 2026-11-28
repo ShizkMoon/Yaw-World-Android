@@ -1,7 +1,7 @@
 ---
 name: client-architecture
-description: 客户端现状事实：无历史记录页、跑圈 GeoJSON 四份现拼字符串、有效运动范围链路、OEM 皮肤层已删
-updated: 2026-11-27
+description: 客户端现状事实：历史记录页两页读服务端、跑圈 GeoJSON 四份现拼字符串、MD3 无皮肤层、data 层按域分包
+updated: 2026-11-29
 ---
 
 # 客户端架构事实
@@ -10,7 +10,19 @@ updated: 2026-11-27
 
 `ui/history/` 两页：列表（`HistoryScreen`，records 分页、日期分组、达标徽章、整卡片点击进详情）与详情（`HistoryDetailScreen`，轨迹地图复用 `RunMapView`、六格总览、每公里五列表、配速/步频/海拔三条 Canvas 曲线）。数据在 `data/run/history/RunHistoryRepository`：records 分页（pageSize 20、短页即止、sid=0 全部学期）、`recordDetail` 摘要、OBS 轨迹（`NativeCore.obsRunRead`，core 下载并解码 11 列；legacy `jsonFromObs=0` 直接读详情内联 `allLocJson`）。
 
-`RunHistoryMapping`（旧映射，被 `RunHistoryMappingTest` 钉住）与 `RemoteRunRepository`（旧骨架）仍在，新 UI 不用它们——旧条目先留，等旧测试归并后再清。
+## data 层按域分包（2026-11-29）
+
+`data/` 下的包与内容一一对应，新代码按域落包：
+
+| 包 | 装什么 |
+| --- | --- |
+| `data/geo/` | 纯几何：`GeoPoint`/`CoordinateSystem`、`GeoMath`、`GeoFrame`、`CoordinateTransforms`。无 Android 类型，无网络 |
+| `data/location/` | 设备定位源：`AndroidLocationSource`、`LocationProvider`、`LocationFix` |
+| `data/runarea/` | 官方跑区链（policy → fence → points）：`CampusZone`、`CheckpointRepository`、`RunFence`、`RunGeoFences`、`RunZoneCache` |
+| `data/schoolroads/` | campus-nav 清单：`SchoolRoads`、`SchoolRoadsRepository` |
+| `data/geocode/` | 第三方逆地理与键控缓存：`ReverseGeocoder`、`KeyedFileCache` |
+
+其余域不变：`api/`（网关与信封薄壳）、`auth/`、`teacher/`、`profile/`（仓库）、`run/`（政策、历史、传感器、会话、轨迹、上传）、`map/`（地图样式）、`model/`（客户端模型 + 官方实体）、`session/`、`diagnostics/`。六个页面的 ViewModel 一律在 `ui/<页面>/`。`ui/run/components/` 三件套：`RunFormat.kt`（数字与状态文案格式化）、`RunStatus.kt`（状态条 UI + 状态条模型 + 状态 sheet）、`RunUploadPresentation.kt`（FINISHED 区的上传状态呈现）。
 
 ## 跑圈 GeoJSON 不是文件，是四份现拼的字符串
 

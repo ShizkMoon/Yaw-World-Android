@@ -1,4 +1,8 @@
-package com.campusrun.client.data.location
+package com.campusrun.client.data.runarea
+
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoMath
+import com.campusrun.client.data.geo.GeoPoint
 
 import com.campusrun.client.data.run.track.CHECKPOINT_RADIUS_METERS
 

@@ -1,4 +1,4 @@
-package com.campusrun.client.data.location
+package com.campusrun.client.data.geocode
 
 import com.campusrun.client.data.api.NativeCore
 import com.campusrun.client.data.api.coreAnswer

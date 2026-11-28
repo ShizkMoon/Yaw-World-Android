@@ -9,19 +9,19 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.campusrun.client.data.AppContainer
 import com.campusrun.client.data.api.ErrorMessages
 import com.campusrun.client.data.diagnostics.DiagnosticsStore
-import com.campusrun.client.data.location.CachedRunZone
-import com.campusrun.client.data.location.CheckpointRepository
+import com.campusrun.client.data.runarea.CachedRunZone
+import com.campusrun.client.data.runarea.CheckpointRepository
 import com.campusrun.client.data.location.DefaultLocationProvider
-import com.campusrun.client.data.location.GeoMath
-import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.geo.GeoMath
+import com.campusrun.client.data.geo.GeoPoint
 import com.campusrun.client.data.location.LocationPermission
 import com.campusrun.client.data.location.LocationState
-import com.campusrun.client.data.location.RunChainStage
-import com.campusrun.client.data.location.RunChainUnavailable
-import com.campusrun.client.data.location.RunZoneCache
-import com.campusrun.client.data.location.RunZoneData
-import com.campusrun.client.data.location.SchoolRoads
-import com.campusrun.client.data.location.SchoolRoadsRepository
+import com.campusrun.client.data.runarea.RunChainStage
+import com.campusrun.client.data.runarea.RunChainUnavailable
+import com.campusrun.client.data.runarea.RunZoneCache
+import com.campusrun.client.data.runarea.RunZoneData
+import com.campusrun.client.data.schoolroads.SchoolRoads
+import com.campusrun.client.data.schoolroads.SchoolRoadsRepository
 import com.campusrun.client.data.run.RunMode
 import com.campusrun.client.data.run.session.InMemoryRunSessionStore
 import com.campusrun.client.data.run.session.RunLaunch
@@ -687,7 +687,7 @@ class RunViewModel(
         // state that was rebuilt from a persisted session.
         val checkpoints = zone.checkpoints.ifEmpty {
             checkpointTracker.all.map { point ->
-                com.campusrun.client.data.location.RunCheckpoint(
+                com.campusrun.client.data.runarea.RunCheckpoint(
                     id = point.id,
                     name = point.name,
                     gcj02 = point.point,

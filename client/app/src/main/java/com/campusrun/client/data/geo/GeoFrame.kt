@@ -1,8 +1,8 @@
-package com.campusrun.client.data.location
+package com.campusrun.client.data.geo
 
-import com.campusrun.client.data.location.GeoMath
-import com.campusrun.client.data.location.GeoPoint
-import com.campusrun.client.data.location.CoordinateSystem
+import com.campusrun.client.data.geo.GeoMath
+import com.campusrun.client.data.geo.GeoPoint
+import com.campusrun.client.data.geo.CoordinateSystem
 
 /**
  * The bounding box of a campus, (south, west, north, east), in GCJ-02.

@@ -1,4 +1,4 @@
-package com.campusrun.client.data.location
+package com.campusrun.client.data.geo
 
 /**
  * A WGS-84 or GCJ-02 coordinate pair, tagged so a value can never be silently treated as the

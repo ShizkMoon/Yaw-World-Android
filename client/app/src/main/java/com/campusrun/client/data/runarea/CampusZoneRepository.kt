@@ -1,4 +1,4 @@
-package com.campusrun.client.data.location
+package com.campusrun.client.data.runarea
 
 import com.campusrun.client.data.api.ApiErrorText
 import com.google.gson.JsonArray

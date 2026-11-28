@@ -1,5 +1,8 @@
 package com.campusrun.client.data.location
 
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoPoint
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context

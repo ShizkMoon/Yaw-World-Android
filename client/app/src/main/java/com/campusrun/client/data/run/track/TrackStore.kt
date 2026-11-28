@@ -3,8 +3,8 @@ package com.campusrun.client.data.run.track
 import android.content.Context
 import androidx.core.content.edit
 import com.campusrun.client.data.diagnostics.DiagnosticsStore
-import com.campusrun.client.data.location.CoordinateSystem
-import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoPoint
 import com.campusrun.client.data.run.sensor.HeartRateSample
 import com.campusrun.client.data.run.sensor.RunSensorSummary
 import com.campusrun.client.data.run.upload.RunCompletion

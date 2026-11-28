@@ -124,19 +124,19 @@ class UploadFailureMessageTest {
         stopMillis = 1_792_002_000_000L,
         samples = listOf(
             com.campusrun.client.data.run.track.TrackSample(
-                point = com.campusrun.client.data.location.GeoPoint(
+                point = com.campusrun.client.data.geo.GeoPoint(
                     30.5,
                     114.4,
-                    com.campusrun.client.data.location.CoordinateSystem.GCJ02,
+                    com.campusrun.client.data.geo.CoordinateSystem.GCJ02,
                 ),
                 timestampMillis = 1_792_000_000_000L,
                 accuracyMeters = 5f,
             ),
             com.campusrun.client.data.run.track.TrackSample(
-                point = com.campusrun.client.data.location.GeoPoint(
+                point = com.campusrun.client.data.geo.GeoPoint(
                     30.501,
                     114.402,
-                    com.campusrun.client.data.location.CoordinateSystem.GCJ02,
+                    com.campusrun.client.data.geo.CoordinateSystem.GCJ02,
                 ),
                 timestampMillis = 1_792_002_000_000L,
                 accuracyMeters = 5f,

@@ -1,16 +1,16 @@
 package com.campusrun.client.ui.record
 
 import com.campusrun.client.MainDispatcherRule
-import com.campusrun.client.data.location.CachedRunZone
-import com.campusrun.client.data.location.CheckpointRepository
-import com.campusrun.client.data.location.CoordinateSystem
-import com.campusrun.client.data.location.GeoMath
-import com.campusrun.client.data.location.GeoPoint
-import com.campusrun.client.data.location.RunZoneCache
-import com.campusrun.client.data.location.RunZoneData
-import com.campusrun.client.data.location.SchoolNotPublishedException
-import com.campusrun.client.data.location.SchoolRoads
-import com.campusrun.client.data.location.SchoolRoadsRepository
+import com.campusrun.client.data.runarea.CachedRunZone
+import com.campusrun.client.data.runarea.CheckpointRepository
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoMath
+import com.campusrun.client.data.geo.GeoPoint
+import com.campusrun.client.data.runarea.RunZoneCache
+import com.campusrun.client.data.runarea.RunZoneData
+import com.campusrun.client.data.schoolroads.SchoolNotPublishedException
+import com.campusrun.client.data.schoolroads.SchoolRoads
+import com.campusrun.client.data.schoolroads.SchoolRoadsRepository
 import com.campusrun.client.data.run.RunMode
 import com.campusrun.client.data.run.RunPolicy
 import com.campusrun.client.data.run.track.RunTrackStore

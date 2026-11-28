@@ -1,6 +1,6 @@
 package com.campusrun.client.data.run.upload
 
-import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.geo.GeoPoint
 import com.campusrun.client.data.run.track.SpeedPerTenSec
 import com.campusrun.client.data.run.track.StepsPerTenSec
 import com.campusrun.client.data.run.track.TrackSample
@@ -48,7 +48,7 @@ data class RunReportInput(
     val totalSteps: Int,
     /**
      * `SportRecord.address`：轨迹起点的逆地理结果，`省+市+区` 直接拼接（`gaode/OooO.java:19-29`）。
-     * 官方在定位回调里写一次，逆地理失败就是空串；本客户端由 [com.campusrun.client.data.location.ReverseGeocoder]
+     * 官方在定位回调里写一次，逆地理失败就是空串；本客户端由 [com.campusrun.client.data.geocode.ReverseGeocoder]
      * 在入队后、建包前现算，算不出来照发空串，不阻塞上传。正文与签名读同一个值。
      */
     val address: String = "",

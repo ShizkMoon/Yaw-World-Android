@@ -1,7 +1,7 @@
 package com.campusrun.client.data.map
 
-import com.campusrun.client.data.location.CoordinateSystem
-import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoPoint
 import com.campusrun.client.data.run.track.CheckpointState
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser

@@ -54,7 +54,7 @@ import com.campusrun.client.data.model.CampusUser
 import com.campusrun.client.data.model.Teacher
 import com.campusrun.client.data.profile.DailyBounds
 import com.campusrun.client.data.profile.ProfileUser
-import com.campusrun.client.data.profile.ProfileViewModel
+import com.campusrun.client.ui.profile.ProfileViewModel
 import com.campusrun.client.data.profile.SemesterSummary
 import com.campusrun.client.data.profile.TeacherCount
 import com.campusrun.client.ui.components.Avatar

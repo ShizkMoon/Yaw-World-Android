@@ -1,4 +1,4 @@
-package com.campusrun.client.data.location
+package com.campusrun.client.data.geo
 
 import kotlin.math.asin
 import kotlin.math.atan2

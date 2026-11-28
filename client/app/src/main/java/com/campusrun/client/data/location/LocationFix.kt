@@ -1,5 +1,8 @@
 package com.campusrun.client.data.location
 
+import com.campusrun.client.data.geo.CoordinateTransforms
+import com.campusrun.client.data.geo.GeoPoint
+
 /** Single position report from the platform, kept in the datum the platform gave us (WGS-84). */
 data class LocationFix(
     val point: GeoPoint,

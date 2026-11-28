@@ -1,8 +1,8 @@
 package com.campusrun.client.data.run.track
 
-import com.campusrun.client.data.location.CoordinateSystem
-import com.campusrun.client.data.location.GeoPoint
-import com.campusrun.client.data.location.RunCheckpoint
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoPoint
+import com.campusrun.client.data.runarea.RunCheckpoint
 import org.junit.After
 import org.junit.Before
 import org.junit.Assert.assertEquals

@@ -1,7 +1,7 @@
 package com.campusrun.client.data.run.track
 
-import com.campusrun.client.data.location.GeoMath
-import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.geo.GeoMath
+import com.campusrun.client.data.geo.GeoPoint
 
 /**
  * [CheckpointRules] for JVM tests: the same rules core implements, restated here so a test can run

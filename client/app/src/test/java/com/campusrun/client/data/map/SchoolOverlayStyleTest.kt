@@ -1,9 +1,9 @@
 package com.campusrun.client.data.map
 
-import com.campusrun.client.data.location.GeoFrame
-import com.campusrun.client.data.location.CoordinateSystem
-import com.campusrun.client.data.location.GeoPoint
-import com.campusrun.client.data.location.SchoolRoads
+import com.campusrun.client.data.geo.GeoFrame
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoPoint
+import com.campusrun.client.data.schoolroads.SchoolRoads
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

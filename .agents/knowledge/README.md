@@ -42,7 +42,7 @@
 | [[core-abi-surface]] | C ABI 约定、JNI 面、客户端的消费方式、登录链三特例、位级一致性事实 |
 | [[collect-engine]] | 采集判定引擎唯一规则文档：八入口、11 键出口、拒因顺序、十秒窗口、恢复语义 |
 | [[third-party-http]] | 第三方 HTTP 在 `source/` 层；core 只发单个请求，编排留 Kotlin |
-| [[client-architecture]] | 客户端现状：无历史页、跑圈 GeoJSON 四份现拼、有效运动范围链路、无 OEM 皮肤层 |
+| [[client-architecture]] | 客户端现状：历史页两页读服务端、跑圈 GeoJSON 四份现拼、data 层按域分包、无 OEM 皮肤层 |
 | [[client-data-mappings]] | 页面↔端点↔实体映射：EntityCodec、Profile/Teacher/RunHistory 映射与回退链 |
 | [[record-generate-upload]] | 记录页生成只画不写、上传才落盘；六状态机；reroll 1 秒换种子 |
 | [[run-gate-and-abandon]] | 起跑门禁与放弃本次的现行设计 |

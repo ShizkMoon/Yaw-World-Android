@@ -1,7 +1,7 @@
 package com.campusrun.client.ui.record
 
-import com.campusrun.client.data.location.CoordinateSystem
-import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoPoint
 import com.campusrun.client.data.run.track.TrackSample
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals

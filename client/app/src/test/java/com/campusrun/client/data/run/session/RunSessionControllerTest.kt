@@ -4,12 +4,12 @@ import com.campusrun.client.MainDispatcherRule
 import com.campusrun.client.data.run.track.CheckpointRules
 import com.campusrun.client.data.run.track.NativeCheckpointRules
 import com.campusrun.client.data.run.track.ScriptedCheckpointRules
-import com.campusrun.client.data.location.CoordinateSystem
-import com.campusrun.client.data.location.CoordinateTransforms
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.CoordinateTransforms
 import com.campusrun.client.data.location.DefaultLocationProvider
-import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.geo.GeoPoint
 import com.campusrun.client.data.location.LocationFix
-import com.campusrun.client.data.location.RunCheckpoint
+import com.campusrun.client.data.runarea.RunCheckpoint
 import com.campusrun.client.data.run.sensor.RunSensorRecorder
 import com.campusrun.client.data.run.sensor.RunSensorSummary
 import com.campusrun.client.data.run.track.RunTrackStore

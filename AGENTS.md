@@ -106,8 +106,8 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
   ```bash
   # 学校相关代码与测试：允许界面提示语（中文），不允许任何校名/校区名/拼音缩写
   git grep -n -P '[\x{4e00}-\x{9fff}]' -- \
-    'client/app/src/main/java/com/campusrun/client/data/location/SchoolRoads*' \
-    'client/app/src/test/java/com/campusrun/client/data/location/SchoolRoads*'
+    'client/app/src/main/java/com/campusrun/client/data/schoolroads/SchoolRoads*' \
+    'client/app/src/test/java/com/campusrun/client/data/schoolroads/SchoolRoads*'
   git ls-files | grep -iE 'guangyao|zhongshan'   # 期望：只剩上游历史遗留，见下
   ```
 

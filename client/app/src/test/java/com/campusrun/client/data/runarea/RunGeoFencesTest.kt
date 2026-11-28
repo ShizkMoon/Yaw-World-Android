@@ -1,4 +1,7 @@
-package com.campusrun.client.data.location
+package com.campusrun.client.data.runarea
+
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoPoint
 
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals

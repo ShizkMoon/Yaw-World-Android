@@ -1,5 +1,13 @@
 package com.campusrun.client.data.location
 
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoPoint
+import com.campusrun.client.data.runarea.CachedRunZone
+import com.campusrun.client.data.runarea.CampusZone
+import com.campusrun.client.data.runarea.CampusZoneRepository
+import com.campusrun.client.data.runarea.RunCheckpoint
+import com.campusrun.client.data.runarea.RunZoneCache
+
 class FakeLocationSource(
     var enabled: Boolean = true,
     var lastKnown: LocationFix? = null,
@@ -110,7 +118,7 @@ object TestGeo {
     /** WGS-84 input that lands inside [zone] once converted (centre of the square). */
     fun insideZoneFix(): LocationFix {
         val centreGcj = GeoPoint(30.0050, 120.0050, CoordinateSystem.GCJ02)
-        val centreWgs = com.campusrun.client.data.location.CoordinateTransforms
+        val centreWgs = com.campusrun.client.data.geo.CoordinateTransforms
             .gcj02ToWgs84(centreGcj)
         return fix(centreWgs.latitude, centreWgs.longitude)
     }

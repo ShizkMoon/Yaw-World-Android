@@ -1,7 +1,7 @@
 package com.campusrun.client.ui.map
 
-import com.campusrun.client.data.location.GeoPoint
-import com.campusrun.client.data.location.SchoolRoads
+import com.campusrun.client.data.geo.GeoPoint
+import com.campusrun.client.data.schoolroads.SchoolRoads
 import com.campusrun.client.data.run.track.CheckpointState
 
 /**

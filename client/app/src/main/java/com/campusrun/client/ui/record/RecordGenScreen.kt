@@ -34,7 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.campusrun.client.data.location.GeoPoint
+import com.campusrun.client.data.geo.GeoPoint
 import com.campusrun.client.data.run.track.TrackFabricator
 import com.campusrun.client.data.run.track.UploadState
 import com.campusrun.client.ui.map.RunMapState

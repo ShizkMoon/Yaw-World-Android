@@ -1,4 +1,9 @@
-package com.campusrun.client.data.location
+package com.campusrun.client.data.runarea
+
+import com.campusrun.client.data.geo.CoordinateSystem
+import com.campusrun.client.data.geo.GeoFrame
+import com.campusrun.client.data.geo.GeoMath
+import com.campusrun.client.data.geo.GeoPoint
 
 import com.campusrun.client.data.run.RunArea
 import com.campusrun.client.data.run.RunMode
