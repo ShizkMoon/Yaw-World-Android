@@ -221,7 +221,7 @@ tokenSign = md5(preSign).lowercaseHex
 - token 刷新、设备绑定/切换（18001/18002/18003）、`DeviceId` 的真实指纹算法。
 - 生产级 token 存储（当前 SharedPreferences，TODO 换 EncryptedSharedPreferences/Keystore）。
 - 模拟位置只做提示（`Location.isMock` 可被 root 清除），没有更硬的防作弊。
-- 上传链路已实现，但只有 `arm64-v8a` / `armeabi-v7a` 带 `libnetseckit`，x86_64 模拟器上 Live 登录不可用（`headerSign` 降级为 `null`），所以上传链路只在 ARM 真机上有真实证据；模拟器上验证的是单元测试。
+- 上传链路已实现：x86_64 模拟器 Live 登录实测可用（信封已归 core，[emulator-debugging](../.agents/knowledge/emulator-debugging.md)），真实上传的证据仍来自单测与真机。
 - 极验（GeeTest）的 `emitSenseData` 未接，极端风控场景可能被拒。
 
 ## 验证

@@ -45,9 +45,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 
-        // MapLibre ships one libmaplibre.so per ABI (~49 MB for all four):
-        // arm64-v8a 13.1 MB, armeabi-v7a 9.5 MB, x86 13.4 MB, x86_64 13.4 MB.
-        // x86 is dropped; debug keeps x86_64 for the emulator, release ships phones only.
+        // MapLibre ships one libmaplibre.so per ABI: arm64-v8a 13.1 MB, armeabi-v7a 9.5 MB,
+        // x86 13.4 MB, x86_64 13.4 MB. armeabi-v7a and x86 are dropped: no 32-bit phones left
+        // to serve. Debug keeps x86_64 for the emulator; release ships arm64 only.
 
 
         // A/B switch for the map renderer: true = TextureView, false = SurfaceView. Editing this
@@ -81,14 +81,14 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
             ndk {
-                abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64")
+                abiFilters += setOf("arm64-v8a", "x86_64")
             }
         }
         release {
             isMinifyEnabled = false
             // Release targets phones only; the emulator x86_64 slice stays in debug.
             ndk {
-                abiFilters += setOf("arm64-v8a", "armeabi-v7a")
+                abiFilters += setOf("arm64-v8a")
             }
             // Only set when the keystore exists: without it AGP emits app-release-unsigned.apk,
             // which is what a keystore-less checkout is supposed to produce.
@@ -117,7 +117,7 @@ android {
     }
 }
 
-// The three `libcampusrun_core.so` files are checked-in artifacts: nothing in this build compiles
+// The two `libcampusrun_core.so` files are checked-in artifacts: nothing in this build compiles
 // them, so a stale copy would otherwise sail into the APK unnoticed. `src/main/jniLibs/SHA256SUMS`
 // lists the sha256 of each one and this task is the tripwire: a mismatch, a missing file or an
 // unlisted ABI fails the build before packaging. Only `libcampusrun_core.so` is checked; other
@@ -125,7 +125,7 @@ android {
 // artifact.
 //
 // Rebuilding the core stays a manual step:
-//   cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../client/app/src/main/jniLibs \
+//   cargo ndk -t arm64-v8a -t x86_64 -o ../client/app/src/main/jniLibs \
 //       build --release --features jni-bridge
 // After it, rewrite SHA256SUMS and bump `NativeCore.expectedCoreVersion` to the new
 // `campus_version()` string.

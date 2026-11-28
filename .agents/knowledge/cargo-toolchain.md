@@ -6,7 +6,7 @@ updated: 2026-11-27
 
 # 两台机器的 cargo 工具链（都可用，结论不可互换）
 
-**两台机器都能跑 `cargo test` 与重编三 ABI 的 `.so`，但路径与工具链目标不同。** 环境结论必须标 GitHub 账户名，两套实测值互不通用。
+**两台机器都能跑 `cargo test` 与重编两 ABI 的 `.so`，但路径与工具链目标不同。** 环境结论必须标 GitHub 账户名，两套实测值互不通用。
 
 ## `ShizkMoon` 的机器
 
@@ -16,7 +16,7 @@ updated: 2026-11-27
 cd core && cargo test
 
 export ANDROID_NDK_HOME='C:/Users/Administrator/agent-src/tools/android-sdk/ndk/android-ndk-r27c'
-cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
+cargo ndk -t arm64-v8a -t x86_64 \
   -o ../client/app/src/main/jniLibs build --release --features jni-bridge
 ```
 
@@ -33,7 +33,7 @@ cd core
 rustup run stable-x86_64-pc-windows-gnu cargo test
 
 export ANDROID_NDK_HOME='C:\Users\Administrator\AppData\Local\Android\Sdk\ndk\27.2.12479018'
-rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
+rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t x86_64 \
   -o ../client/app/src/main/jniLibs build --release --features jni-bridge
 ```
 
@@ -50,6 +50,6 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t armeabi-v7a -t
 
 ## `cargo test` 结论不能跨机器复用
 
-`demoliisher` 的机器（GNU 目标）上 2 个失败是 `report::rows` 与 `ffi::transport_tests` 的 haversine 位级用例，差 2 ULP——判据是「与 JVM oracle 逐位相同」，只在 MSVC CRT 上成立，GNU 的 MinGW libm 三角函数实现不同。**是环境差异，不是代码缺陷。** 报结论必须写明哪台机器、哪个工具链目标。
+两台机器的 `cargo test` 现都应全绿（GNU 目标无已知失败；曾经的 haversine 位级用例只认 MSVC CRT 的三角函数，已删除）；报结论必须写明哪台机器、哪个工具链目标。
 
 没实跑过的 core 结论不能写成「通过」；换到没装工具链的机器就如实说没验。

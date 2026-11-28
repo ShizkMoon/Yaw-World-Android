@@ -35,7 +35,7 @@
 - Rust 1.88（crate 名 `campusrun-core`）
 - rustls + 内置根证书 — TLS
 - C ABI 导出 + JNI 桥接（`--features jni-bridge`）
-- arm64-v8a、armeabi-v7a、x86_64 三份预编译 `libcampusrun_core.so` 随仓库分发
+- arm64-v8a、x86_64 两份预编译 `libcampusrun_core.so` 随仓库分发
 
 </details>
 
@@ -75,7 +75,7 @@
 ### 前置要求
 
 - JDK 21 与 Android SDK（或 Android Studio）。
-- 直接使用仓库内预编译的三份 `.so` 时不需要 Rust 环境；要重编 core 时需要 Rust 1.88+ 与 Android NDK r27。
+- 直接使用仓库内预编译的两份 `.so` 时不需要 Rust 环境；要重编 core 时需要 Rust 1.88+ 与 Android NDK r27。
 
 ### 构建客户端
 
@@ -90,7 +90,7 @@ cd client
 
 ```bash
 cd core
-cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
+cargo ndk -t arm64-v8a -t x86_64 \
   -o ../client/app/src/main/jniLibs build --release --features jni-bridge
 ```
 
@@ -104,7 +104,7 @@ cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
 
 ```text
 core/       Rust 协议核心库 campusrun-core（信封、解密、KDF、轨迹生成、判定引擎）
-client/     安卓客户端（Kotlin + Compose + MapLibre），含三份预编译 libcampusrun_core.so
+client/     安卓客户端（Kotlin + Compose + MapLibre），含两份预编译 libcampusrun_core.so
 .agents/    协作工作区：knowledge/（技术知识库）、memory/（决策日志）、skills/、design/
 ```
 

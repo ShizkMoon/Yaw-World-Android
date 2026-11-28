@@ -299,12 +299,12 @@ object NativeCore {
      * 拼上核心源文件集的 sha256 前 12 位，由 `core/build.rs` 在编译期注入（`core/src/ffi.rs` 的
      * `CORE_VERSION`，C ABI 的 `campus_version()` 与 JNI 的 `version()` 是同一个常量）。
      *
-     * 为什么需要这个常量：三份 `.so` 是**入库产物**，Gradle 里没有任何 task 会重新编译它们，所以
+     * 为什么需要这个常量：两份 `.so` 是**入库产物**，Gradle 里没有任何 task 会重新编译它们，所以
      * 「APK 里的 core 是哪份源码编出来的」要靠两个钉子共同回答。`jniLibs/SHA256SUMS` 钉字节
      * （`verifyCoreChecksums` 在打包前校验），这个常量钉源码。只重编 `.so` 而不改这里，或者改了
      * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
      */
-    const val expectedCoreVersion = "0.1.0+d70d39923248"
+    const val expectedCoreVersion = "0.1.0+e4a887add6f1"
 
     /**
      * 断言当前加载的 core 就是本仓库编出来的那一份。
