@@ -23,7 +23,7 @@ import org.junit.Test
  * `RunReportBuilder.build` goes through the desktop DLL (`core/target/debug`, wired into the test
  * JVM's `java.library.path` by `client/app/build.gradle.kts`), so every assertion below exercises
  * the same Rust implementation the phone ships. The formulas themselves are additionally pinned in
- * `cargo test` (`core/src/report/`); the expectations that came from hand arithmetic (the 2026-10-30
+ * `cargo test` (`core/src/api/report/`); the expectations that came from hand arithmetic (the 2026-10-30
  * captured record, the float-rounding boundaries) live there now.
  *
  * Every expectation comes from somewhere other than the implementation:
@@ -796,7 +796,7 @@ class RunReportBuilderTest {
             RunReportBuilder.build(noClock, rrid = "0")!!.signFields["totalTime"],
         )
         // The fallback arithmetic itself (`duration_seconds`) is pinned in
-        // `core/src/report/mod.rs`; a second input shape hits the same branch:
+        // `core/src/api/report/mod.rs`; a second input shape hits the same branch:
         val zeroClock = RunReportBuilder.build(
             input(durationMillis = 1_800_000L, runDurationMillis = 0L),
             rrid = "0",
@@ -1205,7 +1205,7 @@ class RunReportBuilderTest {
         assertEquals(0, body.get("useMobilityTools").asInt)
 
         // 打开 `intervalStepModel = 1` 并让一段超速：1/3、2/4 在官方公式里都是 int 除法 ⇒ 0%，
-        // 所以这里只验证「body 与签名同值」，门槛跨越由 core/src/report/segments.rs 的用例覆盖。
+        // 所以这里只验证「body 与签名同值」，门槛跨越由 core/src/api/report/segments.rs 的用例覆盖。
         val fourSteps = stepRows + stepRows[0].copy(
             beginTime = tenSecFlag + 30_000,
             endTime = tenSecFlag + 40_000,
@@ -1488,7 +1488,7 @@ class RunReportBuilderTest {
     /**
      * 行 `bdA` 是 `AMapLocation.getAltitude()` 的原样回显（`BaseRunPImpl.java:2392`）：有海拔就写
      * 该值，平台没给（NaN）就写 0.0——与官方「高德在非 GPS 点返回 0」同形，不伪造测量值。
-     * `total_ascent`（`core/src/report/packet.rs`）用的也是同一个 `bd_a_of`，两处口径一致。
+     * `total_ascent`（`core/src/api/report/packet.rs`）用的也是同一个 `bd_a_of`，两处口径一致。
      */
     @Test
     fun eachRowEchoesTheSampleAltitudeAsBdAAndUsesZeroWhenMissing() {

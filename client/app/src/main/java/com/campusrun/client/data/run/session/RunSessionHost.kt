@@ -41,7 +41,7 @@ fun interface RunUploadSink {
     fun enqueue(run: SavedRun, launch: RunLaunch)
 
     companion object {
-        /** Demo builds, tests, and a service restarted without its container: keep the run local. */
+        /** Tests, and a service restarted without its container: keep the run local. */
         val NONE: RunUploadSink = RunUploadSink { _, _ -> }
     }
 }

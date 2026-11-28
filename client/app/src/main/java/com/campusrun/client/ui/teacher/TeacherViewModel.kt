@@ -40,7 +40,7 @@ data class TeacherUiState(
      * is not a binding target on its own, `choose/class` takes a `cid`.
      */
     val pendingClassId: Int? = null,
-    /** Classes of [pendingTeacher]; empty for demo rows, which have no class list from the server. */
+    /** Classes of [pendingTeacher]; empty when the server sent no class list. */
     val pendingClasses: List<ClassResModel> = emptyList(),
     /** Semester-level state of the class list (`quitClass` + semester name), shown as a note. */
     val binding: TeacherBindingStatus = TeacherBindingStatus.NONE,

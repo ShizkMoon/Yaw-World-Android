@@ -254,10 +254,11 @@ class CoreGateway(
     )
 
     /**
-     * The session document a gateway call signs with, built by `core/src/session.rs`.
+     * The session document a gateway call signs with, built by core's `Session`
+     * (`core/src/session/mod.rs`).
      *
-     * The device block goes over as its nine values in `core/src/session.rs`'s `DEVICE_FIELDS`
-     * order, and core builds the rest. This class used to spell the whole document out field by
+     * The device block goes over as its nine values in core's `DEVICE_FIELDS` order, and core
+     * builds the rest. This class used to spell the whole document out field by
      * field against two private mirrors of core's structs (`CoreDevice` / `CoreSession`); a field
      * added on either side was silently dropped, and the failure surfaced as a header the server
      * bound nothing to. Now the shape is core's, and this only says which values.

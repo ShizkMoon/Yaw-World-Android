@@ -4,15 +4,15 @@ package com.campusrun.client.util
  * Every user-visible statement about whether a run leaves the phone.
  *
  * The upload chain became real (gate → OBS → `save/record`) while four screens kept promising the
- * opposite, and the FINISHED panel said "待上传（会自动重试）" in demo mode, where no queue exists
- * at all. The fix is not only new words: the words live in one object so a screen cannot drift
+ * opposite, and the FINISHED panel promised auto-retry even when no queue existed behind the
+ * state. The fix is not only new words: the words live in one object so a screen cannot drift
  * back to a claim the build cannot keep. Each string is either true in every build or switches on
- * [isLive] — never one unconditional claim that nothing is sent.
+ * whether an upload channel exists — never one unconditional claim that nothing is sent.
  *
  * Rules encoded here:
- * - demo (`isLive == false`): nothing is ever sent; say so.
- * - live: the queue sends it; a failure stays on the device and retries.
- * - a finished run with no samples is never sent, in either build — the queue refuses it.
+ * - no upload channel (`isLive == false`): nothing is ever sent; say so.
+ * - otherwise: the queue sends it; a failure stays on the device and retries.
+ * - a finished run with no samples is never sent, in either case — the queue refuses it.
  *
  * The FINISHED lines are single-line and at most [MAX_STATUS_CHARS] characters: on a 360×740 phone
  * the finished panel has no room for a second line without eating the 16 dp gap above the nav bar.
@@ -24,10 +24,10 @@ object UploadCopy {
     /** A finished run whose track is empty: nothing was, or ever will be, sent. */
     const val STATUS_NO_TRACK = "本次无轨迹·未上传"
 
-    /** Demo build, or no queue: the record exists only on this phone. */
+    /** No upload channel (`isLive == false`): the record exists only on this phone. */
     const val STATUS_LOCAL_ONLY = "已存本机·未上传"
 
-    /** Live build, queued and retrying on its own. */
+    /** Queued and retrying on its own. */
     const val STATUS_PENDING = "待上传·自动重试"
 
     /**
@@ -42,10 +42,10 @@ object UploadCopy {
     /** The one word for every state where the server does not have it (yet). */
     const val WORD_NOT_UPLOADED = "未上传"
 
-    /** Live build, the server has it. */
+    /** The server has it. */
     const val STATUS_UPLOADED = WORD_UPLOADED
 
-    /** Live build, refused or out of retries; tapping opens the detail sheet with the sentence. */
+    /** Refused or out of retries; tapping opens the detail sheet with the sentence. */
     const val STATUS_FAILED = "上传失败·点击重试"
 
 }

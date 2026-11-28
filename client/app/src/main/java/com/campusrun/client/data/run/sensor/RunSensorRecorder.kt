@@ -74,7 +74,7 @@ interface RunSensorRecorder {
     fun stop(): RunSensorSummary
 
     companion object {
-        /** A recorder for callers that know the device has no sensors (demo, tests). */
+        /** A recorder for callers that know the device has no sensors (tests). */
         val NONE: RunSensorRecorder = object : RunSensorRecorder {
             override val isActive: Boolean = false
             override fun start(atMillis: Long) = Unit

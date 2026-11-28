@@ -55,7 +55,7 @@ internal fun RunTopBar(
 /**
  * The campus half of a zone name, or null while no zone has resolved.
  *
- * The server and the demo asset both name areas "江城大学 · 东湖校区". The university is already on
+ * The server names areas "江城大学 · 东湖校区". The university is already on
  * the 我的 identity card, and the app bar is one line wide, so "江城大学 · 东湖校区" would spend most
  * of it on the constant part. A name without a separator is returned untouched.
  */

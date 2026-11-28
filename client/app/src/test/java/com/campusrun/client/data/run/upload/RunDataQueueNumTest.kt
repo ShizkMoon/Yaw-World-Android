@@ -23,7 +23,7 @@ import org.junit.Test
  * 2. `timeInterval < 10` 时全 0（官方不启用分段）；
  * 3. 10 秒数组的行在换号行**之后**建，读到的已经是 `+1` 的号，因此第一行（结束于跑步秒 10）
  *    是 1 —— 与 `run_data.drop(1)` 恒差一行，这是官方两处建行时机的差，不是分叉。上传时 core
- *    会把发出去的号换成从 `run_data` 行读回的同一个值（`core/src/report/series.rs` 的
+ *    会把发出去的号换成从 `run_data` 行读回的同一个值（`core/src/api/report/series.rs` 的
  *    `queue_num_at`），最后一条用例钉的是这一层。
  */
 class RunDataQueueNumTest {

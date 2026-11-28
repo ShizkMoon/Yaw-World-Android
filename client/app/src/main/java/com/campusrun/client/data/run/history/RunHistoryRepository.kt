@@ -20,7 +20,7 @@ import kotlinx.coroutines.CancellationException
  *  2. `recordDetail` — summary only; the track never rides in it (`jsonFromObs: 1`).
  *  3. the OBS object — Get ticket (`obsTicket` with the body from
  *     `NativeCore.obsReadTicketBody`) then `NativeCore.obsRunRead`, which downloads and decodes
- *     the eleven gzip+Base64 columns in Rust (`core/src/obs_read.rs`). Legacy records
+ *     the eleven gzip+Base64 columns in Rust (`core/src/api/obs_read.rs`). Legacy records
  *     (`jsonFromObs: 0`) carry the track inline in the detail body and skip step 3 entirely.
  *
  * Everything except the OBS object read is a `SportsWorldApi` call, so tests stub this

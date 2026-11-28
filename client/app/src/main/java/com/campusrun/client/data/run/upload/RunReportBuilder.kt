@@ -40,7 +40,7 @@ data class RunReportInput(
      *
      * `null` 表示这份输入根本没有跑步计时（只给了两个墙钟时间的旧构造、0.3.0 之前没有落盘
      * `durationMillis` 的行）。为 null 或 ≤ 0 时回退到墙钟跨度——判定在 core
-     * （`core/src/report/mod.rs` 的 `duration_seconds`），与报文层同一个函数。
+     * （`core/src/api/report/mod.rs` 的 `duration_seconds`），与报文层同一个函数。
      */
     val runDurationMillis: Long? = null,
     val samples: List<TrackSample>,
@@ -69,7 +69,7 @@ data class RunReportInput(
      * `RunRuleModel.timeInterval` in seconds, read from the run's own record
      * (`SavedRun.launch` → `RunReportInput`), never from today's rule — the rule may have changed
      * since the run. It is the length of one official analysis segment, and therefore what decides
-     * every row's `queueNum` (the counter in `core/src/report/rows.rs`, read back for the
+     * every row's `queueNum` (the counter in `core/src/api/report/rows.rs`, read back for the
      * 10-second arrays by `queue_num_at`). 0 means the server sent none, which the official
      * client treats exactly like `< 10`: no segmentation, `queueNum` stays 0. Never a guessed 10.
      */
@@ -166,7 +166,7 @@ data class RunReport(
  * diagnostics helpers the upload trace reads.
  *
  * The wire-format rules (datum contract, the 31 signed keys, the 11 envelope keys, the MET table)
- * are documented where they are now implemented — `core/src/report/` (`mod.rs`, `rows.rs`,
+ * are documented where they are now implemented — `core/src/api/report/` (`mod.rs`, `rows.rs`,
  * `packet.rs`, `series.rs`), each pinned by `cargo test`.
  */
 object RunReportBuilder {

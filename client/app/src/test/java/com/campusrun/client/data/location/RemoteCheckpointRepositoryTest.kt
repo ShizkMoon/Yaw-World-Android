@@ -21,8 +21,9 @@ import org.junit.Test
 /**
  * The live run chain: policy → fence → points, with **no bundled fallback**.
  *
- * The defect this pins: the old repository answered every error with the points from
- * `assets/campus-zones.json`, so a run "passed" fake checkpoints while the real route was a 404.
+ * The defect this pins: the old repository answered every error with the points from a bundled
+ * demo asset (`assets/campus-zones.json`, deleted with demo mode), so a run "passed" fake
+ * checkpoints while the real route was a 404.
  * Each failure mode below must come back as a failure whose sentence the UI can show verbatim.
  */
 class RemoteCheckpointRepositoryTest {
