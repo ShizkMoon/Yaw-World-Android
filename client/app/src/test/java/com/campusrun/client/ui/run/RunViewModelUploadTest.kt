@@ -81,9 +81,6 @@ class RunViewModelUploadTest {
         name = "林知夏",
         title = "副教授",
         department = "体育学院",
-        campus = "东湖校区",
-        rating = 4.9,
-        sessionCount = 10,
         tags = emptyList(),
     )
 
@@ -292,7 +289,6 @@ class RunViewModelUploadTest {
                 RunZoneData(
                     zone = TestGeo.zone,
                     checkpoints = TestGeo.zone.checkpoints,
-                    isDemo = true,
                     policy = RunPolicy(
                         policy = RunMode.SEQUENCE.policyValue,
                         mode = RunMode.SEQUENCE,

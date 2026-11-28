@@ -1,7 +1,6 @@
 package com.campusrun.client.data.location
 
 import com.campusrun.client.data.run.track.CHECKPOINT_RADIUS_METERS
-import kotlin.math.max
 
 /**
  * A campus running zone as the backend describes it: a closed polygon in GCJ-02, plus the
@@ -86,76 +85,4 @@ data class RunCheckpoint(
          */
         const val DEFAULT_RADIUS_METERS: Double = CHECKPOINT_RADIUS_METERS
     }
-}
-
-/** Result of matching the current position against the zone list. */
-sealed interface ZoneMatch {
-    /** Position is inside [zone]. [nearestCheckpoint] is the closest check-in point, if any. */
-    data class Inside(
-        val zone: CampusZone,
-        val nearestCheckpoint: RunCheckpoint? = null,
-        val checkpointDistanceMeters: Double = Double.NaN,
-    ) : ZoneMatch
-
-    /** Position is outside every zone; [distanceMeters] is to the nearest edge. */
-    data class Outside(
-        val zone: CampusZone,
-        val distanceMeters: Double,
-        val bearingDegrees: Double,
-        val nearestCheckpoint: RunCheckpoint? = null,
-        val checkpointDistanceMeters: Double = Double.NaN,
-    ) : ZoneMatch
-
-    data object NoZones : ZoneMatch
-
-    data object NoFix : ZoneMatch
-}
-
-object CampusLocator {
-    /** Picks the containing zone, else the nearest one. Input must be a real fix. */
-    fun locate(point: GeoPoint, zones: List<CampusZone>): ZoneMatch {
-        if (zones.isEmpty()) return ZoneMatch.NoZones
-        if (!point.isValid) return ZoneMatch.NoFix
-        val gcj = point.asSystem(CoordinateSystem.GCJ02)
-        zones.firstOrNull { it.contains(gcj) }?.let { zone ->
-            val checkpoint = zone.nearestCheckpoint(gcj)
-            return ZoneMatch.Inside(
-                zone = zone,
-                nearestCheckpoint = checkpoint,
-                checkpointDistanceMeters = checkpoint?.distanceMeters(gcj) ?: Double.NaN,
-            )
-        }
-        val nearest = zones.minBy { it.distanceToEdgeMeters(gcj) }
-        val distance = nearest.distanceToEdgeMeters(gcj)
-        val anchor = GeoMath.nearestPointOnPolygon(gcj, nearest.boundary)
-        val checkpoint = nearest.nearestCheckpoint(gcj)
-        return ZoneMatch.Outside(
-            zone = nearest,
-            distanceMeters = distance,
-            bearingDegrees = GeoMath.bearingDegrees(gcj, anchor),
-            nearestCheckpoint = checkpoint,
-            checkpointDistanceMeters = checkpoint?.distanceMeters(gcj) ?: Double.NaN,
-        )
-    }
-
-    /** Distance kept for display: metres under 1 km, otherwise one decimal in km. */
-    fun formatDistance(meters: Double): String = when {
-        meters.isNaN() -> "—"
-        meters < 1000.0 -> "${meters.toInt()} m"
-        else -> String.format(java.util.Locale.ROOT, "%.1f km", meters / 1000.0)
-    }
-
-    /** Rough "walking minutes" for the distance-outside card; 1.4 m/s is a brisk campus walk. */
-    fun walkingMinutes(meters: Double, speedMetersPerSecond: Double = 1.4): Int {
-        if (meters <= 0 || speedMetersPerSecond <= 0) return 0
-        return max(1, Math.ceil(meters / speedMetersPerSecond / 60.0).toInt())
-    }
-
-    /**
-     * One-line "how do I get there" hint, or null when a walking estimate would be nonsense
-     * (another city). The same reasoning hides a 1000 km checkpoint distance.
-     */
-    fun walkingHint(meters: Double, maxWalkMeters: Double = 5_000.0): String? =
-        if (meters.isNaN() || meters > maxWalkMeters) null
-        else "走约 ${walkingMinutes(meters)} 分钟"
 }

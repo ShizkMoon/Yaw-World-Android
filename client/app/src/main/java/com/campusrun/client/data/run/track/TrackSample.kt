@@ -274,32 +274,3 @@ object TrackMath {
         return total
     }
 }
-
-/**
- * Why a sample did not become a counted hop.
- *
- * [MOCK] / [SIGNAL] / [IMPLAUSIBLE] / [SAME_AS_LAST] mean the sample was **refused**: the row is
- * still stored, with `rowType = -1`, because the official `getLocList` does not filter by type and
- * the upload must contain what the server would have seen.
- *
- * [SIGNAL] is the one the official scoring filter produces: `isValidPoint`'s weighted score did not
- * clear 65, or the fix was not a GPS fix. It is deliberately **not** named after a single cause —
- * the score mixes satellites, accuracy and speed (plus a fixed stand-in for the one dimension we
- * cannot observe), so a runner-facing "accuracy is low" would be a lie in most of the cases.
- *
- * [TOO_FAST] is the different case the official split makes: the point was **accepted** (it is a
- * valid row that moves the hop baseline) but its pace is under 2.0 min/km, so the hop is booked
- * with `rowType = 7` and `totalDis` does not grow (`Oooo00O` / `Oooo`).
- */
-enum class SampleRejection {
-    /** Mock fix: never uploaded, so there is no row either. */
-    MOCK,
-    /** 打分制没收下（分数 `<= 65`）或不是 GPS 点（`locationType == 1` 的近似）。 */
-    SIGNAL,
-    IMPLAUSIBLE,
-    /** 坐标与上一个被接受的点完全相等（官方 `sWLatLng.equals`）。 */
-    SAME_AS_LAST,
-    /** 点收下了（行 `type = 7`），但这一跳按配速判定为跳变、不计里程。 */
-    TOO_FAST,
-    NONE,
-}

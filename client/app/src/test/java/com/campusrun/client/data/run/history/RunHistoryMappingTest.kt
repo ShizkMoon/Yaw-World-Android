@@ -1,8 +1,7 @@
-package com.campusrun.client.data.run
+package com.campusrun.client.data.run.history
 
 import com.campusrun.client.data.api.ApiException
 import com.campusrun.client.data.api.EntityCodec
-import com.campusrun.client.data.model.RunOrigin
 import com.campusrun.client.data.model.entity.RunHistoryBean
 import com.campusrun.client.data.model.entity.RunHistoryDetailBean
 import com.google.gson.Gson
@@ -39,7 +38,6 @@ class RunHistoryMappingTest {
         assertEquals("uuid-77001", record.id)
         assertEquals(2480, record.distanceMeters)
         assertEquals(1_122_000L, record.durationMillis)
-        assertEquals(RunOrigin.REMOTE, record.origin)
         // Timezone-safe round trip: epoch seconds in, same instant out.
         assertEquals(
             1761800000L,

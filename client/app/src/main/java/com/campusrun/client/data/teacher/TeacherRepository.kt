@@ -54,10 +54,9 @@ interface TeacherRepository {
  *
  * What the entity actually offers (`.agents/knowledge/api-endpoint-contracts.md` §9, `entity.TeacherResModel`):
  * `mid`, `teacherName`, `campusId`, `myTeacher`, `classResModels[]`.
- * There is **no** title, department, rating, session-count or tag field. Those slots therefore get
- * documented fallbacks rather than invented values: the class name stands in for the department
- * (that is the only human-readable grouping the binding carries), title is a constant, and
- * rating/count stay at zero so the UI never prints a fabricated score.
+ * There is **no** title, department, rating, session-count or tag field: the class name stands in
+ * for the department (that is the only human-readable grouping the binding carries), title is a
+ * constant, and [Teacher.tags] carries the class names rather than invented labels.
  */
 object TeacherMapping {
     const val UNKNOWN_TITLE = "教师"
@@ -81,15 +80,10 @@ object TeacherMapping {
             name = name,
             title = UNKNOWN_TITLE,
             department = department,
-            // campusId is an opaque identifier, not a campus name; it is not shown as one.
-            campus = "",
-            rating = 0.0,
-            sessionCount = 0,
             tags = classNames.distinct(),
             classId = primaryClass?.cid,
             teacherMid = row.mid,
             classes = classes,
-            isDemo = false,
             isBound = row.myTeacher,
         )
     }

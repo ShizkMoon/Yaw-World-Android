@@ -140,20 +140,3 @@ class DefaultLocationProvider(
         const val LAST_KNOWN_MAX_AGE_MILLIS = 120_000L
     }
 }
-
-/** Signal quality as the runner would judge it. Used to colour the status pill. */
-enum class FixQuality {
-    EXCELLENT,
-    GOOD,
-    FAIR,
-    POOR,
-    MOCK,
-}
-
-fun LocationFix.quality(): FixQuality = when {
-    isMock -> FixQuality.MOCK
-    accuracyMeters <= 10f -> FixQuality.EXCELLENT
-    accuracyMeters <= 25f -> FixQuality.GOOD
-    accuracyMeters <= LocationFix.COARSE_ACCURACY_METERS -> FixQuality.FAIR
-    else -> FixQuality.POOR
-}

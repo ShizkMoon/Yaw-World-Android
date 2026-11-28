@@ -1,6 +1,5 @@
-package com.campusrun.client.data.run
+package com.campusrun.client.data.run.history
 
-import com.campusrun.client.data.model.RunOrigin
 import com.campusrun.client.data.model.RunRecord
 import com.campusrun.client.data.model.entity.RunHistoryBean
 import com.campusrun.client.data.model.entity.RunHistoryDetailBean
@@ -11,8 +10,8 @@ import java.time.ZoneId
 /**
  * The fields a run card/detail needs, already unit-normalised.
  *
- * Kept separate from [RunRecord] because [RunRecord] is also the on-device format written by
- * [RunRecordPrefs]: the local file must not change when the server contract gains a field.
+ * Kept separate from [RunRecord]: [RunRecord] is the list row the history screen renders, while
+ * this is the detail read, so a new server field on one must not silently change the other.
  */
 data class RunRecordDetail(
     val uuid: String?,
@@ -36,18 +35,6 @@ data class RunRecordDetail(
     val complete: Boolean = false,
 )
 
-interface RunRepository {
-    suspend fun loadRecords(): Result<List<RunRecord>>
-    suspend fun saveRecord(record: RunRecord): Result<Unit>
-    suspend fun clearRecords(): Result<Unit>
-
-    /**
-     * Full detail for one history row (`api/v70320/runnings/get_one_record`). Null when the
-     * source has no detail for it — the demo store never does.
-     */
-    suspend fun loadRecordDetail(uuid: String?, rrid: Int): Result<RunRecordDetail?>
-}
-
 /**
  * Mapping from the recovered entities to the client's own structures.
  *
@@ -67,7 +54,6 @@ object RunHistoryMapping {
             // Neither the list entity nor the detail entity carries a coach or route name.
             coachName = "",
             routeName = "",
-            origin = RunOrigin.REMOTE,
             complete = bean.complete,
         )
     }

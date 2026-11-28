@@ -4,8 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.campusrun.client.data.model.RunRecord
-import com.campusrun.client.data.run.RunRecordDetail
 import com.campusrun.client.data.run.history.RunHistoryRepository
+import com.campusrun.client.data.run.history.RunRecordDetail
 import com.campusrun.client.data.run.history.RunTrack
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -139,12 +139,11 @@ class RunHistoryViewModel(
     companion object {
         private const val TRACK_ABSENT = "这条记录没有存储轨迹"
 
-        /** `repository` 为 null（无网关可装配）时给一个永远失败的占位——UI 显示错误行，诚实降级。 */
-        fun factory(repository: RunHistoryRepository?): ViewModelProvider.Factory =
+        fun factory(repository: RunHistoryRepository): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    RunHistoryViewModel(repository ?: RunHistoryRepository.unavailable()) as T
+                    RunHistoryViewModel(repository) as T
             }
     }
 }

@@ -82,9 +82,6 @@ class RunViewModelTest {
         name = "林知夏",
         title = "副教授",
         department = "体育学院",
-        campus = "东湖校区",
-        rating = 4.9,
-        sessionCount = 10,
         tags = listOf("夜跑"),
     )
 
@@ -407,7 +404,6 @@ class RunViewModelTest {
             val fenceOnly = RunZoneData(
                 zone = CampusZone(id = 1421, name = "东区", boundary = ring, checkpoints = emptyList()),
                 checkpoints = emptyList(),
-                isDemo = false,
                 fence = RunFence(id = 1421, name = "东区", boundary = ring),
             )
             val viewModel = newViewModel(
@@ -1241,7 +1237,6 @@ class RunViewModelTest {
         zone = RunZoneData(
             zone = TestGeo.zone,
             checkpoints = checkpoints,
-            isDemo = true,
             policy = com.campusrun.client.data.run.RunPolicy(
                 policy = com.campusrun.client.data.run.RunMode.SEQUENCE.policyValue,
                 mode = com.campusrun.client.data.run.RunMode.SEQUENCE,
@@ -1675,7 +1670,6 @@ class RunViewModelTest {
                     RunZoneData(
                         zone = TestGeo.zone,
                         checkpoints = checkpoints,
-                        isDemo = true,
                         policy = com.campusrun.client.data.run.RunPolicy(
                             policy = policyMode.policyValue,
                             mode = policyMode,

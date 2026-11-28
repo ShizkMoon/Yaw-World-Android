@@ -199,7 +199,6 @@ internal object RunZoneCodec {
 
     private data class StoredEntry(
         val savedAt: Long,
-        val isDemo: Boolean,
         val zone: StoredZone? = null,
         val fence: StoredFence? = null,
         val policy: StoredPolicy? = null,
@@ -233,7 +232,6 @@ internal object RunZoneCodec {
                         CampusZone(id = it.id, name = it.name, boundary = ring, checkpoints = points)
                     },
                     checkpoints = points,
-                    isDemo = isDemo,
                     policy = RunPolicy(
                         policy = storedPolicy.policy,
                         mode = RunMode.fromPolicy(storedPolicy.policy),
@@ -273,7 +271,6 @@ internal object RunZoneCodec {
                 fun store(point: GeoPoint) = StoredPoint(point.latitude, point.longitude)
                 return StoredEntry(
                     savedAt = entry.savedAtMillis,
-                    isDemo = data.isDemo,
                     zone = data.zone?.let { zone ->
                         StoredZone(zone.id, zone.name, zone.boundary.map(::store))
                     },

@@ -652,7 +652,6 @@ class RunScreenSourceTest {
                 boundary = emptyList(),
             ),
             checkpoints = emptyList(),
-            isDemo = true,
         )
         val idle = statusStripModel(
             RunUiState(
@@ -696,7 +695,6 @@ class RunScreenSourceTest {
         val zone = RunZoneData(
             zone = CampusZone(id = 1, name = "江城大学 · 东湖校区", boundary = emptyList()),
             checkpoints = emptyList(),
-            isDemo = true,
         )
         // A finished run that never got a fix, in the demo build (no queue → 未上传).
         val finishedNoFix = statusStripModel(

@@ -2,9 +2,7 @@ package com.campusrun.client.data.run.history
 
 import com.campusrun.client.data.api.FakeGateway
 import com.campusrun.client.data.api.replyOf
-import com.campusrun.client.data.model.RunOrigin
 import com.campusrun.client.data.model.RunRecord
-import com.campusrun.client.data.run.RunRecordDetail
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -60,7 +58,6 @@ class RunHistoryRepositoryTest {
         val page = RunHistoryRepository(gateway).loadPage(1).getOrThrow()
         assertEquals(RunHistoryRepository.PAGE_SIZE, page.records.size)
         assertTrue(page.hasMore)
-        assertEquals(RunOrigin.REMOTE, page.records[0].origin)
         assertEquals(7950, page.records[0].distanceMeters)
         // totalTime seconds → millis, the mapping's unit contract.
         assertEquals(3_520_000L, page.records[0].durationMillis)

@@ -26,29 +26,25 @@ sealed interface AuthState {
 /**
  * A teacher row for the binding screen.
  *
- * Only [id], [name], [classId], [teacherMid] and [isBound] come from the server
- * (`entity.TeacherResModel` + `ClassResModel`). The remaining slots exist for the demo data and
- * for display defaults; live rows leave [rating]/[sessionCount] at zero and [campus] empty rather
- * than inventing values the endpoint never sends (`.agents/knowledge/client-data-mappings.md` lists this as an unconfirmed area).
+ * Every field here comes from the server (`entity.TeacherResModel` + `ClassResModel`); there is
+ * **no** rating, session-count or campus field on the wire, so the client keeps none — the class
+ * name stands in for the department and [tags] carries the class names the search filters on.
  */
 data class Teacher(
     val id: String,
     val name: String,
     val title: String,
     val department: String,
-    val campus: String = "",
-    val rating: Double = 0.0,
-    val sessionCount: Int = 0,
+    /** The class names this teacher runs; the search haystack and the card's chips. */
     val tags: List<String> = emptyList(),
     val classId: Int? = null,
     val teacherMid: Int? = null,
     /**
      * Every class this teacher runs, in server order. A teacher is not a binding target on its
      * own — `choose/class` takes a `cid` — so the page lets the student pick among these when
-     * there is a real choice to make. Empty for demo rows.
+     * there is a real choice to make.
      */
     val classes: List<ClassResModel> = emptyList(),
-    val isDemo: Boolean = false,
     /** True for the teacher the account is currently bound to (from this launch's API read). */
     val isBound: Boolean = false,
 )
@@ -81,12 +77,6 @@ data class TeacherBindingStatus(
     }
 }
 
-enum class RunOrigin {
-    DEMO,
-    REMOTE,
-    LOCAL_UNSYNCED,
-}
-
 data class RunRecord(
     val id: String,
     val startedAt: LocalDateTime,
@@ -94,7 +84,6 @@ data class RunRecord(
     val durationMillis: Long,
     val coachName: String,
     val routeName: String,
-    val origin: RunOrigin = RunOrigin.DEMO,
     /** 达标（records 列表键 complete）；本机构造的记录没有服务端判定，恒 false。 */
     val complete: Boolean = false,
 )
