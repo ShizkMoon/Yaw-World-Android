@@ -292,14 +292,8 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
 ```
 
 - **首次**拉依赖需要代理：`-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897`（https 同理）。依赖进缓存后 `--offline` 可用。
-- **必须**带参数（演示模式已删，2026-11-24）：
-
-  ```bash
-  ... assembleDebug -PSPORTS_WORLD_API_BASE_URL=https://run.gxapp.iydsj.com
-  ```
-
-不带该参数编出来的包**启动就报错**（`AppContainer` 的 `init` 里的 `check`）——宁可不能启动，也不要录一场永远送不出去的跑。
-- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉 README 里过期的数字。2026-11-23 基线：**859 项 / 92 个类，0 失败，2 跳过**。
+- 服务域名内置为 Kotlin 常量（`AppContainer.kt` 的 `SERVER_BASE_URL`），构建不需要域名参数。
+- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。2026-11-29 基线（demoliisher）：**710 项 / 78 个类，0 失败，2 跳过**。
 
 ### 3.3 Rust core
 
@@ -342,7 +336,7 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t armeabi-v7a -t
 
 ### 3.4 模拟器联调
 
-- **只有 Live 一条渠道**（2026-11-24 起，演示模式已删）。安装的包必须是带 `-PSPORTS_WORLD_API_BASE_URL` 编的，否则启动就报错。
+- **只有官方一条通道**（没有演示模式）：服务域名内置为常量（§3.2），模拟器上的包直接连官方服务。
 - **认清包名**：debug 包是 `com.campusrun.client.debug`（`applicationIdSuffix`），不是 `com.campusrun.client`。查设备上装了什么用 `adb shell pm list packages | grep campusrun`，不要拿一个残留包名去 `dumpsys` 并把它的属性读成新包的。
 - 装完 debug 包后**停在登录页等用户手动登录**（含 GeeTest 滑块）。**不要替用户输入凭据。**
 - `adb push` 到 `/sdcard/...` 时必须加 `MSYS_NO_PATHCONV=1`，否则 Git Bash 会把路径改写成 `C:/Program Files/Git/sdcard/...`。

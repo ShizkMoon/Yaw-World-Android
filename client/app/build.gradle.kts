@@ -7,10 +7,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val apiBaseUrl = providers.gradleProperty("SPORTS_WORLD_API_BASE_URL")
-    .orElse("")
-    .get()
-
 // AMap Web service key (REST, not the Android SDK key). Optional: empty means the app reverse
 // geocodes through Nominatim only, and `address` stays "" when that fails too. Pass it as
 // `-PAMAP_WEB_KEY=...` or in `client/gradle.properties`; it never enters the repo.
@@ -54,11 +50,6 @@ android {
         // x86 is dropped; debug keeps x86_64 for the emulator, release ships phones only.
 
 
-        buildConfigField(
-            "String",
-            "SPORTS_WORLD_API_BASE_URL",
-            "\"${apiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
-        )
         // A/B switch for the map renderer: true = TextureView, false = SurfaceView. Editing this
         // value and rebuilding is the only way to compare the two on a device — there is no
         // runtime property on Android that reaches the app's JVM (see RunMapView's comment).

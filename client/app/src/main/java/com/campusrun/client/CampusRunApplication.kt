@@ -46,7 +46,6 @@ class CampusRunApplication : Application() {
                 "Launch",
                 "启动 ${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) " +
                     "${if (BuildConfig.DEBUG) "debug" else "release"} " +
-                    "${if (BuildConfig.SPORTS_WORLD_API_BASE_URL.isBlank()) "演示渠道" else "Live 渠道"} " +
                     "API ${Build.VERSION.SDK_INT} 进程 ${android.os.Process.myPid()}",
             )
         }

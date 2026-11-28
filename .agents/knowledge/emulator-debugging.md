@@ -1,14 +1,14 @@
 ---
 name: emulator-debugging
-description: 模拟器/真机联调事实：Live 渠道与手动登录、arm-only 白盒、adb 坑、真机验收的注入与 dump 坑、并发 Gradle 隔离
-updated: 2026-11-28
+description: 模拟器/真机联调事实：官方单通道与手动登录、白盒边界、adb 坑、真机验收的注入与 dump 坑、并发 Gradle 隔离
+updated: 2026-11-29
 ---
 
 # 模拟器与真机联调
 
 ## 渠道与登录
 
-- 客户端只有 **Live 一条渠道**。构建必须带 `-PSPORTS_WORLD_API_BASE_URL=https://run.gxapp.iydsj.com`；不带该参数编出的包启动即在 `AppContainer.init` 的 `check` 处报错。`RunOrigin.DEMO` 是**记录来源枚举**（标记本机未上传），与已删的演示模式无关，别删。
+- 客户端只有**官方一条通道**：服务域名内置为 Kotlin 常量（同 core 的 `DEFAULT_BASE_URL`），构建不需要域名参数（[[client-build-constraints]]）。`RunOrigin.DEMO` 是**记录来源枚举**（标记本机未上传），与不存在的演示模式无关，别删。
 - 装完 debug 包后停在登录页：测试账号用 `.agents/skills/fill-login` 的脚本填（账密在 gitignore 的 `.agents/secrets/`，脚本只回显长度）；**不要替用户输入用户本人的凭据**。滑块由 app 自动过（`geetest_auto_switch` 默认开）。
 - debug 构建只要外部 files 目录里存在**精确文件名** `autologin.json` 就自动 `signIn`；改成 `.real`/`.hold` 后缀不算禁用，禁用必须让这个精确名不存在（冷启动会消耗一次登录窗口）。
 - **DebugOverrides 调试开关**：`files/overrides.json` 可覆盖 `signMode`（hash/tree/linked/lite/noauth）、`bodyJson`、`encryptBody`、`loginType`、`deviceName`、`osVersion`；解析失败静默回退默认 body。logcat 三个 tag：`WireLog`（SecureHeadersInterceptor 之前执行，不打印请求体）、`SignPayload`（Authorization 恒显示 `Basic ***`）、`CryptoBody`。实现在 `client/app/src/main/java/com/campusrun/client/data/api/DebugOverrides.kt`。
