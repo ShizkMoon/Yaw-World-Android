@@ -324,13 +324,13 @@ rustup run stable-x86_64-pc-windows-gnu cargo test
 # 复检替代黑箱对拍、向量与登录链 APP 实际运行用不上即删），GNU 目标不再有已知失败。
 
 export ANDROID_NDK_HOME='C:\Users\Administrator\AppData\Local\Android\Sdk\ndk\27.2.12479018'
-rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
+rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t x86_64 \
   -o ../client/app/src/main/jniLibs build --release --features jni-bridge
 ```
 
 「没实跑过就不能写通过」这条没变，只是从「跑不了」变成「跑一遍再写」。**`cargo test` 的结论要写明是哪台机器、哪个工具链目标**——两台机器的 C 运行时不同，位级用例的结论不可互换。
 
-**`--features jni-bridge` 不能漏。** 它不是默认 feature（`core/Cargo.toml` 里 `default = []`），漏了编出来的 `.so` 一个 `Java_com_campusrun_client_data_api_NativeCore_*` 符号都没有，装上去启动就 `UnsatisfiedLinkError: No implementation found for ...NativeCore.version()`。2026-11-24 在 B-3 上踩过一次：`.so` 字节变了、`SHA256SUMS` 也更新了、`cargo test` 全绿，只有真机启动才暴露。**编完用 `strings libcampusrun_core.so | grep -c Java_com_campusrun` 数一下符号**（当前 43 个），比装上去试快。
+**`--features jni-bridge` 不能漏。** 它不是默认 feature（`core/Cargo.toml` 里 `default = []`），漏了编出来的 `.so` 一个 `Java_com_campusrun_client_data_api_NativeCore_*` 符号都没有，装上去启动就 `UnsatisfiedLinkError: No implementation found for ...NativeCore.version()`。2026-11-24 在 B-3 上踩过一次：`.so` 字节变了、`SHA256SUMS` 也更新了、`cargo test` 全绿，只有真机启动才暴露。**编完用 `strings libcampusrun_core.so | grep -c Java_com_campusrun` 数一下符号**（当前 44 个），比装上去试快。
 
 重编 `.so` 之后必须同步 `client/app/src/main/jniLibs/SHA256SUMS` 与 `NativeCore.expectedCoreVersion`：前者由 `preBuild` 的 `verifyCoreChecksums` 校验，后者由 `assertCoreVersion()` 在启动时比对，漏一个就直接报错（见 §2.6 挡路点 2）。**`expectedCoreVersion` 的哈希只由 `core/src/` 的内容决定，与编译器、行尾无关**——`build.rs` 在算之前把 CRLF 归一成 LF，否则 Windows 的 `core.autocrlf=true` checkout 会算出另一个哈希，产出一个启动即崩的库。
 
