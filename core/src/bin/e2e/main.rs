@@ -14,6 +14,7 @@
 //! translation layer. State and logs stay under `e2e/` (`state/`, `logs/`), git-ignored.
 
 mod args;
+mod harness;
 mod cmd;
 
 use args::Args;

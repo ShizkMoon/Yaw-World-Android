@@ -7,7 +7,7 @@
 //! lands outside the ring folds halfway back to the centroid. Unlike centroid scaling, that
 //! fold is what keeps an inset concave vertex inside the fence.
 
-use crate::report::rows::GeoPoint;
+use campusrun_core::api::report::rows::GeoPoint;
 
 /// Metres per degree of latitude; the local metre frame uses the same value on both axes, as
 /// the Java version did.

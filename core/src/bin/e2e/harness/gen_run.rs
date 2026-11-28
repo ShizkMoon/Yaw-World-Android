@@ -11,11 +11,11 @@ use super::dump::HttpDump;
 use super::fence::inset_ring;
 use super::windows::{flag_stamp, ten_second_windows};
 use super::{data_of, now_millis, post_row, server_millis_of, Geocoder};
-use crate::api;
-use crate::report::rows::ReportSample;
-use crate::report::{build_report, FivePoint, ReportInput, Window};
-use crate::e2ecmd::mask;
-use crate::session::Session;
+use campusrun_core::api;
+use campusrun_core::api::report::rows::ReportSample;
+use campusrun_core::api::report::{build_report, FivePoint, ReportInput, Window};
+use super::mask;
+use campusrun_core::session::Session;
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
@@ -26,7 +26,7 @@ use std::path::Path;
 /// never been accepted live (`10137`); a refusal there is recorded, not fatal — the fence alone
 /// generates a track.
 pub fn fetch_points(
-    client: &dyn crate::http::HttpClient,
+    client: &dyn campusrun_core::http::HttpClient,
     session: &Session,
     e2e_root: &Path,
     keep_going: bool,
@@ -204,7 +204,7 @@ fn geo_fences_json(fence_data: &Value) -> String {
 /// the refusal is recorded in the state file and the command still succeeds.
 #[allow(clippy::too_many_arguments)]
 fn five_points_call(
-    client: &dyn crate::http::HttpClient,
+    client: &dyn campusrun_core::http::HttpClient,
     session: &Session,
     rings: &[Value],
     min_distance: i64,
@@ -239,7 +239,7 @@ fn five_points_call(
         ("runec", json!("")),
         ("runAreaId", json!(first.get("id").and_then(Value::as_i64).unwrap_or(0))),
         // `sign` is `md5((origin+path).replace("https","http") + salt5)`; the core owns the salt.
-        ("sign", json!(crate::headers::path_sign(crate::session::DEFAULT_BASE_URL, &path, crate::headers::SALT5))),
+        ("sign", json!(campusrun_core::api::headers::path_sign(campusrun_core::session::DEFAULT_BASE_URL, &path, campusrun_core::api::headers::SALT5))),
     ]);
     let vars = [("key", "1".to_string()), ("distance", min_distance.to_string())];
     match post_row(client, session, "fivePoint", Some(&body), &vars, dump, "fivepoints") {
@@ -300,7 +300,7 @@ pub struct GenRunPlan {
 /// `gen-run`: read the points file, generate the fixes and the packet in the core, write the
 /// run file. `--start`/`--uuid` pinned, the output is byte-for-byte reproducible.
 pub fn gen_run(
-    _client: &dyn crate::http::HttpClient,
+    _client: &dyn campusrun_core::http::HttpClient,
     session: &Session,
     _e2e_root: &Path,
     plan: GenRunPlan,
@@ -321,13 +321,13 @@ pub fn gen_run(
         .cloned()
         .unwrap_or_default();
     let first_ring = rings.first().unwrap_or_else(|| panic!("fence response carried no usable ring"));
-    let vertices: Vec<crate::report::rows::GeoPoint> = first_ring
+    let vertices: Vec<campusrun_core::api::report::rows::GeoPoint> = first_ring
         .get("points")
         .and_then(Value::as_array)
         .map(|points| {
             points
                 .iter()
-                .map(|v| crate::report::rows::GeoPoint {
+                .map(|v| campusrun_core::api::report::rows::GeoPoint {
                     latitude: v.get("glat").and_then(Value::as_f64).unwrap_or(0.0),
                     longitude: v.get("glon").and_then(Value::as_f64).unwrap_or(0.0),
                 })
@@ -358,7 +358,7 @@ pub fn gen_run(
         "polygon": polygon.iter().map(|p| json!([p.latitude, p.longitude])).collect::<Vec<_>>(),
         "pathWaypoints": Vec::<Value>::new(),
     });
-    let fixes: Value = serde_json::from_str(&crate::track::generate_json(&track_input.to_string()))
+    let fixes: Value = serde_json::from_str(&campusrun_core::api::track::generate_json(&track_input.to_string()))
         .expect("gen_track answer");
     if fixes.get("error").and_then(Value::as_str).is_some() {
         panic!(
@@ -412,7 +412,7 @@ pub fn gen_run(
         &plan,
         session,
     );
-    let report = build_report(&input, &plan.uuid, crate::headers::SALT5);
+    let report = build_report(&input, &plan.uuid, campusrun_core::api::headers::SALT5);
 
     let mut out = Map::new();
     out.insert("uuid".into(), json!(plan.uuid));
@@ -428,9 +428,9 @@ pub fn gen_run(
     out.insert(
         "signFields".into(),
         serde_json::from_str::<Value>(&{
-            let mut fields = crate::report::json::JObj::new();
+            let mut fields = campusrun_core::api::report::json::JObj::new();
             for (key, value) in &report.sign_fields {
-                fields.put(key, crate::report::json::JVal::Str(value.clone()));
+                fields.put(key, campusrun_core::api::report::json::JVal::Str(value.clone()));
             }
             fields.to_json()
         })
@@ -597,7 +597,7 @@ fn packet_input(
 }
 
 /// `pointsResModels[]` 的 `glat/glng`（GCJ-02），core 自己做最近邻排序。
-fn checkpoints_of(state: &Value) -> Vec<crate::report::rows::GeoPoint> {
+fn checkpoints_of(state: &Value) -> Vec<campusrun_core::api::report::rows::GeoPoint> {
     state
         .get("fivePoints")
         .and_then(|p| p.get("data"))
@@ -606,7 +606,7 @@ fn checkpoints_of(state: &Value) -> Vec<crate::report::rows::GeoPoint> {
         .map(|models| {
             models
                 .iter()
-                .map(|model| crate::report::rows::GeoPoint {
+                .map(|model| campusrun_core::api::report::rows::GeoPoint {
                     latitude: model.get("glat").and_then(Value::as_f64).unwrap_or(0.0),
                     longitude: model.get("glon").and_then(Value::as_f64).unwrap_or(0.0),
                 })
@@ -693,7 +693,7 @@ const CONTENT_TYPE: &str = "text/plain";
 /// `upload`: server clock, presigned ticket, `PUT`, a pause, then `save/record` — the dex's
 /// order (`RunUploadHelper`). The body is the same bytes `gen-run` wrote.
 pub fn upload(
-    client: &dyn crate::http::HttpClient,
+    client: &dyn campusrun_core::http::HttpClient,
     session: &Session,
     run_file: &Path,
     print_only: bool,
@@ -793,7 +793,7 @@ pub fn upload(
                 .collect()
         })
         .unwrap_or_default();
-    let put_result = crate::http::put_bytes(client, &signed_url, &header_pairs, envelope_json.as_bytes());
+    let put_result = campusrun_core::http::put_bytes(client, &signed_url, &header_pairs, envelope_json.as_bytes());
     let (put_status, put_body, put_failure) = match put_result {
         Ok(response) => (
             response.status as i64,
@@ -832,7 +832,7 @@ pub fn upload(
 
 /// `GET api/v3/getserver/gmttime` through the core's row; the clock check of the upload chain.
 fn gmt_time(
-    client: &dyn crate::http::HttpClient,
+    client: &dyn campusrun_core::http::HttpClient,
     session: &Session,
     dump: &mut HttpDump,
 ) -> Result<i64, String> {
@@ -843,7 +843,7 @@ fn gmt_time(
 
 /// The presigned `PUT` ticket: `POST api/obs/temporary/url` with method `Put`.
 fn obs_ticket(
-    client: &dyn crate::http::HttpClient,
+    client: &dyn campusrun_core::http::HttpClient,
     session: &Session,
     object_key: &str,
     dump: &mut HttpDump,

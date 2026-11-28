@@ -1,16 +1,16 @@
 //! The subcommand bodies. Thin: each one wires the shared plumbing (device, session, dump) to
-//! the flow in `e2ecmd`.
+//! the flow in `harness`.
 
 use super::args::Args;
 use campusrun_core::http::UreqHttpClient;
-use campusrun_core::e2ecmd::{self, dump::HttpDump};
+use crate::harness::{self, dump::HttpDump};
 use campusrun_core::session::Session;
 
 /// The session the params file describes; `None` when the import-session skill hasn't run yet.
 /// Anonymous is never a useful state for this CLI — every row it sends is an authenticated
 /// one.
 fn session_of(args: &Args) -> Option<Session> {
-    e2ecmd::load_session(&args.session_file())
+    harness::load_session(&args.session_file())
 }
 
 const NO_SESSION: &str = "no session: run the import-session skill \
@@ -24,7 +24,7 @@ pub fn fetch_points(args: &Args) -> i32 {
     };
     let mut dump = HttpDump::open(&args.logs_root());
     let client = UreqHttpClient::new();
-    e2ecmd::fetch_points(
+    harness::fetch_points(
         &client,
         &session,
         &args.e2e_root,
@@ -50,15 +50,15 @@ pub fn gen_run(args: &Args) -> i32 {
     let server_millis = if offline || start.is_some() {
         None
     } else {
-            match e2ecmd::post_row(&client, &session, "gmttime", None, &[], &mut dump, "gmttime") {
-                Ok(envelope) => e2ecmd::server_millis_of(&envelope),
+            match harness::post_row(&client, &session, "gmttime", None, &[], &mut dump, "gmttime") {
+                Ok(envelope) => harness::server_millis_of(&envelope),
             Err(message) => {
                 println!("gmttime unavailable ({message}); startTime uses the device clock");
                 None
             }
         }
     };
-    e2ecmd::gen_run::gen_run(
+    harness::gen_run::gen_run(
         &client,
         &session,
         &args.e2e_root,
@@ -76,12 +76,12 @@ pub fn upload(args: &Args) -> i32 {
     };
     let mut dump = HttpDump::open(&args.logs_root());
     let client = UreqHttpClient::new();
-    e2ecmd::gen_run::upload(
+    harness::gen_run::upload(
         &client,
         &session,
         &args.upload_input(),
         args.has_flag("print-only"),
-        args.option_i64("wait", e2ecmd::gen_run::DEFAULT_PAUSE_SECONDS as i64) as u64,
+        args.option_i64("wait", harness::gen_run::DEFAULT_PAUSE_SECONDS as i64) as u64,
         &mut dump,
     )
 }
@@ -93,7 +93,7 @@ pub fn logout(args: &Args) -> i32 {
     };
     let mut dump = HttpDump::open(&args.logs_root());
     let client = UreqHttpClient::new();
-    e2ecmd::logout(&client, &session, &mut dump)
+    harness::logout(&client, &session, &mut dump)
 }
 
 /// fetch-points, gen-run, upload in order against one dump directory, riding the session
@@ -108,7 +108,7 @@ pub fn e2e(args: &Args) -> i32 {
     let client = UreqHttpClient::new();
     println!("e2e dump={}", dump.dir().display());
 
-    let code = e2ecmd::fetch_points(
+    let code = harness::fetch_points(
         &client,
         &session,
         &args.e2e_root,
@@ -126,11 +126,11 @@ pub fn e2e(args: &Args) -> i32 {
     let server_millis = if offline || start.is_some() {
         None
     } else {
-        e2ecmd::post_row(&client, &session, "gmttime", None, &[], &mut dump, "gmttime")
+        harness::post_row(&client, &session, "gmttime", None, &[], &mut dump, "gmttime")
             .ok()
-            .and_then(|envelope| e2ecmd::server_millis_of(&envelope))
+            .and_then(|envelope| harness::server_millis_of(&envelope))
     };
-    let code = e2ecmd::gen_run::gen_run(
+    let code = harness::gen_run::gen_run(
         &client,
         &session,
         &args.e2e_root,
@@ -143,12 +143,12 @@ pub fn e2e(args: &Args) -> i32 {
         println!("e2e stopped at gen-run");
         return code;
     }
-    e2ecmd::gen_run::upload(
+    harness::gen_run::upload(
         &client,
         &session,
         &args.upload_input(),
         args.has_flag("print-only"),
-        args.option_i64("wait", e2ecmd::gen_run::DEFAULT_PAUSE_SECONDS as i64) as u64,
+        args.option_i64("wait", harness::gen_run::DEFAULT_PAUSE_SECONDS as i64) as u64,
         &mut dump,
     )
 }
@@ -159,8 +159,8 @@ fn gen_plan(
     start: Option<i64>,
     server_millis: Option<i64>,
     offline: bool,
-) -> e2ecmd::gen_run::GenRunPlan {
-    e2ecmd::gen_run::GenRunPlan {
+) -> harness::gen_run::GenRunPlan {
+    harness::gen_run::GenRunPlan {
         distance_meters: args
             .option("distance")
             .map(|v| v.parse().expect("--distance is a number"))
@@ -173,7 +173,7 @@ fn gen_plan(
         uuid: args
             .option("uuid")
             .map(String::from)
-            .unwrap_or_else(e2ecmd::uuid_v4),
+            .unwrap_or_else(harness::uuid_v4),
         run_area_id_override: args
             .option("run-area")
             .map(|v| v.parse().expect("--run-area is an id"))
@@ -187,14 +187,14 @@ fn gen_plan(
 
 /// `selftest`: the two gateway shape checks (a caller error must be the core's own sentence).
 pub fn selftest(args: &Args) -> i32 {
-    let device = e2ecmd::reference_device(&args.state_dir());
+    let device = harness::reference_device(&args.state_dir());
     let session = Session::anonymous(device);
     let client = UreqHttpClient::new();
     let mut dump = HttpDump::open(&args.logs_root());
     let mut failures = 0;
 
     // An unknown row must be the core's refusal sentence, not a crash.
-    match e2ecmd::post_row(&client, &session, "noSuchRow", None, &[], &mut dump, "probe") {
+    match harness::post_row(&client, &session, "noSuchRow", None, &[], &mut dump, "probe") {
         Err(message) if message.contains("unknown endpoint") => {
             println!("ok: routing - an unknown row is refused ({message})");
         }
@@ -208,7 +208,7 @@ pub fn selftest(args: &Args) -> i32 {
         }
     }
     // A missing {distance} placeholder is a caller error, reported with the placeholder name.
-    match e2ecmd::post_row(&client, &session, "fivePoint", Some("{}"), &[], &mut dump, "probe") {
+    match harness::post_row(&client, &session, "fivePoint", Some("{}"), &[], &mut dump, "probe") {
         Err(message) if message.contains("{distance}") => {
             println!("ok: routing - a missing {{distance}} is a caller error ({message})");
         }

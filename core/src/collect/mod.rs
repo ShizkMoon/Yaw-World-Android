@@ -3,7 +3,7 @@
 //! A run's rows used to be produced by four framework-free Kotlin classes —
 //! `RunSessionMachine.ingest`, `RunTrack.append`, `TrackPointScore.score` and `TenSecondSampler` —
 //! which meant the client carried its own copy of rules the packet chain already knows
-//! (`core/src/report/rows.rs` recomputes `totalDis` from the same pace gate). This module is that
+//! (`core/src/api/report/rows.rs` recomputes `totalDis` from the same pace gate). This module is that
 //! layer in Rust: Kotlin pushes sensor events, the engine holds the run state and answers with the
 //! row it produced.
 //!
@@ -21,7 +21,7 @@
 //! **Two judgments, never merged.** Whether a fix becomes a row at all is the official
 //! `isValidPoint` score plus the GPS-provider and duplicate-coordinate conditions. Whether the hop
 //! to it counts toward `totalDis` is the official pace gate (`hop <= 150 m` and `pace >= 2.0`
-//! min/km), which lives in `report/rows.rs` and is shared with the packet chain, so the two cannot
+//! min/km), which lives in `api/report/rows.rs` and is shared with the packet chain, so the two cannot
 //! drift. A row can be valid with its hop uncounted (`rowType = 7`); a rejected row (`-1`) never
 //! counts.
 //!
@@ -41,8 +41,8 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use serde::{Deserialize, Serialize};
 
 use crate::geo::point_in_ring;
-use crate::report::rows::{counts_toward_distance, hop_distance_meters};
-use crate::report::{
+use crate::api::report::rows::{counts_toward_distance, hop_distance_meters};
+use crate::api::report::{
     ReportSample, TYPE_OUT_OF_FENCE, TYPE_REJECTED, TYPE_RESUMED, TYPE_TOO_FAST, TYPE_VALID,
 };
 
@@ -100,7 +100,7 @@ pub const REJECTION_NOT_RUNNING: &str = "NOT_RUNNING";
 /// belongs to the next segment. `report::series`' `queue_num_at` is the *other* function — it reads
 /// the numbers back out of the packet rows — and the two are not interchangeable.
 pub fn analysis_queue_num(running_seconds: i64, time_interval_seconds: i32) -> i32 {
-    if time_interval_seconds < crate::report::MIN_ANALYSIS_SEGMENT_SECONDS || running_seconds <= 0 {
+    if time_interval_seconds < crate::api::report::MIN_ANALYSIS_SEGMENT_SECONDS || running_seconds <= 0 {
         return 0;
     }
     (running_seconds / time_interval_seconds as i64).min(i32::MAX as i64) as i32

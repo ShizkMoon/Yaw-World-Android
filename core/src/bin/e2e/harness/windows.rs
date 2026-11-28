@@ -12,7 +12,7 @@
 //! 6 below the cadence floor). All draws are deterministic hashes of (start time, window index),
 //! so a run pinned by `--start` reproduces byte for byte.
 
-use crate::report::rows::{GeoPoint, ReportSample};
+use campusrun_core::api::report::rows::{GeoPoint, ReportSample};
 
 /// 每一步的距离，米。真机 `stepsNum` 是 0..33、均值 20.1，对应约 1.15 m 的步长。
 const STRIDE_METERS: f64 = 1.15;

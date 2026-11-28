@@ -3,7 +3,7 @@
 //! the plaintext and the on-the-wire body, then the response block with the raw and decrypted
 //! bodies. Files are numbered in send order, so the directory alone reconstructs the chain.
 
-use crate::api::{ApiResult, PreparedCall};
+use campusrun_core::api::{ApiResult, PreparedCall};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -111,7 +111,7 @@ impl HttpDump {
     }
 
     /// The login exchange: the core already reports the request it built and the answer.
-    pub fn write_login(&mut self, outcome: &crate::api::LoginOutcome) {
+    pub fn write_login(&mut self, outcome: &campusrun_core::api::LoginOutcome) {
         let mut text = String::with_capacity(4096);
         text.push_str(&format!("time={}\n", iso_stamp()));
         text.push_str("== LOGIN ==\n");

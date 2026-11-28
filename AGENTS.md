@@ -219,9 +219,9 @@ core 内部按职责分五层：
 
 | 层 | 放什么 | 硬约束 |
 | --- | --- | --- |
-| `api/` | 官方协议：29 行端点表（路径/方法/`@ApiCrypto` 四标志）、23 个公共头、`tokenSign`、`headerSign`、包体信封、发送、响应三分支（`{r,s,v}` 白盒 / Base64 JSON / 明文）、轨迹生成与上传包体（`core/src/report/`） | 线上字节的唯一真相。`CoreGateway` 的方法体只有行名 |
+| `api/` | 官方协议：29 行端点表（路径/方法/`@ApiCrypto` 四标志）、信封密码学与 KDF（`crypto.rs`）、`{d,h,k,p,t}` 信封字节契约（`envelope.rs`）、23 个公共头与两签名（`headers.rs`）、发送与响应三分支（`{r,s,v}` 白盒 / Base64 JSON / 明文，`call.rs`）、轨迹生成（`track.rs`）、上传包体（`report/`）、OBS 轨迹读回（`obs_read.rs`） | 线上字节的唯一真相。`CoreGateway` 的方法体只有行名 |
 | `source/` | 第三方 HTTP：高德与 Nominatim 逆地理、jsDelivr 清单与几何 | 无信封、无签名、无 `{d,h,k,p,t}`，**不进端点表、不进信封模型**；走 core 自己的 `HttpClient` trait（`core/src/http.rs`），测试里可 mock |
-| `data/` | 纯数据语义：缓存（`cache.rs`）、路网实体与清单查表（`school_roads.rs`）、校名归一化与 digest（`school_key.rs`）、卡路里（`calorie.rs`）、逆地理响应解析与缓存键（`geocode.rs`） | 不碰网络，不认识 Kotlin 类型，**不读时钟**（"now" 由调用方传入）。**有意没有 `geojson` 模块**：绘图半在 Kotlin 的 `data/map/GeoJsonFeatures.kt`，core 只留唯一一处 `[lon, lat]` → 纬度在前的换轴，在 `school_roads::point_of` |
+| `data/` | 纯数据语义：缓存（`cache.rs`）、路网实体与清单查表（`school_roads.rs`）、校名归一化与 digest（`school_key.rs`）、卡路里（`calorie.rs`）、逆地理响应解析与缓存键（`geocode.rs`）、正文容器判定（`entity.rs`，`campus_entity_decode` 的实现） | 不碰网络，不认识 Kotlin 类型，**不读时钟**（"now" 由调用方传入）。**有意没有 `geojson` 模块**：绘图半在 Kotlin 的 `data/map/GeoJsonFeatures.kt`，core 只留唯一一处 `[lon, lat]` → 纬度在前的换轴，在 `school_roads::point_of` |
 | `collect/` | 判定引擎（`core/src/collect/`，规则见 [[collect-engine]]） | 只有一份实现，Kotlin 不再判收点、建行、算窗口 |
 | `session/` | 会话状态机（起跑 → 取点 → 判定 → 结束 → 上传） | 待建；状态在 core 内流转 |
 
@@ -250,7 +250,7 @@ core 内部按职责分五层：
 4. **已解决（批次 B-5，2026-11-24）**：`RunReportBuilder.buildInKotlin` 已从 `src/main` 删除，生产回落消失，`build()` 无 core 即拒绝上传（`UploadResult.Failed`）。JVM 测试通过 `core/target/debug/campusrun_core.dll`（`build.gradle.kts` 塞进测试 JVM 的 `java.library.path`）直接打真 core，不再有 Kotlin 参考实现。
 5. **已解决（批次 B-3，2026-11-24）**：`CoreGateway` 曾用 `CoreDevice` / `CoreSession` 逐字段手抄 `session.rs`，靠 JSON 形状维持，两边各改一处就静默漂移。现在会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对会被拒并报字段名）；正文的容器形状判定（`data` 是对象还是数组、行在 `list` 还是 `records`）由 `campus_entity_decode` 回答，e2e CLI 与客户端共用同一份。**没有搬字段表**：`UserInfo` 57 个字段是界面视图模型，搬进 Rust 只是把「两份要对齐的清单」跨了语言。
 
-**e2e CLI 是 core 自己的 bin**（2026-11-27 起；2026-11-28 由「runner」更名为「e2e」，runner 一词与「跑者」双关易混淆，且 bin 名与用途同名更直白）：`core/src/bin/e2e/` + 库模块 `e2ecmd/`，与客户端 JNI 共用同一批函数（`api::prepare`/`api_call_prepared`/`login`/`build_report`/`track::generate_json`）；**没有密码登录，core 也不接触模拟器**——登录参数由调用方传参：客户端经 JNI 传自己的会话值，e2e CLI 读 `.agents/secrets/session.json`（由 `.agents/skills/import-session` 技能从模拟器 debug 包的 prefs 导入，token 配 app 的 deviceId，见 [[e2e-cli]]），自检 `selftest` 做网关形状检查。仓库内已无 Java 源码（2026-11-28 起，unidbg 三件套随逆向工具退役删除）。
+**e2e CLI 是 core 自己的 bin**（2026-11-27 起；2026-11-28 由「runner」更名为「e2e」，runner 一词与「跑者」双关易混淆，且 bin 名与用途同名更直白）：`core/src/bin/e2e/`（入口 `main.rs`，编排逻辑在 bin 内的 `harness/`——同日组包后 CLI 编排不再进 lib 公共面），与客户端 JNI 共用同一批函数（`api::prepare`/`api_call_prepared`/`login`/`build_report`/`track::generate_json`）；**没有密码登录，core 也不接触模拟器**——登录参数由调用方传参：客户端经 JNI 传自己的会话值，e2e CLI 读 `.agents/secrets/session.json`（由 `.agents/skills/import-session` 技能从模拟器 debug 包的 prefs 导入，token 配 app 的 deviceId，见 [[e2e-cli]]），自检 `selftest` 做网关形状检查。仓库内已无 Java 源码（2026-11-28 起，unidbg 三件套随逆向工具退役删除）。
 
 ---
 

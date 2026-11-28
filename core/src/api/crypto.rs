@@ -252,7 +252,7 @@ fn build_wrapper(body_b64: &str, session_key: &str) -> String {
 
 /// Encrypt a body string into the {d,h,k,p,t} envelope (netseckit channel 0).
 /// This is a clean-room reimplementation — no unidbg needed.
-pub fn encrypt_envelope(body: &str, channel: &str) -> crate::envelope::Envelope {
+pub fn encrypt_envelope(body: &str, channel: &str) -> crate::api::envelope::Envelope {
     use base64::{engine::general_purpose::STANDARD as B64, Engine};
 
     // 1. Generate session key — random 16-char printable ASCII.
@@ -278,14 +278,14 @@ pub fn encrypt_envelope(body: &str, channel: &str) -> crate::envelope::Envelope 
     let k_bytes = rsa_encrypt_pubkey(RSA_PUBKEY_DER, session_key.as_bytes()).unwrap_or_default();
     let k = B64.encode(&k_bytes);
 
-    crate::envelope::build(&d, &h, &k, channel)
+    crate::api::envelope::build(&d, &h, &k, channel)
 }
 
 /// Debug: encrypt and return the session key + wrapper for verification.
 pub fn encrypt_envelope_debug(
     body: &str,
     channel: &str,
-) -> (String, String, crate::envelope::Envelope) {
+) -> (String, String, crate::api::envelope::Envelope) {
     use base64::{engine::general_purpose::STANDARD as B64, Engine};
 
     let session_key = gen_session_key();
@@ -302,7 +302,7 @@ pub fn encrypt_envelope_debug(
     (
         session_key,
         wrapper_json,
-        crate::envelope::build(&d, &h, &k, channel),
+        crate::api::envelope::build(&d, &h, &k, channel),
     )
 }
 
@@ -1263,7 +1263,7 @@ mod wrapper_tests {
     #[test]
     fn envelope_json_is_d_h_k_p_t() {
         let env = encrypt_envelope("{}", "0");
-        let json = crate::envelope::to_json(&env);
+        let json = crate::api::envelope::to_json(&env);
         assert!(json.starts_with(r#"{"d":""#), "{json}");
         let t = json.find(r#","t":"0""#).expect("t member");
         let h = json.find(r#","h":""#).expect("h member");

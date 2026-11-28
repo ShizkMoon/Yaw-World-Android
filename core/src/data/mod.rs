@@ -1,10 +1,11 @@
 //! The data layer: the pure half of the client's `data/` package, with the keyed file cache it
 //! runs on.
 //!
-//! Four things the Kotlin client decides in `data/` become functions here: the school-name digest
+//! Five things the Kotlin client decides in `data/` become functions here: the school-name digest
 //! the manifest is keyed by (`school_key`), the GeoJSON → road network parse (`school_roads`), the
-//! reverse-geocoding *responses* the upload's `address` comes from (`geocode`), and the packet's
-//! kilocalories (`calorie`). The cache underneath them (`cache`) is the one from
+//! reverse-geocoding *responses* the upload's `address` comes from (`geocode`), the packet's
+//! kilocalories (`calorie`), and the answered-body container shape (`entity`, behind
+//! `campus_entity_decode`). The cache underneath them (`cache`) is the one from
 //! `data/location/KeyedFileCache.kt`, byte for byte on disk.
 //!
 //! **The caller owns every path.** No function here creates a directory, chooses a root, or
@@ -29,11 +30,12 @@
 
 pub mod cache;
 pub mod calorie;
+pub mod entity;
 pub mod geocode;
 pub mod school_key;
 pub mod school_roads;
 
-use crate::report::GeoPoint;
+use crate::api::report::GeoPoint;
 use serde::Serialize;
 
 /// A latitude/longitude box around a campus; `CampusRoads.Frame` in the client.

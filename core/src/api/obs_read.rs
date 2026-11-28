@@ -57,11 +57,11 @@ pub fn decode_column(gzip_base64: &str) -> Result<String, String> {
 /// `--try-fallback-keys` archaeology (the canonical key is what every record written after the
 /// OBS migration carries).
 pub fn object_key_of(start_millis: i64, uuid: &str, sport_type: i64) -> String {
-    let prefix = if sport_type == 5 { "indoor_json" } else { crate::report::OBJECT_PREFIX };
+    let prefix = if sport_type == 5 { "indoor_json" } else { crate::api::report::OBJECT_PREFIX };
     format!(
         "{}/{}/{}.json",
         prefix,
-        crate::report::format_object_hour(start_millis),
+        crate::api::report::format_object_hour(start_millis),
         uuid
     )
 }
