@@ -33,6 +33,9 @@ __pycache__/
 # fill-login 技能：模拟器联调账密与凭据，只被技能脚本读写，绝不入库
 .agents/secrets/
 
+# e2e 运行时状态目录（CLI 已退役；防 target/ 里残留的旧 e2e.exe 按运行 cwd 再生成）
+e2e/
+
 # 本地临时截图（曾经被误提交）
 .tmp_phone*.png
 
