@@ -1,7 +1,7 @@
 //! The ten-second step windows of `gen-run`: the port of the Java `GenRunCommand.tenSecondWindows`.
 //!
 //! The official recorder closes a window every ten running seconds and stores the window's own
-//! step increment (`BaseRunPImpl` 10-second loop); the runner has no step sensor, so the steps
+//! step increment (`BaseRunPImpl` 10-second loop); the CLI has no step sensor, so the steps
 //! are invented here from the fixes' distances and a stride draw. The core takes the windows as
 //! input — only a pedometer knows the steps — so this module is the one producer of them, and
 //! the pinned fixture keeps the Rust output byte-equal to the Java one it replaced.

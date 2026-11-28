@@ -6,8 +6,8 @@ use std::path::PathBuf;
 pub struct Args {
     pub command: String,
     rest: Vec<String>,
-    /// `runner/` root: state, logs and secrets live under it.
-    pub runner_root: PathBuf,
+    /// `e2e/` root: state, logs and secrets live under it.
+    pub e2e_root: PathBuf,
 }
 
 
@@ -50,10 +50,10 @@ impl Args {
 
     /// The parsed parts, for tests.
     pub fn with_parts(command: String, rest: Vec<String>) -> Self {
-        let runner_root = std::env::var("RUNNER_ROOT")
+        let e2e_root = std::env::var("E2E_ROOT")
             .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("runner"));
-        Self { command, rest, runner_root }
+            .unwrap_or_else(|_| PathBuf::from("e2e"));
+        Self { command, rest, e2e_root }
     }
 
     /// `--key value` or `--key=value`; `None` when absent. `key` is the bare name
@@ -86,29 +86,29 @@ impl Args {
     }
 
     /// The dump directory: `--dump <dir>` names an existing one, else a fresh
-    /// `runner/logs/e2e-<ts>/`.
+    /// `e2e/logs/e2e-<ts>/`.
     pub fn dump_dir(&self) -> PathBuf {
         match self.option("dump") {
             Some(dir) => PathBuf::from(dir),
             None => self
-                .runner_root
+                .e2e_root
                 .join("logs")
                 .join(format!("e2e-{}", timestamp_stamp())),
         }
     }
 
     pub fn state_dir(&self) -> PathBuf {
-        self.runner_root.join("state")
+        self.e2e_root.join("state")
     }
 
     /// The login parameters the import-session skill writes — repo-root relative, like the
-    /// default `runner/` root (both assume the runner is invoked from the repository root).
+    /// default `e2e/` root (both assume the CLI is invoked from the repository root).
     pub fn session_file(&self) -> PathBuf {
         PathBuf::from(".agents/secrets/session.json")
     }
 
     pub fn logs_root(&self) -> PathBuf {
-        self.runner_root.join("logs")
+        self.e2e_root.join("logs")
     }
 
     pub fn points_file(&self) -> PathBuf {

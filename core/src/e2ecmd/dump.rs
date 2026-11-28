@@ -1,4 +1,4 @@
-//! One file per HTTP exchange under `runner/logs/e2e-<ts>/`, the layout the 2026-10-30 probe
+//! One file per HTTP exchange under `e2e/logs/e2e-<ts>/`, the layout the 2026-10-30 probe
 //! captures used and the Java `HttpDump` wrote: a request block with the full header set, both
 //! the plaintext and the on-the-wire body, then the response block with the raw and decrypted
 //! bodies. Files are numbered in send order, so the directory alone reconstructs the chain.
@@ -13,7 +13,7 @@ pub struct HttpDump {
 }
 
 impl HttpDump {
-    /// Creates `runner/logs/e2e-<yyyyMMdd-HHmmss>/` for this session.
+    /// Creates `e2e/logs/e2e-<yyyyMMdd-HHmmss>/` for this session.
     pub fn open(logs_root: &Path) -> Self {
         let stamp = timestamp_stamp();
         let dir = logs_root.join(format!("e2e-{stamp}"));
@@ -165,7 +165,7 @@ fn iso_stamp() -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.000")
 }
 
-/// Days-from-epoch to civil date (Howard Hinnant's algorithm); the runner carries no chrono.
+/// Days-from-epoch to civil date (Howard Hinnant's algorithm); this crate carries no chrono.
 #[allow(clippy::many_single_char_names)]
 fn civil_from(secs: i64) -> (i64, u32, u32, u32, u32, u32) {
     let days = secs.div_euclid(86_400);

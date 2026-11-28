@@ -1,7 +1,7 @@
 ---
 name: maplibre-dasharray
 description: MapLibre 11.13.0 丢弃带 line-dasharray 的整层（不是降级实线）；虚线要用几何切段画
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # MapLibre 丢弃带 `line-dasharray` 的整个图层

@@ -18,20 +18,19 @@
 //! accept/reject score (`collect/score.rs`), and now the checkpoint progress — and the controller
 //! calls them.
 //!
-//! Field set of [`Session`] follows `runner/src/runner/session/Session.java` (uid, token, unid,
-//! account, device) plus the two fields the official client needs and the runner never added:
+//! Field set of [`Session`]: uid, token, unid, account, device plus the two fields the official
+//! client needs on top of it:
 //!
 //! - `sid`: the semester id. `api/v41/running/getPersonalSemesterInfo` and
-//!   `api/v70230/runnings/records` are useless without it; the runner sends `sid: 0` and
-//!   gets the all-semester view. It arrives as `semesterInfoModel.sid` of `api/v77/home/page`
+//!   `api/v70230/runnings/records` are useless without it; `sid: 0` reads as the all-semester
+//!   view. It arrives as `semesterInfoModel.sid` of `api/v77/home/page`
 //!   (the `HOME_PAGE` row; `campus_home_sid` in `ffi.rs`).
 //! - `server`: the per-account gateway host when login answers one. `None` means the default
 //!   [`DEFAULT_BASE_URL`].
 //!
 //! The device block is kept with the session because the server binds a token to the identity
 //! that asked for it: a changed `deviceName`/`DeviceId` mid-session shows up as
-//! `error 10121 此账号已在其他设备登录`. Field names and the reference values are
-//! `runner/src/runner/device/DeviceProfile.java:58-70`.
+//! `error 10121 此账号已在其他设备登录`. The reference values live in `DeviceProfile::reference`.
 
 pub mod checkpoints;
 
@@ -61,8 +60,8 @@ pub struct DeviceProfile {
 
 /// The nine fields of [`DeviceProfile`], in the order [`DeviceProfile::from_values`] reads them.
 ///
-/// A caller that has the values but not the struct — Kotlin's `DeviceIdentity`, the runner's
-/// `DeviceProfile` — hands them over positionally, so this list is the *only* place the order
+/// A caller that has the values but not the struct — Kotlin's `DeviceIdentity` — hands them
+/// over positionally, so this list is the *only* place the order
 /// lives. Adding a field here makes every existing caller fail the length check in
 /// [`DeviceProfile::from_values`] with the count it sent, which is the loud version of a change
 /// that used to be a silently defaulted field in a hand-copied mirror.
@@ -148,7 +147,7 @@ pub struct Session {
     pub unid: i32,
     /// Semester id of the current term; `0` means "all semesters" to the records endpoint.
     ///
-    /// The runner's session params carry no `sid` and the runner sends `0`, so a missing
+    /// The e2e CLI's session params carry no `sid`, so a missing
     /// member reads as `0` rather than making the whole document unreadable.
     #[serde(default)]
     pub sid: i32,
@@ -172,7 +171,7 @@ impl Session {
     ///
     /// `server` empty means "no override", which is why it is `Option` and not `""`: the field is
     /// skipped when absent, so the document a client with no override writes is the document the
-    /// runner writes.
+    /// CLI writes.
     pub fn logged_in(
         uid: i32,
         token: &str,
@@ -258,7 +257,7 @@ impl Session {
             .filter_map(|key| data.get(*key).and_then(serde_json::Value::as_i64))
             .find(|uid| *uid != 0)
             .ok_or(SessionError::Missing("uid"))?;
-        // A missing `unid` is not a failure: the runner treats 0 as "no campus" too.
+        // A missing `unid` is not a failure: 0 reads as "no campus" too.
         let unid = ["unid", "schoolId"]
             .iter()
             .filter_map(|key| data.get(*key).and_then(serde_json::Value::as_i64))
@@ -379,7 +378,7 @@ mod tests {
         );
         assert_eq!(session.uid, 12345);
         assert!(session.is_logged_in());
-        // No override means no `server` key at all, exactly like the runner's own session file.
+        // No override means no `server` key at all, exactly like the CLI's own session file.
         assert!(!session.to_json().expect("json").contains("server"));
         assert_eq!(session.base_url(), DEFAULT_BASE_URL);
 
@@ -406,8 +405,8 @@ mod tests {
     }
 
     #[test]
-    fn a_runner_session_without_sid_reads_as_all_semesters() {
-        // The runner's own session file has uid / token / unid / account / device and no sid.
+    fn an_e2e_cli_session_without_sid_reads_as_all_semesters() {
+        // The CLI's own session file has uid / token / unid / account / device and no sid.
         let text = concat!(
             r#"{"uid":14689001,"token":"t0ken","unid":18402,"account":"13900000000","#,
             r#""device":{"deviceName":"Xiaomi M2012K11AC","osVersion":"14","#,
@@ -460,7 +459,7 @@ mod tests {
             Session::from_login_data(r#"{"token":"t","uid":0}"#, "a", device()),
             Err(SessionError::Missing("uid"))
         ));
-        // An unid is optional: 0 means "no campus" on the runner side too.
+        // An unid is optional: 0 means "no campus" on the CLI side too.
         let no_unid = Session::from_login_data(r#"{"token":"t","uid":3}"#, "a", device());
         assert_eq!(no_unid.expect("parses").unid, 0);
     }

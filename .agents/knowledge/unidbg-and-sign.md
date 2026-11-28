@@ -6,8 +6,8 @@ updated: 2026-11-28
 
 # 签名链路与仲裁（unidbg 已退役）
 
-- **签名归 core**：23 个公共头、`tokenSign`、`headerSign`、两层包体信封全部在 `core/src/crypto.rs` + `headers.rs` 里生成，两端不发第二实现。runner 的 Java 协议层已随 runner Rust 化（2026-11-27）彻底消失——runner 现在是 core 的 CLI bin，连签名调用方都不跨语言。
-- runner 是 core 自己的 bin（`core/src/bin/runner/`），`cargo build --release --bin runner` 构建，不产生 JVM、不产生 Gradle daemon。子命令使用契约见 [[runner-e2e]]。
+- **签名归 core**：23 个公共头、`tokenSign`、`headerSign`、两层包体信封全部在 `core/src/crypto.rs` + `headers.rs` 里生成，两端不发第二实现。Java 协议层已随 e2e Rust 化（2026-11-27）彻底消失——e2e 就是 core 的 CLI bin，连签名调用方都不跨语言。
+- e2e 是 core 自己的验证 CLI（`core/src/bin/e2e/`），`cargo build --release --bin e2e` 构建，不产生 JVM、不产生 Gradle daemon。子命令使用契约见 [[e2e-cli]]。
 - **JNI 符号名把 Kotlin 包名钉进了 ABI**（`Java_com_campusrun_client_data_api_NativeCore_*`，35 个）：改包名不会编译失败，只在第一次调用时 `UnsatisfiedLinkError`。core 独立成仓库时要处理这件事。
 - 轨迹本体下载（`run_data` 的 GET）读路径归客户端历史页 + core 的 `campus_obs_run_read`；core 里 `http::get_bytes` 只被 obs_read 用。
 

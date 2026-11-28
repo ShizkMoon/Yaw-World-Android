@@ -1,5 +1,4 @@
-//! The read side of the OBS track object — port of `runner/src/runner/upload/ObsDownloader.java`
-//! and the object-key logic of `FetchBodyCommand`.
+//! The read side of the OBS track object.
 //!
 //! The detail call (`recordDetail`) never carries the track (`jsonFromObs: 1`, `allLocJson: null`):
 //! the only carrier is the OBS object `run_data/<yyyyMMddHH of startTime>/<uuid>.json`, whose body

@@ -1,6 +1,6 @@
 ---
 name: core-abi-surface
-description: core 的 C ABI 目录要点、JNI 面、runner 与客户端的消费方式、登录链三特例、位级一致性事实
+description: core 的 C ABI 目录要点、JNI 面、e2e 与客户端的消费方式、登录链三特例、位级一致性事实
 updated: 2026-11-27
 ---
 
@@ -15,17 +15,17 @@ updated: 2026-11-27
 - `campus_data_*` 系列（14 个）：`{"ok":false}` 不是错误（无可画要素/无条目），不建目录、不读时钟。
 - `campus_api_call_traced`：给要落 dump 的调用方——再装配一次会换 nonce，dump 里的请求服务端就没见过。
 - `campus_encrypt_debug`：额外回会话密钥，只给离线实验用。
-- `campus_build_run_packet` 走包体。**客户端 JNI 的 `genRunTrack` 走 `track::generate_json`（TrackFix 形状）**——2026-11-27 起 runner 也走 `generate_json`；此前 Java runner 经已删除的 `campus_gen_track` 拿 legacy 行再用 TrackFix 的键名去读（`lat/lng/t`），读出来全是 `-1/0`，那个包是坏的。`campus_gen_track` 与整条 legacy 链路（`track::generate` / `TrackSample` / `legacy_json` / `format_time`）已于 2026-11-27 删除：全仓无调用方（全部走 `generate_json`），C ABI 不留兼容出口，未来跨平台消费方需要时从 git 历史找回。
+- `campus_build_run_packet` 走包体。**客户端 JNI 的 `genRunTrack` 走 `track::generate_json`（TrackFix 形状）**，e2e CLI 的 gen-run 走同一函数。`campus_gen_track` 与整条 legacy 链路（`track::generate` / `TrackSample` / `legacy_json` / `format_time`）已于 2026-11-27 删除：全仓无调用方（全部走 `generate_json`），C ABI 不留兼容出口，未来跨平台消费方需要时从 git 历史找回。
 
 ## JNI 面
 
 35 个 `Java_com_campusrun_client_data_api_NativeCore_*` 符号，Kotlin 声明 34 个 `external fun`——`decryptEnvelope` 不声明，一律用 `decryptEnvelopeWithKey`。JNI 符号名把 Kotlin 包名钉进 ABI：改包名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
 
-## runner 与客户端都在 core 上（2026-11-27 起）
+## e2e 与客户端都在 core 上（2026-11-27 起）
 
-runner 是 **core 自己的 bin**（`core/src/bin/runner/`，编排逻辑在库的 `core/src/runnercmd/`）：Java 协议实现已整体删除，连 JNA 网关层也没有——命令直接调 core 的 API 层，与客户端 JNI 共用同一批函数（`api::prepare`/`api_call_prepared`/`login`/`build_report`/`track::generate_json`）。自检 `runner selftest`：网关形状检查。
+e2e 是 **core 自己的验证 CLI**（`core/src/bin/e2e/`，编排逻辑在库的 `core/src/e2ecmd/`）：Java 协议实现已整体删除，连 JNA 网关层也没有——命令直接调 core 的 API 层，与客户端 JNI 共用同一批函数（`api::prepare`/`api_call_prepared`/`login`/`build_report`/`track::generate_json`）。自检 `e2e selftest`：网关形状检查。
 
-gen-run 需要的两件 core 侧业务已进库：**8 m 边内法线 miter 内缩**（`runnercmd::fence::inset_ring`）与**十秒窗口的步数合成**（`runnercmd::windows`：步长 1.15 m ±8%、上限 36 步、3 窗走/停段）——core 把 windows 当输入、不发明步数的历史定位不变，只是生产者从 Java 搬进了 core。
+gen-run 需要的两件 core 侧业务已进库：**8 m 边内法线 miter 内缩**（`e2ecmd::fence::inset_ring`）与**十秒窗口的步数合成**（`e2ecmd::windows`：步长 1.15 m ±8%、上限 36 步、3 窗走/停段）——core 把 windows 当输入、不发明步数的历史定位不变，只是生产者从 Java 搬进了 core。
 
 ## 客户端行名映射（22 行 + 3 个非行入口）
 
