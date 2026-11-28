@@ -29,7 +29,7 @@ updated: 2026-11-26
 
 ## 语料钉（已退役）
 
-`core/fixtures/run_report_corpus.json` v2 六组官方录制样本及其三方对拍（core `corpus.rs`、Kotlin `RunReportCorpusParityTest`、runner selftest）已于 2026-11-28 整体删除：用户拍板黑箱字节对拍由数据可视化复检替代。样本的分布结论（上两节）仍是从 24 条真机样本得出的有效事实，与其载体是否在库无关。
+`core/fixtures/run_report_corpus.json` v2 六组官方录制样本及其三方对拍（core `corpus.rs`、Kotlin `RunReportCorpusParityTest`、e2e selftest）已于 2026-11-28 整体删除：用户拍板黑箱字节对拍由数据可视化复检替代。样本的分布结论（上两节）仍是从 24 条真机样本得出的有效事实，与其载体是否在库无关。
 
 ## 12 列与 11 键
 

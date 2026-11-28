@@ -1,7 +1,7 @@
 //! The one request pipeline: endpoint row + session + body -> signed request -> `ApiResult`.
 //!
 //! Order of operations, which is the order the server checks and the order a dump records
-//! (`runner/src/runner/api/ApiClient.java:139-235`, `net/CommonEncryptionInterceptor.java:432-447`):
+//! (`net/CommonEncryptionInterceptor.java:432-447`):
 //!
 //! 1. fill the `{name}` slots of the path and query;
 //! 2. build the 23 common headers (`NativeNetworkCommonHeaders.build()` order), append
@@ -307,8 +307,7 @@ pub fn api_call_prepared(client: &dyn HttpClient, prepared: &PreparedCall) -> Ap
 /// The server keys an `{r,s,v}` answer off the four `keyData` members of one request wrapper: it
 /// recomputes the response key from the wrapper it received and encrypts with it, so only the
 /// request can open the reply. `s` carries a key candidate of its own, which is all [`interpret`]
-/// has when there is no request context; on live answers it does not open
-/// (`runner/src/runner/signer/HybridSigner.java:1-30` records the same).
+/// has when there is no request context; on live answers it does not open.
 pub fn interpret_prepared(prepared: &PreparedCall, response: &HttpResponse) -> ApiResult {
     let raw = response.text_lossy();
     if let Some(sealed) = envelope::parse_response(raw.trim()) {
@@ -393,9 +392,8 @@ fn key_orders() -> Vec<[usize; 4]> {
 /// One gateway answer, in the shape every layer above reads.
 ///
 /// `error` keeps the member as the server sent it, rendered as text: `"10000"` on success,
-/// `"Unauthorized"` on a 401. That is the `requireOk` semantics of
-/// `runner/src/runner/api/ApiClient.java:242-260`: a numeric 10000 is success, anything else is
-/// a refusal, and a non-numeric `error` is a refusal too, not a parse failure.
+/// `"Unauthorized"` on a 401. That is the `requireOk` semantics: a numeric 10000 is success,
+/// anything else is a refusal, and a non-numeric `error` is a refusal too, not a parse failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiResult {
     /// Row name of [`Endpoint::name`], so a log line says which call failed.
@@ -647,7 +645,7 @@ pub fn records_body(page: u32, sid: i32, record_type: i32) -> String {
 /// `{"uuid":..,"rrid":..,"calculateBadge":..}` — `RunHistoryDetailPImpl.java:3141-3143`.
 ///
 /// `calculateBadge` is the client's `mNeedShowRunCompleteDialog`: the boolean is only there to
-/// ask for the badge dialog, and the runner sends `false` (``.agents/knowledge/api-endpoint-contracts.md`` §5.2).
+/// ask for the badge dialog, and callers send `false` (``.agents/knowledge/api-endpoint-contracts.md`` §5.2).
 pub fn record_detail_body(uuid: &str, rrid: i64) -> String {
     ordered_object(&[
         ("uuid", Value::from(uuid)),

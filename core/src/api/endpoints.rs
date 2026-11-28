@@ -8,9 +8,8 @@
 //! `net/CommonServerManager.java:31-51` ([`NORMAL_URL`]) — see [`is_normal_url`] and the
 //! unverified note in [`crate::api::call::prepare`].
 //!
-//! Paths carry no leading slash because the base URL ends with one
-//! (`runner/src/runner/api/Endpoints.java:11`). `{name}` placeholders are filled from the call
-//! parameters; `query` is appended after the path.
+//! Paths carry no leading slash because the base URL ends with one. `{name}` placeholders are
+//! filled from the call parameters; `query` is appended after the path.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -162,9 +161,9 @@ pub const RECORDS: Endpoint = post("records", "api/v70230/runnings/records");
 /// `POST api/v70320/runnings/get_one_record` — `{uuid,rrid,calculateBadge}`.
 pub const RECORD_DETAIL: Endpoint = post("recordDetail", "api/v70320/runnings/get_one_record");
 
-/// `POST api/v70260/runnings/get_one_record` — the previous generation of [`RECORD_DETAIL`],
-/// still asked for by `runner get-record` and `fetch-body --legacy-detail`. Same policy flags;
-/// only the version segment differs, so it is a row of its own rather than a path parameter.
+/// `POST api/v70260/runnings/get_one_record` — the previous generation of [`RECORD_DETAIL`].
+/// Same policy flags; only the version segment differs, so it is a row of its own rather than
+/// a path parameter.
 pub const RECORD_DETAIL_LEGACY: Endpoint =
     post("recordDetailLegacy", "api/v70260/runnings/get_one_record");
 

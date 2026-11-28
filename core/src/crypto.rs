@@ -865,9 +865,8 @@ pub fn decrypt_envelope(r: &str, s: &str, v: &str) -> Option<String> {
 /// four keyData strings of the request wrapper (routine at 0x3b4b8 of
 /// libnetseckit-4.2.4.so), which the server recomputes from the same wrapper, so the
 /// caller supplies the result of that derivation; [`derive_response_key`] is the port of
-/// that routine. Verified against
-/// runner/logs/e2e-20261118-101902/01-policy.http.txt: key e4c8f88ae6e8cda6cae8f5fe7a793a41
-/// opens `r` to `{"data":"<base64 body>","timeStamp":...}`.
+/// that routine. Verified once against a live dump (2026-11-18): key
+/// e4c8f88ae6e8cda6cae8f5fe7a793a41 opens `r` to `{"data":"<base64 body>","timeStamp":...}`.
 ///
 /// Returns None when the key does not open `r`; the plaintext check is that the
 /// result is UTF-8 and starts with `{`, so a wrong key fails instead of returning noise.

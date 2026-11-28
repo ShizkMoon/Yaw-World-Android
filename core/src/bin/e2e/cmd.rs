@@ -1,16 +1,16 @@
 //! The subcommand bodies. Thin: each one wires the shared plumbing (device, session, dump) to
-//! the flow in `runnercmd`.
+//! the flow in `e2ecmd`.
 
 use super::args::Args;
 use campusrun_core::http::UreqHttpClient;
-use campusrun_core::runnercmd::{self, dump::HttpDump};
+use campusrun_core::e2ecmd::{self, dump::HttpDump};
 use campusrun_core::session::Session;
 
 /// The session the params file describes; `None` when the import-session skill hasn't run yet.
-/// Anonymous is never a useful runner state — every row this harness sends is an authenticated
+/// Anonymous is never a useful state for this CLI — every row it sends is an authenticated
 /// one.
 fn session_of(args: &Args) -> Option<Session> {
-    runnercmd::load_session(&args.session_file())
+    e2ecmd::load_session(&args.session_file())
 }
 
 const NO_SESSION: &str = "no session: run the import-session skill \
@@ -24,10 +24,10 @@ pub fn fetch_points(args: &Args) -> i32 {
     };
     let mut dump = HttpDump::open(&args.logs_root());
     let client = UreqHttpClient::new();
-    runnercmd::fetch_points(
+    e2ecmd::fetch_points(
         &client,
         &session,
-        &args.runner_root,
+        &args.e2e_root,
         args.has_flag("keep-going"),
         &mut dump,
     )
@@ -50,18 +50,18 @@ pub fn gen_run(args: &Args) -> i32 {
     let server_millis = if offline || start.is_some() {
         None
     } else {
-        match runnercmd::post_row(&client, &session, "gmttime", None, &[], &mut dump, "gmttime") {
-            Ok(envelope) => runnercmd::server_millis_of(&envelope),
+            match e2ecmd::post_row(&client, &session, "gmttime", None, &[], &mut dump, "gmttime") {
+                Ok(envelope) => e2ecmd::server_millis_of(&envelope),
             Err(message) => {
                 println!("gmttime unavailable ({message}); startTime uses the device clock");
                 None
             }
         }
     };
-    runnercmd::gen_run::gen_run(
+    e2ecmd::gen_run::gen_run(
         &client,
         &session,
-        &args.runner_root,
+        &args.e2e_root,
         gen_plan(args, start, server_millis, offline),
         &args.points_file(),
         &args.run_file(),
@@ -76,12 +76,12 @@ pub fn upload(args: &Args) -> i32 {
     };
     let mut dump = HttpDump::open(&args.logs_root());
     let client = UreqHttpClient::new();
-    runnercmd::gen_run::upload(
+    e2ecmd::gen_run::upload(
         &client,
         &session,
         &args.upload_input(),
         args.has_flag("print-only"),
-        args.option_i64("wait", runnercmd::gen_run::DEFAULT_PAUSE_SECONDS as i64) as u64,
+        args.option_i64("wait", e2ecmd::gen_run::DEFAULT_PAUSE_SECONDS as i64) as u64,
         &mut dump,
     )
 }
@@ -93,7 +93,7 @@ pub fn logout(args: &Args) -> i32 {
     };
     let mut dump = HttpDump::open(&args.logs_root());
     let client = UreqHttpClient::new();
-    runnercmd::logout(&client, &session, &mut dump)
+    e2ecmd::logout(&client, &session, &mut dump)
 }
 
 /// fetch-points, gen-run, upload in order against one dump directory, riding the session
@@ -108,10 +108,10 @@ pub fn e2e(args: &Args) -> i32 {
     let client = UreqHttpClient::new();
     println!("e2e dump={}", dump.dir().display());
 
-    let code = runnercmd::fetch_points(
+    let code = e2ecmd::fetch_points(
         &client,
         &session,
-        &args.runner_root,
+        &args.e2e_root,
         args.has_flag("keep-going"),
         &mut dump,
     );
@@ -126,14 +126,14 @@ pub fn e2e(args: &Args) -> i32 {
     let server_millis = if offline || start.is_some() {
         None
     } else {
-        runnercmd::post_row(&client, &session, "gmttime", None, &[], &mut dump, "gmttime")
+        e2ecmd::post_row(&client, &session, "gmttime", None, &[], &mut dump, "gmttime")
             .ok()
-            .and_then(|envelope| runnercmd::server_millis_of(&envelope))
+            .and_then(|envelope| e2ecmd::server_millis_of(&envelope))
     };
-    let code = runnercmd::gen_run::gen_run(
+    let code = e2ecmd::gen_run::gen_run(
         &client,
         &session,
-        &args.runner_root,
+        &args.e2e_root,
         gen_plan(args, start, server_millis, offline),
         &args.points_file(),
         &args.run_file(),
@@ -143,12 +143,12 @@ pub fn e2e(args: &Args) -> i32 {
         println!("e2e stopped at gen-run");
         return code;
     }
-    runnercmd::gen_run::upload(
+    e2ecmd::gen_run::upload(
         &client,
         &session,
         &args.upload_input(),
         args.has_flag("print-only"),
-        args.option_i64("wait", runnercmd::gen_run::DEFAULT_PAUSE_SECONDS as i64) as u64,
+        args.option_i64("wait", e2ecmd::gen_run::DEFAULT_PAUSE_SECONDS as i64) as u64,
         &mut dump,
     )
 }
@@ -159,8 +159,8 @@ fn gen_plan(
     start: Option<i64>,
     server_millis: Option<i64>,
     offline: bool,
-) -> runnercmd::gen_run::GenRunPlan {
-    runnercmd::gen_run::GenRunPlan {
+) -> e2ecmd::gen_run::GenRunPlan {
+    e2ecmd::gen_run::GenRunPlan {
         distance_meters: args
             .option("distance")
             .map(|v| v.parse().expect("--distance is a number"))
@@ -173,7 +173,7 @@ fn gen_plan(
         uuid: args
             .option("uuid")
             .map(String::from)
-            .unwrap_or_else(runnercmd::uuid_v4),
+            .unwrap_or_else(e2ecmd::uuid_v4),
         run_area_id_override: args
             .option("run-area")
             .map(|v| v.parse().expect("--run-area is an id"))
@@ -185,17 +185,16 @@ fn gen_plan(
     }
 }
 
-/// `selftest`: the two gateway shape checks the Java `RunnerSelfTest` made (a caller error must
-/// be the core's own sentence).
+/// `selftest`: the two gateway shape checks (a caller error must be the core's own sentence).
 pub fn selftest(args: &Args) -> i32 {
-    let device = runnercmd::reference_device(&args.state_dir());
+    let device = e2ecmd::reference_device(&args.state_dir());
     let session = Session::anonymous(device);
     let client = UreqHttpClient::new();
     let mut dump = HttpDump::open(&args.logs_root());
     let mut failures = 0;
 
     // An unknown row must be the core's refusal sentence, not a crash.
-    match runnercmd::post_row(&client, &session, "noSuchRow", None, &[], &mut dump, "probe") {
+    match e2ecmd::post_row(&client, &session, "noSuchRow", None, &[], &mut dump, "probe") {
         Err(message) if message.contains("unknown endpoint") => {
             println!("ok: routing - an unknown row is refused ({message})");
         }
@@ -209,7 +208,7 @@ pub fn selftest(args: &Args) -> i32 {
         }
     }
     // A missing {distance} placeholder is a caller error, reported with the placeholder name.
-    match runnercmd::post_row(&client, &session, "fivePoint", Some("{}"), &[], &mut dump, "probe") {
+    match e2ecmd::post_row(&client, &session, "fivePoint", Some("{}"), &[], &mut dump, "probe") {
         Err(message) if message.contains("{distance}") => {
             println!("ok: routing - a missing {{distance}} is a caller error ({message})");
         }
@@ -227,6 +226,6 @@ pub fn selftest(args: &Args) -> i32 {
         println!("{failures} FAILED");
         return 1;
     }
-    println!("runner selftest: all checks passed");
+    println!("e2e selftest: all checks passed");
     0
 }

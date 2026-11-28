@@ -18,7 +18,7 @@ POST api/v65/security/checkGeeUse   {username, uuid, unid:"", type:2}
 POST api/v70100/login  (Basic auth)  → error=10000 成功
 ```
 
-**`checkGeeUse` 的布尔是反向的**：`data=true` = 不需要滑块、`data=false` = 要过滑块（runner 实测：`checkGeeUse 200 data=false → geevalidate 200 → login 200` 打通）。
+**`checkGeeUse` 的布尔是反向的**：`data=true` = 不需要滑块、`data=false` = 要过滑块（e2e 实测：`checkGeeUse 200 data=false → geevalidate 200 → login 200` 打通）。
 
 `geevalidate` body 九字段：`{lotNumber, captchaOutput, passToken, genTime, isOffline:false, osType:0, businessType:0, uuid, username}`——uuid 必须与 checkGeeUse 是同一个（验证状态挂在 uuid 上，换 uuid 等于白验）。
 

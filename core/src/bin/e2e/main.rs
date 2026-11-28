@@ -1,7 +1,7 @@
-//! The headless e2e runner, a binary of the core crate.
+//! The headless e2e CLI, a binary of the core crate.
 //!
 //! ```text
-//! cargo run --manifest-path core/Cargo.toml --bin runner -- <command> [options]
+//! cargo run --manifest-path core/Cargo.toml --bin e2e -- <command> [options]
 //! ```
 //!
 //! There is no password login here and no emulator access either: the login parameters are
@@ -11,7 +11,7 @@
 //! Commands: `fetch-points`, `gen-run`, `upload`, `e2e` (the last three in order against one
 //! dump directory), `logout`, `selftest`. Every request is built, sealed and sent by the API
 //! layer this binary lives in — there is no gateway, no second implementation, no JNA
-//! translation layer. State and logs stay under `runner/` (`state/`, `logs/`), git-ignored.
+//! translation layer. State and logs stay under `e2e/` (`state/`, `logs/`), git-ignored.
 
 mod args;
 mod cmd;
@@ -37,10 +37,10 @@ fn main() {
 
 fn usage() -> String {
     [
-        "usage: runner <command> [options]",
+        "usage: e2e <command> [options]",
         "",
-        "  fetch-points   zonelist + geofence + five points -> runner/logs/points/",
-        "  gen-run        --distance <m> --duration <s> -> runner/state/run.json",
+        "  fetch-points   zonelist + geofence + five points -> e2e/logs/points/",
+        "  gen-run        --distance <m> --duration <s> -> e2e/state/run.json",
         "  upload         --input <run.json> -> gmttime, OBS PUT, save/record",
         "  e2e            fetch-points, gen-run, upload in order against one log directory",
         "  logout         release the server-side session",
@@ -60,12 +60,12 @@ fn usage() -> String {
         "  --duration <s>     signed totalTime (default 900)",
         "  --start <millis>   startTime; defaults to gmttime minus duration",
         "  --uuid <id>        record id; defaults to a fresh uuid4",
-        "  --points <file>    fetch-points output (default runner/state/points.json)",
-        "  --out <file>       packet output (default runner/state/run.json)",
+        "  --points <file>    fetch-points output (default e2e/state/points.json)",
+        "  --out <file>       packet output (default e2e/state/run.json)",
         "  --offline          skip gmttime and the reverse geocode (address \"\")",
         "",
         "upload options:",
-        "  --input <file>     packet to send (default runner/state/run.json)",
+        "  --input <file>     packet to send (default e2e/state/run.json)",
         "  --print-only       print the body hash and stop",
         "  --wait <seconds>   pause between the PUT and save/record (default 30)",
         "",

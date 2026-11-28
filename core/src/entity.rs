@@ -4,8 +4,8 @@
 //! failure, and hands the `data` member back as compact JSON text ([`crate::api::ApiResult`]). What
 //! it does not do is say what that member *is*: a record list, one record, a page object whose rows
 //! live under `list` or `records`, a bare integer, a string. Every caller then re-derived that for
-//! itself, and the re-derivations disagreed — the runner's `ListRecordsCommand` accepted
-//! `data.list` and `data.records`, the Kotlin `RemoteRunRepository` accepted only a bare array, and
+//! itself, and the re-derivations disagreed — one accepted `data.list` and `data.records`, the
+//! Kotlin `RemoteRunRepository` accepted only a bare array, and
 //! `ApiEnvelopes` re-derived the whole success/refusal split a second time with a *different* set of
 //! success codes (`{0, 10000}` against core's `10000`).
 //!
@@ -94,9 +94,8 @@ pub fn container_of_value(value: &Value) -> Container {
         Value::Null => Container::Absent,
         Value::Array(rows) => Container::Array(rows.clone()),
         Value::Object(map) => {
-            // `list` before `records`: the runner tries them in this order
-            // (`runner/src/runner/cmd/ListRecordsCommand.java:59-68`), and a document carrying both
-            // is answered the same way by both.
+            // `list` is tried before `records`, and a document carrying both members answers
+            // the same either way.
             let rows = ["list", "records"]
                 .iter()
                 .find_map(|key| map.get(*key).and_then(Value::as_array))
@@ -190,7 +189,7 @@ mod tests {
         assert_eq!(list.rows().map(<[Value]>::len), Some(1));
         let records = container_of(Some(r#"{"records":[{"a":1},{"a":2}]}"#)).expect("parses");
         assert_eq!(records.rows().map(<[Value]>::len), Some(2));
-        // `list` wins when both are present, matching the runner's own order.
+        // `list` wins when both are present, matching the `list`-first order above.
         let both = container_of(Some(r#"{"list":[1],"records":[1,2,3]}"#)).expect("parses");
         assert_eq!(both.rows().map(<[Value]>::len), Some(1));
     }

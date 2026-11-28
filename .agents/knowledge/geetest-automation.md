@@ -28,4 +28,4 @@ Android 3 次。失败（无缺口、弱匹配、拖动后超时无结果、`onE
 
 ## 文件落点
 
-Android：`ui/auth/GeeTest*`、`data/auth/GeeTest*`、`assets/gt4-index.html`（官方未改动副本）与 `gt4-autosolve.js`。曾经的桌面求解器 `tools/geetest/`（ego-browser + CDP 真实鼠标）已于 2026-11-28 随 runner 密码登录链退役——runner 的会话改为从模拟器 debug 包导入（[[runner-e2e]]），滑块由 app 自己过；桌面坑位结论随 git 历史可考。
+Android：`ui/auth/GeeTest*`、`data/auth/GeeTest*`、`assets/gt4-index.html`（官方未改动副本）与 `gt4-autosolve.js`。曾经的桌面求解器 `tools/geetest/`（ego-browser + CDP 真实鼠标）已于 2026-11-28 随 e2e 密码登录链退役——e2e 的会话改为从模拟器 debug 包导入（[[e2e-cli]]），滑块由 app 自己过；桌面坑位结论随 git 历史可考。

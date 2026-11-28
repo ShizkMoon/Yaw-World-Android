@@ -9,9 +9,8 @@
 //! - GET downloads follow up to [`MAX_REDIRECTS`] redirects, because the OBS ticket points at a
 //!   redirecting object URL.
 //! - PUT does not follow redirects at all. The presigned URL carries its HMAC in the query
-//!   string, and a redirected `Location` drops the signature, so a 3xx must come back as a 3xx
-//!   (`runner/src/runner/upload/ObsUploader.java:24-129`). POST also stays put, matching
-//!   `runner/src/runner/api/ApiClient.java:66` (`HttpClient.Redirect.NEVER`).
+//!   string, and a redirected `Location` drops the signature, so a 3xx must come back as a 3xx.
+//!   POST also stays put, matching the official client (`HttpClient.Redirect.NEVER`).
 //!
 //! 4xx/5xx are responses, not errors: the gateway answers refusals as `{status,error,message}`
 //! bodies that the caller has to read.

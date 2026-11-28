@@ -136,8 +136,8 @@ pub fn token_sign(uid: i32, token: &str, time_stamp_ms: u64, salt: &str) -> Stri
 
 /// `md5((origin + "/" + path).replace("https", "http") + salt5)` — `core/Utils.java:259-262`.
 ///
-/// The path is normalised to a leading slash (`runner/src/runner/crypto/TokenSigner.java:37`)
-/// and the origin loses its trailing one, so `origin + path` never doubles the separator.
+/// The path is normalised to a leading slash and the origin loses its trailing one, so
+/// `origin + path` never doubles the separator.
 pub fn path_sign(origin: &str, path: &str, salt: &str) -> String {
     let origin = origin.trim_end_matches('/');
     let path = if path.starts_with('/') {

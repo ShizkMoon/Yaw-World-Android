@@ -1,7 +1,7 @@
 ---
 name: out-of-scope
 description: 明确不做清单：去广告、改原 app、假数据代跑、未授权写操作、桌面端、刷跑绕风控
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # 明确不做（范围红线）

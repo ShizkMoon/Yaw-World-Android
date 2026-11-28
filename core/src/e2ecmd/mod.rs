@@ -1,4 +1,4 @@
-//! The headless e2e harness, formerly `runner/` (Java), now a binary of this crate.
+//! The headless e2e harness, a binary of this crate.
 //!
 //! Every request is assembled, sealed and sent by the same functions the FFI exports wrap
 //! (`api::prepare` / `api_call_prepared`), so there is no gateway translation layer: the
@@ -12,7 +12,7 @@
 //! (local; `--start`/`--uuid` pin it byte for byte), `upload`, `e2e` (fetch-points, gen-run,
 //! upload against one dump directory), `logout`, `selftest`.
 //!
-//! HTTP exchanges land in `runner/logs/e2e-<ts>/<nn>-<slug>.http.txt`, one file per call, in
+//! HTTP exchanges land in `e2e/logs/e2e-<ts>/<nn>-<slug>.http.txt`, one file per call, in
 //! the shape the 2026-10-30 probe captures used — same layout the Java `HttpDump` wrote, so
 //! old and new dumps read alike.
 
@@ -52,7 +52,7 @@ pub struct SessionParams {
 }
 
 impl SessionParams {
-    /// The core session this file describes: `sid` 0 (the runner convention), the device
+    /// The core session this file describes: `sid` 0 (the CLI convention), the device
     /// profile rebuilt from the file's `deviceId` — its other eight fields keep the
     /// reference-device shape; the binding key is the `deviceId`, the rest only has to be
     /// self-consistent within a request.
@@ -69,8 +69,8 @@ impl SessionParams {
     }
 }
 
-/// The runner's selftest identity: a `deviceId` minted once and kept in
-/// `runner/state/device.json` (authenticated commands don't use it — they ride the app's
+/// The selftest identity: a `deviceId` minted once and kept in
+/// `e2e/state/device.json` (authenticated commands don't use it — they ride the app's
 /// `deviceId` from the session params instead).
 pub fn reference_device(state_dir: &Path) -> DeviceProfile {
     let file = state_dir.join("device.json");
@@ -94,7 +94,7 @@ pub fn reference_device(state_dir: &Path) -> DeviceProfile {
 }
 
 /// The session the params file describes, or `None` when the file is absent (the skill hasn't
-/// run yet — every runner row is an authenticated one, so the commands refuse instead of
+/// run yet — every row it sends is an authenticated one, so the commands refuse instead of
 /// falling back to the anonymous shape). A file that is present but unreadable is a hard
 /// error: shape drift between the skill and this struct must be visible, not papered over.
 pub fn load_session(params_file: &Path) -> Option<Session> {
@@ -235,8 +235,7 @@ pub fn now_millis() -> i64 {
 }
 
 /// uuid4 in the hyphenated shape the client mints; no dependency. Windows has no /dev/urandom,
-/// so the source is the process-local mix of the clock and the pid — enough for a run id, the
-/// way the Java runner used `UUID.randomUUID` (which is also seeded per process).
+/// so the source is the process-local mix of the clock and the pid — enough for a run id.
 pub fn uuid_v4() -> String {
     let mut bytes = [0u8; 16];
     let t = (now_millis() as u128)

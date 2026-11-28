@@ -1,4 +1,4 @@
-//! Run track generation — the Rust port of the retired runner/track/TrackGenerator.java.
+//! Run track generation.
 //!
 //! Produces the track the official client records: one GPS fix every five seconds, path length
 //! within 50 m of the requested distance, elapsed equal to the requested duration, every fix inside
@@ -102,8 +102,7 @@ const TYPE_REJECTED: i64 = -1;
 const TYPE_TWO: i64 = 2;
 const TYPE_OUT_OF_FENCE: i64 = 3;
 
-/// 官方行形态的掺入比例，与 Kotlin `TrackFabricator.blendOfficialRowShape` 同值（Java 侧的
-/// `TrackGenerator.blendRowShape` 已随 runner 的 Java 实现层退役）：被拒行 1.13 %（3..6 行连成一段，其中 40 % 是 GPS 定点、
+/// 官方行形态的掺入比例，与 Kotlin `TrackFabricator.blendOfficialRowShape` 同值：被拒行 1.13 %（3..6 行连成一段，其中 40 % 是 GPS 定点、
 /// 20 % 的 GPS 定点只有 2..3 颗星）、`type = 2` 1.0 %、`type = 3` 4.7 %、锁死步距 8 %。
 const REJECTED_ROW_SHARE: f64 = 0.011;
 const REJECTED_BURST_MIN: usize = 3;
@@ -1006,9 +1005,8 @@ fn as_points(pairs: &[(f64, f64)]) -> Vec<Pt> {
     pairs.iter().map(|&(lat, lon)| Pt { lat, lon }).collect()
 }
 
-/// One coordinate pair in GCJ-02 and the flat-earth helpers the generator needs. Same arithmetic
-/// as runner/src/runner/track/GeoPoint.java, so a campus-scale offset is within the noise of the
-/// fixes themselves.
+/// One coordinate pair in GCJ-02 and the flat-earth helpers the generator needs: flat-earth
+/// arithmetic, whose campus-scale error stays within the noise of the fixes themselves.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Pt {
     lat: f64,

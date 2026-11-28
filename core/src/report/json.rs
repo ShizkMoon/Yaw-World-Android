@@ -1,9 +1,9 @@
 //! Ordered JSON writer and the number formatting the packet needs.
 //!
-//! The upload packet is compared byte for byte against the Kotlin client (`Gson`) and the Java
-//! runner (`fastjson`), so the text of a number is part of the contract, not a presentation
-//! choice. Both callers serialise `double`/`float` through `Double.toString`/`Float.toString`,
-//! which is the shortest decimal that round-trips, fixed notation for `1e-3 <= |x| < 1e7` and
+//! The upload packet is compared byte for byte against the Kotlin client (`Gson`), so the text
+//! of a number is part of the contract, not a presentation choice. The JVM serialises
+//! `double`/`float` through `Double.toString`/`Float.toString`, which is the shortest decimal
+//! that round-trips, fixed notation for `1e-3 <= |x| < 1e7` and
 //! scientific notation outside that window. Rust's own `Display` disagrees with the last two
 //! rules (`0` instead of `0.0`, `10000000` instead of `1.0E7`), so every number goes through
 //! [`java_double`] / [`java_float`] here.

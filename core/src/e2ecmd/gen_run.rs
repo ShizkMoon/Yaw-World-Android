@@ -14,7 +14,7 @@ use super::{data_of, now_millis, post_row, server_millis_of, Geocoder};
 use crate::api;
 use crate::report::rows::ReportSample;
 use crate::report::{build_report, FivePoint, ReportInput, Window};
-use crate::runnercmd::mask;
+use crate::e2ecmd::mask;
 use crate::session::Session;
 use serde_json::{json, Map, Value};
 use std::path::Path;
@@ -28,12 +28,12 @@ use std::path::Path;
 pub fn fetch_points(
     client: &dyn crate::http::HttpClient,
     session: &Session,
-    runner_root: &Path,
+    e2e_root: &Path,
     keep_going: bool,
     dump: &mut HttpDump,
 ) -> i32 {
-    let points_dir = runner_root.join("logs").join("points");
-    let state_file = runner_root.join("state").join("points.json");
+    let points_dir = e2e_root.join("logs").join("points");
+    let state_file = e2e_root.join("state").join("points.json");
     std::fs::create_dir_all(&points_dir).expect("create the points directory");
 
     println!("fetch-points unid={} account={}", session.unid, mask(&session.account));
@@ -302,7 +302,7 @@ pub struct GenRunPlan {
 pub fn gen_run(
     _client: &dyn crate::http::HttpClient,
     session: &Session,
-    _runner_root: &Path,
+    _e2e_root: &Path,
     plan: GenRunPlan,
     points_file: &Path,
     out_file: &Path,
@@ -311,7 +311,7 @@ pub fn gen_run(
     let state = read_json(points_file);
     let fence_data = state.get("geofence").cloned().unwrap_or_else(|| {
         panic!(
-            "{} has no geofence; run `runner fetch-points` first",
+            "{} has no geofence; run `e2e fetch-points` first",
             points_file.display()
         )
     });
@@ -383,7 +383,7 @@ pub fn gen_run(
                     altitude_meters: fix.get("alt").and_then(Value::as_f64),
                     satellites: fix.get("sats").and_then(Value::as_i64).unwrap_or(0) as i32,
                     row_type: fix.get("type").and_then(Value::as_i64).unwrap_or(0) as i32,
-                    // The runner has no resume rows: a pause ends one record and opens another,
+                    // The CLI has no resume rows: a pause ends one record and opens another,
                     // so no sample starts a new segment.
                     starts_new_segment: false,
                     loc_type: fix.get("locType").and_then(Value::as_i64).unwrap_or(1) as i32,
@@ -670,7 +670,7 @@ fn first_area_id(policy: Option<&Value>) -> i64 {
 
 fn read_json(file: &Path) -> Value {
     let text = std::fs::read_to_string(file)
-        .unwrap_or_else(|error| panic!("cannot read {}; run `runner fetch-points` first: {error}", file.display()));
+        .unwrap_or_else(|error| panic!("cannot read {}; run `e2e fetch-points` first: {error}", file.display()));
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{file:?} is not JSON: {error}"))
 }
 

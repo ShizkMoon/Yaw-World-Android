@@ -1,5 +1,5 @@
-//! The run upload packet, ported from the Kotlin client so that the client, the Java runner and
-//! this core produce byte-identical bytes.
+//! The run upload packet, ported from the Kotlin client so that the client and this core
+//! produce byte-identical bytes.
 //!
 //! Reference implementation: `client/app/src/main/java/com/campusrun/client/data/run/upload/`
 //! (`RunReportBuilder.kt`, `RunUploadSigner.kt`) and `.../run/track/`

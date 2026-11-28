@@ -1,11 +1,11 @@
-# 登录态导入：把模拟器 debug 包的 SharedPreferences 变成 runner 的登录参数文件。
-# runner（core 的 bin）只接收调用方传参，本脚本是 Windows 侧的编排者，三态：
+# 登录态导入：把模拟器 debug 包的 SharedPreferences 变成 e2e 的登录参数文件。
+# e2e（core 的验证 CLI）只接收调用方传参，本脚本是 Windows 侧的编排者，三态：
 #   1) .agents/secrets/session.json 存在且 token 非空 -> 直接用（打印脱敏摘要，退出 0）
 #   2) 文件缺失 / 失效 / --force                      -> 确保模拟器在线，adb run-as 拉两份
 #      prefs 存进 .agents/secrets/，解析后写参数文件
 #   3) app 未登录（session 键缺失或 token 空）        -> 退出码 2，提示走 fill-login 技能
 # token 只落盘（.agents/secrets/，gitignore），从不进 stdout；账号只打印掩码。
-# 参数文件的形状契约见 .agents/knowledge/runner-e2e.md（runner 的 SessionParams 同源）。
+# 参数文件的形状契约见 .agents/knowledge/e2e-cli.md（e2e 的 SessionParams 同源）。
 
 import argparse
 import json
@@ -127,7 +127,7 @@ def string_entry(xml_bytes, key):
 
 
 def mask(account):
-    """账号掩码：前三后二，中间 ***；太短就整体 ***。与 runner 的 mask 同形。"""
+    """账号掩码：前三后二，中间 ***；太短就整体 ***。与 e2e 的 mask 同形。"""
     if len(account) <= 4:
         return "***"
     return f"{account[:3]}***{account[-2:]}"
@@ -211,7 +211,7 @@ def check():
 
 def main():
     parser = argparse.ArgumentParser(
-        description="把模拟器 debug 包的登录态导入 .agents/secrets/session.json（runner 的登录参数）"
+        description="把模拟器 debug 包的登录态导入 .agents/secrets/session.json（e2e 的登录参数）"
     )
     parser.add_argument("--force", action="store_true", help="已有参数文件也重新拉取")
     parser.add_argument("--check", action="store_true", help="只报告状态，不写文件")
