@@ -152,7 +152,6 @@ const PACE_SEGMENT_MAX_METERS: f64 = 2000.0;
 const PACE_RAMP_MIN_METERS: f64 = 150.0;
 const PACE_RAMP_MAX_METERS: f64 = 300.0;
 const PACE_INNER_FRACTION: f64 = 0.08;
-const PACE_INNER_STEP_METERS: f64 = 40.0;
 const PACE_INNER_DECAY: f64 = 0.55;
 const PACE_MIN_FACTOR: f64 = 0.72;
 const PACE_MAX_FACTOR: f64 = 1.28;
@@ -673,7 +672,6 @@ fn hops(samples: usize, step_meters: f64, target_meters: f64, rng: &mut StdRng) 
 /// One leg of the pace plan: where it starts, where it ends, and the pace centre the runner
 /// holds inside it. The ramp to the next leg is drawn over the last `ramp_meters` of this one.
 struct PaceLeg {
-    start_meters: f64,
     end_meters: f64,
     /// Pace factor at the leg's centre (1.0 = signed pace; 0.75 ≈ 5 min/km on a 7 min/km plan,
     /// 1.25 ≈ 9 min/km).
@@ -728,7 +726,6 @@ fn pace_legs(total_meters: f64, rng: &mut StdRng) -> Vec<PaceLeg> {
             + PACE_RAMP_MIN_METERS)
             .min(leg_meters * 0.4);
         legs.push(PaceLeg {
-            start_meters: start,
             end_meters: end,
             centre,
             ramp_meters: ramp,

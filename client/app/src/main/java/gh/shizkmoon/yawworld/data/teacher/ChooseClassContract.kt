@@ -24,7 +24,6 @@ import com.google.gson.JsonObject
  */
 internal object ChooseClassContract {
     const val ENDPOINT = "v67/student/choose/class"
-    const val CANCEL_ENDPOINT = "v43/student/cancel/class"
 
     /** One candidate body plus the sentence explaining its evidence. */
     data class Variant(

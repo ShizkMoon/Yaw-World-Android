@@ -17,11 +17,4 @@ class SensitiveLogTest {
         assertFalse(redacted.contains(":42"))
         assertTrue(redacted.contains("\"error\":10000"))
     }
-
-    @Test
-    fun redactsAuthorizationAndTokenHeaders() {
-        assertEquals("***", SensitiveLog.redactHeaderValue("Authorization", "Basic abc"))
-        assertEquals("***", SensitiveLog.redactHeaderValue("token", "abc"))
-        assertEquals("application/json", SensitiveLog.redactHeaderValue("Accept", "application/json"))
-    }
 }

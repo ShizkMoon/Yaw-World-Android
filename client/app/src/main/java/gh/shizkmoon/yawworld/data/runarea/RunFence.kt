@@ -45,10 +45,6 @@ data class RunFence(
 
     fun distanceToEdgeMeters(point: GeoPoint): Double =
         GeoMath.distanceToPolygonEdge(point.asSystem(CoordinateSystem.GCJ02), boundary)
-
-    /** Closed ring with the first vertex repeated, for display helpers that expect one. */
-    fun closedBoundary(): List<GeoPoint> =
-        if (boundary.size > 2) boundary + boundary.first() else boundary
 }
 
 /** The full fence set the server holds for this account's run, with its cache version. */

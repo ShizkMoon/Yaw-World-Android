@@ -39,9 +39,6 @@ data class CampusZone(
      */
     fun distanceToEdgeMeters(point: GeoPoint): Double =
         GeoMath.distanceToPolygonEdge(point.asSystem(CoordinateSystem.GCJ02), boundary)
-
-    fun nearestCheckpoint(point: GeoPoint): RunCheckpoint? =
-        checkpoints.minByOrNull { it.distanceMeters(point) }
 }
 
 /**

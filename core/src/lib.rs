@@ -11,16 +11,18 @@
 //! third-party HTTP; `data/` is pure data semantics; `collect/` is the
 //! checkpoint/step judging engine; `session/` is the session state. `http.rs`
 //! (transport) and `geo.rs` (geometry) are the shared bases both the protocol
-//! and the third-party layers stand on; `ffi.rs` / `jni.rs` are the platform
-//! doors. The e2e CLI lives in `bin/e2e/` (its orchestration is harness code,
-//! not library surface).
+//! and the third-party layers stand on. `jni.rs` is the JNI door for Android
+//! and `ffi.rs` holds the JSON helpers under it; both compile only with the
+//! `jni-bridge` feature.
 
 pub mod api;
 pub mod collect;
 pub mod data;
+#[cfg(feature = "jni-bridge")]
 mod ffi;
 mod geo;
 pub mod http;
+#[cfg(feature = "jni-bridge")]
 mod jni;
 pub mod session;
 pub mod source;

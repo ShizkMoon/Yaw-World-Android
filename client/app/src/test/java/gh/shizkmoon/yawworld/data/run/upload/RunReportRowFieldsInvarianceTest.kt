@@ -41,7 +41,7 @@ class RunReportRowFieldsInvarianceTest {
             1_761_792_180_000L,
             7f,
             startsNewSegment = true,
-            rowType = TrackSample.TYPE_RESUMED,
+            rowType = 8,
             satellites = 14,
         ),
         TrackSample(GeoPoint(30.5036, 114.4, CoordinateSystem.GCJ02), 1_761_792_240_000L, 6f, satellites = 15),

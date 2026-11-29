@@ -7,8 +7,6 @@ mod bridge {
     use jni::objects::{JClass, JString};
     use jni::sys::jstring;
     use jni::JNIEnv;
-    #[allow(dead_code)]
-    use std::ffi::CString as _CString;
 
     fn jstr(env: &mut JNIEnv, s: &str) -> jstring {
         env.new_string(s).unwrap().into_raw()
@@ -18,78 +16,11 @@ mod bridge {
         env.get_string(s).unwrap().into()
     }
 
-    /// The core hands the wrapper over as JSON text. Splice it in as an object
-    /// so Kotlin reads `wrapper.keyDataOne` directly instead of a quoted string
-    /// that needs a second parse; quote it only if it is not valid JSON.
-    fn json_member(text: &str) -> String {
-        match serde_json::from_str::<serde_json::Value>(text) {
-            Ok(v) if v.is_object() => v.to_string(),
-            _ => serde_json::to_string(text).unwrap_or_else(|_| "null".into()),
-        }
-    }
-
-    /// Encrypt body -> {"wrapper":..,"envelope":..} JSON. The wrapper
-    /// carries the keyData strings the server reuses to key its response, so
-    /// the caller keeps it for the matching decryptEnvelopeWithKey call.
-    /// Java signature: String encryptEnvelope(String body, String channel)
-    #[no_mangle]
-    pub extern "C" fn Java_gh_shizkmoon_yawworld_data_api_NativeCore_encryptEnvelope(
-        mut env: JNIEnv,
-        _class: JClass,
-        body: JString,
-        channel: JString,
-    ) -> jstring {
-        let body_str = input_str(&mut env, &body);
-        let channel_str = input_str(&mut env, &channel);
-        let (_key, wrapper, env_obj) =
-            crate::api::crypto::encrypt_envelope_debug(&body_str, &channel_str);
-        let json = format!(
-            "{{\"wrapper\":{},\"envelope\":{}}}",
-            json_member(&wrapper),
-            crate::api::envelope::to_json(&env_obj)
-        );
-        jstr(&mut env, &json)
-    }
 
     /// Decrypt a {r,s,v} response with the request wrapper's keyData.
     /// `requestJson` is {"response":<rsv envelope>,"wrapper":<encrypt wrapper>}.
     /// Returns {"ok":..,"plaintext":..} or a structured failure.
     /// Java signature: String decryptEnvelopeWithKey(String requestJson)
-    #[no_mangle]
-    pub extern "C" fn Java_gh_shizkmoon_yawworld_data_api_NativeCore_decryptEnvelopeWithKey(
-        mut env: JNIEnv,
-        _class: JClass,
-        request: JString,
-    ) -> jstring {
-        let input = input_str(&mut env, &request);
-        let out = crate::ffi::decrypt_with_wrapper_json(&input);
-        jstr(&mut env, &out)
-    }
-
-    /// MD5 hex digest.
-    /// Java signature: String md5Hex(String input)
-    #[no_mangle]
-    pub extern "C" fn Java_gh_shizkmoon_yawworld_data_api_NativeCore_md5Hex(
-        mut env: JNIEnv,
-        _class: JClass,
-        input: JString,
-    ) -> jstring {
-        let s = input_str(&mut env, &input);
-        jstr(&mut env, &crate::api::crypto::md5_hex(s.as_bytes()))
-    }
-
-    /// SHA-256 hex digest.
-    /// Java signature: String sha256Hex(String input)
-    #[no_mangle]
-    pub extern "C" fn Java_gh_shizkmoon_yawworld_data_api_NativeCore_sha256Hex(
-        mut env: JNIEnv,
-        _class: JClass,
-        input: JString,
-    ) -> jstring {
-        let s = input_str(&mut env, &input);
-        jstr(&mut env, &crate::api::crypto::sha256_hex(s.as_bytes()))
-    }
-
     /// Generate a run track for a fence and its mandatory checkpoints.
     /// `inputJson` is {"distanceMeters":8000,"durationSeconds":3360,"startMillis":..,
     /// "checkpoints":[[lat,lng],..],"polygon":[[lat,lng],..],"pathWaypoints":[[lat,lng],..]},
@@ -108,20 +39,6 @@ mod bridge {
         jstr(&mut env, &crate::api::track::generate_json(&input_json))
     }
 
-    /// Decrypt a {r,s,v} response envelope.
-    /// Takes the envelope JSON the server sent and returns the campus_decrypt
-    /// result object: {"ok":..,"plaintext":..,"config":..,"trace":..}.
-    /// Kotlin signature: String decryptEnvelope(String envelopeJson)
-    #[no_mangle]
-    pub extern "C" fn Java_gh_shizkmoon_yawworld_data_api_NativeCore_decryptEnvelope(
-        mut env: JNIEnv,
-        _class: JClass,
-        envelope: JString,
-    ) -> jstring {
-        let input = input_str(&mut env, &envelope);
-        let out = crate::ffi::decrypt_json(&input);
-        jstr(&mut env, &out)
-    }
 
     /// Build the upload packet of `runnings/save/record` for one run.
     /// `requestJson` is `{"rrid":..,"salt5":..,"input":<ReportInput>}` — the same document the
@@ -222,21 +139,6 @@ mod bridge {
         jstr(&mut env, &crate::ffi::obs_read_ticket_body_json(&input))
     }
 
-    /// The haversine of one pinned pair, as f64 bits.
-    /// Same input and the same implementation as the C ABI's `campus_geo_distance`:
-    /// `{"from":[lat,lng],"to":[lat,lng]}` in, `{"meters","bits":"0x…"}` out. The
-    /// instrumentation case `CoreRunPacketParityTest` is the only caller; the app's own geometry
-    /// goes through `genRunTrack`/`buildRunPacket`.
-    /// Java signature: String haversineBits(String requestJson)
-    #[no_mangle]
-    pub extern "C" fn Java_gh_shizkmoon_yawworld_data_api_NativeCore_haversineBits(
-        mut env: JNIEnv,
-        _class: JClass,
-        request: JString,
-    ) -> jstring {
-        let input = input_str(&mut env, &request);
-        jstr(&mut env, &crate::ffi::geo_distance_json(&input))
-    }
 
     /// The run domain's per-request body signature.
     /// Same input and the same implementation as the C ABI's `campus_path_sign`:
@@ -415,18 +317,6 @@ mod bridge {
         jstr(&mut env, &crate::ffi::address_json(&input))
     }
 
-    /// The cache key for a coordinate's reverse-geocoded address.
-    /// `requestJson` is `{"lat","lng"}`; answers `{"key":"geo-22479-113417"}` or `{"key":null}`.
-    /// Java signature: String geocodeKey(String requestJson)
-    #[no_mangle]
-    pub extern "C" fn Java_gh_shizkmoon_yawworld_data_api_NativeCore_geocodeKey(
-        mut env: JNIEnv,
-        _class: JClass,
-        request: JString,
-    ) -> jstring {
-        let input = input_str(&mut env, &request);
-        jstr(&mut env, &crate::ffi::geocode_key_json(&input))
-    }
 
     /// The packet's kilocalories from the whole-run average pace.
     /// `requestJson` is `{"profileWeightKg","male","distanceMeters","durationSeconds"}`;
@@ -442,19 +332,6 @@ mod bridge {
         jstr(&mut env, &crate::ffi::calorie_json(&input))
     }
 
-    /// The official live calorie chain, one MET per whole 10-second window.
-    /// `requestJson` is `{"distances":[..],"durationSeconds","profileWeightKg","male"}`;
-    /// answers `{"kcal":N}`.
-    /// Java signature: String calorieSegments(String requestJson)
-    #[no_mangle]
-    pub extern "C" fn Java_gh_shizkmoon_yawworld_data_api_NativeCore_calorieSegments(
-        mut env: JNIEnv,
-        _class: JClass,
-        request: JString,
-    ) -> jstring {
-        let input = input_str(&mut env, &request);
-        jstr(&mut env, &crate::ffi::calorie_segments_json(&input))
-    }
 
     /// The body weight the arithmetic uses, with the official 67 kg / 54 kg fallback.
     /// `requestJson` is `{"profileWeightKg","male"}`; answers `{"weightKg":N}`.
@@ -469,18 +346,6 @@ mod bridge {
         jstr(&mut env, &crate::ffi::weight_json(&input))
     }
 
-    /// The basemap cache's key for a campus frame.
-    /// `requestJson` is `{"frame":{"south","west","north","east"}}`; answers `{"key":..}`.
-    /// Java signature: String frameKey(String requestJson)
-    #[no_mangle]
-    pub extern "C" fn Java_gh_shizkmoon_yawworld_data_api_NativeCore_frameKey(
-        mut env: JNIEnv,
-        _class: JClass,
-        request: JString,
-    ) -> jstring {
-        let input = input_str(&mut env, &request);
-        jstr(&mut env, &crate::ffi::frame_key_json(&input))
-    }
 
     /// Read one cache entry from the directory the caller names.
     /// `requestJson` is `{"root","policy","maxBytes","maxEntries","key","ttlSecs"?,"nowSecs"?}`;
@@ -509,17 +374,6 @@ mod bridge {
         jstr(&mut env, &crate::ffi::cache_write_json(&input))
     }
 
-    /// Whether a cache entry is fresh, stale or missing, without reading its bytes.
-    /// Java signature: String cacheState(String requestJson)
-    #[no_mangle]
-    pub extern "C" fn Java_gh_shizkmoon_yawworld_data_api_NativeCore_cacheState(
-        mut env: JNIEnv,
-        _class: JClass,
-        request: JString,
-    ) -> jstring {
-        let input = input_str(&mut env, &request);
-        jstr(&mut env, &crate::ffi::cache_state_json(&input))
-    }
 
     /// The keys currently on disk, sorted.
     /// Java signature: String cacheKeys(String requestJson)
@@ -602,17 +456,6 @@ mod bridge {
         jstr(&mut env, &crate::ffi::source_geojson_json(&input))
     }
 
-    /// Read an answered call's `data` member as the shape an endpoint contracts for.
-    /// Java signature: String entityDecode(String requestJson)
-    #[no_mangle]
-    pub extern "C" fn Java_gh_shizkmoon_yawworld_data_api_NativeCore_entityDecode(
-        mut env: JNIEnv,
-        _class: JClass,
-        request: JString,
-    ) -> jstring {
-        let input = input_str(&mut env, &request);
-        jstr(&mut env, &crate::ffi::entity_decode_json(&input))
-    }
 
     /// The session document a gateway call signs with, built by `session.rs`.
     /// Java signature: String sessionDocument(String requestJson)

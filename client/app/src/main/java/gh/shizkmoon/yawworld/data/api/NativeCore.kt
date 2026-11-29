@@ -7,20 +7,6 @@ object NativeCore {
     }
 
     /**
-     * Encrypt body -> `{"wrapper":..,"envelope":..}` JSON. The wrapper holds the
-     * keyData strings the server reuses to key its {r,s,v} response; keep it and
-     * pass it back to [decryptEnvelopeWithKey].
-     */
-    external fun encryptEnvelope(body: String, channel: String): String
-
-    /**
-     * Decrypt a {r,s,v} response using the request wrapper's keyData. `requestJson`
-     * is `{"response":<rsv envelope>,"wrapper":<encrypt wrapper>}`; returns
-     * `{"ok":..,"plaintext":..}` — plaintext is the response body when ok.
-     */
-    external fun decryptEnvelopeWithKey(requestJson: String): String
-
-    /**
      * 生成一条跑步轨迹。`inputJson` 为 `{"distanceMeters":8000,"durationSeconds":3360,
      * "startMillis":<epoch ms>,"checkpoints":[[lat,lng],...],"polygon":[[lat,lng],...],
      * "pathWaypoints":[[lat,lng],...]}`，坐标全部 GCJ-02；`polygon` 是围栏内缩环，
@@ -36,15 +22,9 @@ object NativeCore {
      */
     external fun genRunTrack(inputJson: String): String
 
-    /** MD5 hex digest. */
-    external fun md5Hex(input: String): String
-
-    /** SHA-256 hex digest. */
-    external fun sha256Hex(input: String): String
-
     /**
      * 生成一次跑步的上传包体，`requestJson` 是 `{"rrid":..,"salt5":..,"input":<ReportInput>}`，
-     * 与 C ABI 的 `campus_build_run_packet` 同一份实现（模型定义见 `core/src/api/report/mod.rs`）。
+     * 与 ffi 辅助层的 `build_run_packet_json` 同一份实现（模型定义见 `core/src/api/report/mod.rs`）。
      *
      * 返回 `{"body","envelope","objectKey","runData","stepsPerTenSec","speedPerTenSec",
      * "laps","segments","fivePointJson","locJson","signFields","originalSign","signature",
@@ -103,13 +83,6 @@ object NativeCore {
      * `requestJson` 是 `{"path":..,"origin":?,"salt":?}`，返回 `{"sign":..}`。
      */
     external fun pathSign(requestJson: String): String
-
-    /**
-     * 一点的 haversine 距离，按 f64 位比较。`requestJson` 是
-     * `{"from":[lat,lng],"to":[lat,lng]}`，返回 `{"meters":..,"bits":"0x…"}`。
-     * 只有 androidTest 的三角位级用例调它，App 自己的几何走 genRunTrack/buildRunPacket。
-     */
-    external fun haversineBits(requestJson: String): String
 
     // ---- 跑步采集引擎（`core/src/collect/mod.rs`） -------------------------
     //
@@ -181,26 +154,14 @@ object NativeCore {
      */
     external fun address(requestJson: String): String
 
-    /** 缓存的坐标键：`{"lat","lng"}` → `{"key":"geo-22479-113417"}` 或 `{"key":null}`。 */
-    external fun geocodeKey(requestJson: String): String
-
     /**
      * 报文里的千卡（整段平均配速那条）。`requestJson` 是 `{"profileWeightKg","male",
      * "distanceMeters","durationSeconds"}`，返回 `{"kcal":N}`。
      */
     external fun calorie(requestJson: String): String
 
-    /**
-     * 官方实时链路：每整 10 秒一个 MET。`requestJson` 是 `{"distances":[..],
-     * "durationSeconds","profileWeightKg","male"}`，返回 `{"kcal":N}`。
-     */
-    external fun calorieSegments(requestJson: String): String
-
     /** 算千卡用的体重，带官方兜底（男 67 kg / 女 54 kg）：`{"profileWeightKg","male"}` → `{"weightKg":N}`。 */
     external fun weight(requestJson: String): String
-
-    /** 底图缓存的键：`{"frame":{"south","west","north","east"}}` → `{"key":..}`。 */
-    external fun frameKey(requestJson: String): String
 
     /**
      * 读一条缓存。`requestJson` 是 `{"root","policy":"slug"|"digest","maxBytes","maxEntries",
@@ -211,9 +172,6 @@ object NativeCore {
 
     /** 写一条缓存并淘汰到 `maxEntries` 以内：同一份文档再加 `"text"` 或 `"dataBase64"`，返回 `{"ok":true}`。 */
     external fun cacheWrite(requestJson: String): String
-
-    /** 只问状态不读字节：输入同 [cacheRead]，返回 `{"state":..}`。 */
-    external fun cacheState(requestJson: String): String
 
     /** 盘上的键：`{"root","policy","maxBytes","maxEntries"}` → `{"keys":[..]}`，已排序。 */
     external fun cacheKeys(requestJson: String): String
@@ -256,19 +214,6 @@ object NativeCore {
     external fun sourceGeojson(requestJson: String): String
 
     /**
-     * 把一次回答的 `data` 成员按端点契约的形状读出来。`requestJson` 是
-     * `{"endpoint":"records","shape":"rows"|"object"|"any","data":"<紧凑 JSON>"}`。
-     *
-     * 返回 `{"ok":true,"kind":"object"|"array"|"scalar"|"absent","rows":[..],"rowCount":N}`，
-     * `rows` 在两种带行的形状下都有（无论文档把它放在 `data` 本身还是 `list`/`records` 里）；
-     * 契约不符返回 `{"ok":false,"error":".."}`。
-     *
-     * **空答案与错形状是两件事**：`"[]"` 是「没有记录」，形状不符是「契约变了」。合并这两者
-     * 就会把契约变更报成「这个学生没跑过步」。
-     */
-    external fun entityDecode(requestJson: String): String
-
-    /**
      * 一次网关调用签名用的会话文档，由 `core/src/session/mod.rs` 的 `Session` 自己拼。
      * `requestJson` 是 `{"uid","token","unid","sid","account","server","device":[九个值]}`，
      * `device` 的顺序见 `core/src/session/mod.rs` 的 `DEVICE_FIELDS`（个数不符会被拒）。
@@ -297,14 +242,14 @@ object NativeCore {
     /**
      * 入库的 `libyaww_core.so` 应当报告的 core 版本，形如 `0.1.0+4feb42bd9aec`：crate 包版本
      * 拼上核心源文件集的 sha256 前 12 位，由 `core/build.rs` 在编译期注入（`core/src/ffi.rs` 的
-     * `CORE_VERSION`，C ABI 的 `campus_version()` 与 JNI 的 `version()` 是同一个常量）。
+     * `CORE_VERSION`，JNI 的 `version()` 读的就是这个常量）。
      *
      * 为什么需要这个常量：两份 `.so` 是**入库产物**，Gradle 里没有任何 task 会重新编译它们，所以
      * 「APK 里的 core 是哪份源码编出来的」要靠两个钉子共同回答。`jniLibs/SHA256SUMS` 钉字节
      * （`verifyCoreChecksums` 在打包前校验），这个常量钉源码。只重编 `.so` 而不改这里，或者改了
      * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
      */
-    const val expectedCoreVersion = "0.1.0+968bb0771331"
+    const val expectedCoreVersion = "0.1.0+54ede3c21db9"
 
     /**
      * 断言当前加载的 core 就是本仓库编出来的那一份。

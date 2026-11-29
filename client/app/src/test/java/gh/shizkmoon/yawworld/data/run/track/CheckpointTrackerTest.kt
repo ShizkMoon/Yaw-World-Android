@@ -43,11 +43,9 @@ class CheckpointTrackerTest {
     )
 
     @Test
-    @Suppress("DEPRECATION") // the alias is asserted on purpose: it must stay 25 m, not re-diverge
     fun defaultRadiusIsTheOfficialTwentyFiveMetres() {
         // Pinned literal: all four official judgement sites compare with `<= 25.0d`.
         assertEquals(25.0, CHECKPOINT_RADIUS_METERS, 0.0)
-        assertEquals(CHECKPOINT_RADIUS_METERS, DEFAULT_CHECKPOINT_RADIUS_METERS, 0.0)
 
         val tracker = CheckpointTracker(listOf(checkpoint(1, metersNorth = 0.0)))
 

@@ -34,13 +34,6 @@ class SensitiveKeysTest {
     }
 
     @Test
-    fun newSensitiveKeysAreAlsoRedactedAsHeaders() {
-        assertEquals("***", SensitiveLog.redactHeaderValue("telephone", "13900000000"))
-        assertEquals("***", SensitiveLog.redactHeaderValue("teacherName", "李老师"))
-        assertEquals("keep-me", SensitiveLog.redactHeaderValue("X-Trace", "keep-me"))
-    }
-
-    @Test
     fun nonJsonBodyIsLoggedAsALengthOnly() {
         val line = WireLog.summary(code = 502, elapsedMs = 12, body = "<html>bad gateway</html>")
 

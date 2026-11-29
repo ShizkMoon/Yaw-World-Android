@@ -1,6 +1,6 @@
 ---
 name: core-artifact-contract
-description: 两份 .so 是入库产物：SHA256SUMS 钉字节、campus_version() 钉源码，重编后三件事缺一不可
+description: 两份 .so 是入库产物：SHA256SUMS 钉字节、version() 钉源码，重编后三件事缺一不可
 updated: 2026-11-29
 ---
 
@@ -13,9 +13,9 @@ updated: 2026-11-29
 | 失效方向 | 典型原因 | 钉子 |
 | --- | --- | --- |
 | 工作区的字节和提交的字节不是同一份 | 改完没重编，或重编了没提交 | `jniLibs/SHA256SUMS` + `verifyCoreChecksums`（`:app:preBuild` 依赖，不符即构建失败） |
-| 字节和当前源码对不上 | 改了 core 源码没重编，或只重编了一部分 ABI | `.so` 自报 `campus_version()` = `<crate 版本>+<src/**/*.rs 合并 sha256 前 12 位>`；`NativeCore.expectedCoreVersion` 抄一份；`AppContainer` 在 Live 装配时 `assertCoreVersion()` 比对 |
+| 字节和当前源码对不上 | 改了 core 源码没重编，或只重编了一部分 ABI | `.so` 自报 `version()` = `<crate 版本>+<src/**/*.rs 合并 sha256 前 12 位>`；`NativeCore.expectedCoreVersion` 抄一份；`AppContainer` 在 Live 装配时 `assertCoreVersion()` 比对 |
 
-两把都需要：哈希清单对「全是旧字节但彼此一致」的情况是沉默的。版本串两个出口同源：`core/src/ffi.rs` 的 `CORE_VERSION`（`build.rs` 注入），C ABI 的 `campus_version()` 与 JNI 的 `version()` 都读它。
+两把都需要：哈希清单对「全是旧字节但彼此一致」的情况是沉默的。版本串两个出口同源：`core/src/ffi.rs` 的 `CORE_VERSION`（`build.rs` 注入），JNI 的 `version()` 读它。
 
 ## 哈希算法是契约，改它等于让所有 `.so` 失配
 
@@ -23,9 +23,9 @@ updated: 2026-11-29
 
 ## 重编之后必须做的三件事
 
-1. `cargo ndk -t arm64-v8a -t x86_64 -o ../client/app/src/main/jniLibs build --release --features jni-bridge`（`--features jni-bridge` 不能漏：不是默认 feature，漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号都没有，装上启动即 `UnsatisfiedLinkError`。编完用 `strings libyaww_core.so | grep -c Java_gh_shizkmoon` 数符号验证，当前 44 个）
+1. `cargo ndk -t arm64-v8a -t x86_64 -o ../client/app/src/main/jniLibs build --release --features jni-bridge`（`--features jni-bridge` 不能漏：不是默认 feature，漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号都没有，装上启动即 `UnsatisfiedLinkError`。编完用 `strings libyaww_core.so | grep -c Java_gh_shizkmoon` 数符号验证，当前 33 个）
 2. `sha256sum -b` 两份 `.so` 写回 `SHA256SUMS`，格式 `<hash>` + 空格 + `*` + `<abi>/libyaww_core.so`（二进制模式标记），行尾 LF。`.gitattributes` 已用 `-text` 钉死（autocrlf 克隆换成 CRLF 后 `sha256sum -c` 直接报格式错误）。
-3. 把新的 `campus_version()` 抄进 `NativeCore.expectedCoreVersion`。
+3. 把 `.so` 自报的版本串（`adb` 装包启动失败信息或 cargo 运行 `version()` 都能看到）抄进 `NativeCore.expectedCoreVersion`。
 
 漏第 2 步构建失败，漏第 3 步启动抛 `IllegalStateException`——两种都是故意的，不要绕过。
 

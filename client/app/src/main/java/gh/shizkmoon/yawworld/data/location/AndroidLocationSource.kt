@@ -6,7 +6,6 @@ import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.GnssStatus
 import android.location.Location
@@ -14,11 +13,9 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.location.LocationRequest
 import android.os.Build
-import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.Settings
 import androidx.core.content.ContextCompat
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
@@ -88,11 +85,6 @@ class AndroidLocationSource(
                 manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
         }
 
-    /** Deep link target for the "去打开" button when [isLocationEnabled] is false. */
-    fun locationSettingsIntent(): Intent =
-        Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
     // The permission guard is the local `hasFineOrCoarsePermission()` / `hasFinePermission()` pair,
     // which lint cannot follow through to `checkSelfPermission`; every call below is preceded by it.
     @SuppressLint("MissingPermission")
@@ -149,38 +141,6 @@ class AndroidLocationSource(
                 runCatching {
                     manager.registerGnssStatusCallback(gnssCallback, Handler(Looper.getMainLooper()))
                 }
-            }
-        }
-    }
-
-    /**
-     * One-shot high-accuracy request used by the "刷新位置" button. Delivered on the same callback
-     * as [start], so the UI has a single code path.
-     *
-     * Deliberately not [LOCATION_INTERVAL_MILLIS]: the official client has the same split — the
-     * 5 s interval applies to the continuous providers (`Oooo0`, `o000O0Oo`), while the single-shot
-     * paths use `setOnceLocation(true)` (`OooO` at `com/zjwh/map/gaode/OooO.java:58-59`,
-     * `OooO0OO.java:24`), where `setInterval` is not consulted at all (none of them call it).
-     * Tightening this button to 5 s would make a manual refresh sit unused behind the ongoing
-     * registration, so it stays a one-fix request.
-     */
-    @SuppressLint("MissingPermission")
-    fun requestSingleFix() {
-        if (!hasFineOrCoarsePermission()) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val signal = CancellationSignal()
-            runCatching {
-                manager.getCurrentLocation(
-                    LocationManager.GPS_PROVIDER,
-                    signal,
-                    executor,
-                ) { location -> location?.let { onFix?.invoke(it.toFix()) } }
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            val provider = enabledProviders().firstOrNull() ?: return
-            runCatching {
-                manager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
             }
         }
     }
@@ -263,14 +223,6 @@ class AndroidLocationSource(
     internal fun hasCoarsePermission(): Boolean =
         ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_COARSE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
-
-    /** "只在本次使用"/"始终允许"? Only used to decide whether to say "去设置里开". */
-    fun hasBackgroundPermission(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
-            ContextCompat.checkSelfPermission(
-                appContext,
-                Manifest.permission.ACCESS_BACKGROUND_LOCATION,
-            ) == PackageManager.PERMISSION_GRANTED
 
     private fun Location.toFix(): LocationFix {
         // Location.isMock is API 31+; before that isFromMockProvider. Both are advisory.

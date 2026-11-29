@@ -1187,14 +1187,6 @@ class RunViewModel(
         }
     }
 
-    /** After a stop/pause the last accuracy belongs to a fix that is no longer live. */
-    fun dropStaleAccuracy() {
-        _uiState.update { it.copy(accuracyMeters = null) }
-    }
-
-    /** Pace from the last accepted minute of movement, so a stop does not instantly ruin it. */
-    internal fun recentPace(): Double = paceOf(_uiState.value.samples)
-
     private fun paceOf(samples: List<TrackSample>): Double {
         if (samples.size < 2) return 0.0
         val last = samples.last()
@@ -1257,12 +1249,6 @@ class RunViewModel(
         const val SERVICE_DISABLED_MESSAGE = "系统定位已关闭，先打开系统定位再开始"
         const val NO_POINTS_MESSAGE = "暂时拿不到点位，先点「重试」再开始"
 
-        /** One line under "下一个", only for `policy=1`: the points must be reached in order. */
-        const val SEQUENCE_HINT = "按序号依次到达每个点"
-
-        /** Shown above the start button when nothing is bound; it does not block the start. */
-        const val UNBOUND_NOTE = "未绑定老师，本次成绩不会记入课程"
-
         /**
          * Whether "开始定点跑" can produce a track at all.
          *
@@ -1292,19 +1278,6 @@ class RunViewModel(
         /** Alias kept next to [canStart]: the reason the start is unavailable, or null when it can start. */
         fun blockReason(state: RunUiState): String? =
             if (canStart(state)) null else noStartMessage(state)
-
-        /**
-         * The ignorable teacher line above the start button. Never used to disable the button.
-         *
-         * [teacher] is the selected binding; null means this account is not bound to a teacher
-         * (`myTeacher == false` on every row, which is also what a quit semester looks like).
-         * Both cases are notes, ordered so the more specific "quit" sentence wins when they coincide.
-         */
-        fun bindingNote(state: RunUiState, teacher: Teacher?): String? = when {
-            teacher != null -> null
-            state.teacherBinding.quitClass -> state.teacherBinding.sentence() ?: UNBOUND_NOTE
-            else -> UNBOUND_NOTE
-        }
 
         /**
          * Why "开始" is off, in the runner's terms; the chain reasons come first.

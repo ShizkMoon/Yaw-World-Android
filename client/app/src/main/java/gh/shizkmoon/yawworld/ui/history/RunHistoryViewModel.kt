@@ -131,11 +131,6 @@ class RunHistoryViewModel(
         }
     }
 
-    /** Close the detail screen; the next open starts clean. */
-    fun closeDetail() {
-        _detail.update { DetailState(loading = false) }
-    }
-
     companion object {
         private const val TRACK_ABSENT = "这条记录没有存储轨迹"
 

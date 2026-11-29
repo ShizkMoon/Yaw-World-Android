@@ -129,13 +129,13 @@ class RunSessionControllerTest {
         assertFalse("the flag belongs to one point only", samples[3].startsNewSegment)
         // 恢复标志由「第一个被**接收**的点」消费（`PluginableLocationManager.java:170-180`），
         // 判据是行不是 `-1`，不是「这一跳计了距离」：恢复行自己 `appended = true` 但加 0 米。
-        assertEquals(TrackSample.TYPE_RESUMED, samples[2].rowType)
+        assertEquals(8, samples[2].rowType)
         // 行类型跟官方走：起跑/正常点是 0，恢复点是 8（`Oooo00O` :174 的未拉活分支）。
         assertEquals(
             listOf(
                 TrackSample.TYPE_VALID,
                 TrackSample.TYPE_VALID,
-                TrackSample.TYPE_RESUMED,
+                8,
                 TrackSample.TYPE_VALID,
             ),
             samples.map { it.rowType },

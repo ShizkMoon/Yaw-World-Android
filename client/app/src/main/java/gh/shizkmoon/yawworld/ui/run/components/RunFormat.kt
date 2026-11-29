@@ -55,5 +55,3 @@ fun locationLabel(state: LocationState): String = when (state) {
     is LocationState.Failed -> "定位失败：${state.reason}"
     LocationState.Idle -> "未开始"
 }
-
-fun distanceText(meters: Int): String = formatDistance(meters)

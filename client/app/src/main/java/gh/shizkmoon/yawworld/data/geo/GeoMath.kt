@@ -41,13 +41,6 @@ object GeoMath {
         return ((Math.toDegrees(atan2(y, x)) % 360.0) + 360.0) % 360.0
     }
 
-    /** 8-point compass label, Chinese, for the "哪个方向" line in the UI. */
-    fun compassLabel(bearingDegrees: Double): String {
-        val labels = listOf("北", "东北", "东", "东南", "南", "西南", "西", "西北")
-        val index = (((bearingDegrees % 360.0 + 360.0) % 360.0 + 22.5) / 45.0).toInt() % labels.size
-        return labels[index]
-    }
-
     /**
      * Path length of a polyline, skipping segments longer than [maxGapMeters] — a GPS jump across
      * a campus counts as noise, not as distance run.
@@ -112,25 +105,6 @@ object GeoMath {
             j = i
         }
         return best
-    }
-
-    /** Closest point on the ring to [point]; used to aim the "walk this way" arrow. */
-    fun nearestPointOnPolygon(point: GeoPoint, ring: List<GeoPoint>): GeoPoint {
-        require(ring.isNotEmpty()) { "empty ring" }
-        if (ring.size == 1) return ring.first()
-        var bestPoint = ring.first()
-        var bestDistance = Double.MAX_VALUE
-        var j = ring.lastIndex
-        for (i in ring.indices) {
-            val candidate = closestPointOnSegment(point, ring[j], ring[i])
-            val distance = distanceMeters(point, candidate)
-            if (distance < bestDistance) {
-                bestDistance = distance
-                bestPoint = candidate
-            }
-            j = i
-        }
-        return bestPoint
     }
 
     /** Distance from a point to a segment, in metres, via the local tangent plane. */

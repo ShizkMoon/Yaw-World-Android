@@ -39,9 +39,6 @@ object UploadCopy {
     /** The one word the FINISHED strip and the finished panel use for "the server has it". */
     const val WORD_UPLOADED = "已上传"
 
-    /** The one word for every state where the server does not have it (yet). */
-    const val WORD_NOT_UPLOADED = "未上传"
-
     /** The server has it. */
     const val STATUS_UPLOADED = WORD_UPLOADED
 

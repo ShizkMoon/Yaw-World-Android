@@ -30,29 +30,6 @@ object GeeTestDrag {
     fun dragDistanceTo(notchCss: Float, sliceLeftCss: Float, viewScale: Float): Float =
         (notchCss - sliceLeftCss) * viewScale
 
-    fun scaleRect(rect: FloatArray, scale: Float, offsetX: Float, offsetY: Float): FloatArray =
-        floatArrayOf(rect[0] * scale + offsetX, rect[1] * scale + offsetY, rect[2] * scale, rect[3] * scale)
-
-    /** Canvas path: notch offset in the background image, scaled to CSS px. */
-    fun dragFromImage(gapImageX: Float, imageScale: Float, viewScale: Float): Float =
-        gapImageX * imageScale * viewScale
-
-    /**
-     * Screenshot path: the gap sits at [gapLeftInBgCrop] inside the background crop; the slice
-     * glyph currently starts at [glyphLeftInSliceCrop] inside the slice crop. Both crops are
-     * device-pixel aligned, so the distance is their absolute difference.
-     */
-    fun dragFromCrops(
-        gapLeftInBgCrop: Float,
-        glyphLeftInSliceCrop: Float,
-        bgLeftPx: Float,
-        sliceLeftPx: Float,
-    ): Float = (bgLeftPx + gapLeftInBgCrop) - (sliceLeftPx + glyphLeftInSliceCrop)
-
-    /** Handle centre from the page's button rect, already converted to view pixels. */
-    fun handleCentre(btnRect: FloatArray): Pair<Float, Float> =
-        btnRect[0] + btnRect[2] / 2f to btnRect[1] + btnRect[3] / 2f
-
     /**
      * Fraction of the drag distance covered at [t] of the way through the drag.
      *

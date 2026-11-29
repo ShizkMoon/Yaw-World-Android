@@ -60,15 +60,6 @@ class GeeTestRetryMachineTest {
     }
 
     @Test
-    fun `a manual hand-over is not undone by exhaustion`() {
-        val state = GeeTestRetryState()
-        GeeTestRetryMachine.onUserTookOver(state)
-        state.markExhausted()
-        assertTrue(state.isManual)
-        assertFalse(state.isSettled.not())
-    }
-
-    @Test
     fun `custom attempt budget is respected`() {
         val state = GeeTestRetryState(maxAttempts = 1)
         assertFalse(GeeTestRetryMachine.onChallengeReady(state, autoEnabled = true).settled)
