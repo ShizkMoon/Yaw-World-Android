@@ -23,6 +23,7 @@ data class RunRecordDetail(
     val calorieKcal: Int,
     val totalSteps: Int,
     val avgStepFreq: Int,
+    /** 秒/公里；detail 的 `speed` 是分/公里的浮点（2026-11-30 实机验收确认），×60 归一。 */
     val averageSpeed: Double,
     val statusInfo: String?,
     val appealStatus: Int,
@@ -55,6 +56,7 @@ object RunHistoryMapping {
             coachName = "",
             routeName = "",
             complete = bean.complete,
+            rrid = bean.rrid.takeIf { it > 0 },
         )
     }
 
@@ -70,7 +72,8 @@ object RunHistoryMapping {
             calorieKcal = bean.calorie,
             totalSteps = bean.totalSteps,
             avgStepFreq = bean.avgStepFreq,
-            averageSpeed = bean.speed,
+            // detail 的 speed 是分/公里的浮点（8.20 = 8'12"/km），×60 变秒/公里给 formatPaceValue。
+            averageSpeed = bean.speed * 60.0,
             statusInfo = bean.statusInfo?.takeIf(String::isNotBlank),
             appealStatus = bean.appealStatus,
             canAppeal = bean.canAppeal == 1,

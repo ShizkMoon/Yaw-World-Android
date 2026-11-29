@@ -31,8 +31,12 @@ class RunHistoryRepositoryTest {
     }
 
     private class DetailGateway(private val detail: String) : FakeGateway() {
-        override suspend fun runRecord(body: String) =
-            replyOf("""{"error":10000,"message":"成功","data":$detail}""")
+        var lastBody: String? = null
+            private set
+        override suspend fun runRecord(body: String): gh.shizkmoon.yawworld.data.api.ApiReply {
+            lastBody = body
+            return replyOf("""{"error":10000,"message":"成功","data":$detail}""")
+        }
     }
 
     companion object {
@@ -91,7 +95,7 @@ class RunHistoryRepositoryTest {
         val detail = """
             {"rrid":5,"uuid":"u-5","sportType":1,"totalTime":3520.0,"totalDis":7950,"startTime":1795434240,
              "stopTime":1795437760000,"complete":true,"calorie":546,"totalSteps":9785,"avgStepFreq":149,
-             "speed":482.0,"status":1,"statusInfo":"达标","appealStatus":0,"canAppeal":1,
+             "speed":8.2,"status":1,"statusInfo":"达标","appealStatus":0,"canAppeal":1,
              "totalAscent":52,"avgPower":127,"validDis":7850,"validTime":3400,
              "jsonFromObs":1,"allLocJson":null,"isCheat":0,"policy":0}
         """.trimIndent()
@@ -99,11 +103,25 @@ class RunHistoryRepositoryTest {
         assertNotNull(mapped)
         // The detail's totalTime is a **float** of seconds (the list's is int) — same unit.
         assertEquals(3520L, mapped!!.durationSeconds)
+        // speed 8.2 分/公里 → 492 秒/公里（×60 的浮点尾差用容差吸收）。
+        assertEquals(492.0, mapped.averageSpeed, 1e-9)
         assertEquals(546, mapped.calorieKcal)
         assertEquals(52, mapped.totalAscentMeters)
         assertEquals(127, mapped.averagePowerWatts)
         assertTrue(mapped.complete)
         assertTrue(mapped.canAppeal)
+    }
+
+    @Test
+    fun theDetailRequestCarriesTheRealRridEvenWhenTheUuidIsPresent() = runTest {
+        // 2026-11-30 acceptance: uuid non-empty cards opened with rrid=0 and the server answered
+        // 「请求参数和期望请求参数不一致」 on every detail. rrid is the endpoint's key parameter.
+        val gateway = DetailGateway("""{"rrid":77001,"uuid":"u-77001","startTime":1795434240,"totalDis":7950}""")
+        RunHistoryRepository(gateway).loadDetail("u-77001", 77001).getOrThrow()
+
+        val body = gateway.lastBody!!
+        assertTrue("rrid must ride along with the uuid", body.contains("\"rrid\":77001"))
+        assertFalse("rrid=0 is the rejected shape", body.contains("\"rrid\":0"))
     }
 
     @Test
@@ -118,7 +136,7 @@ class RunHistoryRepositoryTest {
              "steps":[{"beginTime":1,"stepsNum":15}],
              "speeds":[{"beginTime":1,"distance":38.5},{"beginTime":11,"distance":0.0}],
              "laps":[{"lapIndex":1,"distance":1000.0,"duration":345,"cumulativeDuration":345,
-                      "avgPace":345.0,"avgCadence":149.0},
+                      "avgPace":5.75,"avgCadence":149.0},
                      {"lapIndex":2,"distance":60.0,"duration":30,"cumulativeDuration":375,
                       "avgPace":0.0,"avgCadence":150.0}],
              "segments":[],"fixedPoints":[],
@@ -131,7 +149,8 @@ class RunHistoryRepositoryTest {
         assertEquals(22.5, track.rows[0].latitude, 1e-9)
         assertEquals(10.5, track.rows[0].altitude, 1e-9)
         assertEquals(38.5, track.speeds[0].value, 1e-9)
-        // Official avgPace (分/公里×1000 → 345 s/km equivalent) wins over the derived one.
+        // Official avgPace is 分/公里 floating point like the detail's speed (5.75 → 345 s/km);
+        // it wins over the duration-derived pace.
         assertEquals(345.0, track.laps[0].paceSecondsPerKm, 1e-9)
         // …but a zero official pace falls back to duration ÷ km.
         assertEquals(500.0, track.laps[1].paceSecondsPerKm, 1e-9)

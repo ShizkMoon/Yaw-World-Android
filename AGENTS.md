@@ -292,7 +292,7 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
 
 - **首次**拉依赖需要代理：`-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897`（https 同理）。依赖进缓存后 `--offline` 可用。
 - 服务域名内置为 Kotlin 常量（`AppContainer.kt` 的 `SERVER_BASE_URL`），构建不需要域名参数。
-- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。2026-11-29 基线（demoliisher）：**710 项 / 78 个类，0 失败，2 跳过**。
+- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。2026-11-30 基线（demoliisher）：**701 项 / 78 个类，0 失败，2 跳过**。
 
 ### 3.3 Rust core
 

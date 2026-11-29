@@ -1,7 +1,7 @@
 ---
 name: client-data-mappings
 description: 客户端页面↔端点↔实体映射契约：EntityCodec 统一解码、Profile/Teacher/RunHistory 字段映射与回退链
-updated: 2026-11-27
+updated: 2026-11-30
 ---
 
 # 客户端数据映射契约
@@ -46,11 +46,12 @@ updated: 2026-11-27
 | 卡片字段 | 来源 | 单位处理 |
 | --- | --- | --- |
 | 记录 id | `uuid`，空则 `"remote-" + rrid` | — |
+| rrid | `rrid`（>0 才保留） | 详情请求的关键参数，uuid 存在时也必须一起带，缺了服务端报参数错误 |
 | 开始时间 | `startTime` | epoch 秒（>1e11 视为毫秒） |
 | 距离 | `totalDis` | 米 |
 | 时长 | `totalTime` | 秒 → 统一转毫秒（>100 000 视为已是毫秒） |
 
-详情额外：`validDis`（米）、`calorie`（千卡）、`totalSteps`、`avgStepFreq`、`speed`、`statusInfo`、`canAppeal==1`。行为约定：`data` 必须是数组（对象包一层的旧容错已删）；空数组=真的没有；有记录但全缺 `startTime` 报错并给条数。`RunRecord` 同时是本机缓存格式（`RunRecordPrefs`），服务端加字段不改本地文件。`coachName`/`routeName` 在服务端实体里不存在，恒空串不猜 key。
+详情额外：`validDis`（米）、`calorie`（千卡）、`totalSteps`、`avgStepFreq`、`speed`（**分/公里的浮点**，2026-11-30 实机验收确认，×60 归一成秒/公里给格式化层；OBS `laps_json` 的 `avgPace` 同单位）、`statusInfo`、`canAppeal==1`。行为约定：`data` 必须是数组（对象包一层的旧容错已删）；空数组=真的没有；有记录但全缺 `startTime` 报错并给条数。`RunRecord` 只服务历史列表/详情的展示行，不再承担本机缓存格式。`coachName`/`routeName` 在服务端实体里不存在，恒空串不猜 key。
 
 ## 跑圈四步链
 

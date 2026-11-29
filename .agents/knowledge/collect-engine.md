@@ -1,7 +1,7 @@
 ---
 name: collect-engine
 description: 采集判定引擎规则（core/src/collect/ 唯一规则文档）：八入口、11 键出口、拒因顺序、打分表、十秒窗口、恢复语义
-updated: 2026-11-27
+updated: 2026-11-30
 ---
 
 # 采集判定引擎（`core/src/collect/`）
