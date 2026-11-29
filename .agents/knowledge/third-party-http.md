@@ -1,7 +1,7 @@
 ---
 name: third-party-http
 description: 第三方 HTTP 在 core 的 source/ 层：不进端点表、不走信封；core 只发单个请求，编排留 Kotlin
-updated: 2026-11-26
+updated: 2026-11-29
 ---
 
 # 第三方数据在 core 的 `source/` 层，不进端点表

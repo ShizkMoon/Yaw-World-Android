@@ -19,4 +19,4 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'   # demoliisher 的机器
 
 - **首次**拉依赖需要代理（`-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897`，https 同理）；依赖进缓存后 `--offline` 可用。
 - 测试总数**会随上游重构变动，不要硬记数字**，每次实跑后以结果为准。
-- JVM 测试通过 `core/target/debug/campusrun_core.dll`（`build.gradle.kts` 塞进测试 JVM 的 `java.library.path`）直接打真 core。**DLL 必须带 `--features jni-bridge` 编**：不带时 upload 测试 NPE，报错只是 `NullPointerException`，不容易联想到 feature。
+- JVM 测试通过 `core/target/debug/yaww_core.dll`（`build.gradle.kts` 塞进测试 JVM 的 `java.library.path`）直接打真 core。**DLL 必须带 `--features jni-bridge` 编**：不带时 upload 测试 NPE，报错只是 `NullPointerException`，不容易联想到 feature。

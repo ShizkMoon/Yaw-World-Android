@@ -7,7 +7,7 @@
 > * AGENTS.md 内不宜留决策历史，倾向只记录要点而不详细展开。
 
 本仓库是**运动世界校园**（`com.zjwh.android_wh_physicalfitness`）的逆向分析 + 第三方 Android 客户端
-+ Rust 协议核心。本文件是给在此仓库工作的 agent 看的操作手册，**只写会改变行为的东西**：协作方式、硬性约束、验证命令、踩过的坑。
+（产品名**云云世界 / Yaw World**）+ Rust 协议核心。本文件是给在此仓库工作的 agent 看的操作手册，**只写会改变行为的东西**：协作方式、硬性约束、验证命令、踩过的坑。
 
 仓库结构与文档索引以 [`README.md`](README.md) 为准，不在这里重复。
 
@@ -106,8 +106,8 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
   ```bash
   # 学校相关代码与测试：允许界面提示语（中文），不允许任何校名/校区名/拼音缩写
   git grep -n -P '[\x{4e00}-\x{9fff}]' -- \
-    'client/app/src/main/java/com/campusrun/client/data/schoolroads/SchoolRoads*' \
-    'client/app/src/test/java/com/campusrun/client/data/schoolroads/SchoolRoads*'
+    'client/app/src/main/java/gh/shizkmoon/yawworld/data/schoolroads/SchoolRoads*' \
+    'client/app/src/test/java/gh/shizkmoon/yawworld/data/schoolroads/SchoolRoads*'
   git ls-files | grep -iE 'guangyao|zhongshan'   # 期望：只剩上游历史遗留，见下
   ```
 
@@ -173,7 +173,7 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 analysis/   逆向过程产物草稿（已退役，只留 gitignore 规则）→ 新落点是 .scratch/
 .scratch/   逆向等非客户端开发行为的过程产物（不入库；结论进 knowledge）
    ↓ 结论
-core/       Rust crate `campusrun-core`：信封、解密、KDF、轨迹、判定引擎、包体生成
+core/       Rust crate `yaww-core`：信封、解密、KDF、轨迹、判定引擎、包体生成
    ↓ C ABI + JNI
 client/     Android 客户端（Kotlin + Compose + MapLibre）
 ```
@@ -243,10 +243,10 @@ core 内部按职责分五层：
 
 **core 独立成仓库时会挡路的五件事**（挡路点 2 与 3 已解决，其余仍在）：
 
-1. **JNI 符号名把 Kotlin 包名写进了 ABI**（`Java_com_campusrun_client_data_api_NativeCore_*`， 35 个）。改包名不会编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
+1. **JNI 符号名把 Kotlin 包名写进了 ABI**（`Java_gh_shizkmoon_yawworld_data_api_NativeCore_*`， 44 个）。改包名不会编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
 2. **`.so` 是手工 `cargo ndk` 编好入库的**（`jniLibs/<abi>/`），gradle 里没有编译它的 task。**已解决（批次 B-1，2026-11-24）**：产物契约落在三处——`client/app/src/main/jniLibs/SHA256SUMS` 列出每个 ABI 的 sha256，`verifyCoreChecksums`（`preBuild` 依赖）在缺文件或哈希不符时直接构建失败，`NativeCore.expectedCoreVersion` 固定着「这份 `.so` 是哪套源码编的」。**重编 `.so` 后必须同时改 `SHA256SUMS` 与这个常量**，漏一个启动就 `IllegalStateException`。
 3. **已解决（2026-11-28）**：Kotlin 单测曾按相对路径读 core 的语料 fixture（`File("core/fixtures/...")`）。语料测试已整体删除（见 §3.3 基线注释），跨仓库拆分不再有这个挡路点。
-4. **已解决（批次 B-5，2026-11-24）**：`RunReportBuilder.buildInKotlin` 已从 `src/main` 删除，生产回落消失，`build()` 无 core 即拒绝上传（`UploadResult.Failed`）。JVM 测试通过 `core/target/debug/campusrun_core.dll`（`build.gradle.kts` 塞进测试 JVM 的 `java.library.path`）直接打真 core，不再有 Kotlin 参考实现。
+4. **已解决（批次 B-5，2026-11-24）**：`RunReportBuilder.buildInKotlin` 已从 `src/main` 删除，生产回落消失，`build()` 无 core 即拒绝上传（`UploadResult.Failed`）。JVM 测试通过 `core/target/debug/yaww_core.dll`（`build.gradle.kts` 塞进测试 JVM 的 `java.library.path`）直接打真 core，不再有 Kotlin 参考实现。
 5. **已解决（批次 B-3，2026-11-24）**：`CoreGateway` 曾用 `CoreDevice` / `CoreSession` 逐字段手抄 `session.rs`，靠 JSON 形状维持，两边各改一处就静默漂移。现在会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对会被拒并报字段名）；正文的容器形状判定（`data` 是对象还是数组、行在 `list` 还是 `records`）由 `campus_entity_decode` 回答。**没有搬字段表**：`UserInfo` 57 个字段是界面视图模型，搬进 Rust 只是把「两份必须一致的清单」跨了语言。
 
 ---
@@ -263,7 +263,7 @@ core 内部按职责分五层：
 | Gradle | `D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat` |
 | Android SDK | `C:\Users\Administrator\AppData\Local\Android\Sdk`（见 `client/local.properties`） |
 | adb | `<SDK>\platform-tools\adb.exe`（裸 `adb` 在本机解析不到，用绝对路径） |
-| AVD | `campusrun_test`（Pixel 7 / API 36 / x86_64） |
+| AVD | `yaww_test`（Pixel 7 / API 36 / x86_64） |
 
 #### 环境记忆必须标账号（硬性要求）
 
@@ -297,7 +297,7 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
 
 ### 3.3 Rust core
 
-`core/` 是 `campusrun-core`，`rust-version = "1.88"`。构建 `.so` 用 `cargo ndk -t … -o ../client/app/src/main/jniLibs build --release --features jni-bridge` （`--release` 必须写在 `build` 之后）。
+`core/` 是 `yaww-core`，`rust-version = "1.88"`。构建 `.so` 用 `cargo ndk -t … -o ../client/app/src/main/jniLibs build --release --features jni-bridge` （`--release` 必须写在 `build` 之后）。
 
 **两台机器现在都能跑 core 测试与重编 `.so`**（2026-11-24 实测）。
 
@@ -330,14 +330,14 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t x86_64 \
 
 「没实跑过就不能写通过」这条没变，只是从「跑不了」变成「跑一遍再写」。**`cargo test` 的结论要写明是哪台机器、哪个工具链目标**——两台机器的 C 运行时不同，位级用例的结论不可互换。
 
-**`--features jni-bridge` 不能漏。** 它不是默认 feature（`core/Cargo.toml` 里 `default = []`），漏了编出来的 `.so` 一个 `Java_com_campusrun_client_data_api_NativeCore_*` 符号都没有，装上去启动就 `UnsatisfiedLinkError: No implementation found for ...NativeCore.version()`。2026-11-24 在 B-3 上踩过一次：`.so` 字节变了、`SHA256SUMS` 也更新了、`cargo test` 全绿，只有真机启动才暴露。**编完用 `strings libcampusrun_core.so | grep -c Java_com_campusrun` 数一下符号**（当前 44 个），比装上去试快。
+**`--features jni-bridge` 不能漏。** 它不是默认 feature（`core/Cargo.toml` 里 `default = []`），漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号都没有，装上去启动就 `UnsatisfiedLinkError: No implementation found for ...NativeCore.version()`。2026-11-24 在 B-3 上踩过一次：`.so` 字节变了、`SHA256SUMS` 也更新了、`cargo test` 全绿，只有真机启动才暴露。**编完用 `strings libyaww_core.so | grep -c Java_gh_shizkmoon` 数一下符号**（当前 44 个），比装上去试快。
 
 重编 `.so` 之后必须同步 `client/app/src/main/jniLibs/SHA256SUMS` 与 `NativeCore.expectedCoreVersion`：前者由 `preBuild` 的 `verifyCoreChecksums` 校验，后者由 `assertCoreVersion()` 在启动时比对，漏一个就直接报错（见 §2.6 挡路点 2）。**`expectedCoreVersion` 的哈希只由 `core/src/` 的内容决定，与编译器、行尾无关**——`build.rs` 在算之前把 CRLF 归一成 LF，否则 Windows 的 `core.autocrlf=true` checkout 会算出另一个哈希，产出一个启动即崩的库。
 
 ### 3.4 模拟器联调
 
 - **只有官方一条通道**（没有演示模式）：服务域名内置为常量（§3.2），模拟器上的包直接连官方服务。
-- **认清包名**：debug 包是 `com.campusrun.client.debug`（`applicationIdSuffix`），不是 `com.campusrun.client`。查设备上装了什么用 `adb shell pm list packages | grep campusrun`，不要拿一个残留包名去 `dumpsys` 并把它的属性读成新包的。
+- **认清包名**：debug 包是 `gh.shizkmoon.yawworld.debug`（`applicationIdSuffix`），不是 `gh.shizkmoon.yawworld`。查设备上装了什么用 `adb shell pm list packages | grep yawworld`，不要拿一个残留包名去 `dumpsys` 并把它的属性读成新包的。
 - 装完 debug 包后**停在登录页等用户手动登录**（含 GeeTest 滑块）。**不要替用户输入凭据。**
 - `adb push` 到 `/sdcard/...` 时必须加 `MSYS_NO_PATHCONV=1`，否则 Git Bash 会把路径改写成 `C:/Program Files/Git/sdcard/...`。
 

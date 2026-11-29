@@ -1,7 +1,7 @@
 //! The analysis segment table (`segment_json`) and the settlement state it hands to the 10-second
 //! pace rows.
 //!
-//! Ported from `client/app/src/main/java/com/campusrun/client/data/run/track/AnalysisSegment.kt`
+//! Ported from `client/app/src/main/java/gh/shizkmoon/yawworld/data/run/track/AnalysisSegment.kt`
 //! (`AnalysisSegments.rowsOf`, `stateOf`, `applyStepBottomRewrite`, `useMobilityToolsOf`).
 
 use super::json::{JObj, JVal};

@@ -1,4 +1,4 @@
-# 校园跑 · Android 第三方客户端
+# 云云世界 · Android 第三方客户端
 
 Kotlin + Jetpack Compose Material 3 客户端，只做两件事：**定点跑**和**记成绩**。底部三栏：**跑步 / 记录 / 我的**；开屏直接落在跑步页。老师绑定和历史成绩是「我的」下的二级页面。
 
@@ -26,10 +26,10 @@ cd client
 
 ```bash
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n com.campusrun.client.debug/com.campusrun.client.MainActivity
+adb shell am start -n gh.shizkmoon.yawworld.debug/gh.shizkmoon.yawworld.MainActivity
 ```
 
-Debug 包名是 `com.campusrun.client.debug`，Release 是 `com.campusrun.client`。
+Debug 包名是 `gh.shizkmoon.yawworld.debug`，Release 是 `gh.shizkmoon.yawworld`。
 
 约束：
 
@@ -73,7 +73,7 @@ Debug 包名是 `com.campusrun.client.debug`，Release 是 `com.campusrun.client
   - **每次生成都是新路线**：生成器用计划自身的数字做种子，所以每点一次「生成」把计划的时间窗整体后移 1 秒（`RecordGenViewModel.REROLL_STEP_MILLIS`），种子随之改变 → 轨迹不同；因为整个窗口一起移动，轨迹时间戳、记录时钟、上传行仍描述同一段跑。有预览时按钮文案变「重新生成」。
   - **改任何输入都会丢掉预览**：滑杆或路径点（加/撤销/清空）任一变化都把 `PREVIEWED` 退回 `IDLE` 并清空预览，否则「地图上画的」和「点上传会存的」会是两份不同的计划。已经保存的记录不受影响（那是既成事实）。
   - **上传只提交画着的那条**：`upload()` 存的是「生成」时捕获的轨迹与请求（含时钟），不是当时表单的当前值。先落 `TrackStore`，再交给同一条上传链（`RunUploadQueue`）；保存成功后预览清空，上传按钮失效，直到下一次生成。
-  - 预览行会写出是哪个生成器产出的：`核心生成`（`libcampusrun_core.so` 的 `genRunTrack`）或 `Kotlin 兜底`（`.so` 没这个符号 / 拒绝了计划 / 跨度对不上，退到 `TrackFabricator`）。
+  - 预览行会写出是哪个生成器产出的：`核心生成`（`libyaww_core.so` 的 `genRunTrack`）或 `Kotlin 兜底`（`.so` 没这个符号 / 拒绝了计划 / 跨度对不上，退到 `TrackFabricator`）。
 - **校内路网叠加**：地图上叠一层账号所属学校的路网（`campus-nav` 发布的 GCJ-02 GeoJSON），与底图是两个独立数据源。按 `SchoolKey`（校名 NFKC 归一后去掉空白/标点/括号，再取 SHA-256）查**由 `campus-nav` 维护的清单** `assets/school-roads.json`（jsDelivr，`@main`），表项给出钉住某个 commit 的几何 URL；文件取一次后缓存在 `files/school-roads/<digest>.json`，之后离线可用。
   - **可扩展**：新增一所学校 = 在 `campus-nav` 提一个 PR（放一份 GeoJSON + 清单加一行），不改客户端代码、不发版、不打包几何。
   - **清单只有一份**：就是 `campus-nav` 里那份，APK **不**内置副本。内置副本会变成第二个事实源，别人加一所学校它就静默过期；而且副本里的条目同样指向 jsDelivr，救不了它想救的离线场景。清单在第一次查表时按需拉取（不在启动时预热），拉不到就报「清单下载失败」并下次重试。
@@ -81,7 +81,7 @@ Debug 包名是 `com.campusrun.client.debug`，Release 是 `com.campusrun.client
   - **仓库里不出现真实校名**：只提交 digest（SHA-256 不可逆），测试用合成校名验证归一化规则。
   - **画法**：普通道路细棕线、`traverse:"ring"`（跑道/环岛）琥珀色虚线、`traverse:"area"`（广场）淡填充、`random_exclude` 的门侧路段单独一层细虚线——「在路网里、但生成点位时永不选用」这件事要看得见。四个 source 自成一组（`school-road` / `school-ring` / `school-area` / `school-gate`），两个页面共用。
   - **失败不阻塞**：这所学校没有清单条目（`SchoolNotPublishedException`）、下载失败、文件解析不出来，都只在图卡底部写一行原因，跑区和生成照常可用；「重新加载路网」与「重新加载跑区」是两个独立按钮。
-  - **调试**：debug 包可在 `Android/data/com.campusrun.client.debug/files/school-roads.geojson` 放一份文档，它优先于清单与网络，release 不读这个路径。
+  - **调试**：debug 包可在 `Android/data/gh.shizkmoon.yawworld.debug/files/school-roads.geojson` 放一份文档，它优先于清单与网络，release 不读这个路径。
   - **两个页面共用**：跑步页与记录页都把账号学校的路网传给地图（画在跑圈图层之下）；OSM 底图删除后，没有清单条目的学校地图上就只有跑圈与点位。
 
 ### 老师绑定
@@ -231,7 +231,7 @@ tokenSign = md5(preSign).lowercaseHex
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --offline
 ./gradlew :app:lintDebug --offline
 ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.class=com.campusrun.client.MainFlowTest
+  -Pandroid.testInstrumentationRunnerArguments.class=gh.shizkmoon.yawworld.data.run.upload.CoreRunPacketParityTest
 ```
 
 结果（0.5.1，2026-11-23 本仓库实跑）：
@@ -251,7 +251,7 @@ client/app/build/outputs/apk/debug/app-debug.apk
 
 发布包不随仓库走（按 tag 由仓库主编译分发）；当前版本 0.5.1 / versionCode 7。
 
-> 服务域名在 Kotlin 与 core 各写死一份同一常量：Kotlin 侧 `AppContainer.kt` 的 `SERVER_BASE_URL`，core 侧 `core/src/session/mod.rs` 的 `DEFAULT_BASE_URL`（编在打进 APK 的 `libcampusrun_core.so` 里，`strings` 可见）。core 这份既是会话的默认网关，也是跑步域请求体签名里 `origin` 的缺省值（`core/src/api/headers.rs` 的 `path_sign`；dex 侧是 `core/Utils.OooO0Oo` 把 origin 拼进待签名串）。
+> 服务域名在 Kotlin 与 core 各写死一份同一常量：Kotlin 侧 `AppContainer.kt` 的 `SERVER_BASE_URL`，core 侧 `core/src/session/mod.rs` 的 `DEFAULT_BASE_URL`（编在打进 APK 的 `libyaww_core.so` 里，`strings` 可见）。core 这份既是会话的默认网关，也是跑步域请求体签名里 `origin` 的缺省值（`core/src/api/headers.rs` 的 `path_sign`；dex 侧是 `core/Utils.OooO0Oo` 把 origin 拼进待签名串）。
 
 ## 截图
 
@@ -262,7 +262,7 @@ client/app/build/outputs/apk/debug/app-debug.apk
 ## 结构
 
 ```text
-client/app/src/main/java/com/campusrun/client/
+client/app/src/main/java/gh/shizkmoon/yawworld/
   data/
     api/          CoreGateway、端点、请求头、信封与响应解析
     auth/         AuthRepository（Remote）+ GeeTest

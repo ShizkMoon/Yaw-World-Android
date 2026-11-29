@@ -1,6 +1,6 @@
 //! The signed field set, the 45-key body, the envelope and the object key.
 //!
-//! Ported from `client/app/src/main/java/com/campusrun/client/data/run/upload/RunReportBuilder.kt`
+//! Ported from `client/app/src/main/java/gh/shizkmoon/yawworld/data/run/upload/RunReportBuilder.kt`
 //! (`signFields`, `bodyOf`, `fivePointContainer`, `envelope`, `objectKey`, `totalAscent`,
 //! `caloriesByTenSecondSegments`, `avgPower`, `paceMinutesPerKm`, `storedSpeed`) and
 //! `.../upload/RunUploadSigner.kt`.

@@ -1,7 +1,7 @@
 ---
 name: server-behavior
 description: 服务端行为与协议怪癖：点集不稳定、取点限流、官方包体的反直觉字节行为
-updated: 2026-11-26
+updated: 2026-11-29
 ---
 
 # 服务端行为与协议怪癖

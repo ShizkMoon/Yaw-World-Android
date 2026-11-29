@@ -1,7 +1,7 @@
 ---
 name: test-writing-discipline
 description: 测试写作纪律：coroutine ticker 不能 advanceUntilIdle 排空、协程测试只用 runCurrent、JUnit 参数化时机
-updated: 2026-11-26
+updated: 2026-11-29
 ---
 
 # 测试写作纪律

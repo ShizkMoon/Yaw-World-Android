@@ -288,7 +288,7 @@ mod tests {
         assert!(nominatim
             .headers
             .iter()
-            .any(|(name, value)| name == "User-Agent" && value.contains("campusrun")));
+            .any(|(name, value)| name == "User-Agent" && value.contains("yaww-android")));
         assert!(nominatim.url.contains("format=jsonv2"));
         assert!(nominatim.url.contains("accept-language=zh-CN"));
     }

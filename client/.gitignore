@@ -10,4 +10,4 @@ app/build/
 # Belt and braces: a stray copy must not become a commit.
 *.jks
 *.keystore
-campusrun-release.pass
+yaww-release.pass
