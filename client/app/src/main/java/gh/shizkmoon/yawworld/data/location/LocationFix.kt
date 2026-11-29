@@ -27,13 +27,8 @@ data class LocationFix(
     fun isStale(nowMillis: Long, maxAgeMillis: Long = STALE_AFTER_MILLIS): Boolean =
         ageMillis(nowMillis) > maxAgeMillis
 
-    /** Fixes worse than this cannot tell "at the gate" from "across the road". */
-    fun isCoarse(maxAccuracyMeters: Float = COARSE_ACCURACY_METERS): Boolean =
-        accuracyMeters > maxAccuracyMeters
-
     companion object {
         const val STALE_AFTER_MILLIS = 30_000L
-        const val COARSE_ACCURACY_METERS = 65f
     }
 }
 

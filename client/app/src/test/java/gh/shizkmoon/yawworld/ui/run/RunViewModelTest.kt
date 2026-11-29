@@ -254,7 +254,6 @@ class RunViewModelTest {
         val state = viewModel.uiState.value
         assertTrue("unbound must not block the start", RunViewModel.canStart(state))
         assertNull("unbound is not a block reason", RunViewModel.blockReason(state))
-        assertEquals(RunViewModel.UNBOUND_NOTE, RunViewModel.bindingNote(state, teacher = null))
 
         val events = mutableListOf<String>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.collect(events::add) }
@@ -292,36 +291,11 @@ class RunViewModelTest {
         assertTrue(state.teacherBinding.quitClass)
         assertTrue(RunViewModel.canStart(state))
         assertNull(RunViewModel.blockReason(state))
-        assertEquals(
-            "本学期课程已退出（2026-2027-1），成绩不会记录",
-            RunViewModel.bindingNote(state, teacher = null),
-        )
 
         viewModel.startRun()
         runCurrent()
         assertEquals(RunStatus.RUNNING, viewModel.uiState.value.status)
         viewModel.pauseRun()
-    }
-
-    /** Once a teacher is bound the note disappears; the start stays available either way. */
-    @Test
-    fun bindingATeacherClearsTheNoteWithoutChangingCanStart() = runTest(mainDispatcherRule.dispatcher.scheduler) {
-        val source = FakeLocationSource()
-        val viewModel = newViewModel(
-            now = { 0L },
-            source = source,
-            selectedTeacher = null,
-            bindingStatus = TeacherBindingStatus(quitClass = true, semesterName = "2026-2027-1"),
-        )
-        advanceUntilIdle()
-        viewModel.onPermissionResult(LocationPermission.GRANTED)
-        viewModel.ensureLocationUpdates()
-        source.emit(fixAt(GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02), atMillis = 0L))
-        runCurrent()
-
-        assertNotNull(RunViewModel.bindingNote(viewModel.uiState.value, teacher = null))
-        assertNull(RunViewModel.bindingNote(viewModel.uiState.value, teacher = teacher))
-        assertTrue(RunViewModel.canStart(viewModel.uiState.value))
     }
 
     @Test

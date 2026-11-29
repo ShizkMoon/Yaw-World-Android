@@ -173,9 +173,6 @@ object RunReportBuilder {
     /** `sportType=1` is the scored run; every live record returns 1. */
     const val SPORT_TYPE_SCORED = 1
 
-    /** The OBS prefix a run packet lives under (`ObsClient.OooOO0o()`). */
-    const val OBJECT_PREFIX = "run_data"
-
     /**
      * core 拒绝这份输入（形状投影不成 core 的窗口，或 core 自己说 no）时返回 `null`：
      * **没有 Kotlin 回落**。`buildInKotlin` 已在 B-5 删除——同一份报文两处实现会静默分叉，

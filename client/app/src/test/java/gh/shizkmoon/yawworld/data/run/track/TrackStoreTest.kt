@@ -122,7 +122,7 @@ class TrackStoreTest {
                     3_000,
                     8f,
                     startsNewSegment = true,
-                    rowType = TrackSample.TYPE_RESUMED,
+                    rowType = 8,
                 ),
             ),
         )

@@ -230,17 +230,6 @@ fn spread(hash: i32) -> u32 {
     (hash ^ ((hash as u32 >> 16) as i32)) as u32
 }
 
-/// Smallest power of two >= `cap` (`HashMap.tableSizeFor`).
-fn table_size_for(cap: u32) -> usize {
-    let mut n = cap.max(1) - 1;
-    n |= n >> 1;
-    n |= n >> 2;
-    n |= n >> 4;
-    n |= n >> 8;
-    n |= n >> 16;
-    (n as usize) + 1
-}
-
 /// A `java.util.HashMap<String,String>` as far as iteration order is concerned.
 ///
 /// Modelled after the OpenJDK 8 implementation the app ships: default capacity 16, load factor
@@ -716,13 +705,5 @@ mod tests {
         headers.set("b", "4");
         assert_eq!(headers.len(), 3);
         assert_eq!(headers.get("b"), Some("4"));
-    }
-
-    #[test]
-    fn table_size_for_rounds_up_to_a_power_of_two() {
-        assert_eq!(table_size_for(1), 1);
-        assert_eq!(table_size_for(16), 16);
-        assert_eq!(table_size_for(17), 32);
-        assert_eq!(table_size_for(31), 32);
     }
 }

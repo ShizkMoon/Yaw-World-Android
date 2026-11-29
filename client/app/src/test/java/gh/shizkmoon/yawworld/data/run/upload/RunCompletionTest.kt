@@ -344,8 +344,6 @@ class RunCompletionTest {
     fun thePolicyConstantsAreTheServersOwnNumbers() {
         // `BaseRunPImpl.resolveServiceTypeForBind`: `0 → 1`（随机）、`1 → 4`（顺序）、`2 → 5`（终点）。
         // 这三个数就是服务端 `RandomConfigBean.policy` 的原值，不是本地自造的枚举。
-        assertEquals(0, RunCompletion.POLICY_RANDOM)
-        assertEquals(1, RunCompletion.POLICY_SEQUENCE)
         assertEquals(2, RunCompletion.POLICY_DESTINATION)
     }
 
@@ -386,7 +384,7 @@ class RunCompletionTest {
         selDistanceMeters = selDistanceMeters,
         selRunTimeSeconds = selRunTimeSeconds,
         checkpoints = checkpoints,
-        policy = if (sequential) RunCompletion.POLICY_SEQUENCE else RunCompletion.POLICY_RANDOM,
+        policy = if (sequential) 1 else 0,
         destinationDistanceMeters = Double.NaN,
     )
 

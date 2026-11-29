@@ -89,13 +89,6 @@ object SchoolRoadsCatalog {
     ) {
         val isEmpty: Boolean get() = entries.isEmpty()
 
-        /** The entry for [school], or null when the school has no published network. */
-        fun sourceFor(school: String): SchoolRoadsSource? {
-            val digest = SchoolKey.digestOf(school)
-            if (digest.isEmpty()) return null
-            return sourceForDigest(digest)
-        }
-
         /** Same lookup by an already-computed digest (a debug override supplies one directly). */
         fun sourceForDigest(digest: String): SchoolRoadsSource? =
             entries.firstOrNull { it.digest == digest }

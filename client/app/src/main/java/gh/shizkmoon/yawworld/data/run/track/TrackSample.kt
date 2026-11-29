@@ -135,27 +135,6 @@ data class TrackSample(
 
         /** 收尾行，对最后一个有效点的覆盖（`BaseRunPImpl.updateLastValidPoint`）。 */
         const val TYPE_FINISH = 6
-
-        /** 恢复跑步（未拉活），`Oooo00O` 的 `OooOoOO() == false` 分支。 */
-        const val TYPE_RESUMED = 8
-
-        /**
-         * 本跳配速 `d2 < 2.0` **min/km**（快于 30 km/h）：点收下了、行也在（与 `-1` 不同），但
-         * 这一跳不计入 `totalDis`。
-         *
-         * 写入点有三处，判据逐字相同（`d2 = j3 / (ceil2(hop) * 60)`，量纲是**每公里分钟数**，
-         * 不是 m/s）：
-         *
-         * - **主力路径** `core/sport/PluginableLocationManager.java:192-195`（serviceType 7/8/9/10，
-         *   本客户端对齐的就是这一条）；
-         * - `core/sport/OooOOO0.java:631-639` 的 `Oooo`（serviceType 3）；
-         * - 旧路径 `core/sport/OooOOO.java:264-271`（serviceType 1/2）。
-         *
-         * 三处都是「点照收、行照落库照上传，只是本跳距离清零」。恢复分支
-         * （`PluginableLocationManager.java:170-180`）**先于**配速门返回 8/9，所以恢复点永远不会
-         * 被判成 7——见 ``core/src/collect/mod.rs`` 里 `Collector::fix` 的顺序。
-         */
-        const val TYPE_TOO_FAST = 7
     }
 }
 
@@ -246,17 +225,6 @@ object TrackMath {
         val pace = rowPaceMinutesPerKm(hop, elapsedMillis)
         return pace >= MIN_HOP_PACE_MINUTES_PER_KM
     }
-
-    /**
-     * 这一跳的**距离**，与 [countsTowardDistance] 同一个判定：`Collector::fix` 用它累加、
-     * 报文层的 `measured_hops` 用它填 `steps[]`。两处都调这一个函数，`totalDis` 不会分叉。
-     */
-    fun hopDistanceMeters(previous: TrackSample?, current: TrackSample, elapsedMillis: Long): Double =
-        if (countsTowardDistance(previous, current, elapsedMillis)) {
-            GeoMath.distanceMeters(previous!!.point, current.point)
-        } else {
-            0.0
-        }
 
     /** Distance added by [next] if it were appended to a track whose last sample is [last]. */
     fun incrementMeters(last: TrackSample?, next: TrackSample): Double {

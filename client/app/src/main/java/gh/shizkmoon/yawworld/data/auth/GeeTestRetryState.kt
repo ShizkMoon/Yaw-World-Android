@@ -66,14 +66,6 @@ class GeeTestRetryState(
         status = Status.Idle
     }
 
-    fun markSettled() {
-        if (status == Status.Idle) status = Status.Solving
-    }
-
-    fun markExhausted() {
-        if (!isManual) status = Status.Exhausted
-    }
-
     fun handOverToUser() {
         status = Status.Manual
     }
@@ -109,10 +101,5 @@ object GeeTestRetryMachine {
         }
         val retry = state.recordFailure()
         return Step(reload = retry, settled = !retry)
-    }
-
-    fun onUserTookOver(state: GeeTestRetryState): Step {
-        state.handOverToUser()
-        return Step(reload = false, settled = true)
     }
 }

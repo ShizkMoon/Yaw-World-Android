@@ -30,17 +30,6 @@ import com.google.gson.JsonParser
  */
 const val CHECKPOINT_RADIUS_METERS = 25.0
 
-/**
- * Old name for [CHECKPOINT_RADIUS_METERS], kept so the call sites that already read it do not have
- * to move in the same change. It is an alias, not a second value: 25 m, matching the official
- * client. New code should use [CHECKPOINT_RADIUS_METERS].
- */
-@Deprecated(
-    "Use CHECKPOINT_RADIUS_METERS; the equivalent value is 25 m.",
-    ReplaceWith("CHECKPOINT_RADIUS_METERS"),
-)
-const val DEFAULT_CHECKPOINT_RADIUS_METERS: Double = CHECKPOINT_RADIUS_METERS
-
 data class CheckpointState(
     val id: Int,
     val name: String,

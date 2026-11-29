@@ -36,6 +36,4 @@ object UploadTrace {
 
     const val STEP_TICKET = "obs/temporary/url"
     const val STEP_PUT = "obs/put"
-    const val STEP_SAVE = "runnings/save/record"
-    const val STEP_SIGN = "runnings/upload/originalSign"
 }

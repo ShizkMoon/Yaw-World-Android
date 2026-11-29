@@ -1,271 +1,26 @@
-//! FFI entry points — plain C interface for Android JNI, iOS, and OpenHarmony.
-//!
-//! Every function takes and returns UTF-8 JSON strings allocated by this
-//! library. Callers must free returned strings with campus_free().
+//! JSON helper layer under the JNI bridge — one Rust function per Kotlin
+//! entry point, each taking and returning UTF-8 JSON strings.
 
-#![allow(unused_unsafe)]
 use serde_json::json;
-use std::ffi::{c_char, CStr, CString};
 
 /// Version string: `<package version>+<12 hex of the core source hash>`, injected by `build.rs`.
 ///
-/// The JNI bridge returns this same constant. Two literals would let the C ABI and Kotlin disagree
+/// The JNI bridge returns this same constant. Two literals would let Rust and Kotlin disagree
 /// about which source set the loaded `.so` was compiled from, which is the whole point of the
 /// string: the `.so` is a checked-in artifact that no build task regenerates.
 pub const CORE_VERSION: &str = env!("CORE_VERSION");
 
-/// Version string.
-#[no_mangle]
-pub extern "C" fn campus_version() -> *mut c_char {
-    cstr(CORE_VERSION)
-}
 
-/// Free a string returned by this library.
-#[no_mangle]
-pub extern "C" fn campus_free(s: *mut c_char) {
-    unsafe {
-        if !s.is_null() {
-            drop(CString::from_raw(s));
-        }
-    }
-}
 
-/// Compute MD5 (e.g. atlasSign helper). Input: raw string. Output: {"md5":"..."}
-#[no_mangle]
-pub extern "C" fn campus_md5(input: *const c_char) -> *mut c_char {
-    unsafe {
-        let s = match str_of(input) {
-            Some(s) => s,
-            None => return cstr(&err("invalid input")),
-        };
-        cstr(&json!({ "md5": crate::api::crypto::md5_hex(s.as_bytes()) }).to_string())
-    }
-}
 
-/// Encrypt a body string into the {d,h,k,p,t} envelope.
-/// Input JSON: {"body":"...","channel":"0"}
-/// Output: the envelope JSON string (to be sent as the request body or headerSign).
-#[no_mangle]
-pub extern "C" fn campus_encrypt(input: *const c_char) -> *mut c_char {
-    unsafe {
-        let req = match parse(input) {
-            Some(v) => v,
-            None => return cstr(&err("invalid input")),
-        };
-        let body = req["body"].as_str().unwrap_or("");
-        let channel = req["channel"].as_str().unwrap_or("0");
-        let env_obj = crate::api::crypto::encrypt_envelope(body, channel);
-        cstr(&crate::api::envelope::to_json(&env_obj))
-    }
-}
 
-/// Debug encrypt — returns session key + wrapper + envelope for verification.
-#[no_mangle]
-pub extern "C" fn campus_encrypt_debug(input: *const c_char) -> *mut c_char {
-    unsafe {
-        let req = match parse(input) {
-            Some(v) => v,
-            None => return cstr(&err("invalid input")),
-        };
-        let body = req["body"].as_str().unwrap_or("");
-        let channel = req["channel"].as_str().unwrap_or("0");
-        let (key, wrapper, env_obj) = crate::api::crypto::encrypt_envelope_debug(body, channel);
-        cstr(
-            &json!({
-                "sessionKey": key,
-                "wrapper": wrapper,
-                "envelope": crate::api::envelope::to_json(&env_obj),
-            })
-            .to_string(),
-        )
-    }
-}
 
-/// Decrypt a {r,s,v} response envelope.
-/// Input JSON: {"r":"...","s":"...","v":"101"}
-/// Optional "config": {"block":"auto|type1|type2",
-///   "keyEncoding":"auto|hex32|raw16|ascii16|base64",
-///   "mode":"cbc|ecb","iv":"zero|key|head","unpad":true}
-/// Output JSON: {"ok":bool,"plaintext":string|null,"config":{...},"trace":{...}}
-/// A failed decrypt is still an object with "plaintext":null, so callers read a
-/// null field instead of handling a null pointer.
-#[no_mangle]
-pub extern "C" fn campus_decrypt(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&decrypt_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
-/// Body of campus_decrypt, shared with the JNI `decryptEnvelope` export.
-pub fn decrypt_json(input: &str) -> String {
-    use crate::api::crypto::{
-        decrypt_envelope_traced, AesMode, DecryptConfig, IvMode, KeyEncoding, Pkcs1Block,
-    };
 
-    let req: serde_json::Value = match serde_json::from_str(input) {
-        Ok(v) => v,
-        Err(e) => return err(&format!("invalid input: {e}")),
-    };
-    let r = req["r"].as_str().unwrap_or("");
-    let s = req["s"].as_str().unwrap_or("");
-    let v = match &req["v"] {
-        serde_json::Value::String(text) => text.clone(),
-        serde_json::Value::Number(n) => n.to_string(),
-        _ => "101".to_string(),
-    };
 
-    let mut cfg = DecryptConfig::default();
-    let over = &req["config"];
-    if let Some(block) = over["block"].as_str() {
-        cfg.block = Pkcs1Block::parse(block).unwrap_or(cfg.block);
-    }
-    if let Some(enc) = over["keyEncoding"].as_str() {
-        cfg.key_encoding = KeyEncoding::parse(enc).unwrap_or(cfg.key_encoding);
-    }
-    if let Some(mode) = over["mode"].as_str() {
-        cfg.mode = AesMode::parse(mode).unwrap_or(cfg.mode);
-    }
-    if let Some(iv) = over["iv"].as_str() {
-        cfg.iv = IvMode::parse(iv).unwrap_or(cfg.iv);
-    }
-    if let Some(unpad) = over["unpad"].as_bool() {
-        cfg.unpad = unpad;
-    }
 
-    let (plain, trace) = decrypt_envelope_traced(r, s, &v, &cfg);
-    let hit = plain.is_some();
-    let mut out = json!({
-        "ok": hit,
-        "plaintext": plain,
-        "config": {
-            "block": cfg.block.label(),
-            "keyEncoding": cfg.key_encoding.label(),
-            "mode": cfg.mode.label(),
-            "iv": cfg.iv.label(),
-            "unpad": cfg.unpad,
-        },
-    });
-    out["trace"] = serde_json::to_value(&trace).unwrap_or(serde_json::Value::Null);
-    out.to_string()
-}
 
-/// Decrypt a {r,s,v} response with a key the caller already derived (32 hex chars).
-/// Input JSON: {"r":"...","key":"<32 hex>"}
-/// Output JSON: {"ok":bool,"plaintext":string|null}
-/// The response key is not in the envelope; see crypto::decrypt_response_with_key.
-#[no_mangle]
-pub extern "C" fn campus_decrypt_with_key(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&decrypt_with_key_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
-/// Body of campus_decrypt_with_key.
-pub fn decrypt_with_key_json(input: &str) -> String {
-    let req: serde_json::Value = match serde_json::from_str(input) {
-        Ok(v) => v,
-        Err(e) => return err(&format!("invalid input: {e}")),
-    };
-    let r = req["r"].as_str().unwrap_or("");
-    let key = req["key"].as_str().unwrap_or("");
-    match crate::api::crypto::decrypt_response_with_key(r, key) {
-        Some(plain) => json!({ "ok": true, "plaintext": plain }).to_string(),
-        None => json!({ "ok": false, "plaintext": serde_json::Value::Null }).to_string(),
-    }
-}
-
-/// Decrypt a `{"r":..,"s":..,"v":101}` response using the key derived from
-/// the request wrapper's own keyData. One call does the whole response path:
-/// pull keyDataOne/Two/Three/Four out of the wrapper, run derive_response_key,
-/// and AES-decrypt `r` with the result (all-zero IV, PKCS#7).
-/// Input JSON: {"response":<rsv envelope>,"wrapper":<encrypt wrapper>}
-/// Output JSON: {"ok":true,"plaintext":"<body>"} or {"ok":false,"plaintext":null}
-pub fn decrypt_with_wrapper_json(input: &str) -> String {
-    let req: serde_json::Value = match serde_json::from_str(input) {
-        Ok(v) => v,
-        Err(e) => return err(&format!("invalid input: {e}")),
-    };
-    let response = &req["response"];
-    let wrapper = &req["wrapper"];
-    let r = response["r"].as_str().unwrap_or("");
-    let fields = ["keyDataOne", "keyDataTwo", "keyDataThree", "keyDataFour"];
-    let mut key_data = ["", "", "", ""];
-    for (slot, name) in key_data.iter_mut().zip(fields) {
-        match wrapper[name].as_str() {
-            Some(v) => *slot = v,
-            None => {
-                return json!({ "ok": false, "plaintext": serde_json::Value::Null,
-                               "error": format!("wrapper missing {name}") })
-                .to_string()
-            }
-        }
-    }
-    let key =
-        crate::api::crypto::derive_response_key(key_data[0], key_data[1], key_data[2], key_data[3]);
-    let key_hex = crate::api::crypto::hex_encode(&key);
-    match crate::api::crypto::decrypt_response_with_key(r, &key_hex) {
-        Some(plain) => json!({ "ok": true, "plaintext": plain }).to_string(),
-        None => json!({ "ok": false, "plaintext": serde_json::Value::Null }).to_string(),
-    }
-}
-
-/// Derive the AES key of a `{"r":..,"s":..,"v":101}` response from the four
-/// keyData strings of the request wrapper the server answered.
-/// Input JSON: {"one":"..","two":"..","three":"..","four":".."}
-/// Output JSON: {"ok":true,"key":"<32 hex>"}, or {"ok":false,"key":null} when a
-/// field is missing.
-/// This is the pure-Rust port of libnetseckit routine 0x3b4b8, the last call the
-/// emulator still made on the response path.
-#[no_mangle]
-pub extern "C" fn campus_response_key(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&response_key_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
-
-/// Body of campus_response_key, shared with the JNI bridge.
-pub fn response_key_json(input: &str) -> String {
-    let req: serde_json::Value = match serde_json::from_str(input) {
-        Ok(v) => v,
-        Err(e) => return err(&format!("invalid input: {e}")),
-    };
-    let mut fields = ["", "", "", ""];
-    for (slot, name) in fields.iter_mut().zip(["one", "two", "three", "four"]) {
-        match req[name].as_str() {
-            Some(v) => *slot = v,
-            None => return json!({ "ok": false, "key": serde_json::Value::Null }).to_string(),
-        }
-    }
-    let key = crate::api::crypto::derive_response_key(fields[0], fields[1], fields[2], fields[3]);
-    json!({ "ok": true, "key": crate::api::crypto::hex_encode(&key) }).to_string()
-}
-
-/// Build the run upload packet with this crate, the single source of truth for the format.
-///
-/// Input JSON: `{"rrid":"<request id>","salt5":"<RequestSigner.NATIVE_SALT>","input":{..}}`,
-/// where `input` is `ReportInput` from `client/.../upload/RunReportBuilder.kt`. The ten-second
-/// windows travel in the input, so the caller supplies the step and distance increments it
-/// recorded instead of this crate inventing them.
-///
-/// Output JSON: the packet texts (`body`, `envelope`, `runData`, `stepsPerTenSec`,
-/// `speedPerTenSec`, `laps`, `segments`, `fivePointJson`, `locJson`), the signature trio, the
-/// signed field map, and the derived scalars, or `{"error":..}`.
-#[no_mangle]
-pub extern "C" fn campus_build_run_packet(input: *const c_char) -> *mut c_char {
-    match str_of(input) {
-        Some(s) => cstr(&build_run_packet_json(s)),
-        None => cstr(&err("invalid input")),
-    }
-}
 
 /// Body of `campus_build_run_packet`, shared with the JNI `buildRunPacket` export so the Android
 /// client and every C caller reach the same implementation.
@@ -332,48 +87,8 @@ fn packet_json(report: &crate::api::report::Report) -> String {
     out.to_json()
 }
 
-/// Assemble one gateway request without sending it.
-///
-/// Input JSON: `{"endpoint":"records","params":<body>,"session":<Session>,"vars":{..},
-/// "authorization":"Basic ..","nonce":"..","timeStamp":<ms>}`.
-///
-/// `params` is the plaintext body. A string is used verbatim, so a caller that already built the
-/// body keeps its member order; an object is serialised by `serde_json`, which sorts members.
-/// `endpoint` is a row name of `api::endpoints` (`records`, `homePage`, ...), `session` is the
-/// document `Session::to_json` writes (the device block travels inside it), `vars` fills the
-/// `{name}` slots of the path and query, and `nonce`/`timeStamp` are pinned only for a replay.
-///
-/// Output JSON: `{"endpoint","method","url","headers":[{"name","value"},..],
-/// "headerSignPlaintext","body","plaintextBody","encrypted"}` or `{"error":..}`.
-#[no_mangle]
-pub extern "C" fn campus_build_api_request(input: *const c_char) -> *mut c_char {
-    match str_of(input) {
-        Some(s) => cstr(&build_api_request_json(s)),
-        None => cstr(&err("invalid input")),
-    }
-}
 
-/// Body of `campus_build_api_request`.
-pub fn build_api_request_json(input: &str) -> String {
-    match api_prepared(input) {
-        Ok(prepared) => api_request_json(&prepared),
-        Err(error) => err(&error),
-    }
-}
 
-/// Send one gateway request and return the opened answer.
-///
-/// Same input as `campus_build_api_request`; the answer is the `ApiResult` JSON of
-/// `api::call::ApiResult::to_json` (`{"endpoint","ok","status","error","message","dataJson",
-/// "raw","decrypted"}`), or `{"error":..}` when the request could not be assembled. A transport
-/// failure is a normal answer with `status` 0, not an error object.
-#[no_mangle]
-pub extern "C" fn campus_api_call(input: *const c_char) -> *mut c_char {
-    match str_of(input) {
-        Some(s) => cstr(&api_call_json(s)),
-        None => cstr(&err("invalid input")),
-    }
-}
 
 /// Body of `campus_api_call`, shared with the JNI `apiCall` export.
 pub fn api_call_json(input: &str) -> String {
@@ -385,79 +100,15 @@ pub fn api_call_json(input: &str) -> String {
     crate::api::api_call_prepared(&client, &prepared).to_json()
 }
 
-/// Same as [`campus_api_call`], and also hands back the request that went out.
-///
-/// A caller that has to dump an exchange cannot use [`campus_build_api_request`] for that: each
-/// assembly seals fresh envelopes and picks a fresh nonce, so the dump would show a request the
-/// server never saw. Output JSON: `{"request":<the build document>,"result":<the ApiResult
-/// document>}`, or `{"error":..}` when the input does not name a callable request.
-#[no_mangle]
-pub extern "C" fn campus_api_call_traced(input: *const c_char) -> *mut c_char {
-    match str_of(input) {
-        Some(s) => cstr(&api_call_traced_json(s)),
-        None => cstr(&err("invalid input")),
-    }
-}
 
-/// Body of `campus_api_call_traced`.
-pub fn api_call_traced_json(input: &str) -> String {
-    api_call_traced_with(&crate::http::UreqHttpClient::new(), input)
-}
 
-/// PUT one presigned OBS object: the second half of the run upload.
-///
-/// Input JSON: `{"url":"https://…","headers":{"x-obs-…":"…"},"body":"…"}`. The URL carries
-/// the signature in its query string, so the request never follows a redirect
-/// (`crate::http::put_bytes`). Output JSON: `{"status":200,"body":"","location":null,
-/// "failure":null}`. `status` is 0 when the request never left the process, and `failure`
-/// then holds the transport sentence; a 403 is an answer the upload chain reports, not an
-/// error document, because a signed URL must not be retried with another body.
-#[no_mangle]
-pub extern "C" fn campus_obs_put(input: *const c_char) -> *mut c_char {
-    match str_of(input) {
-        Some(s) => cstr(&obs_put_json(s)),
-        None => cstr(&err("invalid input")),
-    }
-}
 
 /// Body of [`campus_obs_put`], shared with the JNI `obsPut` export.
 pub fn obs_put_json(input: &str) -> String {
     obs_put_with(&crate::http::UreqHttpClient::new(), input)
 }
 
-/// Read one run's OBS track object back and decode it into renderer-ready series.
-///
-/// Input JSON (either form): `{"ticket":<obsTicket data>,"objectKey":"run_data/…/uuid.json"}`
-/// (or `startTime`+`uuid`+`sportType` instead of the key), or `{"detail":<recordDetail data>}`
-/// for the legacy `jsonFromObs = 0` records whose track rides in the detail body. The ticket is
-/// the raw `data` member of the obsTicket answer — ask for it with the ordinary `obsTicket`
-/// endpoint row and the body from [`crate::api::obs_read::read_ticket_body`].
-///
-/// Output JSON: `{"source","runData":[rows],"steps","speeds","laps","segments","fixedPoints",
-/// "columnBytes":{key:bytes}}`, or `{"error":"…"}`. A non-2xx from OBS is an error sentence (the
-/// presigned URL is one-shot), and the eleven columns decode gzip+Base64 exactly as the official
-/// `core/o0Oo0oo` does.
-#[no_mangle]
-pub extern "C" fn campus_obs_run_read(input: *const c_char) -> *mut c_char {
-    match str_of(input) {
-        Some(s) => cstr(&crate::api::obs_read::run_read_json(s)),
-        None => cstr(&err("invalid input")),
-    }
-}
 
-/// The `obs/temporary/url` request body for a **Get** ticket over one run object.
-///
-/// Input JSON: `{"startTime":<epoch ms>,"uuid":"…","sportType":1}` (or
-/// `{"objectKey":"run_data/…"}` for a prebuilt key). Output JSON: the body string, with
-/// `method:"Get"` and the read content type — distinct from the write path's
-/// `text/plain` PUT body in those two fields only.
-#[no_mangle]
-pub extern "C" fn campus_obs_read_ticket_body(input: *const c_char) -> *mut c_char {
-    match str_of(input) {
-        Some(s) => cstr(&obs_read_ticket_body_json(s)),
-        None => cstr(&err("invalid input")),
-    }
-}
 
 /// Body of [`campus_obs_read_ticket_body`], shared with the JNI `obsReadTicketBody` export.
 pub fn obs_read_ticket_body_json(input: &str) -> String {
@@ -530,64 +181,9 @@ fn obs_put_with(client: &dyn crate::http::HttpClient, input: &str) -> String {
     }
 }
 
-/// The haversine of one pinned pair, bit for bit: what the row geometry accumulates.
-///
-/// Input JSON: `{"from":[lat,lng],"to":[lat,lng]}`. Output JSON: `{"meters":<f64>,
-/// "bits":"0x…"}`. The instrumentation case `CoreRunPacketParityTest` compares the ART
-/// result against `bits`: the shipped `.so` runs on ART/bionic, and `std` trigonometry is what
-/// agrees with the JVM oracle on x64.
-#[no_mangle]
-pub extern "C" fn campus_geo_distance(input: *const c_char) -> *mut c_char {
-    match str_of(input) {
-        Some(s) => cstr(&geo_distance_json(s)),
-        None => cstr(&err("invalid input")),
-    }
-}
 
-/// Body of [`campus_geo_distance`], shared with the JNI `haversineBits` export.
-pub fn geo_distance_json(input: &str) -> String {
-    let request: serde_json::Value = match serde_json::from_str(input) {
-        Ok(value) => value,
-        Err(error) => return err(&format!("invalid input: {error}")),
-    };
-    let from = match point_of(&request, "from") {
-        Some(point) => point,
-        None => return err("missing from"),
-    };
-    let to = match point_of(&request, "to") {
-        Some(point) => point,
-        None => return err("missing to"),
-    };
-    let meters = from.distance_meters(to);
-    json!({
-        "meters": meters,
-        "bits": format!("0x{:016x}", meters.to_bits()),
-    })
-    .to_string()
-}
 
-/// One `[lat,lng]` pair of [`geo_distance_json`].
-fn point_of(request: &serde_json::Value, name: &str) -> Option<crate::api::report::GeoPoint> {
-    let pair = request.get(name)?.as_array()?;
-    Some(crate::api::report::GeoPoint {
-        latitude: pair.first()?.as_f64()?,
-        longitude: pair.get(1)?.as_f64()?,
-    })
-}
 
-/// The run domain's per-request body signature.
-///
-/// Input JSON: `{"path":"api/v560/get/1/distance/2000","origin":"https://…","salt":"…"}`;
-/// `origin` defaults to the gateway and `salt` to `headers::SALT5`. Output JSON: `{"sign":"…"}`.
-/// The field name in the body is `sign`, and core does not add it: the five-point body belongs to
-/// the caller, core only signs it.
-#[no_mangle]
-pub extern "C" fn campus_path_sign(input: *const c_char) -> *mut c_char {
-    match str_of(input) {
-        Some(s) => cstr(&path_sign_json(s)),
-        None => cstr(&err("invalid input")),
-    }
-}
 
 /// Body of [`campus_path_sign`], shared with the JNI `pathSign` export.
 pub fn path_sign_json(input: &str) -> String {
@@ -610,39 +206,7 @@ pub fn path_sign_json(input: &str) -> String {
     json!({ "sign": crate::api::headers::path_sign(origin, path, salt) }).to_string()
 }
 
-fn api_call_traced_with(client: &dyn crate::http::HttpClient, input: &str) -> String {
-    let prepared = match api_prepared(input) {
-        Ok(prepared) => prepared,
-        Err(error) => return err(&error),
-    };
-    let result = crate::api::api_call_prepared(client, &prepared);
-    json!({
-        "request": api_request_value(&prepared),
-        "result": result.to_value(),
-    })
-    .to_string()
-}
 
-/// Password login through the core: the body of `CommonServer.getLogin`, the `Authorization`
-/// header, both envelopes, the send, and the session the answer describes.
-///
-/// Input JSON: `{"session":<Session>,"account":"..","password":"..","loginType":1,"uuid":"..",
-/// "smsCode":".."}`. `session` is the anonymous one (`Session::anonymous`, `uid` -1, no token):
-/// the device block inside it is where `device_model`, `os_version` and the header block come
-/// from, and it is the profile the server binds the token to, so it must be the caller's own
-/// device identity (the client passes its device values; the CLI never logs in).
-///
-/// Output JSON: `{"request":<the build document>,"result":<the ApiResult document>,"session":
-/// <Session>|null,"sessionError":".."}`, or `{"error":..}` when the input is not a login.
-/// `session` is present only for an `error == 10000` answer whose `data` carries a token and a
-/// uid; `sessionError` says what was missing otherwise.
-#[no_mangle]
-pub extern "C" fn campus_login(input: *const c_char) -> *mut c_char {
-    match str_of(input) {
-        Some(s) => cstr(&login_json(s)),
-        None => cstr(&err("invalid input")),
-    }
-}
 
 /// Body of `campus_login`.
 pub fn login_json(input: &str) -> String {
@@ -687,58 +251,8 @@ fn login_with(client: &dyn crate::http::HttpClient, input: &str) -> String {
     .to_string()
 }
 
-/// `POST api/v77/home/page` through the core: the semester id the record list takes as `sid`.
-///
-/// Input JSON: `{"session":<Session>}`.
-///
-/// Output JSON: `{"request":<the build document>,"result":<the ApiResult document>,"sid":9617}`,
-/// or `{"error":..}` when the input carries no session. `sid` is `data.semesterInfoModel.sid`
-/// and is `null` when the call failed or the answer has no such field; `result` then says why.
-#[no_mangle]
-pub extern "C" fn campus_home_sid(input: *const c_char) -> *mut c_char {
-    match str_of(input) {
-        Some(s) => cstr(&home_sid_json(s)),
-        None => cstr(&err("invalid input")),
-    }
-}
 
-/// Body of `campus_home_sid`.
-pub fn home_sid_json(input: &str) -> String {
-    home_sid_with(&crate::http::UreqHttpClient::new(), input)
-}
 
-fn home_sid_with(client: &dyn crate::http::HttpClient, input: &str) -> String {
-    let request: serde_json::Value = match serde_json::from_str(input) {
-        Ok(value) => value,
-        Err(error) => return err(&format!("invalid input: {error}")),
-    };
-    let session = match session_of(&request) {
-        Ok(session) => session,
-        Err(error) => return err(&error),
-    };
-    let prepared = match crate::api::prepare(
-        &session,
-        &crate::api::CallRequest::new(&crate::api::endpoints::HOME_PAGE, "{}"),
-    ) {
-        Ok(prepared) => prepared,
-        Err(error) => return err(&error),
-    };
-    let result = crate::api::api_call_prepared(client, &prepared);
-    let sid = result
-        .data()
-        .and_then(|data| data.get("semesterInfoModel").cloned())
-        .and_then(|model| model.get("sid").cloned())
-        .and_then(|sid| sid.as_i64());
-    json!({
-        "request": api_request_value(&prepared),
-        "result": result.to_value(),
-        "sid": match sid {
-            Some(sid) => serde_json::Value::from(sid),
-            None => serde_json::Value::Null,
-        },
-    })
-    .to_string()
-}
 
 /// The shared reader of both API exports: endpoint name, body, session, and the optional pins.
 fn api_prepared(input: &str) -> Result<crate::api::PreparedCall, String> {
@@ -799,9 +313,6 @@ fn api_prepared(input: &str) -> Result<crate::api::PreparedCall, String> {
     crate::api::prepare(&session, &call)
 }
 
-fn api_request_json(prepared: &crate::api::PreparedCall) -> String {
-    api_request_value(prepared).to_string()
-}
 
 /// The `session` member of an input document. Every export needs one and none may invent it.
 fn session_of(request: &serde_json::Value) -> Result<crate::session::Session, String> {
@@ -847,100 +358,13 @@ fn api_request_value(prepared: &crate::api::PreparedCall) -> serde_json::Value {
     out
 }
 
-/// Start a run in the collector engine.
-/// Input JSON: {"nowElapsedMillis":..,"nowWallMillis":..,"timeIntervalSeconds"?,"fence"?}.
-/// Output JSON: the run snapshot, or {"error":..}. Same implementation as the JNI collectorBegin.
-#[no_mangle]
-pub extern "C" fn campus_collector_begin(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&crate::collect::begin_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
-/// Rebuild the live run after a process death from the persisted session.
-/// Output JSON: the restored snapshot, or {"error":..}.
-#[no_mangle]
-pub extern "C" fn campus_collector_restore(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&crate::collect::restore_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
-/// Judge one fix and return the row it produced.
-/// Input JSON: {"nowElapsedMillis","lat","lng","timestampMillis","accuracyMeters"?,
-/// "altitudeMeters"?,"satellites","provider","speedMetersPerSecond","isMock"} (GCJ-02).
-/// Output JSON: the run snapshot plus appended/rejection/rowType/addedMeters/row.
-#[no_mangle]
-pub extern "C" fn campus_collector_fix(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&crate::collect::fix_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
-/// One tick of the run clock; closes a 10-second window when one is due.
-/// Input JSON: {"nowElapsedMillis","nowWallMillis","stepsSoFar","timeIntervalSeconds"?}.
-#[no_mangle]
-pub extern "C" fn campus_collector_tick(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&crate::collect::tick_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
-/// A screen on/off broadcast: {"screenOff":bool,"nowWallMillis":..}.
-#[no_mangle]
-pub extern "C" fn campus_collector_screen_state(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&crate::collect::screen_state_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
-/// Freeze the run clock: {"nowElapsedMillis":..}.
-#[no_mangle]
-pub extern "C" fn campus_collector_pause(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&crate::collect::pause_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
-/// Continue a paused run: {"nowElapsedMillis":..}.
-#[no_mangle]
-pub extern "C" fn campus_collector_resume(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&crate::collect::resume_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
-/// End the run: {"nowElapsedMillis":..}. Outputs the final snapshot.
-#[no_mangle]
-pub extern "C" fn campus_collector_finish(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&crate::collect::finish_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
 // ---------------------------------------------------------------------------------------------
 // The data layer (`core/src/data/`): pure data semantics over caller-owned paths.
@@ -951,18 +375,6 @@ pub extern "C" fn campus_collector_finish(input: *const c_char) -> *mut c_char {
 // error: it answers `{"ok":false}`, because "this is not a road network" is an answer.
 // ---------------------------------------------------------------------------------------------
 
-/// The school-name digest the `campus-nav` manifest is keyed by.
-/// Input JSON: {"name":"某大学（主校区）"}
-/// Output JSON: {"normalized":"...","digest":"<64 lowercase hex, or empty>"}
-#[no_mangle]
-pub extern "C" fn campus_data_school_key(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&school_key_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
 /// Body of campus_data_school_key.
 pub fn school_key_json(input: &str) -> String {
@@ -981,18 +393,6 @@ pub fn school_key_json(input: &str) -> String {
     .to_string()
 }
 
-/// Parse the published school → road-network manifest.
-/// Input JSON: {"manifest":"<document>"|null}
-/// Output JSON: {"entries":[{"digest","label","url"}]}, an empty list for a broken document.
-#[no_mangle]
-pub extern "C" fn campus_data_school_catalog(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&school_catalog_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
 /// Body of campus_data_school_catalog.
 pub fn school_catalog_json(input: &str) -> String {
@@ -1007,20 +407,6 @@ pub fn school_catalog_json(input: &str) -> String {
     }
 }
 
-/// One school's road network, out of the GeoJSON `campus-nav` publishes.
-/// Input JSON: {"geojson":"<document>","digest":"..","label":"..","url":".."}
-/// Output JSON: {"ok":true,"digest","label","sourceUrl","roads":[{name,points,excluded}],
-/// "rings":[..],"areas":[{name,points}],"frame":{south,west,north,east}|null}, or {"ok":false}
-/// when nothing drawable survives. Points are `[lat, lng]`, GCJ-02.
-#[no_mangle]
-pub extern "C" fn campus_data_school_roads(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&school_roads_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
 /// Body of campus_data_school_roads.
 pub fn school_roads_json(input: &str) -> String {
@@ -1050,20 +436,6 @@ pub fn school_roads_json(input: &str) -> String {
     }
 }
 
-/// A reverse-geocoding response → the segments `SportRecord.address` is built from.
-/// Input JSON: {"source":"amap"|"nominatim","response":{...}|null}
-/// Output JSON: {"province":"..","city":"..","district":".."}, where `city` is the stored
-/// segment;
-/// 高德 contributes all three, Nominatim only the city, and a failed lookup answers `""`.
-#[no_mangle]
-pub extern "C" fn campus_data_address(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&address_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
 /// Body of campus_data_address.
 pub fn address_json(input: &str) -> String {
@@ -1098,49 +470,8 @@ pub fn address_json(input: &str) -> String {
     }
 }
 
-/// The cache key for a coordinate's reverse-geocoded address.
-/// Input JSON: {"lat":22.479294,"lng":113.416801}
-/// Output JSON: {"key":"geo-22479-113417"} or {"key":null} for a coordinate the official gate
-/// rejects (`lat > 1 && lng > 1`).
-#[no_mangle]
-pub extern "C" fn campus_data_geocode_key(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&geocode_key_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
-/// Body of campus_data_geocode_key.
-pub fn geocode_key_json(input: &str) -> String {
-    let request = match parse_str(input) {
-        Ok(value) => value,
-        Err(message) => return err(&message),
-    };
-    let latitude = match number_of(&request, "lat") {
-        Ok(value) => value,
-        Err(message) => return err(&message),
-    };
-    let longitude = match number_of(&request, "lng") {
-        Ok(value) => value,
-        Err(message) => return err(&message),
-    };
-    json!({ "key": crate::data::geocode::cache_key(latitude, longitude) }).to_string()
-}
 
-/// The packet's kilocalories, from the whole-run average pace.
-/// Input JSON: {"profileWeightKg":0.0,"male":true,"distanceMeters":6168.0,"durationSeconds":2609}
-/// Output JSON: {"kcal":427}. Use campus_data_calorie_segments for the official live path.
-#[no_mangle]
-pub extern "C" fn campus_data_calorie(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&calorie_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
 /// Body of campus_data_calorie.
 pub fn calorie_json(input: &str) -> String {
@@ -1167,72 +498,8 @@ pub fn calorie_json(input: &str) -> String {
     json!({ "kcal": crate::data::calorie::calorie(weight, male, distance, duration) }).to_string()
 }
 
-/// The official live calorie chain: one MET per whole 10-second window, summed, truncated once.
-/// Input JSON: {"distances":[25.0,...],"durationSeconds":100,"profileWeightKg":67.0,"male":true}
-/// Here `distances` is `speed_json`'s per-window increments in metres, in running order.
-/// Output JSON: {"kcal":16}, or 0 when there is no row at all.
-#[no_mangle]
-pub extern "C" fn campus_data_calorie_segments(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&calorie_segments_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
-/// Body of campus_data_calorie_segments.
-pub fn calorie_segments_json(input: &str) -> String {
-    let request = match parse_str(input) {
-        Ok(value) => value,
-        Err(message) => return err(&message),
-    };
-    let rows = match request["distances"].as_array() {
-        Some(rows) => rows,
-        None => return err("missing distances"),
-    };
-    let mut distances = Vec::with_capacity(rows.len());
-    for row in rows {
-        match row.as_f64() {
-            Some(distance) => distances.push(distance),
-            None => return err("distances must be numbers"),
-        }
-    }
-    let weight = match number_of(&request, "profileWeightKg") {
-        Ok(value) => value,
-        Err(message) => return err(&message),
-    };
-    let male = match boolean_of(&request, "male") {
-        Ok(value) => value,
-        Err(message) => return err(&message),
-    };
-    let duration = match seconds_of(&request, "durationSeconds") {
-        Ok(value) => value,
-        Err(message) => return err(&message),
-    };
-    json!({
-        "kcal": crate::data::calorie::calories_by_ten_second_segments(
-            &distances,
-            duration,
-            weight,
-            male,
-        ),
-    })
-    .to_string()
-}
 
-/// The body weight the arithmetic uses: the profile's, or the official 67 kg / 54 kg fallback.
-/// Input JSON: {"profileWeightKg":0.0,"male":false}
-/// Output JSON: {"weightKg":54.0}
-#[no_mangle]
-pub extern "C" fn campus_data_weight(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&weight_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
 /// Body of campus_data_weight.
 pub fn weight_json(input: &str) -> String {
@@ -1251,47 +518,8 @@ pub fn weight_json(input: &str) -> String {
     json!({ "weightKg": crate::data::calorie::weight_of(weight, male) }).to_string()
 }
 
-/// The basemap cache's key for a campus frame: the box rounded to three decimals (~100 m).
-/// Input JSON: {"frame":{"south":..,"west":..,"north":..,"east":..}}
-/// Output JSON: {"key":"campus_22475-113412-22489-113420"}
-#[no_mangle]
-pub extern "C" fn campus_data_frame_key(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&frame_key_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
-/// Body of campus_data_frame_key.
-pub fn frame_key_json(input: &str) -> String {
-    let request = match parse_str(input) {
-        Ok(value) => value,
-        Err(message) => return err(&message),
-    };
-    let frame = match frame_of(&request) {
-        Ok(frame) => frame,
-        Err(message) => return err(&message),
-    };
-    json!({ "key": crate::data::cache::frame_key(frame) }).to_string()
-}
 
-/// Read one cache entry.
-/// Input JSON: {"root":"<dir>","policy":"slug"|"digest","maxBytes":409600,"maxEntries":8,
-/// "key":"..","ttlSecs"?..,"nowSecs"?..}
-/// Output JSON: {"state":"fresh"|"stale"|"missing","text":<string|null>,
-/// "dataBase64":<string|null>}, with exactly one of the two value fields filled on a hit, and
-/// `dataBase64` carries a value that is not valid UTF-8 instead of calling it missing.
-#[no_mangle]
-pub extern "C" fn campus_data_cache_read(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&cache_read_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
 /// Body of campus_data_cache_read.
 pub fn cache_read_json(input: &str) -> String {
@@ -1339,19 +567,6 @@ pub fn cache_read_json(input: &str) -> String {
     }
 }
 
-/// Write one cache entry, then evict the oldest beyond `maxEntries`.
-/// Input JSON: {"root":..,"policy":..,"maxBytes":..,"maxEntries":..,"key":"..",
-/// "text":"<document>"} or {"dataBase64":".."} instead of `text`.
-/// Output JSON: {"ok":true}. A key the policy rejects writes nothing and is still `{"ok":true}`.
-#[no_mangle]
-pub extern "C" fn campus_data_cache_write(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&cache_write_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
 /// Body of campus_data_cache_write.
 pub fn cache_write_json(input: &str) -> String {
@@ -1377,53 +592,8 @@ pub fn cache_write_json(input: &str) -> String {
     }
 }
 
-/// Whether a cache entry is fresh, stale or missing, without reading its bytes.
-/// Input JSON: same as campus_data_cache_read.
-/// Output JSON: {"state":"fresh"|"stale"|"missing"}
-#[no_mangle]
-pub extern "C" fn campus_data_cache_state(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&cache_state_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
-/// Body of campus_data_cache_state.
-pub fn cache_state_json(input: &str) -> String {
-    let request = match parse_str(input) {
-        Ok(value) => value,
-        Err(message) => return err(&message),
-    };
-    let cache = match cache_of(&request) {
-        Ok(cache) => cache,
-        Err(message) => return err(&message),
-    };
-    let key = match request["key"].as_str() {
-        Some(key) => key,
-        None => return err("missing key"),
-    };
-    let freshness = match freshness_of(&request) {
-        Ok(freshness) => freshness,
-        Err(message) => return err(&message),
-    };
-    json!({ "state": cache.entry_state(key, freshness).label() }).to_string()
-}
 
-/// The keys currently on disk, sorted.
-/// Input JSON: {"root":..,"policy":..,"maxBytes":..,"maxEntries":..}
-/// Output JSON: {"keys":["..",..]}. The `slug` policy drops `_`, so a basemap entry reads back as
-/// `campus30250-120113-30263-120129` while the key that wrote it had an underscore.
-#[no_mangle]
-pub extern "C" fn campus_data_cache_keys(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&cache_keys_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
 /// Body of campus_data_cache_keys.
 pub fn cache_keys_json(input: &str) -> String {
@@ -1438,18 +608,6 @@ pub fn cache_keys_json(input: &str) -> String {
     json!({ "keys": cache.keys() }).to_string()
 }
 
-/// Remove one cache entry. Removing what is not there is `{"ok":true}`.
-/// Input JSON: {"root":..,"policy":..,"maxBytes":..,"maxEntries":..,"key":".."}
-/// Output JSON: {"ok":true}
-#[no_mangle]
-pub extern "C" fn campus_data_cache_delete(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&cache_delete_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
 /// Body of campus_data_cache_delete.
 pub fn cache_delete_json(input: &str) -> String {
@@ -1501,15 +659,6 @@ fn seconds_of(request: &serde_json::Value, key: &str) -> Result<u64, String> {
     Ok(value.trunc() as u64)
 }
 
-fn frame_of(request: &serde_json::Value) -> Result<crate::data::Frame, String> {
-    let frame = &request["frame"];
-    Ok(crate::data::Frame {
-        south: number_of(frame, "south")?,
-        west: number_of(frame, "west")?,
-        north: number_of(frame, "north")?,
-        east: number_of(frame, "east")?,
-    })
-}
 
 /// `{"root","policy","maxBytes","maxEntries"}` → a cache, or the sentence explaining what is
 /// missing.
@@ -1569,21 +718,8 @@ fn value_of(request: &serde_json::Value) -> Result<Vec<u8>, String> {
     Err("missing text or dataBase64".to_string())
 }
 
-fn parse(p: *const c_char) -> Option<serde_json::Value> {
-    let s = str_of(p)?;
-    serde_json::from_str(s).ok()
-}
 
-fn str_of(p: *const c_char) -> Option<&'static str> {
-    if p.is_null() {
-        return None;
-    }
-    unsafe { CStr::from_ptr(p) }.to_str().ok()
-}
 
-fn cstr(s: &str) -> *mut c_char {
-    CString::new(s).unwrap().into_raw()
-}
 
 fn err(msg: &str) -> String {
     json!({ "error": msg }).to_string()
@@ -1603,23 +739,6 @@ fn err(msg: &str) -> String {
 // budget) and it keeps this layer free of process-wide state, which is what makes it testable.
 // ---------------------------------------------------------------------------------------------
 
-/// One 高德 reverse-geocode request.
-/// Input JSON: {"lat":22.479294,"lng":113.416801,"key":"..","timeoutMillis":4000?}
-/// Output JSON: {"ok":true,"city":"中山市"} — `city` is `""` when 高德 could not name the
-/// place — or {"ok":false,"failure":".."} when the request did not arrive.
-///
-/// **One request, no fallback.** The order (高德 then Nominatim), the shared four-second
-/// deadline and Nominatim's one-per-second gate are the caller's; see
-/// `core/src/source/geocode.rs` for why each of them needs state an FFI call cannot hold.
-#[no_mangle]
-pub extern "C" fn campus_source_amap(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&source_amap_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
 /// Body of campus_source_amap.
 pub fn source_amap_json(input: &str) -> String {
@@ -1647,21 +766,6 @@ pub fn source_amap_json(input: &str) -> String {
     }
 }
 
-/// One Nominatim reverse-geocode request.
-/// Input JSON: {"lat":22.479294,"lng":113.416801,"timeoutMillis":4000?}
-/// Output JSON: {"ok":true,"city":"中山市"} — `city` is `""` when Nominatim could not name
-/// the place — or {"ok":false,"failure":".."} when the request did not arrive.
-///
-/// The caller owns the one-per-second gate; this function sends when called.
-#[no_mangle]
-pub extern "C" fn campus_source_nominatim(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&source_nominatim_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
 /// Body of campus_source_nominatim.
 pub fn source_nominatim_json(input: &str) -> String {
@@ -1682,22 +786,6 @@ pub fn source_nominatim_json(input: &str) -> String {
     match crate::source::geocode::nominatim_reverse(&client, latitude, longitude, budget) {
         Ok(city) => json!({ "ok": true, "city": city }).to_string(),
         Err(failure) => json!({ "ok": false, "failure": failure.to_string() }).to_string(),
-    }
-}
-/// The `campus-nav` manifest.
-/// Input JSON: {"url":".."?,"timeoutMillis":45000?}
-/// Output JSON: {"ok":true,"entries":[{"digest","label","url"}]} on a publish with at least one
-/// school; {"ok":false,"reason":"empty"|"unreachable","failure":".."} otherwise.
-///
-/// `empty` and `unreachable` are different on purpose: the first is a broken publish, the second is
-/// one bad launch. Both leave the caller retrying, but a screen says different things.
-#[no_mangle]
-pub extern "C" fn campus_source_catalog(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&source_catalog_json(s)),
-            None => cstr(&err("invalid input")),
-        }
     }
 }
 
@@ -1732,21 +820,6 @@ pub fn source_catalog_json(input: &str) -> String {
     }
 }
 
-/// One school's GeoJSON, downloaded as text.
-/// Input JSON: {"url":"..","timeoutMillis":45000?}
-/// Output JSON: {"ok":true,"geojson":"<document>"} or {"ok":false,"failure":".."}.
-///
-/// The text goes back verbatim; parsing it is `campus_data_school_roads`, a separate call. Keeping
-/// them apart means a caller can cache the document without parsing it twice.
-#[no_mangle]
-pub extern "C" fn campus_source_geojson(input: *const c_char) -> *mut c_char {
-    unsafe {
-        match str_of(input) {
-            Some(s) => cstr(&source_geojson_json(s)),
-            None => cstr(&err("invalid input")),
-        }
-    }
-}
 
 /// Body of campus_source_geojson.
 pub fn source_geojson_json(input: &str) -> String {
@@ -1781,88 +854,8 @@ fn millis_or(request: &serde_json::Value, key: &str, default_millis: u64) -> std
 // so every one of them is a `cargo test` assertion rather than a device check.
 // ---------------------------------------------------------------------------------------------
 
-/// Read an answered call's `data` member as the shape an endpoint's contract says it has.
-///
-/// Input JSON: `{"endpoint":"records","shape":"rows"|"object"|"any","data":"<compact JSON>"}`.
-/// `data` is `ApiResult::data_json`'s text; an absent member is `null` or the key left out, which
-/// is not the same as `"[]"`.
-///
-/// Output JSON: `{"ok":true,"kind":"object"|"array"|"scalar"|"absent","rows":[...],"rowCount":N}`
-/// -- `rows` is present for the two shapes that carry rows, wherever the document keeps them
-/// (`data` itself, or `list`/`records` inside it). A contract mismatch is `{"ok":false,"error":".."}`,
-/// and malformed input is `{"error":".."}`.
-///
-/// The distinction this preserves is the one the client's `EntityCodec` exists for: an empty answer
-/// (`"[]"`) is a success with no rows, and a wrong-shaped answer is an error. Collapsing them is how
-/// "the student ran nothing" gets reported for "the contract changed".
-#[no_mangle]
-pub extern "C" fn campus_entity_decode(input: *const c_char) -> *mut c_char {
-    match str_of(input) {
-        Some(s) => cstr(&entity_decode_json(s)),
-        None => cstr(&err("invalid input")),
-    }
-}
 
-/// Body of [`campus_entity_decode`].
-pub fn entity_decode_json(input: &str) -> String {
-    let request: serde_json::Value = match serde_json::from_str(input) {
-        Ok(value) => value,
-        Err(error) => return err(&format!("invalid input: {error}")),
-    };
-    let endpoint = match request.get("endpoint").and_then(serde_json::Value::as_str) {
-        Some(endpoint) if !endpoint.is_empty() => endpoint,
-        _ => return err("missing endpoint"),
-    };
-    let shape = match request.get("shape").and_then(serde_json::Value::as_str) {
-        None | Some("any") => crate::data::entity::Shape::Any,
-        Some("object") => crate::data::entity::Shape::Object,
-        Some("rows") => crate::data::entity::Shape::Rows,
-        Some(other) => return err(&format!("unknown shape: {other}")),
-    };
-    let data = request
-        .get("data")
-        .and_then(serde_json::Value::as_str)
-        .filter(|text| !text.is_empty());
-    match crate::data::entity::decode(endpoint, shape, data) {
-        Ok(container) => {
-            let mut out = json!({
-                "ok": true,
-                "kind": container.kind(),
-            });
-            if let Some(rows) = container.rows() {
-                out["rows"] = serde_json::Value::Array(rows.to_vec());
-                out["rowCount"] = json!(rows.len());
-            }
-            out.to_string()
-        }
-        Err(error) => json!({ "ok": false, "error": error.to_string() }).to_string(),
-    }
-}
 
-/// The session document a gateway call signs with, built by the struct that reads it.
-///
-/// Input JSON: `{"uid":123,"token":"..","unid":9617,"sid":0,"account":"..","server":null,
-/// "device":["deviceName","osVersion","appVersion","deviceId","cpuModel","logicPixel",
-/// "physicPixel","appInstallTime","appUpdateTime"]}`.
-///
-/// `device` is the nine values of `DEVICE_FIELDS`, positionally. A caller that already holds a
-/// `DeviceProfile` can send the object form instead (`"device":{..}`), which is what `campus_login`
-/// takes.
-///
-/// Output JSON: the `Session` document (`{"uid","token","unid","sid","account","device":{..}}`,
-/// plus `"server"` when there is an override), or `{"error":".."}`.
-///
-/// **Why this exists.** `CoreGateway` in the client spelled this document out field by field in
-/// Kotlin -- a hand-copied mirror of `session.rs` kept in step by nothing but care. A field added
-/// here was silently dropped there, and the failure mode was a header the server binds nothing to.
-/// Now the shape is the struct's, and the client passes values.
-#[no_mangle]
-pub extern "C" fn campus_session_document(input: *const c_char) -> *mut c_char {
-    match str_of(input) {
-        Some(s) => cstr(&session_document_json(s)),
-        None => cstr(&err("invalid input")),
-    }
-}
 
 /// Body of [`campus_session_document`].
 pub fn session_document_json(input: &str) -> String {
@@ -1931,35 +924,6 @@ fn int_or(request: &serde_json::Value, key: &str, default: i32) -> i32 {
 // parsing. `begin` / `update` / `next` / `rebuild` / `reset` are the whole surface the client uses.
 // ---------------------------------------------------------------------------------------------
 
-/// The live run's checkpoint progress: which points are passed, and which one is next.
-///
-/// Input JSON: `{"op":"begin","points":[{"id":1,"name":"..","lat":22.4,"lng":113.4,"radius":25?,
-/// "fixed":true?}],"radius":25?,"sequential":false?,"state":[<the same point plus "passed" and
-/// "distance">]?}`.
-///
-/// - `begin` — a tracker over `points`. `state` replays a saved run: pass flags and measured
-///   distances are restored by `id`, so a process death does not un-pass what was already reached.
-/// - `update` — judge `{"lat","lng"}` against every point; answers the ones that just passed and
-///   the new `next`.
-/// - `next` — the point the runner is working towards, under the run's rule.
-/// - `rebuild` — a tracker over new `points` whose pass flags move by `id`.
-/// - `reset` — clear every flag and distance.
-///
-/// Output JSON: `{"ok":true,"points":[...],"passed":N,"total":N,"next":<point>|null,
-/// "newlyPassed":[...]}` for `begin`/`update`/`rebuild`/`reset`, and `{"ok":true,"next":..}` for
-/// `next`. A refused input is `{"error":".."}`.
-///
-/// **Why this is a handle and not a value.** The tracker's state is the run's state; rebuilding it
-/// from a document on every fix would make "a checkpoint never un-passes" a property of the caller
-/// instead of the code. The caller keeps the tracker in the document it already persists
-/// (`state` above) and hands it back on `begin`.
-#[no_mangle]
-pub extern "C" fn campus_checkpoints(input: *const c_char) -> *mut c_char {
-    match str_of(input) {
-        Some(s) => cstr(&checkpoints_json(s)),
-        None => cstr(&err("invalid input")),
-    }
-}
 
 /// Body of [`campus_checkpoints`].
 pub fn checkpoints_json(input: &str) -> String {
@@ -1991,7 +955,7 @@ pub fn checkpoints_json(input: &str) -> String {
         return json!({ "ok": true, "next": next_value(tracker.next()) }).to_string();
     }
 
-    let mut tracker = match op {
+    let tracker = match op {
         "begin" => {
             // The server's points, with the caller's saved flags replayed over them by `id`.
             let points = match states_of(&request, "points") {
@@ -2188,4 +1152,4 @@ fn next_value(state: Option<crate::session::checkpoints::CheckpointState>) -> se
         None => serde_json::Value::Null,
     }
 }
-
+

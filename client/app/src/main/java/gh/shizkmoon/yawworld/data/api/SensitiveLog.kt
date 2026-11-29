@@ -38,7 +38,4 @@ object SensitiveLog {
     fun redactJson(body: String): String = jsonValue.replace(body) { match ->
         match.groupValues[1] + "\"***\""
     }
-
-    fun redactHeaderValue(name: String, value: String): String =
-        if (sensitiveKeys.any { it.equals(name, ignoreCase = true) }) "***" else value
 }

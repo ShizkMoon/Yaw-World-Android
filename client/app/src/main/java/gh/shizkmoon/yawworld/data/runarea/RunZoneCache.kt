@@ -48,11 +48,6 @@ data class CachedRunZone(
         return GeoMath.contains(point.asSystem(CoordinateSystem.GCJ02), fence)
     }
 
-    /** Distance from [point] to the fence edge in metres; 0 inside, NaN with no fence. */
-    fun distanceFromEdge(point: GeoPoint): Double =
-        if (fence.size < 3) Double.NaN
-        else GeoMath.distanceToPolygonEdge(point.asSystem(CoordinateSystem.GCJ02), fence)
-
     fun sameCampusAs(other: CachedRunZone): Boolean {
         val mine = frame ?: return false
         val theirs = other.frame ?: return false

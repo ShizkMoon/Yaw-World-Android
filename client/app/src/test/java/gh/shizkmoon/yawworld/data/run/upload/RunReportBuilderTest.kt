@@ -517,7 +517,7 @@ class RunReportBuilderTest {
                 1_761_792_360_000L,
                 5f,
                 startsNewSegment = true,
-                rowType = TrackSample.TYPE_RESUMED,
+                rowType = 8,
             ),
             TrackSample(GeoPoint(30.501_8, 114.4, CoordinateSystem.GCJ02), 1_761_792_420_000L, 5f),
         )
@@ -630,7 +630,7 @@ class RunReportBuilderTest {
         }
 
         val tooFast = rowsFor(11_400L)
-        assertEquals(TrackSample.TYPE_TOO_FAST, tooFast[1].asJsonObject.get("type").asInt)
+        assertEquals(7, tooFast[1].asJsonObject.get("type").asInt)
         assertEquals("a 7 row's hop is not in the distance", 0.0, tooFast[1].asJsonObject.get("totalDis").asDouble, 1e-9)
         assertEquals("only the second hop counts", 99.89, tooFast.last().asJsonObject.get("totalDis").asDouble, 0.5)
         assertTrue("yet its speed is the real hop pace", tooFast[1].asJsonObject.get("speed").asDouble > 0.0)
@@ -1643,7 +1643,7 @@ class RunReportBuilderTest {
                             1_761_792_180_000L,
                             6f,
                             startsNewSegment = true,
-                            rowType = TrackSample.TYPE_RESUMED,
+                            rowType = 8,
                         ),
                     ),
                 ),

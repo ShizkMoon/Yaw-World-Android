@@ -47,12 +47,6 @@ object RunCompletion {
     /** `OutdoorRunViewModel.finishRun`: `mTotalDis < 100.0`. */
     const val MIN_UPLOAD_DISTANCE_METERS = 100.0
 
-    /** `RandomConfigBean.policy = 0`: `RunRandomPImpl`. */
-    const val POLICY_RANDOM = 0
-
-    /** `RandomConfigBean.policy = 1`: `RunSequencePImpl`. */
-    const val POLICY_SEQUENCE = 1
-
     /** `RandomConfigBean.policy = 2`: `RunEndPImpl` (终点跑). */
     const val POLICY_DESTINATION = 2
 

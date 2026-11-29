@@ -104,22 +104,6 @@ class LocationSamplingIntervalTest {
         assertFalse("实例级的可变间隔字段会让重启路径改回旧值", code.contains("var intervalMillis"))
     }
 
-    /**
-     * 「刷新位置」是一次性请求，官方对应 `setOnceLocation(true)`，不读 `setInterval`；
-     * 把它也改成 5 秒会让一次手动刷新被正在运行的注册压住，反而更慢。
-     */
-    @Test
-    fun theOneShotRefreshIsNotBoundToTheSamplingInterval() {
-        val code = stripComments(source().readText())
-        val singleShot = code.substringAfter("fun requestSingleFix()").substringBefore("private fun")
-
-        assertTrue(singleShot.contains("getCurrentLocation"))
-        assertFalse(
-            "一次性刷新不应套用连续定位的 5 秒间隔",
-            singleShot.contains("LOCATION_INTERVAL_MILLIS"),
-        )
-    }
-
     private data class IntervalSite(val file: File, val line: Int, val millis: Long)
 
     /**

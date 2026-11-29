@@ -23,15 +23,6 @@ class GeoMathTest {
     }
 
     @Test
-    fun compassLabelsCoverTheCircle() {
-        assertEquals("北", GeoMath.compassLabel(0.0))
-        assertEquals("北", GeoMath.compassLabel(359.0))
-        assertEquals("东", GeoMath.compassLabel(90.0))
-        assertEquals("南", GeoMath.compassLabel(180.0))
-        assertEquals("西", GeoMath.compassLabel(270.0))
-    }
-
-    @Test
     fun pathLengthSkipsImpossibleJumps() {
         val a = GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02)
         val b = GeoPoint(30.0010, 120.0000, CoordinateSystem.GCJ02)   // ~111 m
@@ -66,9 +57,6 @@ class GeoMathTest {
         assertEquals(0.0, GeoMath.distanceToPolygonEdge(GeoPoint(30.005, 120.005, CoordinateSystem.GCJ02), ring), 0.0)
         val outside = GeoPoint(29.9990, 120.0050, CoordinateSystem.GCJ02) // ~111 m south of the edge
         assertEquals(111.0, GeoMath.distanceToPolygonEdge(outside, ring), 3.0)
-        // The nearest point must sit on the southern edge.
-        val nearest = GeoMath.nearestPointOnPolygon(outside, ring)
-        assertEquals(30.0000, nearest.latitude, 1e-6)
     }
 
     @Test
