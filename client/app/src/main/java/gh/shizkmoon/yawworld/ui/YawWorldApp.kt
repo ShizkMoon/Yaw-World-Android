@@ -112,7 +112,11 @@ private fun SignedInApp(
     val runViewModel: RunViewModel = viewModel(factory = RunViewModel.factory(container))
     val teacherViewModel: TeacherViewModel = viewModel(factory = TeacherViewModel.factory(container))
     val historyViewModel: RunHistoryViewModel = viewModel(
-        factory = RunHistoryViewModel.factory(container.runHistoryRepository),
+        factory = RunHistoryViewModel.factory(
+            repository = container.runHistoryRepository,
+            schoolRoadsRepository = container.schoolRoadsRepository,
+            schoolName = { container.sessionStore.session.value?.school },
+        ),
     )
     val profileViewModel: ProfileViewModel = viewModel(
         factory = ProfileViewModel.factory(

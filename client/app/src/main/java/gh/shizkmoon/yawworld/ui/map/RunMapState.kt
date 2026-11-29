@@ -27,6 +27,6 @@ data class RunMapState(
      * and nothing on the run console changes.
      */
     val waypoints: List<GeoPoint> = emptyList(),
-    /** The school's `campus-nav` road network. Null until it loads, or on the run console. */
+    /** The school's `campus-nav` road network. Null until it loads. */
     val schoolRoads: SchoolRoads? = null,
 )
