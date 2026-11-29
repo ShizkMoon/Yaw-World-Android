@@ -88,15 +88,11 @@ enum class RecordGenPhase {
  * [distanceMeters] is the length of that polyline, not the form's figure: the generator draws a
  * recorded length inside 50 m of the request, and the saved row and the uploaded `totalDis` both
  * read this number.
- *
- * [source] names the generator (`core` / `kotlin`), because this page is also where a new router is
- * checked: a preview labelled `core` came from `genRunTrack`, `kotlin` from the fabricator fallback.
  */
 data class RecordPreview(
     val track: List<GeoPoint>,
     val distanceMeters: Int,
     val durationSeconds: Long,
-    val source: String,
 )
 
 /**
@@ -558,7 +554,6 @@ class RecordGenViewModel(
                     track = track.samples.map { sample -> sample.point },
                     distanceMeters = meters,
                     durationSeconds = request.durationSeconds,
-                    source = track.source,
                 ),
                 message = null,
             )
@@ -935,10 +930,10 @@ internal fun trackRequestJson(
  */
 internal fun parseTrackSamples(raw: String): List<TrackSample> {
     val root = JsonParser.parseString(raw).asJsonObject
-    root.get("error")?.let { throw IllegalStateException("轨迹核心拒绝了这份计划：${it.asString}") }
+    root.get("error")?.let { throw IllegalStateException("这份计划没能生成轨迹：${it.asString}") }
     val rows = root.getAsJsonArray("samples")
-        ?: throw IllegalStateException("轨迹核心没有返回 samples")
-    if (rows.size() == 0) throw IllegalStateException("轨迹核心返回了空轨迹")
+        ?: throw IllegalStateException("轨迹生成没有返回轨迹数据")
+    if (rows.size() == 0) throw IllegalStateException("轨迹生成返回了空轨迹")
     return rows.map { element ->
         val row = element.asJsonObject
         val altitude = row.required("alt")

@@ -151,7 +151,7 @@ class ProfileSemesterRepositoryTest {
         assertTrue(result.isSuccess)
         assertTrue("no summary request without a sid", api.summaryBodies.isEmpty())
         val message = result.getOrThrow().semesterError!!
-        assertTrue(message, message.contains("sid"))
+        assertTrue(message, message.contains("学期号"))
         assertFalse(message, message.contains("契约"))
     }
 

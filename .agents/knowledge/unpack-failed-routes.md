@@ -1,7 +1,7 @@
 ---
 name: unpack-failed-routes
 description: 脱壳失败路线：BlackDex/ARM64 AVD/mainline qemu 都走不通，成功路线是零注入 mem dump，frida 会被壳杀
-updated: 2026-11-26
+updated: 2026-11-29
 ---
 
 # 脱壳失败路线：别再重走，成功路线是零注入 dump

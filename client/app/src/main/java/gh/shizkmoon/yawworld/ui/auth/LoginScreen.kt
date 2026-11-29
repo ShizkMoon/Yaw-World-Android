@@ -1,7 +1,6 @@
 package gh.shizkmoon.yawworld.ui.auth
 
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,10 +43,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -56,7 +51,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import gh.shizkmoon.yawworld.data.model.AuthState
-import gh.shizkmoon.yawworld.ui.components.StatusPill
 
 @Composable
 fun LoginScreen(
@@ -81,8 +75,6 @@ fun LoginScreen(
             .background(MaterialTheme.colorScheme.background)
             .testTag("login_screen"),
     ) {
-        RouteBackdrop(Modifier.fillMaxSize())
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -117,11 +109,6 @@ fun LoginScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                StatusPill(
-                    text = "Live",
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                )
             }
 
             Spacer(Modifier.height(64.dp))
@@ -208,7 +195,7 @@ fun LoginScreen(
 
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "非官方项目，仅用于接口与交互验证。",
+                text = "非官方第三方客户端，仅供学习交流。",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -367,51 +354,6 @@ private fun ModeNotice() {
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun RouteBackdrop(modifier: Modifier = Modifier) {
-    val lineColor = MaterialTheme.colorScheme.primary
-    val dotColor = MaterialTheme.colorScheme.secondary
-    Canvas(modifier = modifier) {
-        val path = Path().apply {
-            moveTo(size.width * 0.72f, size.height * 0.03f)
-            cubicTo(
-                size.width * 1.06f,
-                size.height * 0.19f,
-                size.width * 0.47f,
-                size.height * 0.39f,
-                size.width * 0.78f,
-                size.height * 0.55f,
-            )
-            cubicTo(
-                size.width * 1.03f,
-                size.height * 0.68f,
-                size.width * 0.55f,
-                size.height * 0.82f,
-                size.width * 0.9f,
-                size.height * 1.04f,
-            )
-        }
-        drawPath(
-            path = path,
-            color = lineColor.copy(alpha = 0.13f),
-            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
-        )
-
-        val dots = listOf(
-            Offset(size.width * 0.79f, size.height * 0.17f),
-            Offset(size.width * 0.65f, size.height * 0.47f),
-            Offset(size.width * 0.74f, size.height * 0.77f),
-        )
-        dots.forEachIndexed { index, dot ->
-            drawCircle(
-                color = if (index == 1) dotColor.copy(alpha = 0.5f) else lineColor.copy(alpha = 0.24f),
-                radius = if (index == 1) 6.dp.toPx() else 4.dp.toPx(),
-                center = dot,
-            )
         }
     }
 }

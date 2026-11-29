@@ -50,9 +50,9 @@ class ProfileDegradationTest {
 
         val message = snapshot.semesterError!!
         assertTrue(message, message.contains(SemesterMessages.HOME_PAGE))
-        assertTrue(message, message.contains("HTTP 500"))
+        assertTrue(message, message.contains("500"))
         assertTrue(message, message.contains(SemesterMessages.SEMESTER_INFO))
-        assertTrue(message, message.contains("HTTP 503"))
+        assertTrue(message, message.contains("503"))
         assertTrue("the card says what to do next", message.contains("刷新"))
         // The user card is unaffected by a semester-chain failure.
         assertEquals("阿七", snapshot.user.displayName)
@@ -73,7 +73,7 @@ class ProfileDegradationTest {
         assertNull(snapshot.semester)
         val message = snapshot.semesterError!!
         assertTrue(message, message.contains(SemesterMessages.RUN_SUMMARY))
-        assertTrue(message, message.contains("HTTP 502"))
+        assertTrue(message, message.contains("502"))
         assertTrue(message, message.contains("刷新"))
         assertFalse("the body never reaches the screen", message.contains(ACCOUNT_ECHO))
     }
@@ -86,7 +86,7 @@ class ProfileDegradationTest {
 
         val message = repository(api).load().getOrThrow().semesterError!!
 
-        assertTrue(message, message.contains("HTTP 500"))
+        assertTrue(message, message.contains("500"))
         assertFalse("no account field from the failed body", message.contains(ACCOUNT_ECHO))
         assertFalse("no phone number from the failed body", message.contains("13900000000"))
     }
@@ -104,8 +104,8 @@ class ProfileDegradationTest {
         // The session's uid still reaches the tab, masked by the UI.
         assertEquals("14865409", snapshot.user.uid)
         val message = snapshot.userError!!
-        assertTrue(message, message.contains("v70400/user/info"))
-        assertTrue(message, message.contains("homePageBaseUserInfo") || message.contains("HTTP 404"))
+        assertTrue(message, message.contains("拿不到用户信息"))
+        assertTrue(message, message.contains("404"))
     }
 
     @Test
@@ -140,8 +140,8 @@ class ProfileDegradationTest {
 
         assertNull("no count when the read failed", snapshot.teacherCount)
         val message = snapshot.teacherError!!
-        assertTrue(message, message.contains("v69/student/get/class"))
-        assertTrue(message, message.contains("HTTP 500"))
+        assertTrue(message, message.contains("拿不到老师门数"))
+        assertTrue(message, message.contains("500"))
         // The rest of the tab still works.
         assertEquals("阿七", snapshot.user.displayName)
         assertEquals(6.168, snapshot.semester!!.distanceKm, 1e-9)

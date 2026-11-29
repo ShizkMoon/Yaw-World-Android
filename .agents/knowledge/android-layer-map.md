@@ -1,7 +1,7 @@
 ---
 name: android-layer-map
 description: 官方原生层网络栈事实：拦截器链、@ApiCrypto 兜底死逻辑、错误码映射、DeviceId 推导、登录状态机、token 落盘
-updated: 2026-11-27
+updated: 2026-11-29
 ---
 
 # 官方原生层（Java MVI）网络栈事实

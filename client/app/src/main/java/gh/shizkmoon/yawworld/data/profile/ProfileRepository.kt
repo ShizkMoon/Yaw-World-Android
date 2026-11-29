@@ -232,28 +232,26 @@ private fun SingleSemesterRunInfo.isAllZero(): Boolean = ProfileMapping.isAllZer
 /**
  * One-line, user-facing reasons for the semester card. Kept as an object so the wording that the
  * live acceptance asked for — "哪个接口失败、可重试" — is unit-tested rather than buried in
- * string literals at the call site.
+ * string literals at the call site. The read names are Chinese on purpose: which read broke is
+ * said in words the card can show, never as an endpoint path.
  */
 object SemesterMessages {
-    const val HOME_PAGE = "v77/home/page"
-    const val SEMESTER_INFO = "v41/running/getPersonalSemesterInfo"
-    const val RUN_SUMMARY = "v55/runnings/recordssummary/semester"
+    const val HOME_PAGE = "学期首页"
+    const val SEMESTER_INFO = "学期信息"
+    const val RUN_SUMMARY = "学期里程汇总"
 
     fun noSemesterId(detail: String): String =
-        "没有查到当前学期的 sid：$detail。本学期里程无法查询，点「刷新」重试。"
+        "本学期里程无法查询：$detail。点「刷新」重试。"
 
     fun noRecords(label: String): String =
-        "本学期（$label）还没有跑步记录：$RUN_SUMMARY 返回的是空数据，没有里程可显示。"
+        "本学期（$label）还没有跑步记录，没有里程可显示。"
 
     fun summaryFailed(label: String, detail: String): String =
-        "本学期（$label）的里程没有读到：$detail。点「刷新」重试。"
+        "本学期（$label）的跑步数据没有读到：$detail。点「刷新」重试。"
 
-    /**
-     * The per-endpoint wording lives in `ApiErrorText.forEndpoint` so the train/run pages and this
-     * one name a failure the same way.
-     */
-    fun describeFailure(endpoint: String, error: Throwable): String =
-        ApiErrorText.forEndpoint(endpoint, error)
+    /** One readable line for a failed read: the status or the server's own sentence. */
+    fun describeFailure(read: String, error: Throwable): String =
+        ApiErrorText.forDisplay(error, read)
 }
 
 interface ProfileRepository {
@@ -308,19 +306,18 @@ class RemoteProfileRepository(
             userError = userResult.exceptionOrNull()?.message,
             teacherCount = teacherResult?.getOrNull(),
             dailyBounds = dailyBounds,
-            // The "which endpoint failed" part is added here rather than at the throw site: the
-            // tab renders `message`, and the cause is the real error (HTTP status / text).
+            // The tab renders `message`; the cause is the real error (HTTP status / text).
             teacherError = teacherResult?.exceptionOrNull()?.let { error ->
                 SemesterMessages.describeFailure(
-                    TEACHER_CLASS_ENDPOINT,
+                    "老师门数",
                     error.cause ?: error,
-                ) + "。老师门数暂时读不到，点「刷新」重试。"
+                ) + "。点「刷新」重试。"
             },
         )
     }.recoverCatching { error ->
         if (error is CancellationException) throw error
         throw ApiException(
-            "个人信息加载失败：${SemesterMessages.describeFailure(USER_INFO_ENDPOINT, error)}。点「刷新」重试。",
+            SemesterMessages.describeFailure("用户信息", error) + "。点「刷新」重试。",
             cause = error,
         )
     }
@@ -338,10 +335,9 @@ class RemoteProfileRepository(
     }
 
     private suspend fun fetchBaseUser(firstError: Throwable): Result<ProfileUser> {
-        val first = ApiErrorText.forEndpoint(USER_INFO_ENDPOINT, firstError)
         val userId = uid()?.takeIf(String::isNotBlank) ?: return Result.failure(
             ApiException(
-                "用户信息读取失败：$first；本机没有 uid，无法调用 v76/user/homePageBaseUserInfo。",
+                "${ApiErrorText.forDisplay(firstError, "用户信息")}。点「刷新」重试。",
                 cause = firstError,
             ),
         )
@@ -358,8 +354,7 @@ class RemoteProfileRepository(
         } catch (error: Exception) {
             Result.failure(
                 ApiException(
-                    "用户信息读取失败：$first；回退 $BASE_USER_ENDPOINT 也失败：" +
-                        "${ApiErrorText.forEndpoint(BASE_USER_ENDPOINT, error)}。点「刷新」重试。",
+                    "${ApiErrorText.forDisplay(error, "用户信息")}。点「刷新」重试。",
                     cause = error,
                 ),
             )
@@ -490,17 +485,17 @@ class RemoteProfileRepository(
         )
         val model = page.semesterInfoModel
         if (model == null) {
-            notes += "${SemesterMessages.HOME_PAGE} 的响应里没有 semesterInfoModel"
+                notes += "${SemesterMessages.HOME_PAGE}没有返回学期数据"
             null
         } else {
             val goalMetres = model.semesterGoal.takeIf { it > 0.0 }
             val hasAnyUsefulField = model.sid > 0 || goalMetres != null || !model.sname.isNullOrBlank()
             if (!hasAnyUsefulField) {
-                notes += "${SemesterMessages.HOME_PAGE} 的 semesterInfoModel 没有 sid（也没有目标或学期名）"
+                notes += "${SemesterMessages.HOME_PAGE}没有学期号（也没有目标或学期名）"
                 null
             } else {
                 if (model.sid <= 0) {
-                    notes += "${SemesterMessages.HOME_PAGE} 的 semesterInfoModel 没有 sid"
+                    notes += "${SemesterMessages.HOME_PAGE}没有学期号"
                 }
                 SemesterContext(
                     sid = model.sid,
@@ -524,14 +519,14 @@ class RemoteProfileRepository(
         val envelope = ApiEnvelopes.read(api.semesterInfo(sidBody(0)))
         val obj = envelope.data as? JsonObject
         if (obj == null) {
-            notes += "${SemesterMessages.SEMESTER_INFO} 的 data 不是对象"
+            notes += "${SemesterMessages.SEMESTER_INFO}返回的格式不对"
             null
         } else {
             val sid = obj.get("sid")
                 ?.takeIf { it.isJsonPrimitive }
                 ?.let { runCatching { it.asInt }.getOrNull() }
             if (sid == null || sid <= 0) {
-                notes += "${SemesterMessages.SEMESTER_INFO} 没有给出 sid"
+                notes += "${SemesterMessages.SEMESTER_INFO}没有给出学期号"
                 null
             } else {
                 SemesterContext(
@@ -559,7 +554,6 @@ class RemoteProfileRepository(
 
     private companion object {
         const val USER_INFO_ENDPOINT = "v70400/user/info"
-        const val TEACHER_CLASS_ENDPOINT = "v69/student/get/class"
         const val TEACHER_FAILED = "老师数据读取失败"
         const val BASE_USER_ENDPOINT = "v76/user/homePageBaseUserInfo"
     }
