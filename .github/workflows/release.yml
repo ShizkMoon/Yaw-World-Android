@@ -3,7 +3,7 @@ name: Release
 # Builds the live-channel release APK in CI and publishes it as a GitHub
 # Release. Signing material and the gateway URL come from repository
 # secrets/vars, never the repo:
-#   secrets.ANDROID_KEYSTORE_B64   base64 of campusrun-release.jks
+#   secrets.ANDROID_KEYSTORE_B64   base64 of yaww-release.jks
 #                                  (keystore alias: campusrun)
 #   secrets.ANDROID_KEYSTORE_PASS  one line, same value for store and key
 #   vars.SPORTS_WORLD_API_BASE_URL live gateway base URL
@@ -76,8 +76,8 @@ jobs:
               "refusing to publish unsigned"
             exit 1
           fi
-          KS="$HOME/.android/campusrun-release.jks"
-          PASS="$HOME/.android/campusrun-release.pass"
+          KS="$HOME/.android/yaww-release.jks"
+          PASS="$HOME/.android/yaww-release.pass"
           mkdir -p "$HOME/.android"
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS"
           printf '%s' "$KEYSTORE_PASS" > "$PASS"
@@ -140,7 +140,7 @@ jobs:
           ./gradlew :app:assembleRelease --console=plain \
             -PSPORTS_WORLD_API_BASE_URL="$API_URL"
           BC=app/build/generated/source/buildConfig/release
-          BC="$BC/com/campusrun/client/BuildConfig.java"
+          BC="$BC/gh/shizkmoon/yawworld/BuildConfig.java"
           grep -q "SPORTS_WORLD_API_BASE_URL = " "$BC" \
             || { echo "::error::demo-mode APK, no base URL"; exit 1; }
 
@@ -157,7 +157,7 @@ jobs:
           fi
           BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | tail -1)
           "${BT}apksigner" verify --print-certs "$APK"
-          NAME=campus-run-$VERSION_NAME-live.apk
+          NAME=yaww-$VERSION_NAME-live.apk
           cp "$APK" "$NAME"
           sha256sum "$NAME" | tee "$NAME.sha256"
           echo "apk=$NAME" >> "$GITHUB_OUTPUT"
@@ -165,21 +165,21 @@ jobs:
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: campus-run-${{ steps.inputs.outputs.version_name }}
+          name: yaww-${{ steps.inputs.outputs.version_name }}
           path: |
-            campus-run-${{ steps.inputs.outputs.version_name }}-live.apk
-            campus-run-${{ steps.inputs.outputs.version_name }}-live.apk.sha256
+            yaww-${{ steps.inputs.outputs.version_name }}-live.apk
+            yaww-${{ steps.inputs.outputs.version_name }}-live.apk.sha256
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.inputs.outputs.tag }}
-          name: 校园跑 ${{ steps.inputs.outputs.version_name }}
+          name: 云云世界 ${{ steps.inputs.outputs.version_name }}
           prerelease: ${{ inputs.prerelease || false }}
           fail_on_unmatched_files: true
           files: |
-            campus-run-${{ steps.inputs.outputs.version_name }}-live.apk
-            campus-run-${{ steps.inputs.outputs.version_name }}-live.apk.sha256
+            yaww-${{ steps.inputs.outputs.version_name }}-live.apk
+            yaww-${{ steps.inputs.outputs.version_name }}-live.apk.sha256
           body: |
             版本 ${{ steps.inputs.outputs.version_name }}
             （versionCode ${{ steps.inputs.outputs.version_code }}）
