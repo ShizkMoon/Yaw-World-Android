@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "CampusRunClient"
+rootProject.name = "YawWorldClient"
 include(":app")

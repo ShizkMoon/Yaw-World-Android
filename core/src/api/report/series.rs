@@ -1,6 +1,6 @@
 //! The 10-second series: `step_freq_json` and `speed_json`.
 //!
-//! Ported from `client/app/src/main/java/com/campusrun/client/data/run/track/TenSecondRow.kt`
+//! Ported from `client/app/src/main/java/gh/shizkmoon/yawworld/data/run/track/TenSecondRow.kt`
 //! (`StepsPerTenSec`, `SpeedPerTenSec`) and `.../track/RowSeries.kt` (`queueNumAt`).
 //!
 //! Every row's keys are written in dictionary order, which is what a real recording carries: the

@@ -1,6 +1,6 @@
 //! The keyed file cache: one file per key, bounded by size and by count.
 //!
-//! Ported from `client/app/src/main/java/com/campusrun/client/data/location/KeyedFileCache.kt`
+//! Ported from `client/app/src/main/java/gh/shizkmoon/yawworld/data/location/KeyedFileCache.kt`
 //! with the on-disk layout unchanged, so a build of the client that hands this cache its old
 //! `filesDir` reads the documents the Kotlin cache wrote, and vice versa:
 //!
@@ -334,7 +334,7 @@ mod tests {
         fn new(tag: &str) -> ScratchDir {
             static NEXT: AtomicU32 = AtomicU32::new(0);
             let path = std::env::temp_dir().join(format!(
-                "campusrun-data-cache-{}-{tag}-{}",
+                "yaww-data-cache-{}-{tag}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed),
             ));

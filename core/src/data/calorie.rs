@@ -1,6 +1,6 @@
 //! Kilocalories, MET and the fallback body weight: the arithmetic half of the upload packet.
 //!
-//! Ported from `client/app/src/main/java/com/campusrun/client/data/run/upload/CalorieMath.kt`.
+//! Ported from `client/app/src/main/java/gh/shizkmoon/yawworld/data/run/upload/CalorieMath.kt`.
 //! Nothing in the packet is read here (no JSON, no signature, no track row), so this is the
 //! simplest module in the layer and the one that pins the numeric contract.
 //!

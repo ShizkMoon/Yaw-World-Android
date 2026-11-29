@@ -1,7 +1,7 @@
 ---
 name: sensitive-data-hygiene
 description: 敏感数据卫生：真实围栏坐标+点名是位置指纹、凭据文件不进仓库、错误文案不吃响应体、提交前看 git status
-updated: 2026-11-26
+updated: 2026-11-29
 ---
 
 # 敏感数据卫生

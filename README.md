@@ -1,8 +1,8 @@
 <div align="center">
 
-  <h1>运动世界 · 第三方客户端</h1>
+  <h1>云云世界 · Yaw World</h1>
 
-  <p>《运动世界校园》（官方现名「运动世界」）的开源安卓客户端，配套一个 Rust 协议核心库</p>
+  <p>《运动世界校园》（官方现名「运动世界」）的第三方安卓客户端，配套一个 Rust 协议核心库</p>
 
 </div>
 
@@ -11,7 +11,7 @@
 本仓库包含两部分：
 
 - **`client/`** — 第三方安卓客户端。Kotlin + Jetpack Compose，界面基于 Material Design 3 Expressive，地图引擎为 MapLibre。支持校园跑的记录与成绩上传、老师绑定（成绩归属）、个人信息读取与历史成绩查看。没有广告、统计、推送与社交。
-- **`core/`** — Rust 协议核心库 `campusrun-core`。承载与官方服务交互的全部协议行为：请求信封与响应解密、密钥派生、轨迹生成、采集判定引擎、上传包体，通过 C ABI 与 JNI 两层导出。core 不依赖 Android，目标是可移植到任意平台的客户端。
+- **`core/`** — Rust 协议核心库 `yaww-core`。承载与官方服务交互的全部协议行为：请求信封与响应解密、密钥派生、轨迹生成、采集判定引擎、上传包体，通过 C ABI 与 JNI 两层导出。core 不依赖 Android，目标是可移植到任意平台的客户端。
 
 客户端的界面与交互全部落在 Kotlin 侧；所有网络请求都由 core 发出，Kotlin 只做编排。
 
@@ -32,10 +32,10 @@
 <summary>协议核心（core/）</summary>
 <br>
 
-- Rust 1.88（crate 名 `campusrun-core`）
+- Rust 1.88（crate 名 `yaww-core`）
 - rustls + 内置根证书 — TLS
 - C ABI 导出 + JNI 桥接（`--features jni-bridge`）
-- arm64-v8a、x86_64 两份预编译 `libcampusrun_core.so` 随仓库分发
+- arm64-v8a、x86_64 两份预编译 `libyaww_core.so` 随仓库分发
 
 </details>
 
@@ -103,8 +103,8 @@ cargo ndk -t arm64-v8a -t x86_64 \
 ## 仓库结构
 
 ```text
-core/       Rust 协议核心库 campusrun-core（信封、解密、KDF、轨迹生成、判定引擎）
-client/     安卓客户端（Kotlin + Compose + MapLibre），含两份预编译 libcampusrun_core.so
+core/       Rust 协议核心库 yaww-core（信封、解密、KDF、轨迹生成、判定引擎）
+client/     安卓客户端（Kotlin + Compose + MapLibre），含两份预编译 libyaww_core.so
 .agents/    协作工作区：knowledge/（技术知识库）、memory/（决策日志）、skills/、design/
 ```
 

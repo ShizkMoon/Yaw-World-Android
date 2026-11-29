@@ -21,7 +21,7 @@ python .agents/skills/extract-session/scripts/extract_session.py --check   # 只
 三态流程（脚本自动走完）：
 
 1. **有且有效**：`.agents/secrets/session.json` 存在、token 与 deviceId 非空 → 打印脱敏摘要直接退出（0）。
-2. **没有或失效**：确保有可用设备（没有就自动拉起 AVD `campusrun_test` 并等开机，可用 `AVD_NAME` 换目标），`adb exec-out run-as com.campusrun.client.debug cat` 拉两份 prefs 原样存进 `.agents/secrets/`（`session_store.xml`、`device_identity.xml`），解析写参数文件。
+2. **没有或失效**：确保有可用设备（没有就自动拉起 AVD `yaww_test` 并等开机，可用 `AVD_NAME` 换目标），`adb exec-out run-as gh.shizkmoon.yawworld.debug cat` 拉两份 prefs 原样存进 `.agents/secrets/`（`session_store.xml`、`device_identity.xml`），解析写参数文件。
 3. **app 未登录**（session 键缺失或 token 空）：退出码 2，先跑 `fill-login` 技能填表并**提交登录**（滑块由 app 自动过），等 app 进入已登录态再重跑本脚本。
 
 ## 产物形状

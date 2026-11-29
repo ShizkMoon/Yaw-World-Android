@@ -115,20 +115,14 @@ pub(crate) fn fetch_text(
     Ok(text.to_owned())
 }
 
-/// The `User-Agent` the app sends to OSM.
-///
-/// Overpass and Nominatim both ask bots to identify themselves, and an anonymous UA is throttled or
-/// refused outright. The string names the project, not an account: no email, no username.
-pub const OSM_USER_AGENT: &str = "campus-run-client/0.5 (basemap; +https://github.com/ShizkMoon)";
-
-/// The `User-Agent` for the road-network CDN. Different from [`OSM_USER_AGENT`] only because the
-/// original Kotlin callers used different strings, and a CDN access log is not the place to change
-/// two things at once.
+/// The `User-Agent` for the road-network CDN and the reverse geocoder. Both providers ask bots to
+/// identify themselves, and an anonymous UA is throttled or refused outright. The string names the
+/// project, not an account: no email, no username.
 pub const CDN_USER_AGENT: &str =
-    "campus-run-client/0.5 (school-roads; +https://github.com/demoliisher)";
+    "yaww-android/0.5 (school-roads; +https://github.com/demoliisher)";
 
 /// Nominatim's terms require an identifiable UA and at most one request per second per source.
-pub const NOMINATIM_USER_AGENT: &str = "campusrun-android/0.5.0 (reverse geocode)";
+pub const NOMINATIM_USER_AGENT: &str = "yaww-android/0.5.0 (reverse geocode)";
 
 #[cfg(test)]
 mod tests {

@@ -1,7 +1,7 @@
 ---
 name: school-roads-manifest
 description: 校内路网清单只有一份，在 campus-nav 走 jsDelivr，客户端按需拉取不打进 APK
-updated: 2026-11-26
+updated: 2026-11-29
 ---
 
 # 校内路网清单只有一份
@@ -33,4 +33,4 @@ updated: 2026-11-26
 | Polygon，`traverse: "area"` | `areas` | 淡填充 |
 | Polygon，`traverse: "fence"` | 丢弃 | 围栏是服务端的 |
 
-四个 source（`school-road/ring/area/gate`）与跑圈图层分组隔离（不泄漏进 run sources）；图层顺序在跑区与点位之下——路网是背景不是结论。页面行为：记录页/跑步页各自独立 latch（重进页面、旋转不重复请求）；加载失败只在图卡左下角写一行 MapHint，不弹窗不挡生成；校名从 session 每次现取不缓存（晚到的 campusName 也要能选对网络）。测试钉子：`SchoolRoadsCatalogTest`（归一化与清单形状）、`SchoolRoadsParserTest`（换轴与坏文档）、`SchoolRoadsRepositoryTest`（缓存与两种失败）、`SchoolOverlayStyleTest`（分组隔离）。
+四个 source（`school-road/ring/area/gate`）与跑圈图层分组隔离（不泄漏进 run sources）；图层顺序在跑区与点位之下——路网是背景不是结论。页面行为：记录页/跑步页各自独立 latch（重进页面、旋转不重复请求）；加载失败只在图卡左下角写一行 MapHint，不弹窗不挡生成；校名从 session 每次现取不缓存（晚到的 campusName 也要能选对网络）。现存测试钉子：`SchoolOverlayStyleTest`（source 分组隔离与图层样式）；归一化规则的钉子在 core 的 `data/school_key.rs` 单测（见 [[school-key-normalization]]），Kotlin 侧三个解析/缓存直测已随 2026-11-27 的低价值测试清理退役。

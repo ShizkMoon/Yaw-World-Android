@@ -1,6 +1,6 @@
 //! Stamps `CORE_VERSION` = `<package version>+<12 hex of the core source hash>`.
 //!
-//! Why the source hash: the three `libcampusrun_core.so` files are checked into
+//! Why the source hash: the three `libyaww_core.so` files are checked into
 //! `client/app/src/main/jniLibs/` and no Gradle task ever compiles them, so the crate version
 //! alone cannot tell an APK built today from one built five source edits ago. `jniLibs/SHA256SUMS`
 //! pins the bytes; this string pins the source those bytes came from, and `NativeCore` reads both

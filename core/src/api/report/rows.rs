@@ -1,7 +1,7 @@
 //! Track rows: one `MyLocation` JSON object per sample, plus the per-point series the analysis
 //! tables read back from those rows.
 //!
-//! Ported from `client/app/src/main/java/com/campusrun/client/data/run/upload/RunReportBuilder.kt`
+//! Ported from `client/app/src/main/java/gh/shizkmoon/yawworld/data/run/upload/RunReportBuilder.kt`
 //! (`rowsOf`, `measuredHops`, `rowPaceMinutesPerKm`, `dexRound2`, `bdAOf`) and
 //! `.../track/RowSeries.kt` (`SegmentClock`, `RowPoint`, `pointsOf`).
 //!

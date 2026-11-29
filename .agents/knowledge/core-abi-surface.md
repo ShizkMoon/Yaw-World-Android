@@ -1,7 +1,7 @@
 ---
 name: core-abi-surface
 description: core 的 C ABI 目录要点、JNI 面、客户端的消费方式、登录链三特例、位级一致性事实
-updated: 2026-11-27
+updated: 2026-11-29
 ---
 
 # core 的对外面（C ABI / JNI / 路由）
@@ -19,7 +19,7 @@ updated: 2026-11-27
 
 ## JNI 面
 
-35 个 `Java_com_campusrun_client_data_api_NativeCore_*` 符号，Kotlin 声明 34 个 `external fun`——`decryptEnvelope` 不声明，一律用 `decryptEnvelopeWithKey`。JNI 符号名把 Kotlin 包名钉进 ABI：改包名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
+44 个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号，Kotlin 声明 43 个 `external fun`——`decryptEnvelope` 不声明，一律用 `decryptEnvelopeWithKey`。JNI 符号名把 Kotlin 包名钉进 ABI：改包名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
 
 ## 客户端是 core 唯一的消费者
 

@@ -1,7 +1,7 @@
 ---
 name: repo-collaboration
 description: 协作流程事实：无 CI 绿了靠本地、上游会 force-push 且 merge 后要逐条核对索引、squash 合入、daemon 内存治理
-updated: 2026-11-26
+updated: 2026-11-29
 ---
 
 # 协作与环境事实
@@ -24,7 +24,7 @@ merge 上游之后、push 之前，对每个「两边都动过」的文件核对
 
 ## 构建 daemon 的内存治理（demoliisher 的机器，32GB）
 
-Gradle 与 Kotlin 构建守护进程空闲时也常驻内存（实测各 ~1.4GB / ~1.9GB，堆上限 `-Xmx3g`）。只有 `client/` 会触发它们；e2e CLI 已并入 core 的 cargo 构建，不产生 daemon。daemon 空闲 3h（Gradle）/ 2h（Kotlin）自灭，但自灭前一直占内存。
+Gradle 与 Kotlin 构建守护进程空闲时也常驻内存（实测各 ~1.4GB / ~1.9GB，堆上限 `-Xmx3g`）。只有 `client/` 会触发它们；core 的 cargo 构建不产生 daemon（验证 CLI 已退役）。daemon 空闲 3h（Gradle）/ 2h（Kotlin）自灭，但自灭前一直占内存。
 
 **判断标准只有一条：接下来还会不会构建 client。** 连续迭代 client 时留着；转去做别的、开模拟器或 Studio 前内存紧、收工时清掉。杀错的代价几乎为零（下次构建自动重建，只慢 10–60s），拿不准就清。
 

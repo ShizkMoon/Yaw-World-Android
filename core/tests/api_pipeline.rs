@@ -7,11 +7,11 @@
 //! The fixture is the reference device and a logged-in session, the same one
 //! `core/src/api/headers.rs` uses.
 
-use campusrun_core::api::{
+use yaww_core::api::{
     self, endpoints, ApiResult, CallRequest, Endpoint, HomeSidError,
 };
-use campusrun_core::http::{HttpClient, HttpError, HttpRequest, HttpResponse};
-use campusrun_core::session::{DeviceProfile, Session};
+use yaww_core::http::{HttpClient, HttpError, HttpRequest, HttpResponse};
+use yaww_core::session::{DeviceProfile, Session};
 use serde_json::Value;
 use std::cell::RefCell;
 

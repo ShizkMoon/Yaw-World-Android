@@ -29,7 +29,7 @@ import xml.etree.ElementTree as ET
 AGENTS_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 SECRETS = os.path.join(AGENTS_DIR, "secrets", "test-account.json")
 
-PKG = "com.campusrun.client.debug"
+PKG = "gh.shizkmoon.yawworld.debug"
 DUMP_REMOTE = "/sdcard/fill_login_dump.xml"
 
 # The submit button's label. Compose renders it as a clickable node whose text is this, and a

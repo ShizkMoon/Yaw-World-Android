@@ -1,7 +1,7 @@
 //! A school's road network, as `campus-nav` publishes it: GeoJSON in, roads/rings/areas out.
 //!
 //! Ported from `SchoolRoadsCatalog` and `SchoolRoadsParser` in `client/app/src/main/java/
-//! com/campusrun/client/data/location/SchoolRoads.kt`. The document is a **routing graph**, not a
+//! gh/shizkmoon/yawworld/data/location/SchoolRoads.kt`. The document is a **routing graph**, not a
 //! basemap: LineStrings are road centerlines, a Polygon is either `traverse: "ring"` (a ring road
 //! or the running track, boundary only) or `traverse: "area"` (a plaza, freely traversable), and a
 //! Polygon with no `traverse` at all is still a ring, which is how the roundabout is written.

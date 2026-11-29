@@ -1,6 +1,6 @@
 //! The school-name digest: the key every entry of the `campus-nav` manifest is written against.
 //!
-//! Ported from `SchoolKey` in `client/app/src/main/java/com/campusrun/client/data/location/
+//! Ported from `SchoolKey` in `client/app/src/main/java/gh/shizkmoon/yawworld/data/location/
 //! SchoolRoads.kt`. The rule, and the reason it exists:
 //!
 //!   1. NFKC (full-width → half-width, compatibility forms folded);

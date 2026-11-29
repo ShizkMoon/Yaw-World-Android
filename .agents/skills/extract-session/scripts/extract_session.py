@@ -26,7 +26,7 @@ PARAMS_FILE = os.path.join(SECRETS_DIR, "session.json")
 STORE_FILE = os.path.join(SECRETS_DIR, "session_store.xml")
 IDENTITY_FILE = os.path.join(SECRETS_DIR, "device_identity.xml")
 
-PKG = "com.campusrun.client.debug"
+PKG = "gh.shizkmoon.yawworld.debug"
 
 SDK = os.environ.get(
     "ANDROID_SDK_ROOT",
@@ -34,7 +34,7 @@ SDK = os.environ.get(
 )
 ADB = os.environ.get("ADB", os.path.join(SDK, "platform-tools", "adb.exe"))
 EMULATOR = os.environ.get("EMULATOR", os.path.join(SDK, "emulator", "emulator.exe"))
-AVD = os.environ.get("AVD_NAME", "campusrun_test")
+AVD = os.environ.get("AVD_NAME", "yaww_test")
 
 BOOT_TIMEOUT_SECONDS = 240
 ADB_TIMEOUT_SECONDS = 60

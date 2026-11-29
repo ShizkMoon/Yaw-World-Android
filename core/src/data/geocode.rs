@@ -1,6 +1,6 @@
 //! Reverse-geocoding responses → the one string `SportRecord.address` stores.
 //!
-//! Ported from `AddressText` in `client/app/src/main/java/com/campusrun/client/data/location/
+//! Ported from `AddressText` in `client/app/src/main/java/gh/shizkmoon/yawworld/data/location/
 //! ReverseGeocoder.kt`. The HTTP calls are not here: the request bodies, the four-second budget and
 //! the 高德 → Nominatim fallback order are the next layer's business (`source/`), and core sends no
 //! third-party request.

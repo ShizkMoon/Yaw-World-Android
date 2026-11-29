@@ -1,7 +1,7 @@
 ---
 name: api-endpoint-contracts
 description: 89 条端点全景表（分级/域/路径）、逐端点实测字段表（类型/单位/陷阱）、跨端点关系、absent 端点、写操作禁令
-updated: 2026-11-27
+updated: 2026-11-29
 ---
 
 # 端点契约（全景表 + 逐端点实测字段表）
@@ -14,7 +14,7 @@ updated: 2026-11-27
 
 ## 探针批次地图（2026-10-30 真实账号采集）
 
-探针原始输出是 2026-10-30 一天内对服务端的系统性证据采集（`ShizkMoon` 的真实账号，`com.campusrun.client.debug` 探针，原文随 git 历史可考）。四组差分实验，组内是「同一 spec 换一个变量重跑」：
+探针原始输出是 2026-10-30 一天内对服务端的系统性证据采集（`ShizkMoon` 的真实账号，`gh.shizkmoon.yawworld.debug` 探针，原文随 git 历史可考）。四组差分实验，组内是「同一 spec 换一个变量重跑」：
 
 | 组 | 批次（时间戳前缀） | 变量 | 验证什么 | 结论落点 |
 | --- | --- | --- | --- | --- |
@@ -172,4 +172,4 @@ body `{bucketName:"iydsj-hbase-hot", objectKey, method:"Put"|"Get", contentType:
 
 同轮确认仍在场的旧端点：`v70260/runnings/save/record`、31 签名键、OBS 11 键、`v70103/runModePolicy`、`v3/getserver/gmttime`、`v1/getGeoFenceForRun`、`v560/get/{key}/distance/{d}`（destinationRun/points 字符串仍在，线上 404 的实测结论不因此改变）。**`api/v70260/runnings/get_one_record` 字符串从 7.4.21 消失**——只剩 `v70320` 一条；core 的 `recordDetailLegacy` 行名若仍指向 v70260，该行在这版客户端已无对应。另外 `v560/running/campusZoneList` 字符串仍在（与 404 实测一致，死字符串未清）。
 
-2026-10-30 真实账号 16 case（首轮摸底组）的采集环境：设备 Xiaomi 25032RP42C（Android 17, sdk 37），探针包 `com.campusrun.client.debug 0.2.0-live-debug`，会话为真 token（36 字符）+ 白盒就绪，全部打 run 域基址。**所有 `confirmed` 判级都以这一轮为证据**——逐 case 的请求、HTTP/业务码与逐字段 `data_shape`（类型 + 脱敏样本值）曾存于 `analysis/api/live-probe-results.json`（已删，形状结论并入本篇各小节，原文随 git 历史可考）。同轮踩过的两个口径陷阱留在 case notes 里：`allUnreadNum` 探针只打 run 域而生产路径在 discovery（跨域 200 不算证据）；`home/page` 的 body-less POST 在 OkHttp 客户端侧就抛异常（不是服务端行为）。
+2026-10-30 真实账号 16 case（首轮摸底组）的采集环境：设备 Xiaomi 25032RP42C（Android 17, sdk 37），探针包 `gh.shizkmoon.yawworld.debug 0.2.0-live-debug`，会话为真 token（36 字符）+ 白盒就绪，全部打 run 域基址。**所有 `confirmed` 判级都以这一轮为证据**——逐 case 的请求、HTTP/业务码与逐字段 `data_shape`（类型 + 脱敏样本值）曾存于 `analysis/api/live-probe-results.json`（已删，形状结论并入本篇各小节，原文随 git 历史可考）。同轮踩过的两个口径陷阱留在 case notes 里：`allUnreadNum` 探针只打 run 域而生产路径在 discovery（跨域 200 不算证据）；`home/page` 的 body-less POST 在 OkHttp 客户端侧就抛异常（不是服务端行为）。

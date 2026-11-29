@@ -15,28 +15,28 @@ val amapWebKey = providers.gradleProperty("AMAP_WEB_KEY")
     .get()
 
 // Release signing material lives outside the repository, next to the debug key:
-//   $HOME/.android/campusrun-release.jks    the keystore (alias `campusrun`)
-//   $HOME/.android/campusrun-release.pass   one line, same value for store and key
+//   $HOME/.android/yaww-release.jks    the keystore (alias `campusrun`)
+//   $HOME/.android/yaww-release.pass   one line, same value for store and key
 // A fresh clone or CI has neither, and must still be able to build, so signing is opt-in by
 // existence: no keystore (or no password file) means the release APK comes out unsigned rather
 // than the build failing. The password is only ever read from that file, never from the repo.
-// `-PcampusrunSigning=disabled` forces the unsigned path (used to exercise it with the key
+// `-PyawwSigning=disabled` forces the unsigned path (used to exercise it with the key
 // still on disk, and to work around a Gradle daemon that was started with a different $HOME).
 val signingHome: String = providers.environmentVariable("HOME").orNull
     ?: providers.systemProperty("user.home").get()
-val releaseKeystoreFile = File(signingHome, ".android/campusrun-release.jks")
-val releasePasswordFile = File(signingHome, ".android/campusrun-release.pass")
+val releaseKeystoreFile = File(signingHome, ".android/yaww-release.jks")
+val releasePasswordFile = File(signingHome, ".android/yaww-release.pass")
 val releaseSigningEnabled =
-    !providers.gradleProperty("campusrunSigning").orNull.equals("disabled", ignoreCase = true) &&
+    !providers.gradleProperty("yawwSigning").orNull.equals("disabled", ignoreCase = true) &&
         releaseKeystoreFile.isFile && releasePasswordFile.isFile
 
 android {
-    namespace = "com.campusrun.client"
+    namespace = "gh.shizkmoon.yawworld"
     compileSdk = 36
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "com.campusrun.client"
+        applicationId = "gh.shizkmoon.yawworld"
         minSdk = 26
         targetSdk = 36
         versionCode = 7
@@ -70,7 +70,7 @@ android {
             create("release") {
                 storeFile = releaseKeystoreFile
                 storePassword = releasePasswordFile.readText().trim()
-                keyAlias = "campusrun"
+                keyAlias = "yawworld"
                 keyPassword = storePassword
             }
         }
@@ -117,10 +117,10 @@ android {
     }
 }
 
-// The two `libcampusrun_core.so` files are checked-in artifacts: nothing in this build compiles
+// The two `libyaww_core.so` files are checked-in artifacts: nothing in this build compiles
 // them, so a stale copy would otherwise sail into the APK unnoticed. `src/main/jniLibs/SHA256SUMS`
 // lists the sha256 of each one and this task is the tripwire: a mismatch, a missing file or an
-// unlisted ABI fails the build before packaging. Only `libcampusrun_core.so` is checked; other
+// unlisted ABI fails the build before packaging. Only `libyaww_core.so` is checked; other
 // libraries that happen to sit in jniLibs locally (libnetseckit, gitignored) are not this repo's
 // artifact.
 //
@@ -129,7 +129,7 @@ android {
 //       build --release --features jni-bridge
 // After it, rewrite SHA256SUMS and bump `NativeCore.expectedCoreVersion` to the new
 // `campus_version()` string.
-val coreLibraryName = "libcampusrun_core.so"
+val coreLibraryName = "libyaww_core.so"
 val coreLibsDir = layout.projectDirectory.dir("src/main/jniLibs").asFile
 val coreSumsFile = File(coreLibsDir, "SHA256SUMS")
 val coreSoFiles = fileTree(coreLibsDir) { include("*/$coreLibraryName") }
@@ -203,7 +203,7 @@ tasks.named("preBuild") { dependsOn(verifyCoreChecksums) }
 
 // Unit tests run on the desktop JVM, which has no Android `.so` — but the same core builds here
 // as a Windows DLL (`cargo build` in `core/`, GNU toolchain, `core/target/debug`). Point the
-// test JVM's `java.library.path` at it and `System.loadLibrary("campusrun_core")` succeeds, so
+// test JVM's `java.library.path` at it and `System.loadLibrary("yaww_core")` succeeds, so
 // `CoreRunPacket` (and the packet tests through it) exercise the *real* Rust core instead of a
 // Kotlin oracle. No DLL simply leaves the path unchanged and the core falls back to answering
 // nothing — tests that require it fail there, which is the honest reading.
