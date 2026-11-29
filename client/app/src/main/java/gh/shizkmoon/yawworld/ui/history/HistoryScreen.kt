@@ -133,8 +133,9 @@ fun HistoryScreen(
                                 onClick = {
                                     onOpenRecord(
                                         run.id.takeUnless { it.startsWith("remote-") },
-                                        // rrid rides in the synthetic id the mapping made.
-                                        run.id.removePrefix("remote-").toIntOrNull() ?: 0,
+                                        // The server's detail endpoint needs the real rrid even
+                                        // when the uuid is present; it rides on the record itself.
+                                        run.rrid ?: 0,
                                     )
                                 },
                                 modifier = Modifier.testTag("history_run_${run.id}"),

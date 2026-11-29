@@ -2,7 +2,6 @@ package gh.shizkmoon.yawworld.ui.history
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,9 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
@@ -211,7 +208,7 @@ private fun Metric(label: String, value: String) {
     }
 }
 
-/** 每公里表：公里 / 用时 / 累计 / 配速 / 步频 五列（官方九列里学生真正读的五个）。 */
+/** 每公里表：公里 / 用时 / 累计 / 配速 / 步频 五列（官方九列里学生真正读的五个），铺满整行宽。 */
 @Composable
 private fun LapTable(laps: List<gh.shizkmoon.yawworld.data.run.history.RunTrack.LapRow>) {
     Column {
@@ -221,34 +218,31 @@ private fun LapTable(laps: List<gh.shizkmoon.yawworld.data.run.history.RunTrack.
             fontWeight = FontWeight.SemiBold,
         )
         Spacer(Modifier.height(6.dp))
-        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            Column(modifier = Modifier.width(140.dp)) {
-                LapHeader(listOf("#", "公里", "分段用时", "累计", "配速"))
-                laps.forEach { lap ->
-                    LapRowCells(
-                        listOf(
-                            lap.index.toString(),
-                            String.format(java.util.Locale.ROOT, "%.2f", lap.distance / 1000.0),
-                            formatTimer(lap.durationSeconds * 1000),
-                            formatTimer(lap.cumulativeSeconds * 1000),
-                            formatPaceValue(lap.paceSecondsPerKm),
-                        ),
-                    )
-                }
-            }
+        LapHeader(listOf("#", "公里", "分段用时", "累计", "配速"))
+        laps.forEach { lap ->
+            LapRowCells(
+                listOf(
+                    lap.index.toString(),
+                    String.format(java.util.Locale.ROOT, "%.2f", lap.distance / 1000.0),
+                    formatTimer(lap.durationSeconds * 1000),
+                    formatTimer(lap.cumulativeSeconds * 1000),
+                    formatPaceValue(lap.paceSecondsPerKm),
+                ),
+            )
         }
     }
 }
 
 @Composable
 private fun LapHeader(cells: List<String>) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        cells.forEach { cell ->
+    Row(modifier = Modifier.fillMaxWidth()) {
+        cells.forEachIndexed { index, cell ->
             Text(
                 text = cell,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(if (index == 0) 0.4f else 1f),
+                textAlign = TextAlign.Center,
             )
         }
     }
@@ -257,12 +251,14 @@ private fun LapHeader(cells: List<String>) {
 
 @Composable
 private fun LapRowCells(cells: List<String>) {
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        cells.forEach { cell ->
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        cells.forEachIndexed { index, cell ->
             Text(
                 text = cell,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(if (index == 0) 0.4f else 1f),
+                maxLines = 1,
+                textAlign = TextAlign.Center,
             )
         }
     }

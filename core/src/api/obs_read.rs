@@ -288,8 +288,9 @@ fn decode_object(body: &str) -> Result<RunRead, String> {
     })
 }
 
-/// `run_data` wraps its row array in an `allLocJson` *string* (`LocJsonEntity`), the other columns
-/// are bare arrays or objects. Rows only; an object column is kept out of the row lists.
+/// The `run_data` plaintext is the `LocJsonEntity` object `{"allLocJson":"<rows>","useZip":…}`
+/// (what `build_report` writes and the official client writes with it); a bare row array or a
+/// string wrapping one is also accepted. Rows only; an object column is kept out of the row lists.
 fn parse_rows(text: &str, origin: &str) -> Result<Vec<serde_json::Value>, String> {
     let value: serde_json::Value = serde_json::from_str(text.trim())
         .map_err(|cause| format!("{origin} is not JSON: {cause}"))?;
@@ -303,6 +304,17 @@ fn parse_rows(text: &str, origin: &str) -> Result<Vec<serde_json::Value>, String
                 _ => return Err(format!("{origin} wrapped value is not an array")),
             }
         }
+        serde_json::Value::Object(obj) => match obj.get("allLocJson") {
+            Some(serde_json::Value::String(inner)) => {
+                let inner: serde_json::Value = serde_json::from_str(inner.trim())
+                    .map_err(|cause| format!("{origin} allLocJson is not JSON: {cause}"))?;
+                match inner {
+                    serde_json::Value::Array(rows) => rows,
+                    _ => return Err(format!("{origin} allLocJson is not an array")),
+                }
+            }
+            _ => return Err(format!("{origin} object carries no allLocJson rows")),
+        },
         _ => return Err(format!("{origin} is neither an array nor a wrapped array")),
     };
     Ok(rows)
@@ -451,6 +463,23 @@ mod tests {
         ))
         .expect("read");
         assert_eq!(out["runData"].as_array().expect("rows").len(), 1);
+    }
+
+    #[test]
+    fn run_data_loc_json_entity_object_is_unwrapped() {
+        // What `build_report` (and the official client) actually writes: the column plaintext is
+        // the LocJsonEntity object, with the row array riding in its `allLocJson` string. Found
+        // live on 2026-11-30: every detail read failed until this shape was unwrapped.
+        let inner = r#"{"allLocJson":"[{\"gLat\":1.0}]","useZip":false}"#;
+        let object = serde_json::json!({ "run_data": gzip_b64(inner) })
+            .to_string();
+        let out: serde_json::Value = serde_json::from_str(&run_read_with(
+            &StubClient::serving("obs.test", 200, &object),
+            &format!(r#"{{"objectKey":"run_data/x.json","ticket":{TICKET}}}"#),
+        ))
+        .expect("read");
+        assert_eq!(out["runData"].as_array().expect("rows").len(), 1);
+        assert_eq!(out["runData"][0]["gLat"], 1.0);
     }
 
     #[test]

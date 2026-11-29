@@ -1,7 +1,7 @@
 ---
 name: cargo-toolchain
 description: 两台机器 cargo 都已装但路径与目标不同：ShizkMoon 在 PATH 默认目标即可，demoliisher 在 D:\Program Files\rust 只能 GNU 目标
-updated: 2026-11-27
+updated: 2026-11-30
 ---
 
 # 两台机器的 cargo 工具链（都可用，结论不可互换）
@@ -47,6 +47,10 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t x86_64 \
 | cargo / cargo-ndk | `D:\Program Files\rust`，不在 PATH，只能 GNU 目标 | 在 PATH，默认目标即可 |
 
 **不要因为一条路径不存在就判定「旧设备」「过期」，先看它属于哪个账号。**
+
+## 重编后核对 jniLibs 不混入旧名残留
+
+`cargo ndk` 会把 `target/<triple>/release/` 里**所有** `.so` 拷进 `-o` 指定的目录——crate 改名（campusrun-core → yaww-core）时 cargo 不清理旧产物，target 里残留的 `libcampusrun_core.so` 会被一起拷进 `client/app/src/main/jniLibs/` 并打进 APK（2026-11-30 实测复现，APK 白白多 7 MB）。重编后核对两个 ABI 目录里只有 `libyaww_core.so`；混入旧名就删 target 里的残留产物与 jniLibs 里的拷贝，重新打包。
 
 ## `cargo test` 结论不能跨机器复用
 

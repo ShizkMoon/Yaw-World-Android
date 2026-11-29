@@ -36,6 +36,9 @@ class RunHistoryMappingTest {
         )!!
 
         assertEquals("uuid-77001", record.id)
+        // The rrid must survive even when the uuid wins the id slot: the detail request sends
+        // both, and rrid=0 is what the server rejects with a parameter error.
+        assertEquals(77001, record.rrid)
         assertEquals(2480, record.distanceMeters)
         assertEquals(1_122_000L, record.durationMillis)
         // Timezone-safe round trip: epoch seconds in, same instant out.
@@ -125,7 +128,8 @@ class RunHistoryMappingTest {
         assertEquals(145, detail.calorieKcal)
         assertEquals(3120, detail.totalSteps)
         assertEquals(168, detail.avgStepFreq)
-        assertEquals(2.2, detail.averageSpeed, 0.0)
+        // detail 的 speed 是分/公里的浮点（2026-11-30 实机验收），×60 归一成秒/公里。
+        assertEquals(132.0, detail.averageSpeed, 0.0)
         assertEquals("成绩有效", detail.statusInfo)
         assertEquals(1, detail.appealStatus)
         assertTrue(detail.canAppeal)

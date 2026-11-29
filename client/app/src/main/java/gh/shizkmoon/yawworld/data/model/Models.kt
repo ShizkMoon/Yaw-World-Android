@@ -86,6 +86,11 @@ data class RunRecord(
     val routeName: String,
     /** 达标（records 列表键 complete）；本机构造的记录没有服务端判定，恒 false。 */
     val complete: Boolean = false,
+    /**
+     * 服务端记录行键 rrid；本机记录没有，null。详情请求的关键参数（实测只发 rrid 即
+     * 200），uuid 存在时也必须一起带上，rrid 缺失会被服务端以参数错误拒绝。
+     */
+    val rrid: Int? = null,
 )
 
 enum class RunStatus {

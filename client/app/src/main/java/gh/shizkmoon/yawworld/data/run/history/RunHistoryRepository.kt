@@ -247,14 +247,14 @@ data class RunTrack(
             val laps = rowsOf("laps").map { row ->
                 val distance = row.get("distance")?.takeIf { !it.isJsonNull }?.asDouble ?: 0.0
                 val duration = row.get("duration")?.takeIf { !it.isJsonNull }?.asLong ?: 0L
-                // 官方的 avgPace 与正文 speed 同源（分/公里×1000）；没有就用距离反推。
+                // 官方的 avgPace 与正文 speed 同单位：分/公里的浮点（2026-11-30 实测），×60 归一。
                 val officialPace = row.get("avgPace")?.takeIf { !it.isJsonNull }?.asDouble ?: 0.0
                 LapRow(
                     index = row.get("lapIndex")?.takeIf { !it.isJsonNull }?.asInt ?: 0,
                     distance = distance,
                     durationSeconds = duration,
                     cumulativeSeconds = row.get("cumulativeDuration")?.takeIf { !it.isJsonNull }?.asLong ?: 0L,
-                    paceSecondsPerKm = if (officialPace > 0.0) officialPace
+                    paceSecondsPerKm = if (officialPace > 0.0) officialPace * 60.0
                     else if (distance > 1.0) duration / (distance / 1000.0) else 0.0,
                     cadence = row.get("avgCadence")?.takeIf { !it.isJsonNull }?.asDouble ?: 0.0,
                 )

@@ -59,7 +59,7 @@ body `{runMode, ruleUpdateTime, geoFenceUpdateTime, selectUnid, operateType}`（
 
 **gmttime 语义反直觉**：本地与服务端偏差 **≤5 min 阻塞**（提示改设备时间——说明时间被改过）；偏差 >5 min 通过；请求失败 / 拿不到 → **照样上传**。命名陷阱：`emitSenseData()`=gmttime、`getEmitSenseData()`=GeeGuard 回执，两个同名异物。
 
-**OBS 信封 11 键**（外层 fastjson 明文，每值 gzip+Base64(NO_WRAP)）：`{rrid, uid, uuid, run_data, step_freq_json, speed_json, segment_json, fixed_point_json, runFaceCheck, extension_json, laps_json}`；室内轻量分支只有 `uid/uuid/step_json`。对象名 = `run_data/<yyyyMMddHH(startMillis)>/<uuid>.json`，与 rrid 无关（OBS 前缀官方自身不自洽：createTime 与 timestamp 跨小时桶不一致，官方 bug 照抄）。
+**OBS 信封 11 键**（外层 fastjson 明文，每值 gzip+Base64(NO_WRAP)）：`{rrid, uid, uuid, run_data, step_freq_json, speed_json, segment_json, fixed_point_json, runFaceCheck, extension_json, laps_json}`；室内轻量分支只有 `uid/uuid/step_json`。对象名 = `run_data/<yyyyMMddHH(startMillis)>/<uuid>.json`，与 rrid 无关（OBS 前缀官方自身不自洽：createTime 与 timestamp 跨小时桶不一致，官方 bug 照抄）。`run_data` 列解码后的明文是 **LocJsonEntity 对象** `{"allLocJson":"<行数组 JSON 串>","useZip":false}`（2026-11-30 实机读回确认，官方与自传一致），裸数组或字符串包数组是兼容形状——读回解析器（`obs_read.rs` 的 `parse_rows`）三种都要收。
 
 **startTime 语义**：= `SportRecord.createTime`，建记录写墙钟、随后被**一次** gmttime 回调覆盖为服务器时间；`timestamp` 全程不变（每行 flag 基准）。`ServerDate` 的异步同步锚点方法全仓零调用者——官方建记录那一刻也是手机墙钟。
 
