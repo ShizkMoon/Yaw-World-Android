@@ -31,25 +31,4 @@ object ApiErrorText {
         else ->
             "拿不到${subject}：${error.message ?: error.javaClass.simpleName}"
     }
-
-    /**
-     * "which endpoint failed, and with what" — `endpoint ← HTTP 404`.
-     *
-     * Used where the page must say which of several reads broke (the 我的 tab reads user info,
-     * a semester chain and the class list). An HTTP failure is reported as the status alone:
-     * [ApiEnvelopes] puts the first 240 bytes of the failed body into its message, and an error
-     * body from this API can echo account fields, so the body never travels to the screen.
-     */
-    fun forEndpoint(endpoint: String, error: Throwable): String {
-        val detail = when (error) {
-            is ApiException -> when {
-                error.code != null -> "HTTP ${error.code}"
-                error.needsDecryption -> "返回内容无法解析（可能被加密）"
-                else -> error.message?.takeIf(String::isNotBlank) ?: "请求失败"
-            }
-
-            else -> error.message?.takeIf(String::isNotBlank) ?: error.javaClass.simpleName
-        }
-        return "$endpoint ← $detail"
-    }
 }

@@ -61,7 +61,7 @@ class TeacherBindingTest {
         assertTrue(result.isFailure)
         val message = result.exceptionOrNull()!!.message!!
         assertTrue(message, message.contains("没有生效"))
-        assertTrue("names the contract and the verification date", message.contains("2026-10-30"))
+        assertTrue("tells the runner what to do next", message.contains("先回老师页看当前绑定"))
         assertTrue("tried more than one shape", api.chooseCalls > 1)
     }
 

@@ -110,30 +110,26 @@ class RemoteTeacherRepository(
      */
     override suspend fun bind(teacher: Teacher): Result<Unit> = mutex.withLock {
         try {
-            val variants = ChooseClassContract.variants(teacher)
-            if (variants.isEmpty()) {
+            val bodies = ChooseClassContract.variants(teacher)
+            if (bodies.isEmpty()) {
                 return Result.failure(
-                    ApiException("「${teacher.name}」这一行没有班级 id 或老师 id，无法提交绑定。先点「刷新」重读列表。"),
+                    ApiException("「${teacher.name}」这一行缺少班级或老师信息，无法提交绑定。先点「刷新」重读列表。"),
                 )
             }
-            val body = variants.mapNotNull { it.body }
             val mid = teacher.teacherMid
             var lastMessage: String? = null
             var accepted = 0
-            for (variant in body) {
+            for (body in bodies) {
                 val outcome = try {
                     ApiEnvelopes.outcome(
-                        api.chooseStudentClass(variant.toString()),
+                        api.chooseStudentClass(body.toString()),
                     )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     // The link is down: another body shape would fail identically.
                     return Result.failure(
-                        ApiException(
-                            "绑定请求没有发出去：${error.message ?: error.javaClass.simpleName}。网络恢复后再试。",
-                            cause = error,
-                        ),
+                        ApiException("绑定请求没有发出去，网络恢复后再试。", cause = error),
                     )
                 }
                 when (outcome) {
@@ -144,9 +140,7 @@ class RemoteTeacherRepository(
                     is ApiEnvelopes.Outcome.Refused -> {
                         // The server answered the write and said why. More shapes won't change it.
                         return Result.failure(
-                            ApiException(
-                                "绑定被服务端拒绝：${outcome.message}（${ChooseClassContract.ENDPOINT}，error=${outcome.code}）",
-                            ),
+                            ApiException("绑定被服务端拒绝：${outcome.message}"),
                         )
                     }
                     is ApiEnvelopes.Outcome.Accepted -> accepted++
@@ -158,7 +152,7 @@ class RemoteTeacherRepository(
                     // now means overwriting a real binding, so stop and let the operator look.
                     return Result.failure(
                         ApiException(
-                            "服务端接受了绑定请求，但绑定到的是「${bound.name}」而不是「${teacher.name}」。没再发第二次，先在页面上确认。",
+                            "服务端接受了绑定请求，但绑定到的是「${bound.name}」而不是「${teacher.name}」。没有继续提交，请回老师页确认当前绑定。",
                         ),
                     )
                 }
@@ -169,7 +163,7 @@ class RemoteTeacherRepository(
         } catch (error: ApiException) {
             Result.failure(error)
         } catch (error: Exception) {
-            Result.failure(ApiException("绑定没有完成：${error.message ?: error.javaClass.simpleName}", cause = error))
+            Result.failure(ApiException(error.message ?: "绑定没有完成，请稍后再试。", cause = error))
         }
     }
 
@@ -191,7 +185,7 @@ class RemoteTeacherRepository(
                     return Result.failure(ApiException("解绑请求失败：${outcome.message}"))
                 is ApiEnvelopes.Outcome.Refused ->
                     return Result.failure(
-                        ApiException("解绑被服务端拒绝：${outcome.message}（error=${outcome.code}）"),
+                        ApiException("解绑被服务端拒绝：${outcome.message}"),
                     )
                 is ApiEnvelopes.Outcome.Accepted -> Unit
             }
@@ -211,7 +205,7 @@ class RemoteTeacherRepository(
         } catch (error: ApiException) {
             Result.failure(error)
         } catch (error: Exception) {
-            Result.failure(ApiException("解绑没有完成：${error.message ?: error.javaClass.simpleName}", cause = error))
+            Result.failure(ApiException(error.message ?: "解绑没有完成，请稍后再试。", cause = error))
         }
     }
 
@@ -257,7 +251,7 @@ class RemoteTeacherRepository(
         )
         val rows = model.teacherResModels.orEmpty()
         if (rows.isEmpty()) {
-            throw ApiException("老师列表是空的：$STUDENT_CLASS_ENDPOINT 的 teacherResModels 没有条目。点「重试」再试一次。")
+            throw ApiException("老师列表是空的，点「重试」再试一次。")
         }
         return TeacherBinding(
             teachers = TeacherMapping.teachers(model),
@@ -279,18 +273,19 @@ class RemoteTeacherRepository(
          * `ApiEnvelopes` raises two shapes with a `code`: a transport failure whose message starts
          * `HTTP <status>: …` (the body is quoted only in that message, never here) and a business
          * refusal (`error != 10000`) whose message is the server's own sentence. The first is
-         * reduced to its status, the second is shown as a business error and kept verbatim.
+         * reduced to a readable status line, the second is kept verbatim; neither carries an
+         * endpoint path.
          */
         fun readFailure(error: Throwable): String {
             val message = error.message?.takeIf(String::isNotBlank)
             val isHttp = error is ApiException && message?.startsWith("HTTP ") == true
             val detail = when {
-                isHttp -> ApiErrorText.forEndpoint(STUDENT_CLASS_ENDPOINT, error)
+                isHttp -> ApiErrorText.forDisplay(error, "老师列表")
                 error is ApiException && error.code != null ->
-                    "业务错误：${message ?: "接口返回错误码 ${error.code}"}"
-                else -> ApiErrorText.forEndpoint(STUDENT_CLASS_ENDPOINT, error)
+                    message ?: "接口返回错误码 ${error.code}"
+                else -> ApiErrorText.forDisplay(error, "老师列表")
             }
-            return "老师列表没有读到：$detail。点「重试」再试一次。"
+            return "$detail。点「重试」再试一次。"
         }
     }
 }

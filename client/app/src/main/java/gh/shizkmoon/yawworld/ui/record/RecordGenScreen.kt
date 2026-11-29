@@ -444,9 +444,7 @@ private fun ActionButtons(
  * What 生成 drew, in the runner's words — the line that makes the preview checkable at a glance.
  *
  * It reports the recorded length rather than the form's figure (they differ by up to 50 m on
- * purpose), and names the generator: on this page `kotlin` means the bundled core refused the plan
- * or does not have the symbol, which is the one thing a person checking a route needs to know
- * before uploading it.
+ * purpose), plus the point count and the planned duration.
  */
 @Composable
 private fun PreviewLine(preview: RecordPreview?) {
@@ -454,17 +452,11 @@ private fun PreviewLine(preview: RecordPreview?) {
     Text(
         text = "预览 ${formatMeters(preview.distanceMeters)} · " +
             "${formatDuration(preview.durationSeconds)} · " +
-            "${preview.track.size} 点 · ${sourceLabel(preview.source)}",
+            "${preview.track.size} 点",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.testTag("record_preview"),
     )
-}
-
-private fun sourceLabel(source: String): String = when (source) {
-    RecordGenViewModel.SOURCE_CORE -> "核心生成"
-    RecordGenViewModel.SOURCE_KOTLIN -> "Kotlin 兜底"
-    else -> source
 }
 
 private fun formatMeters(meters: Int): String =

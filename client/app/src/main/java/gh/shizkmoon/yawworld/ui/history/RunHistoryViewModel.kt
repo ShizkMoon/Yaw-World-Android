@@ -72,7 +72,7 @@ class RunHistoryViewModel(
                 },
                 onFailure = { error ->
                     _list.update {
-                        it.copy(loading = false, error = error.message ?: error.javaClass.simpleName)
+                        it.copy(loading = false, error = error.message ?: "跑步记录加载失败")
                     }
                 },
             )
@@ -111,7 +111,7 @@ class RunHistoryViewModel(
                 onSuccess = { value -> _detail.update { it.copy(loading = false, detail = value) } },
                 onFailure = { error ->
                     _detail.update {
-                        it.copy(loading = false, error = error.message ?: error.javaClass.simpleName)
+                        it.copy(loading = false, error = error.message ?: "跑步详情加载失败")
                     }
                 },
             )

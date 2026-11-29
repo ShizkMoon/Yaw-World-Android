@@ -198,7 +198,6 @@ class RecordGenViewModelTest {
             assertNull(state.uploadState)
 
             val preview = state.preview!!
-            assertEquals(RecordGenViewModel.SOURCE_CORE, preview.source)
             assertEquals(3, preview.track.size)
             assertEquals(3_360L, preview.durationSeconds)
             // The previewed length is the fixes' own, not the form's 8 km: these three canned
@@ -287,9 +286,6 @@ class RecordGenViewModelTest {
             val state = viewModel.uiState.value
             assertEquals(RecordGenPhase.PREVIEWED, state.phase)
             val preview = state.preview!!
-            // The preview names the fallback, because on this page that is what a person checking
-            // a route needs to know before uploading it.
-            assertEquals(RecordGenViewModel.SOURCE_KOTLIN, preview.source)
             // 5 s fixes over the whole run clock, the same count the Kotlin walk has always made.
             assertEquals(673, preview.track.size)
         }
@@ -323,7 +319,6 @@ class RecordGenViewModelTest {
             val state = viewModel.uiState.value
             assertEquals(RecordGenPhase.PREVIEWED, state.phase)
             val preview = state.preview!!
-            assertEquals(RecordGenViewModel.SOURCE_KOTLIN, preview.source)
             assertEquals(673, preview.track.size)
         }
 

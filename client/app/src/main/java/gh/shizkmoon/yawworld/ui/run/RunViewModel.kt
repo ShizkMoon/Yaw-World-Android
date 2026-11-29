@@ -848,7 +848,7 @@ class RunViewModel(
         val zone = shownZone?.takeIf { it.usable }?.zone ?: state.zone
         val ring = (zone.fence?.boundary ?: zone.zone?.boundary).orEmpty()
         if (ring.size < 3) {
-            _events.tryEmit("没有跑区围栏，无法注入调试记录")
+            _events.tryEmit("没有跑区围栏，轨迹没能生成")
             return
         }
 
@@ -880,7 +880,7 @@ class RunViewModel(
             ),
         ).getOrElse { failure ->
             DiagnosticsLog.w(RUN_TAG, "debug-inject fabricate failed: ${failure.message}")
-            _events.tryEmit("跑区围栏太小，无法注入调试记录")
+            _events.tryEmit("跑区围栏太小，轨迹没能生成")
             return
         }
         val samples = fabricated.samples
@@ -1150,7 +1150,7 @@ class RunViewModel(
             "后台服务没能启动（$reason），切到后台可能停止记录"
         RunSessionEvent.ServiceStopped -> "后台服务被系统停止，计时已暂停"
         is RunSessionEvent.EngineUnavailable ->
-            "判定引擎不可用（$reason），这一跑起不来"
+            "跑步判定不可用（$reason），这一跑起不来"
     }
 
     private fun RunUiState.mergedWith(session: RunSessionState): RunUiState = copy(

@@ -1,7 +1,7 @@
 ---
 name: track-humanlike-roadmap
 description: 轨迹拟真远期 TODO 三批：脏 GPS/步频贴速度/停顿 → 疲劳/路线物理 → 长度误差改比例制
-updated: 2026-11-26
+updated: 2026-11-29
 ---
 
 # 生成轨迹拟真化按三批推进（远期 TODO）
@@ -10,7 +10,7 @@ updated: 2026-11-26
 
 ## 第一批：只用现有字段做文章
 
-1. **脏 GPS**：`RunReportBuilder` 的 `bdG` 写死 `BDG_UNKNOWN = -1`、`locType = 0`、`state = 1`，三个都是常量；官方对同一字段的取值随定位状态变化。应与生成器的 accuracy/satellites 波动联动（官方 score 门 `isValidPoint > 65` 就是靠这几项打分的）。
+1. **脏 GPS**：`bdG`/`locType`/`state` 已随协议 Rust 化由 core 派生（`report/rows.rs` 从 `gps_status` 取 `bdG`，采样层的 sats 档已有 3..6 波动），剩余 TODO 是让波动的幅度与分布更贴近官方 `isValidPoint > 65` 打分门的真实反馈。
 2. **步频贴住速度**：core `track.rs` 与 Kotlin 兜底 `TrackFabricator.rowsFor` 里步频/速度是解耦的（Kotlin 侧 `speed` 是与位置无关的 AR(1) 序列，步数只有 `coerceAtLeast(20)` 下限）；应改成步频 = 速度/步幅的函数加噪声。注意请求参数 `stepFreq` core 目前解析了但没用上。
 3. **停顿**：红绿灯、低头系鞋带、打卡点驻足——GPS 点在停顿处聚集、speed=0。时长用既有双钟表达（`flag` 原始钟、`totalTime` 不含暂停），不需要新字段。
 

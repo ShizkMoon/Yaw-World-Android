@@ -715,18 +715,11 @@ private fun GeeTestScreen(
                     }
                 },
                 title = {
-                    Column {
-                        Text(
-                            text = "安全验证",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = "极验 GeeTest v4",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        text = "安全验证",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 },
                 actions = {
                     StatusPill(
