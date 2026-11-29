@@ -3,10 +3,13 @@ package gh.shizkmoon.yawworld.ui.history
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import gh.shizkmoon.yawworld.data.model.RunRecord
 import gh.shizkmoon.yawworld.data.run.history.RunHistoryRepository
 import gh.shizkmoon.yawworld.data.run.history.RunRecordDetail
 import gh.shizkmoon.yawworld.data.run.history.RunTrack
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,7 +26,12 @@ import kotlinx.coroutines.launch
  */
 class RunHistoryViewModel(
     private val repository: RunHistoryRepository,
+    private val schoolRoadsRepository: SchoolRoadsRepository? = null,
+    /** The signed-in account's `campusName`, which selects the network. */
+    private val schoolName: () -> String? = { null },
 ) : ViewModel() {
+
+    private var schoolRoadsRequested = false
 
     /** The list screen's state. */
     data class ListState(
@@ -44,6 +52,8 @@ class RunHistoryViewModel(
         /** The track is genuinely absent (no inline copy, no OBS object) — a sentence, not an error. */
         val trackNote: String? = null,
         val error: String? = null,
+        /** The account's `campus-nav` network under the track, as a reference; null until loaded. */
+        val schoolRoads: SchoolRoads? = null,
     )
 
     private val _list = MutableStateFlow(ListState())
@@ -106,6 +116,7 @@ class RunHistoryViewModel(
     /** Open one record: the summary first, then the track in parallel. */
     fun open(uuid: String?, rrid: Int) {
         _detail.update { DetailState(loading = true) }
+        ensureSchoolRoads()
         viewModelScope.launch {
             repository.loadDetail(uuid, rrid).fold(
                 onSuccess = { value -> _detail.update { it.copy(loading = false, detail = value) } },
@@ -131,14 +142,39 @@ class RunHistoryViewModel(
         }
     }
 
+    /**
+     * The account's `campus-nav` network under the track, as a reference for where the run went.
+     *
+     * Latched like the run console's: one fetch per process, and a failure stays silent — the map
+     * simply has no road layer, which is not an error state on a read-only page.
+     */
+    private fun ensureSchoolRoads() {
+        val roadsRepository = schoolRoadsRepository ?: return
+        if (schoolRoadsRequested) return
+        schoolRoadsRequested = true
+        viewModelScope.launch {
+            roadsRepository.load(schoolName().orEmpty())
+                .onSuccess { roads ->
+                    _detail.update { it.copy(schoolRoads = roads) }
+                }
+                .onFailure { error ->
+                    DiagnosticsLog.w("HistoryMap", "school network unavailable: ${error.message}")
+                }
+        }
+    }
+
     companion object {
         private const val TRACK_ABSENT = "这条记录没有存储轨迹"
 
-        fun factory(repository: RunHistoryRepository): ViewModelProvider.Factory =
+        fun factory(
+            repository: RunHistoryRepository,
+            schoolRoadsRepository: SchoolRoadsRepository? = null,
+            schoolName: () -> String? = { null },
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    RunHistoryViewModel(repository) as T
+                    RunHistoryViewModel(repository, schoolRoadsRepository, schoolName) as T
             }
     }
 }
