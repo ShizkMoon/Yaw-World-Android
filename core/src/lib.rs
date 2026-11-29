@@ -1,5 +1,5 @@
 #![recursion_limit = "256"]
-//! Campus run client core.
+//! Yaw World client core.
 //!
 //! Generates run track data, encrypts the {d,h,k,p,t} envelope, signs
 //! requests in the same way the official client does, and builds the run

@@ -5,7 +5,7 @@
     <!-- 断网恢复后的补传：注册 NetworkCallback 才需要；没有它也能跑，只是补传只发生在冷启动。 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- 校园跑定位：精确位置用于 GPS 轨迹；粗略位置用于「离校园区多远」。
+    <!-- 跑步定位：精确位置用于 GPS 轨迹；粗略位置用于「离校园区多远」。
          不申请后台定位：页面在前台才订阅，离开即取消。 -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

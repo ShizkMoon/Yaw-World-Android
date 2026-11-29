@@ -304,7 +304,7 @@ object NativeCore {
      * （`verifyCoreChecksums` 在打包前校验），这个常量钉源码。只重编 `.so` 而不改这里，或者改了
      * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
      */
-    const val expectedCoreVersion = "0.1.0+5fd9e776fc2b"
+    const val expectedCoreVersion = "0.1.0+968bb0771331"
 
     /**
      * 断言当前加载的 core 就是本仓库编出来的那一份。

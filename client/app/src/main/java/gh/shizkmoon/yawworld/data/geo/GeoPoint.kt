@@ -3,7 +3,7 @@ package gh.shizkmoon.yawworld.data.geo
 /**
  * A WGS-84 or GCJ-02 coordinate pair, tagged so a value can never be silently treated as the
  * wrong datum. Android's Location API and GNSS hardware report WGS-84; Chinese map providers and
- * the campus-run backend speak GCJ-02, and the two differ by roughly 300–700 m in the mainland.
+ * the Sports World backend speak GCJ-02, and the two differ by roughly 300–700 m in the mainland.
  */
 data class GeoPoint(
     val latitude: Double,

@@ -66,7 +66,7 @@ object RunNotification {
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentTitle(title)
-            .setContentText("校园跑正在记录本次跑步")
+            .setContentText("云云世界正在记录本次跑步")
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
