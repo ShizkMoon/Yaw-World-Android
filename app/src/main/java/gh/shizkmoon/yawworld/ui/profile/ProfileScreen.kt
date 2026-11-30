@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -32,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -152,13 +155,8 @@ fun ProfileScreen(
                     onChooseTeacher = onChooseTeacher,
                     onOpenHistory = onOpenHistory,
                     onSignOut = { showSignOutDialog = true },
+                    geeTestSettings = geeTestSettings,
                 )
-            }
-
-            if (geeTestSettings.automationAvailable) {
-                item {
-                    GeeTestAutomationRow(settings = geeTestSettings)
-                }
             }
         }
     }
@@ -380,6 +378,7 @@ private fun ProfileActions(
     onChooseTeacher: () -> Unit,
     onOpenHistory: () -> Unit,
     onSignOut: () -> Unit,
+    geeTestSettings: GeeTestSettings,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -411,6 +410,10 @@ private fun ProfileActions(
                 onClick = onOpenHistory,
                 modifier = Modifier.testTag("profile_history_row"),
             )
+            if (geeTestSettings.automationAvailable) {
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                GeeTestAutomationRow(settings = geeTestSettings)
+            }
             HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             ProfileActionRow(
                 icon = Icons.Rounded.Logout,
@@ -503,46 +506,61 @@ private fun ProfileActionRow(
 }
 
 /**
- * The slider-automation switch, off the captcha panel and on the page where build-specific
- * settings belong. Debug builds only: a release build never offers automation, so the row would
- * be a switch that does nothing.
+ * The slider-automation switch, one row of the actions card between 跑步记录 and 退出登录.
+ * Debug builds only: a release build never offers automation, so the row would be a switch that
+ * does nothing. The Beta badge quotes the history page's 达标 tag style.
  */
 @Composable
 private fun GeeTestAutomationRow(settings: GeeTestSettings) {
     val autoSolve by settings.autoSolve.collectAsStateWithLifecycle()
-    Card(
-        modifier = Modifier.fillMaxWidth().testTag("geetest_automation_row"),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("geetest_automation_row"),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
+        Icon(
+            imageVector = Icons.Rounded.Tune,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.width(13.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "自动完成滑块",
+                    text = "自动验证",
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "登录验证码自动拖动；失败重试三次后交人工",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = "Beta",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
             }
-            Spacer(Modifier.width(10.dp))
-            Switch(
-                checked = autoSolve,
-                onCheckedChange = { settings.setAutoSolve(it) },
-                modifier = Modifier.testTag("geetest_auto_switch"),
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "登录尝试极验求解，三次失败交人工",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        Spacer(Modifier.width(10.dp))
+        Switch(
+            checked = autoSolve,
+            onCheckedChange = { settings.setAutoSolve(it) },
+            modifier = Modifier.testTag("geetest_auto_switch"),
+        )
     }
 }
 
