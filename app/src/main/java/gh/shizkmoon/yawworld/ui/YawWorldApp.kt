@@ -137,6 +137,7 @@ private fun SignedInApp(
             schoolName = { container.sessionStore.session.value?.school },
             zoneCache = container.runZoneCache,
             locationAnchor = { container.locationProvider.currentFix()?.gcj02 },
+            semesterSpans = container.semesterSpans,
         ),
     )
     val profileViewModel: ProfileViewModel = viewModel(

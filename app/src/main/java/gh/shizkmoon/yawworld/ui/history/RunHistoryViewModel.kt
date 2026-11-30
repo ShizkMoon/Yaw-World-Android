@@ -25,6 +25,9 @@ import kotlinx.coroutines.launch
  * answers a short page. Opening a card loads the detail summary; the detail screen then asks for
  * the track, which may legitimately be absent (a record before the OBS migration, or one whose
  * object is gone) — that state is carried, not treated as an error.
+ *
+ * 学期分组：`home/page.semesterInfo` 的 `{sid, sname, startDate, endDate}` 区间把记录归组
+ * （[refresh] 顺手取一次）。学期清单读不到时整页回退按日分组——分组是展示增强，不是数据门槛。
  */
 class RunHistoryViewModel(
     private val repository: RunHistoryRepository,
@@ -40,7 +43,17 @@ class RunHistoryViewModel(
     private val zoneCache: RunZoneCache? = null,
     /** Where the runner is, so a cached answer from another campus is not drawn here. */
     private val locationAnchor: () -> GeoPoint? = { null },
+    /** The account's semester spans from `home/page`; empty when the read fails or is unwired. */
+    private val semesterSpans: suspend () -> List<SemesterSpan> = { emptyList() },
 ) : ViewModel() {
+
+    /** One semester's time window, from `home/page.semesterInfo`. */
+    data class SemesterSpan(
+        val sid: Int,
+        val name: String,
+        val startMillis: Long,
+        val endMillis: Long,
+    )
 
     private var schoolRoadsRequested = false
 
@@ -56,6 +69,11 @@ class RunHistoryViewModel(
         val error: String? = null,
         /** The next page to ask for; page numbers start at 1. */
         val nextPage: Int = 1,
+        /**
+         * The account's semester windows, newest first; empty when `home/page` 未给出或读取失败
+         * ——空列表让页面回退按日分组。
+         */
+        val semesters: List<SemesterSpan> = emptyList(),
     )
 
     /** The detail screen's state. */
@@ -83,6 +101,8 @@ class RunHistoryViewModel(
         if (_list.value.loading) return
         _list.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
+            // 学期清单与记录并行取：学期读失败只让分组回退按日，不挡列表。
+            val spans = runCatching { semesterSpans() }.getOrElse { emptyList() }
             repository.loadAll().fold(
                 onSuccess = { records ->
                     _list.update {
@@ -93,6 +113,7 @@ class RunHistoryViewModel(
                             hasMore = false,
                             nextPage = 1,
                             error = null,
+                            semesters = spans.sortedByDescending(SemesterSpan::startMillis),
                         )
                     }
                 },
@@ -225,6 +246,7 @@ class RunHistoryViewModel(
             schoolName: () -> String? = { null },
             zoneCache: RunZoneCache? = null,
             locationAnchor: () -> GeoPoint? = { null },
+            semesterSpans: suspend () -> List<SemesterSpan> = { emptyList() },
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -235,6 +257,7 @@ class RunHistoryViewModel(
                         schoolName,
                         zoneCache,
                         locationAnchor,
+                        semesterSpans,
                     ) as T
             }
     }
