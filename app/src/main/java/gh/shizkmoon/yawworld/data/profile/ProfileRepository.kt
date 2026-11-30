@@ -419,7 +419,16 @@ class RemoteProfileRepository(
         val context = fetchSemesterContext()
         val info = fetchRunSummary(context.sid, context.label)
             ?: throw ApiException(SemesterMessages.noRecords(context.label))
-        Result.success(ProfileMapping.semester(info, context.goalKm, context.semesterName))
+        // 服务器自己的两个计数键恒 0（死字段，2026-11-30 实测有 1 次有效跑仍 0），条数只能
+        // 从 records 自己数。推导失败不挡里程显示——次数是补充，不是门槛。
+        val counts = fetchSemesterCounts(context.sid, context.label)
+        Result.success(
+            ProfileMapping.semester(info, context.goalKm, context.semesterName)
+                .copy(
+                    runCount = counts?.runCount ?: info.semesterCount.takeIf { it > 0 },
+                    validCount = counts?.validCount ?: info.semesterValidCount.takeIf { it > 0 },
+                ),
+        )
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: ApiException) {
@@ -427,6 +436,47 @@ class RemoteProfileRepository(
     } catch (error: Exception) {
         Result.failure(ApiException(error.message ?: "学期里程读取失败", cause = error))
     }
+
+    /**
+     * 本学期的次数，从 `records` 自己数（`{"sid":<current>}`）。
+     *
+     * `semesterCount/semesterValidCount` 是服务端死字段恒 0（[[api-endpoint-contracts]] §3.2 实测），
+     * 「跑了几次」只能按列表条数与 `complete` 旗标推导。读满所有页（短页即止，与历史页同一
+     * 规则）；次数读不出来时返回 null，卡片里程照常、次数回落到服务端字段（仍是 0 则显示 —）。
+     */
+    private suspend fun fetchSemesterCounts(sid: Int, label: String): SemesterCounts? {
+        var runCount = 0
+        var validCount = 0
+        var page = 1
+        while (true) {
+            val body = JsonObject().apply {
+                addProperty("pageNum", page)
+                addProperty("pageSize", COUNT_PAGE_SIZE)
+                addProperty("sid", sid)
+                addProperty("type", 1)
+            }.toString()
+            val envelope = try {
+                ApiEnvelopes.read(api.runHistory(body))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // 次数是补充数据：读失败不值得让整张学期卡报错，null 让里程与上限照常显示。
+                return null
+            }
+            val rows = envelope.data?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
+            runCount += rows.size()
+            rows.forEach { row ->
+                val complete = row.asJsonObject.get("complete")?.takeIf { it.isJsonPrimitive }?.asBoolean
+                if (complete == true) validCount += 1
+            }
+            if (rows.size() < COUNT_PAGE_SIZE) break
+            page += 1
+        }
+        return SemesterCounts(runCount, validCount)
+    }
+
+    /** The two counts the tab quotes, derived from the records list itself. */
+    private data class SemesterCounts(val runCount: Int, val validCount: Int)
 
     /**
      * `POST api/v55/runnings/recordssummary/semester {"sid":<current>}`.
@@ -572,6 +622,9 @@ class RemoteProfileRepository(
         const val USER_INFO_ENDPOINT = "v70400/user/info"
         const val TEACHER_FAILED = "老师数据读取失败"
         const val BASE_USER_ENDPOINT = "v76/user/homePageBaseUserInfo"
+
+        /** The records page size the counts read uses; the history page keeps the original's 20. */
+        const val COUNT_PAGE_SIZE = 20
     }
 }
 

@@ -184,6 +184,42 @@ class ProfileDegradationTest {
         assertTrue(snapshot.userError!!.contains("11016"))
     }
 
+    /**
+     * 服务端的 semesterCount/semesterValidCount 恒 0（死字段），次数必须从 records 推导：
+     * 条数即次数，complete 旗标即有效次数。
+     */
+    @Test
+    fun theRunCountsComeFromTheRecordsListNotTheDeadSummaryKeys() = runTest {
+        val api = ScriptedApi(
+            records = envelope(
+                """
+                [{"rrid":11,"complete":true,"startTime":1759000000},
+                 {"rrid":12,"complete":false,"startTime":1759100000},
+                 {"rrid":13,"complete":true,"startTime":1759200000}]
+                """.trimIndent(),
+            ),
+        )
+
+        val semester = repository(api).load().getOrThrow().semester!!
+
+        assertEquals("three rows = three runs", 3, semester.runCount)
+        assertEquals("two complete rows = two valid runs", 2, semester.validCount)
+    }
+
+    /** 次数读取失败不挡学期卡：里程与学期名照常，次数回落到 summary 自带字段。 */
+    @Test
+    fun aFailedCountsReadKeepsTheSemesterCardWithoutCounts() = runTest {
+        val api = ScriptedApi(records = failed(accountEcho(), 500))
+
+        val semester = repository(api).load().getOrThrow().semester!!
+
+        // 里程仍来自 summary；次数回落到 summary 的自带字段（线上恒 0 → UI 显示 —，
+        // 语料里给 3 是为了钉「回落链存在」）。
+        assertEquals(6.168, semester.distanceKm, 1e-9)
+        assertEquals(3, semester.runCount)
+        assertEquals(3, semester.validCount)
+    }
+
     /** The wire, scripted with live-shaped bodies (2026-10-30 probe outputs, identities masked). */
     private class ScriptedApi(
         private val homePage: ApiReply = envelope(HOME_PAGE_BODY),
@@ -193,12 +229,14 @@ class ProfileDegradationTest {
             """{"uid":"14865409","nickname":"阿七","username":"20231234","campusName":"东湖校区"}""",
         ),
         private val baseUserInfo: ApiReply = envelope("""{"uid":"14865409","name":"阿七"}"""),
+        private val records: ApiReply = envelope("[]"),
     ) : FakeGateway() {
         override suspend fun homePage(body: String): ApiReply = homePage
         override suspend fun semesterInfo(body: String): ApiReply = personal
         override suspend fun semesterRunSummary(body: String): ApiReply = summary
         override suspend fun userInfo(): ApiReply = userInfo
         override suspend fun homePageBaseUserInfo(uid: String): ApiReply = baseUserInfo
+        override suspend fun runHistory(body: String): ApiReply = records
     }
 
     private companion object {
