@@ -18,8 +18,8 @@ updated: 2026-11-29
 | --- | --- |
 | `data/geo/` | 纯几何：`GeoPoint`/`CoordinateSystem`、`GeoMath`、`GeoFrame`、`CoordinateTransforms`。无 Android 类型，无网络 |
 | `data/location/` | 设备定位源：`AndroidLocationSource`、`LocationProvider`、`LocationFix` |
-| `data/runarea/` | 官方跑区链（policy → fence → points）：`CampusZone`、`CheckpointRepository`、`RunFence`、`RunGeoFences`、`RunZoneCache` |
-| `data/schoolroads/` | campus-nav 清单：`SchoolRoads`、`SchoolRoadsRepository` |
+| `data/runarea/` | 官方跑区链（policy → fence → points）：`CampusZone`、`CheckpointRepository`、`RunFence`、`RunGeoFences`、`RunZoneCache`。缓存文件键是校名 digest（与路网同键），同校多账号共用一份 |
+| `data/schoolroads/` | campus-nav 清单：`SchoolRoads`、`SchoolRoadsRepository`（缓存键 `SchoolKey.digestOf`） |
 | `data/geocode/` | 第三方逆地理与键控缓存：`ReverseGeocoder`、`KeyedFileCache` |
 
 其余域不变：`api/`（网关与信封薄壳）、`auth/`、`teacher/`、`profile/`（仓库）、`run/`（政策、历史、传感器、会话、轨迹、上传）、`map/`（地图样式）、`model/`（客户端模型 + 官方实体）、`session/`、`diagnostics/`。六个页面的 ViewModel 一律在 `ui/<页面>/`。`ui/run/components/` 三件套：`RunFormat.kt`（数字与状态文案格式化）、`RunStatus.kt`（状态条 UI + 状态条模型 + 状态 sheet）、`RunUploadPresentation.kt`（FINISHED 区的上传状态呈现）。

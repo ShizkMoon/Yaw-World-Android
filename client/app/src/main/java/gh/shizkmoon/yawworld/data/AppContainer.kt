@@ -8,6 +8,7 @@ import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsStore
 import gh.shizkmoon.yawworld.data.runarea.FileRunZoneCache
 import gh.shizkmoon.yawworld.data.schoolroads.FileSchoolRoadsCache
 import gh.shizkmoon.yawworld.data.schoolroads.RemoteSchoolRoadsRepository
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolKey
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsDebug
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import android.Manifest
@@ -328,7 +329,12 @@ class AppContainer(context: Context) {
     )
 
     /**
-     * Last run-chain answer per account, on disk.
+     * Last run-chain answer per school, on disk.
+     *
+     * The file key is the school-name digest, not the account: the answer's fields (fence, points,
+     * policy) describe the campus, so every account of the same school reuses one file — that is
+     * also what makes the fence available on a device that has never seen a scoring window, as
+     * long as any same-school account ever cached it. Sign-out clears the session only, not this.
      *
      * The server allows three point requests per five minutes; without this every cold start and
      * every return from the background re-asked, got throttled, and the screen dropped the points
@@ -336,7 +342,9 @@ class AppContainer(context: Context) {
      */
     val runZoneCache: RunZoneCache = FileRunZoneCache(
         directory = java.io.File(appContext.filesDir, "run-zones"),
-        account = { sessionStore.session.value?.uid?.toString().orEmpty() },
+        account = {
+            sessionStore.session.value?.school?.let { SchoolKey.digestOf(it) }.orEmpty()
+        },
     )
 
     /** Persisted: the binding has to survive a restart, the run records quote it as a snapshot. */

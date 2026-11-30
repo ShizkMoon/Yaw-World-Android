@@ -1,7 +1,7 @@
 ---
 name: deleted-things
 description: 已删除的东西清单：底图链、CampusMap、演示模式、OEM 皮肤层、归档目录、逆向工具——旧文档提到别照着恢复
-updated: 2026-11-28
+updated: 2026-11-30
 ---
 
 # 已删除的东西（旧文档提到别照着恢复）
