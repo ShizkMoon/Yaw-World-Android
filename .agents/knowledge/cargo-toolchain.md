@@ -16,7 +16,7 @@ updated: 2026-11-30
 cd core && cargo test
 
 export ANDROID_NDK_HOME='C:/Users/Administrator/agent-src/tools/android-sdk/ndk/android-ndk-r27c'
-cargo ndk -t arm64-v8a -t x86_64 \
+cargo ndk -t arm64-v8a \
   -o ../app/src/main/jniLibs build --release --features jni-bridge
 ```
 
@@ -33,7 +33,7 @@ cd core
 rustup run stable-x86_64-pc-windows-gnu cargo test
 
 export ANDROID_NDK_HOME='C:\Users\Administrator\AppData\Local\Android\Sdk\ndk\27.2.12479018'
-rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t x86_64 \
+rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a \
   -o ../app/src/main/jniLibs build --release --features jni-bridge
 ```
 

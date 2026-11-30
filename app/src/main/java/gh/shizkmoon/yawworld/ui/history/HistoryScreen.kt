@@ -65,7 +65,8 @@ fun HistoryScreen(
     val state by viewModel.list.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
 
-    LaunchedEffect(Unit) { viewModel.refresh() }
+    // 首次进入才拉取；从详情页返回时列表状态还在 ViewModel 里，重新请求没有意义。
+    LaunchedEffect(Unit) { if (state.records.isEmpty()) viewModel.refresh() }
 
     // Scroll-past-the-end: when the last item becomes visible and the server says there is more,
     // ask for the next page. One trigger per arrival, guarded by `loadingMore` in the ViewModel.

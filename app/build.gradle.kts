@@ -46,8 +46,8 @@ android {
         vectorDrawables { useSupportLibrary = true }
 
         // MapLibre ships one libmaplibre.so per ABI: arm64-v8a 13.1 MB, armeabi-v7a 9.5 MB,
-        // x86 13.4 MB, x86_64 13.4 MB. armeabi-v7a and x86 are dropped: no 32-bit phones left
-        // to serve. Debug keeps x86_64 for the emulator; release ships arm64 only.
+        // x86 13.4 MB, x86_64 13.4 MB. Only arm64-v8a is kept: no 32-bit phones left to serve,
+        // and emulator work runs on a real arm64 device (the x86_64 core slice is gone).
 
 
         // A/B switch for the map renderer: true = TextureView, false = SurfaceView. Editing this
@@ -81,12 +81,12 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
             ndk {
-                abiFilters += setOf("arm64-v8a", "x86_64")
+                abiFilters += setOf("arm64-v8a")
             }
         }
         release {
             isMinifyEnabled = false
-            // Release targets phones only; the emulator x86_64 slice stays in debug.
+            // Release and debug ship the same arm64-only set.
             ndk {
                 abiFilters += setOf("arm64-v8a")
             }
@@ -125,7 +125,7 @@ android {
 // artifact.
 //
 // Rebuilding the core stays a manual step:
-//   cargo ndk -t arm64-v8a -t x86_64 -o app/src/main/jniLibs \
+//   cargo ndk -t arm64-v8a -o app/src/main/jniLibs \
 //       build --release --features jni-bridge
 // After it, rewrite SHA256SUMS and bump `NativeCore.expectedCoreVersion` to the new
 // `campus_version()` string.
