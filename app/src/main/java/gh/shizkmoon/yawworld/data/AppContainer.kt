@@ -23,6 +23,7 @@ import gh.shizkmoon.yawworld.data.api.NativeCore
 import gh.shizkmoon.yawworld.data.api.SportsWorldApi
 import gh.shizkmoon.yawworld.data.auth.AuthRepository
 import gh.shizkmoon.yawworld.data.auth.GeeTestSettings
+import gh.shizkmoon.yawworld.data.auth.RememberedCredentialsStore
 import gh.shizkmoon.yawworld.data.auth.RemoteAuthRepository
 import gh.shizkmoon.yawworld.data.location.AndroidLocationSource
 import gh.shizkmoon.yawworld.data.runarea.CampusZoneRepository
@@ -75,6 +76,9 @@ class AppContainer(context: Context) {
 
     val sessionStore = SessionStore(appContext)
     val deviceIdentity = DeviceIdentity(appContext)
+
+    /** The login screen's 记住密码: prefilled credentials, wiped on 退出登录. */
+    val rememberedCredentials = RememberedCredentialsStore(appContext)
 
     /** The slider-automation switch, shown on the 我的 page and read by the captcha panel. */
     val geeTestSettings = GeeTestSettings(appContext)

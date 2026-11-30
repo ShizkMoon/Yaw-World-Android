@@ -1,6 +1,7 @@
 package gh.shizkmoon.yawworld.ui.profile
 
 import gh.shizkmoon.yawworld.MainDispatcherRule
+import gh.shizkmoon.yawworld.data.api.ApiException
 import gh.shizkmoon.yawworld.data.profile.ProfileRepository
 import gh.shizkmoon.yawworld.data.profile.ProfileSnapshot
 import gh.shizkmoon.yawworld.data.profile.ProfileUser
@@ -56,6 +57,34 @@ class ProfileViewModelTest {
         assertEquals(0, viewModel.uiState.value.snapshot?.semester?.runCount)
     }
 
+    @Test
+    fun sessionRejectionCallsOnSessionRejectedInsteadOfShowingAnError() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repository = RefusingProfileRepository(
+                ApiException("登录已过期，请重新登录", code = 401),
+            )
+            var rejected = 0
+            val viewModel = ProfileViewModel(repository, onSessionRejected = { rejected += 1 })
+            advanceUntilIdle()
+
+            assertEquals(1, rejected)
+            assertEquals(null, viewModel.uiState.value.error)
+        }
+
+    @Test
+    fun ordinaryFailureKeepsTheErrorLineAndDoesNotRejectTheSession() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repository = RefusingProfileRepository(
+                ApiException("当前不在跑步有效时段", code = 11016),
+            )
+            var rejected = 0
+            val viewModel = ProfileViewModel(repository, onSessionRejected = { rejected += 1 })
+            advanceUntilIdle()
+
+            assertEquals(0, rejected)
+            assertEquals("当前不在跑步有效时段", viewModel.uiState.value.error)
+        }
+
     /** Every load reports one more run, so a stale value is visible in the test. */
     private class CountingProfileRepository : ProfileRepository {
         var loads = 0
@@ -78,5 +107,10 @@ class ProfileViewModelTest {
                 ),
             )
         }
+    }
+
+    /** Always fails with the one error it was built with. */
+    private class RefusingProfileRepository(private val error: ApiException) : ProfileRepository {
+        override suspend fun load(): Result<ProfileSnapshot> = Result.failure(error)
     }
 }

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import gh.shizkmoon.yawworld.data.AppContainer
+import gh.shizkmoon.yawworld.data.api.ApiException
 import gh.shizkmoon.yawworld.data.profile.ProfileRepository
 import gh.shizkmoon.yawworld.data.profile.ProfileSnapshot
 import kotlinx.coroutines.CancellationException
@@ -25,6 +26,8 @@ data class ProfileUiState(
 class ProfileViewModel(
     private val repository: ProfileRepository,
     runsChanged: StateFlow<Int> = MutableStateFlow(0),
+    /** Called when a read comes back with a session-level refusal; drops the local session. */
+    private val onSessionRejected: () -> Unit = {},
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ProfileUiState())
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
@@ -48,6 +51,12 @@ class ProfileViewModel(
                         _uiState.update { it.copy(snapshot = snapshot, isLoading = false, error = null) }
                     }
                     .onFailure { error ->
+                        if (error is ApiException && error.isSessionRejection) {
+                            // The token is gone (expired or kicked): the login screen takes over,
+                            // the remembered credentials prefill it. The error line is moot.
+                            onSessionRejected()
+                            return@onFailure
+                        }
                         _uiState.update {
                             it.copy(isLoading = false, error = error.message ?: "个人信息加载失败")
                         }
@@ -73,6 +82,7 @@ class ProfileViewModel(
                             fallbackStudentNo = studentNo,
                         ),
                         runsChanged = container.trackStore.changes,
+                        onSessionRejected = container.authRepository::onSessionRejected,
                     )
                 }
             }

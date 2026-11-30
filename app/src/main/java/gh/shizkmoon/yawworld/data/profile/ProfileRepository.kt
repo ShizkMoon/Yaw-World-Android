@@ -294,6 +294,7 @@ class RemoteProfileRepository(
         val userResult = fetchUser()
         val semesterResult = fetchSemester()
         val teacherResult = fetchTeacherCount()
+        abortOnSessionRejection(listOfNotNull(userResult, semesterResult, teacherResult))
         val dailyBounds = fetchDailyBounds()
         // The session's account id is a valid fallback: the tab only ever shows it masked, and
         // "uid 无处展示" was one of the acceptance's complaints even when user/info failed.
@@ -314,12 +315,25 @@ class RemoteProfileRepository(
                 ) + "。点「刷新」重试。"
             },
         )
-    }.recoverCatching { error ->
-        if (error is CancellationException) throw error
-        throw ApiException(
-            SemesterMessages.describeFailure("用户信息", error) + "。点「刷新」重试。",
-            cause = error,
-        )
+        }.recoverCatching { error ->
+            if (error is CancellationException) throw error
+            throw ApiException(
+                SemesterMessages.describeFailure("用户信息", error) + "。点「刷新」重试。",
+                code = (error as? ApiException)?.code,
+                cause = error,
+            )
+        }
+
+    /**
+     * A session-level refusal (401 / kicked) anywhere above makes the whole snapshot moot: the
+     * tab is about to hand over to the login screen, so rethrow immediately instead of folding
+     * the refusal into per-card error text that would render behind the login screen.
+     */
+    private fun abortOnSessionRejection(results: List<Result<*>>) {
+        val rejected = results.firstNotNullOfOrNull { result ->
+            (result.exceptionOrNull() as? ApiException)?.takeIf { it.isSessionRejection }
+        }
+        if (rejected != null) throw rejected
     }
 
     private suspend fun fetchUser(): Result<ProfileUser> {
@@ -338,6 +352,7 @@ class RemoteProfileRepository(
         val userId = uid()?.takeIf(String::isNotBlank) ?: return Result.failure(
             ApiException(
                 "${ApiErrorText.forDisplay(firstError, "用户信息")}。点「刷新」重试。",
+                code = (firstError as? ApiException)?.code,
                 cause = firstError,
             ),
         )
@@ -355,6 +370,7 @@ class RemoteProfileRepository(
             Result.failure(
                 ApiException(
                     "${ApiErrorText.forDisplay(error, "用户信息")}。点「刷新」重试。",
+                    code = (error as? ApiException)?.code,
                     cause = error,
                 ),
             )

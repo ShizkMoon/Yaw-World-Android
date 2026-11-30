@@ -32,8 +32,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -92,13 +94,30 @@ fun YawWorldApp(
         AuthState.GeeTestRequired,
         AuthState.VerifyingCaptcha,
         AuthState.SigningIn,
-        -> LoginScreen(
-            authState = authState,
-            errorMessage = authError,
-            onLiveSignIn = { account, password ->
-                authViewModel.signIn(account, password, geeTestSolver)
-            },
-        )
+        -> {
+            // 记住密码: the checkbox owns the storage directly — checking stores the fields as
+            // they stand, unchecking wipes the pair. The sign-in outcome defers to the same
+            // checkbox via the boolean on onLiveSignIn (AuthViewModel). remembered only seeds
+            // the first composition's prefill.
+            val remembered = remember { container.rememberedCredentials.read() }
+            LoginScreen(
+                authState = authState,
+                errorMessage = authError,
+                remembered = remembered,
+                onToggleRememberPassword = { checked, account, password ->
+                    if (checked) {
+                        container.rememberedCredentials.write(
+                            gh.shizkmoon.yawworld.data.auth.RememberedCredentials(account.trim(), password),
+                        )
+                    } else {
+                        container.rememberedCredentials.clear()
+                    }
+                },
+                onLiveSignIn = { account, password, rememberPassword ->
+                    authViewModel.signIn(account, password, geeTestSolver, rememberPassword)
+                },
+            )
+        }
     }
 }
 
