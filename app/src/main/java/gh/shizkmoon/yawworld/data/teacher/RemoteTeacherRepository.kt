@@ -97,6 +97,17 @@ class RemoteTeacherRepository(
         Result.failure(ApiException("老师列表加载失败：${error.message ?: error.javaClass.simpleName}", cause = error))
     }
 
+    override suspend fun refresh(): Result<Unit> = try {
+        reRead()
+        Result.success(Unit)
+    } catch (error: ApiException) {
+        Result.failure(error)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Result.failure(ApiException("老师绑定读取失败：${error.message ?: error.javaClass.simpleName}", cause = error))
+    }
+
     override val writesEnabled: Boolean = true
 
     override val writesDisabledReason: String? = null

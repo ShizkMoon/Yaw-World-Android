@@ -30,6 +30,15 @@ interface TeacherRepository {
     /** Candidate teachers for the search screen. */
     suspend fun search(query: String): Result<List<Teacher>>
 
+    /**
+     * Re-reads `student/get/class` from the server, bypassing and replacing any cache.
+     *
+     * The page's 刷新 has to mean something: the binding can change elsewhere (web 端, another
+     * device) while this process holds a stale list, and without a bypass the read-only cache
+     * would replay it forever.
+     */
+    suspend fun refresh(): Result<Unit> = Result.success(Unit)
+
     /** Bind [teacher] through `api/v67/student/choose/class`. */
     suspend fun bind(teacher: Teacher): Result<Unit>
 

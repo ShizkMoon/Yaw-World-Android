@@ -125,6 +125,11 @@ fun TeacherScreen(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { onMessage(it) }
     }
+    // 每次进入页面都重读服务端：ViewModel 随 Activity 存活，返回再进不会重建，没有这一笔
+    // 进页就只会看到上次的列表（绑定在别处变动后这里永远不知道）。
+    LaunchedEffect(viewModel) {
+        viewModel.reload()
+    }
 
     Box(modifier = Modifier.fillMaxSize().testTag("teacher_screen")) {
         LazyColumn(
