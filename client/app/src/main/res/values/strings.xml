@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">偏航世界</string>
-    <string name="run_notification_channel">跑步记录</string>
-    <string name="run_notification_channel_description">跑步时在通知栏显示计时与距离</string>
-</resources>
