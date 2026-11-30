@@ -2,13 +2,11 @@ package gh.shizkmoon.yawworld.ui.auth
 
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import android.annotation.SuppressLint
-import android.app.Activity
-import android.content.Intent
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
@@ -20,127 +18,187 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import gh.shizkmoon.yawworld.BuildConfig
 import gh.shizkmoon.yawworld.data.auth.GeeTestConfig
 import gh.shizkmoon.yawworld.data.auth.GeeTestDrag
+import gh.shizkmoon.yawworld.data.auth.GeeTestOutcome
 import gh.shizkmoon.yawworld.data.auth.GeeTestRetryMachine
 import gh.shizkmoon.yawworld.data.auth.GeeTestRetryState
 import gh.shizkmoon.yawworld.data.auth.GeeTestSettings
-import gh.shizkmoon.yawworld.ui.components.StatusPill
-import gh.shizkmoon.yawworld.ui.theme.YawWorldTheme
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import java.io.ByteArrayOutputStream
 
 /**
- * Hosts the GeeTest v4 page bundled by the official Android client and drives the slider.
+ * The GeeTest v4 challenge floating over the login screen: the dialog hosts only the captcha
+ * widget itself, the way the official SDK's `bind` product presents it — no outer card, no title
+ * bar, no embedded switch. The dialog surface is transparent and the touch-outside area keeps
+ * the login screen visible behind it.
  *
  * The page still owns the challenge UI and posts its result through `JSInterface.gt4Notify`.
  * Automation is split: JS measures the notch inside the page, native injects the drag as real
  * touch events (the SDK ignores untrusted pointer events), and failures reload the page up to
- * [GeeTestRetryState.DEFAULT_MAX_ATTEMPTS] times before the manual slider takes over.
+ * [GeeTestRetryState.DEFAULT_MAX_ATTEMPTS] times before the manual slider takes over. The
+ * automation switch lives on the 我的 page ([GeeTestSettings]); a challenge here is never
+ * accompanied by in-panel controls.
+ *
+ * The panel opens only while the login chain is waiting for the challenge (see
+ * [GeeTestLauncher]); its outcome — solved, failed, dismissed — completes that wait exactly
+ * once. Tapping outside cancels the pending login, the same exit the old activity's back
+ * gesture offered.
  */
-class GeeTestActivity : ComponentActivity() {
+@Composable
+internal fun GeeTestPanel(
+    settings: GeeTestSettings,
+    onOutcome: (GeeTestOutcome) -> Unit,
+) {
+    val appContext = LocalContext.current.applicationContext
+    val holder = remember { GeeTestPanelHolder(appContext, settings) }
+    Dialog(
+        onDismissRequest = { holder.reportCancelled() },
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = true,
+        ),
+    ) {
+        // The theme this dialog window is created with enables the platform background dim
+        // (`FloatingDialogWindowTheme` → `backgroundDimEnabled`), and stacked over the page's own
+        // mask it produced a twice-dark screen with a hard rectangle edge where the WebView ended.
+        // One dim is enough and the page owns it, so clear the platform's.
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        DisposableEffect(dialogWindow) {
+            val previous = dialogWindow?.attributes?.dimAmount ?: 0f
+            if (dialogWindow != null) {
+                dialogWindow.setDimAmount(0f)
+                dialogWindow.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            }
+            onDispose {
+                if (dialogWindow != null) {
+                    dialogWindow.setDimAmount(previous)
+                }
+            }
+        }
+        // Full-screen and transparent: the page's own mask now covers the whole window, so what
+        // the user sees is exactly what the official bind product shows.
+        Box(
+            modifier = Modifier.fillMaxSize().testTag("geetest_screen"),
+            contentAlignment = Alignment.Center,
+        ) {
+            GeeTestChallengeView(holder = holder, onOutcome = onOutcome)
+        }
+    }
+}
+
+@Composable
+private fun GeeTestChallengeView(
+    holder: GeeTestPanelHolder,
+    onOutcome: (GeeTestOutcome) -> Unit,
+) {
+    holder.onOutcome = onOutcome
+
+    // First composition only: attach() resets the retry state and reloads the challenge, so it
+    // must not run again on the recompositions the status line and attempt label cause.
+    LaunchedEffect(Unit) { holder.attach() }
+    DisposableEffect(Unit) { onDispose { holder.releaseWebView() } }
+
+    AndroidView(
+        factory = { holder.webViewFactory() },
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+/**
+ * Everything the challenge needs that must survive recomposition: the WebView itself, the retry
+ * state and the mutable UI fields the WebView callbacks write. Compose state fields let the
+ * panel body read them; plain fields back the non-UI bookkeeping.
+ *
+ * Lives as long as the login screen's composition. `attach()` on first composition and
+ * `releaseWebView()` on `onDisposed` of the launcher bracket the panel's lifetime.
+ */
+internal class GeeTestPanelHolder(private val context: Context, private val settings: GeeTestSettings) {
+    private val retry = GeeTestRetryState()
+
+    var phase by mutableStateOf(ChallengePhase.Required)
+    var failureMessage by mutableStateOf("")
+    var statusLine by mutableStateOf("")
+    var attemptLabel by mutableStateOf("")
+    var autoSolve by mutableStateOf(settings.autoSolve.value)
+
+    var onOutcome: ((GeeTestOutcome) -> Unit)? = null
+
+    val webViewFactory: () -> WebView = { createWebView() }
+
+    private var resultSent = false
+    private var solving = false
+    private var retryWatchdog: Runnable? = null
+    private var pageWidthCss = 0f
+    private var liveSliceX = -1f
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var activeWebView: WebView? = null
+    private var webView: WebView? = null
+
+    /** Debug builds can automate the slider; release always leaves the drag to the user. */
+    val autoSolveAvailable: Boolean
+        get() = settings.automationAvailable
+
     private val assetLoader by lazy {
         WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
             .build()
     }
 
-    private lateinit var settings: GeeTestSettings
-    private val retry = GeeTestRetryState()
-    private var retryWatchdog: Runnable? = null
-    private var solving = false
-
-    private var phase by mutableStateOf(ChallengePhase.Required)
-    private var failureMessage by mutableStateOf("")
-    private var statusLine by mutableStateOf("")
-    private var attemptLabel by mutableStateOf("")
-    private var resultSent = false
-    private var autoSolve by mutableStateOf(true)
-
-    /** Debug builds can automate the slider; release always leaves the drag to the user. */
-    private val autoSolveAvailable: Boolean
-        get() = settings.automationAvailable
-
-    private var pageWidthCss = 0f
-    private var probeDumpOnReady = false
-
-    /** Latest slice x in page CSS px, streamed by `__gt4auto.watchSlice()` while a drag runs. */
-    private var liveSliceX = -1f
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        settings = GeeTestSettings(applicationContext)
+    /** Runs once per visible panel; a challenge that was left mid-flight starts over. */
+    fun attach() {
+        resultSent = false
+        retry.reset()
         autoSolve = settings.autoSolve.value
-        probeDumpOnReady = intent.getBooleanExtra(EXTRA_PROBE_DUMP, false)
         if (!autoSolve) retry.handOverToUser()
+        reloadChallenge()
+    }
 
-        setContent {
-            YawWorldTheme {
-                GeeTestScreen(
-                    phase = phase,
-                    failureMessage = failureMessage,
-                    statusLine = statusLine,
-                    attemptLabel = attemptLabel,
-                    autoSolve = autoSolve,
-                    autoSolveAvailable = autoSolveAvailable,
-                    onToggleAuto = ::applyAutoSolve,
-                    onRetry = ::reloadChallenge,
-                    onClose = ::finishCancelled,
-                    webViewFactory = ::createWebView,
-                )
-            }
+    fun releaseWebView() {
+        cancelWatchdog()
+        webView?.let { view ->
+            view.removeJavascriptInterface("JSInterface")
+            view.stopLoading()
+            view.destroy()
+        }
+        webView = null
+    }
+
+    /** The only exit that does not hand a result back: cancel the pending login. */
+    fun reportCancelled() {
+        if (!resultSent) {
+            resultSent = true
+            onOutcome?.invoke(GeeTestOutcome.Cancelled)
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun createWebView(): WebView = WebView(this).apply {
-        activeWebView = this
+    private fun createWebView(): WebView = WebView(context).apply {
+        webView = this
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.allowFileAccess = false
@@ -153,6 +211,9 @@ class GeeTestActivity : ComponentActivity() {
         if (BuildConfig.DEBUG) {
             WebView.setWebContentsDebuggingEnabled(true)
         }
+        // Transparent: the login screen shows through around the widget box, like the official
+        // bind product. The page's own body margin is 0, so nothing else paints here.
+        setBackgroundColor(Color.TRANSPARENT)
         // 去掉默认 UA 里的 "; wv" 标记，避免 GeeTest 将 WebView 识别为裸 WebView。
         settings.userAgentString = settings.userAgentString
             ?.replace("; wv", "")
@@ -196,7 +257,7 @@ class GeeTestActivity : ComponentActivity() {
             "?x=${Uri.encode(config.toString())}"
     }
 
-    private fun applyAutoSolve(enabled: Boolean) {
+    fun applyAutoSolve(enabled: Boolean) {
         autoSolve = enabled
         settings.setAutoSolve(enabled)
         if (!enabled) {
@@ -212,12 +273,12 @@ class GeeTestActivity : ComponentActivity() {
         }
     }
 
-    private fun reloadChallenge() {
+    fun reloadChallenge() {
         cancelWatchdog()
         solving = false
         phase = ChallengePhase.Required
         failureMessage = ""
-        activeWebView?.loadUrl(pageUrl())
+        webView?.loadUrl(pageUrl())
     }
 
     private fun handleBridgeMessage(raw: String) {
@@ -229,7 +290,7 @@ class GeeTestActivity : ComponentActivity() {
             "get" -> Unit
             "ready" -> onChallengeReady()
             "result" -> onChallengeSolved(message.getAsJsonObject("data"))
-            "close" -> finishCancelled()
+            "close" -> reportCancelled()
             "error", "fail" -> onChallengeFailed(describeFailure(message.getAsJsonObject("data")))
         }
     }
@@ -243,9 +304,9 @@ class GeeTestActivity : ComponentActivity() {
             GeeTestRetryMachine.onChallengeReady(retry, autoSolve)
         }
         updateAttemptLabel()
-        val webView = activeWebView ?: return
+        val view = webView ?: return
         // The box starts closed; open it first, then either drag it ourselves or leave it to the user.
-        webView.evaluateJavascript("window.captchaObj && window.captchaObj.showCaptcha()") {
+        view.evaluateJavascript("window.captchaObj && window.captchaObj.showCaptcha()") {
             DiagnosticsLog.i(TAG, "showCaptcha=$it")
         }
         if (step.settled) {
@@ -255,12 +316,6 @@ class GeeTestActivity : ComponentActivity() {
         }
         phase = ChallengePhase.Verifying
         statusLine = "正在自动完成滑块"
-        if (probeDumpOnReady) {
-            probeDumpOnReady = false
-            webView.evaluateJavascript(PROBE_SCRIPT) { value ->
-                DiagnosticsLog.i("GeeTestWeb", "probe=${decodeJsString(value)}")
-            }
-        }
         if (!solving) startAutoSolve()
     }
 
@@ -276,11 +331,7 @@ class GeeTestActivity : ComponentActivity() {
         resultSent = true
         statusLine = "验证通过"
         DiagnosticsLog.i(TAG, "solved; attempts=${retry.attempts}")
-        setResult(
-            Activity.RESULT_OK,
-            Intent().putExtra(EXTRA_RESULT_JSON, data.toString()),
-        )
-        finish()
+        onOutcome?.invoke(GeeTestOutcome.Completed(data.toString()))
     }
 
     private fun onChallengeFailed(reason: String) {
@@ -304,18 +355,18 @@ class GeeTestActivity : ComponentActivity() {
     }
 
     private fun startAutoSolve() {
-        val webView = activeWebView ?: return
+        val view = webView ?: return
         if (solving) {
             DiagnosticsLog.i(TAG, "solve already running")
             return
         }
         DiagnosticsLog.i(TAG, "solve start attempt=${retry.attempts} auto=$autoSolve")
         solving = true
-        loadHelpers(webView) {
+        loadHelpers(view) {
             DiagnosticsLog.i(TAG, "helpers loaded")
             // The challenge plays an intro animation (slice parked at the right edge, slides back).
             // The SDK drops pointer input until it ends, so wait for the slice to stop first.
-            webView.evaluateJavascript("window.__gt4auto.waitSettled({timeoutMs:12000});\"waiting\"") {
+            view.evaluateJavascript("window.__gt4auto.waitSettled({timeoutMs:12000});\"waiting\"") {
                 DiagnosticsLog.i(TAG, "waiting for slice to settle")
             }
         }
@@ -324,18 +375,18 @@ class GeeTestActivity : ComponentActivity() {
     /** Slice stopped moving; the challenge now accepts input, so measure and drag. */
     private fun onSliceSettled() {
         if (!solving) return
-        val webView = activeWebView ?: return
+        val view = webView ?: return
         DiagnosticsLog.i(TAG, "slice settled")
         // measure() is async; evaluateJavascript cannot await a Promise, so the page reports
         // through JSInterface.gt4AutoReport once it has an answer.
-        webView.evaluateJavascript("window.__gt4auto.measure({timeoutMs:6000});\"started\"") {
+        view.evaluateJavascript("window.__gt4auto.measure({timeoutMs:6000});\"started\"") {
             DiagnosticsLog.i(TAG, "measure started")
         }
     }
 
     private fun onMeasureReported(result: JsonObject) {
         if (!solving) return
-        val webView = activeWebView ?: return
+        val view = webView ?: return
         if (!result.bool("ok")) {
             val reason = result.stringValue("reason") ?: "measure-failed"
             DiagnosticsLog.i(
@@ -350,8 +401,7 @@ class GeeTestActivity : ComponentActivity() {
             }
             return
         }
-        val scale = viewScale(webView)
-        attemptDrag(webView, result, scale)
+        attemptDrag(view, result, viewScale(view))
     }
 
     /**
@@ -361,7 +411,7 @@ class GeeTestActivity : ComponentActivity() {
      * drag overshoots by that measured delta and is then brought back onto the notch with a slow
      * settling move. If the drag passes, `onSolved` fires before the correction would.
      */
-    private fun attemptDrag(webView: WebView, m: JsonObject, scale: Float) {
+    private fun attemptDrag(view: WebView, m: JsonObject, scale: Float) {
         // measure() reports the handle centre in CSS px (btnX/btnY are already the centre).
         val cx = m.float("btnX") * scale
         val cy = m.float("btnY") * scale
@@ -392,9 +442,9 @@ class GeeTestActivity : ComponentActivity() {
         )
         statusLine = "自动拖动中（第 ${retry.attempts} 次）"
         liveSliceX = m.float("sliceX")
-        webView.evaluateJavascript("window.__gt4auto.watchSlice();\"ok\"", null)
+        view.evaluateJavascript("window.__gt4auto.watchSlice();\"ok\"", null)
         armWatchdog()
-        GeeTestTouchInjector(webView).drag(
+        GeeTestTouchInjector(view).drag(
             startX = cx,
             startY = cy,
             remainingCss = {
@@ -403,10 +453,10 @@ class GeeTestActivity : ComponentActivity() {
                 // Negative means the slice overshot; the injector releases instead of pulling back.
                 targetCss - left
             },
-            scale = viewScale(webView),
+            scale = viewScale(view),
         ) {
             // The page may be reloading by now; a failed cleanup must not skip the watchdog.
-            webView.evaluateJavascript(
+            view.evaluateJavascript(
                 "window.__gt4auto && window.__gt4auto.stopWatch();\"ok\"",
                 null,
             )
@@ -417,10 +467,10 @@ class GeeTestActivity : ComponentActivity() {
      * Evaluates the local helper assets inline, one after the other. Appending <script> tags would
      * work too, but their load is asynchronous and `measure()` would race ahead of `__gt4auto`.
      */
-    private fun loadHelpers(webView: WebView, onLoaded: () -> Unit) {
+    private fun loadHelpers(view: WebView, onLoaded: () -> Unit) {
         val sources = runCatching {
             HELPER_ASSETS.map { name ->
-                assets.open(name).bufferedReader().use { it.readText() }
+                context.assets.open(name).bufferedReader().use { it.readText() }
             }
         }.getOrElse { error ->
             DiagnosticsLog.e(TAG, "helper asset read failed: ${error.message}")
@@ -433,7 +483,7 @@ class GeeTestActivity : ComponentActivity() {
                 onLoaded()
                 return
             }
-            webView.evaluateJavascript(sources[index]) { next() }
+            view.evaluateJavascript(sources[index]) { next() }
             index += 1
         }
         next()
@@ -469,51 +519,52 @@ class GeeTestActivity : ComponentActivity() {
         }
     }
 
-    private fun viewScale(webView: WebView): Float {
-        val cssWidth = pageWidthCss.takeIf { it > 0f } ?: return webView.resources.displayMetrics.density
-        return GeeTestDrag.viewScale(webView.width, cssWidth)
+    private fun viewScale(view: WebView): Float {
+        val cssWidth = pageWidthCss.takeIf { it > 0f } ?: return view.resources.displayMetrics.density
+        return GeeTestDrag.viewScale(view.width, cssWidth)
     }
 
     /**
      * Fallback used only when the page cannot read its own images: capture the window with
      * PixelCopy, hand the raw RGBA rows back to the page, and let gt4-measure.js find the notch.
      * No file is written; the only synthesised input is the injected drag itself.
+     *
+     * Never reached in the dialog so far (the page's canvas stayed untainted on every device),
+     * and a dialog window is not an activity window, so when it is reached without an activity
+     * context the attempt simply fails into the manual path instead of crashing.
      */
     private fun measureFromScreenshot() {
-        val webView = activeWebView ?: return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || webView.width == 0) {
+        val view = webView ?: return
+        val activityWindow = (view.context as? android.app.Activity)?.window
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || view.width == 0 || activityWindow == null) {
             failAttempt("截图回退不可用")
             return
         }
-        val window = window ?: run {
-            failAttempt("截图回退不可用")
-            return
-        }
-        val bitmap = Bitmap.createBitmap(webView.width, webView.height, Bitmap.Config.ARGB_8888)
-        val location = IntArray(2).also { webView.getLocationInWindow(it) }
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        val location = IntArray(2).also { view.getLocationInWindow(it) }
         val rect = android.graphics.Rect(
-            location[0], location[1], location[0] + webView.width, location[1] + webView.height,
+            location[0], location[1], location[0] + view.width, location[1] + view.height,
         )
-        PixelCopy.request(window, rect, bitmap, { resultCode ->
+        PixelCopy.request(activityWindow, rect, bitmap, { resultCode ->
             if (resultCode != PixelCopy.SUCCESS) {
                 bitmap.recycle()
                 failAttempt("截图失败（$resultCode）")
                 return@request
             }
-            val scale = viewScale(webView)
+            val scale = viewScale(view)
             val payload = bitmap.toRgbaBase64()
             bitmap.recycle()
             // Geometry first: the page reports its rects in CSS px relative to the viewport, which
             // is exactly the region PixelCopy captured, so no scroll offset is needed.
-            loadHelpers(webView) {
-                webView.evaluateJavascript("JSON.stringify(window.__gt4auto.debug())") { geoRaw ->
+            loadHelpers(view) {
+                view.evaluateJavascript("JSON.stringify(window.__gt4auto.debug())") { geoRaw ->
                     val geo = decodeJsString(geoRaw)
                     if (geo.isBlank() || geo == "null") {
                         failAttempt("页面未返回滑块几何")
                         return@evaluateJavascript
                     }
                     val geoObject = JsonParser.parseString(geo)
-                    webView.evaluateJavascript(
+                    view.evaluateJavascript(
                         "window.__gt4measure.measureFromFull(${payload.width}, ${payload.height}, " +
                             "'${payload.base64}', $scale, JSON.stringify($geoObject))",
                     ) { value ->
@@ -531,7 +582,7 @@ class GeeTestActivity : ComponentActivity() {
                             }
                             // Screenshot-derived geometry moves the pointer in one go.
                             val shotDx = parsed.float("dx")
-                            GeeTestTouchInjector(webView).drag(
+                            GeeTestTouchInjector(view).drag(
                                 startX = parsed.float("btnX") + parsed.float("btnW") / 2,
                                 startY = parsed.float("btnY") + parsed.float("btnH") / 2,
                                 remainingCss = { shotDx },
@@ -567,24 +618,6 @@ class GeeTestActivity : ComponentActivity() {
         return if (code.isNullOrBlank()) msg else "$msg（$code）"
     }
 
-    private fun finishCancelled() {
-        if (resultSent) return
-        resultSent = true
-        setResult(Activity.RESULT_CANCELED)
-        finish()
-    }
-
-    override fun onDestroy() {
-        cancelWatchdog()
-        activeWebView?.let { view ->
-            view.removeJavascriptInterface("JSInterface")
-            view.stopLoading()
-            view.destroy()
-        }
-        activeWebView = null
-        super.onDestroy()
-    }
-
     private inner class Bridge {
         @JavascriptInterface
         fun gt4Notify(message: String) {
@@ -614,41 +647,8 @@ class GeeTestActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "GeeTestWeb"
-        const val EXTRA_RESULT_JSON = "gee_test_result_json"
-
-        /** Debug helper: dump captchaObj keys, DOM shape and the verdict to logcat. */
-        const val EXTRA_PROBE_DUMP = "gee_test_probe_dump"
 
         private val HELPER_ASSETS = listOf("gt4-autosolve.js", "gt4-measure.js")
-
-        private val PROBE_SCRIPT = """
-            (function () {
-                try {
-                    var out = { keys: [], dom: [], hasObj: !!window.captchaObj };
-                    var o = window.captchaObj;
-                    if (o) {
-                        var seen = {};
-                        while (o && o !== Object.prototype) {
-                            Object.getOwnPropertyNames(o).forEach(function (k) {
-                                if (!seen[k]) { seen[k] = 1; out.keys.push(k); }
-                            });
-                            o = Object.getPrototypeOf(o);
-                        }
-                    }
-                    out.innerWidth = window.innerWidth;
-                    var nodes = document.querySelectorAll('[class*="geetest_"]');
-                    for (var i = 0; i < nodes.length && i < 80; i++) {
-                        var r = nodes[i].getBoundingClientRect();
-                        out.dom.push([
-                            String(nodes[i].className).split(' ')[0],
-                            Math.round(r.left), Math.round(r.top),
-                            Math.round(r.width), Math.round(r.height),
-                        ]);
-                    }
-                    return JSON.stringify(out);
-                } catch (e) { return JSON.stringify({ error: String(e) }); }
-            })()
-        """.trimIndent()
     }
 }
 
@@ -671,174 +671,8 @@ private fun decodeJsString(raw: String?): String {
     return value
 }
 
-private enum class ChallengePhase {
+internal enum class ChallengePhase {
     Required,
     Verifying,
     Failed,
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun GeeTestScreen(
-    phase: ChallengePhase,
-    failureMessage: String,
-    statusLine: String,
-    attemptLabel: String,
-    autoSolve: Boolean,
-    autoSolveAvailable: Boolean,
-    onToggleAuto: (Boolean) -> Unit,
-    onRetry: () -> Unit,
-    onClose: () -> Unit,
-    webViewFactory: () -> WebView,
-) {
-    BackHandler(onBack = onClose)
-    val status = when {
-        phase == ChallengePhase.Failed -> "验证失败"
-        !autoSolve -> "手动验证"
-        else -> if (phase == ChallengePhase.Verifying) "自动验证中" else "需要验证"
-    }
-
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                // A visible way out. The screen used to carry only a `BackHandler`, so the only
-                // exit was the system back gesture — a runner who had opened the challenge by
-                // accident had to know that.
-                navigationIcon = {
-                    IconButton(
-                        onClick = onClose,
-                        modifier = Modifier.testTag("geetest_close"),
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "关闭")
-                    }
-                },
-                title = {
-                    Text(
-                        text = "安全验证",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                },
-                actions = {
-                    StatusPill(
-                        text = status,
-                        modifier = Modifier.padding(end = 12.dp),
-                        containerColor = when {
-                            phase == ChallengePhase.Failed -> MaterialTheme.colorScheme.errorContainer
-                            else -> MaterialTheme.colorScheme.primaryContainer
-                        },
-                        contentColor = when {
-                            phase == ChallengePhase.Failed -> MaterialTheme.colorScheme.onErrorContainer
-                            else -> MaterialTheme.colorScheme.onPrimaryContainer
-                        },
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
-            )
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .testTag("geetest_screen"),
-        ) {
-            if (autoSolveAvailable) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "自动完成滑块",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = statusLine.ifBlank {
-                                "失败会重试，最多 ${GeeTestRetryState.DEFAULT_MAX_ATTEMPTS} 次"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (attemptLabel.isNotBlank()) {
-                        Text(
-                            text = attemptLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.testTag("geetest_attempts"),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    Switch(
-                        checked = autoSolve,
-                        onCheckedChange = onToggleAuto,
-                        modifier = Modifier.testTag("geetest_auto_switch"),
-                    )
-                }
-            }
-
-            Box(modifier = Modifier.weight(1f)) {
-                val webView = remember { webViewFactory() }
-                AndroidView(
-                    factory = { webView },
-                    modifier = Modifier.fillMaxSize(),
-                )
-
-                if (phase == ChallengePhase.Failed) {
-                    Surface(
-                        // The page's own surface, not a 97%-opaque one: a scrim over a web view is a
-                        // colour nobody can name, and there is nothing behind it worth seeing
-                        // through.
-                        color = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(28.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = "验证失败",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = failureMessage.ifBlank { "验证码未通过，请重试" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.height(22.dp))
-                            // One primary, one way out: two equal buttons gave the eye no landing
-                            // point on the one screen where the wrong tap costs a whole attempt.
-                            Button(
-                                onClick = onRetry,
-                                modifier = Modifier.testTag("geetest_retry"),
-                            ) {
-                                Text("再试一次")
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            TextButton(
-                                onClick = onClose,
-                                modifier = Modifier.testTag("geetest_back"),
-                            ) {
-                                Text("返回")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }

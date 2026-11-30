@@ -111,6 +111,10 @@ object LogCollector {
         // school/account configuration, and one line in an export answers "what does this campus
         // require" without a body dump.
         "RunPolicy",
+        // The captcha panel's own trace (attempt numbers, notch measurements, verdicts).
+        "GeeTestWeb",
+        "GeeTestAuto",
+        "GeeTestPanel",
         "AndroidRuntime",
         "ActivityManager",
     )

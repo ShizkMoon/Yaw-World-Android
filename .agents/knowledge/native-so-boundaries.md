@@ -1,7 +1,7 @@
 ---
 name: native-so-boundaries
 description: 官方三个 .so 的边界与契约：libswsport salt 表、libnetseckit 白盒行为、compose() 字节级签名契约、两条链不可互换
-updated: 2026-11-28
+updated: 2026-11-30
 ---
 
 # 官方三个 `.so` 的边界与契约

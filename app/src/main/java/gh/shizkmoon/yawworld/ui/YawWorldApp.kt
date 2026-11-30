@@ -79,7 +79,7 @@ fun YawWorldApp(
 ) {
     val authState by authViewModel.authState.collectAsStateWithLifecycle()
     val authError by authViewModel.error.collectAsStateWithLifecycle()
-    val geeTestSolver = rememberGeeTestSolver()
+    val geeTestSolver = rememberGeeTestSolver(container.geeTestSettings)
 
     when (val state = authState) {
         is AuthState.SignedIn -> SignedInApp(
@@ -245,6 +245,7 @@ private fun SignedInApp(
                     ProfileScreen(
                         user = user,
                         profileViewModel = profileViewModel,
+                        geeTestSettings = container.geeTestSettings,
                         selectedTeacher = selectedTeacher,
                         onChooseTeacher = {
                             navController.navigate(Routes.TEACHER) {

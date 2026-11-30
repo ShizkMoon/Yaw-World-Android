@@ -1,7 +1,7 @@
 ---
 name: netease-licence
 description: 易盾白盒 SecruityInfo 可直接复用：放行条件、677 KB 许可证包构成、身份伪装六项、信封行为、Android 17 接口回避
-updated: 2026-11-28
+updated: 2026-11-30
 ---
 
 # 易盾白盒与许可证包

@@ -22,6 +22,7 @@ import gh.shizkmoon.yawworld.data.api.DeviceIdentity
 import gh.shizkmoon.yawworld.data.api.NativeCore
 import gh.shizkmoon.yawworld.data.api.SportsWorldApi
 import gh.shizkmoon.yawworld.data.auth.AuthRepository
+import gh.shizkmoon.yawworld.data.auth.GeeTestSettings
 import gh.shizkmoon.yawworld.data.auth.RemoteAuthRepository
 import gh.shizkmoon.yawworld.data.location.AndroidLocationSource
 import gh.shizkmoon.yawworld.data.runarea.CampusZoneRepository
@@ -74,6 +75,9 @@ class AppContainer(context: Context) {
 
     val sessionStore = SessionStore(appContext)
     val deviceIdentity = DeviceIdentity(appContext)
+
+    /** The slider-automation switch, shown on the 我的 page and read by the captcha panel. */
+    val geeTestSettings = GeeTestSettings(appContext)
 
     /** Debug builds can try another `loginType` through overrides.json without a rebuild. */
     private val overrides: DebugOverrides? =
