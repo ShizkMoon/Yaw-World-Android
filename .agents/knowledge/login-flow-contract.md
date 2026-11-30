@@ -1,7 +1,7 @@
 ---
 name: login-flow-contract
 description: 登录三步契约：同一 uuid 贯穿 checkGeeUse→GeeTest→geevalidate→login，body 字段序与错误码
-updated: 2026-11-28
+updated: 2026-11-30
 ---
 
 # 登录契约（`/api/v70100/login`）

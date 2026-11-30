@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import gh.shizkmoon.yawworld.data.auth.GeeTestSettings
 import gh.shizkmoon.yawworld.data.model.CampusUser
 import gh.shizkmoon.yawworld.data.model.Teacher
 import gh.shizkmoon.yawworld.data.profile.DailyBounds
@@ -82,6 +84,7 @@ private const val INK_DIVIDER = 0.14f
 fun ProfileScreen(
     user: CampusUser,
     profileViewModel: ProfileViewModel,
+    geeTestSettings: GeeTestSettings,
     selectedTeacher: Teacher?,
     onChooseTeacher: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -150,6 +153,12 @@ fun ProfileScreen(
                     onOpenHistory = onOpenHistory,
                     onSignOut = { showSignOutDialog = true },
                 )
+            }
+
+            if (geeTestSettings.automationAvailable) {
+                item {
+                    GeeTestAutomationRow(settings = geeTestSettings)
+                }
             }
         }
     }
@@ -493,9 +502,52 @@ private fun ProfileActionRow(
     }
 }
 
+/**
+ * The slider-automation switch, off the captcha panel and on the page where build-specific
+ * settings belong. Debug builds only: a release build never offers automation, so the row would
+ * be a switch that does nothing.
+ */
 @Composable
-private fun SemesterCard(
-    semester: SemesterSummary?,
+private fun GeeTestAutomationRow(settings: GeeTestSettings) {
+    val autoSolve by settings.autoSolve.collectAsStateWithLifecycle()
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("geetest_automation_row"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "自动完成滑块",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "登录验证码自动拖动；失败重试三次后交人工",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Switch(
+                checked = autoSolve,
+                onCheckedChange = { settings.setAutoSolve(it) },
+                modifier = Modifier.testTag("geetest_auto_switch"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SemesterCard(semester: SemesterSummary?,
     dailyBounds: DailyBounds?,
     isLoading: Boolean,
     error: String?,
