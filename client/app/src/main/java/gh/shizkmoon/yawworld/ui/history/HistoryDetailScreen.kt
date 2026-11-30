@@ -111,7 +111,7 @@ fun HistoryDetailScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                item { TrackMap(state.track, state.trackNote, state.schoolRoads) }
+                item { TrackMap(state.track, state.trackNote, state.schoolRoads, state.fences) }
                 item { OverviewGrid(state) }
                 if (state.track?.laps.orEmpty().isNotEmpty()) {
                     item { LapTable(state.track?.laps.orEmpty()) }
@@ -135,6 +135,7 @@ private fun TrackMap(
     track: gh.shizkmoon.yawworld.data.run.history.RunTrack?,
     note: String?,
     schoolRoads: gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads?,
+    fences: List<List<GeoPoint>>,
 ) {
     val points = track?.rows.orEmpty().mapNotNull { row ->
         if (row.latitude == 0.0 && row.longitude == 0.0) {
@@ -158,9 +159,15 @@ private fun TrackMap(
         }
         return
     }
-    // The renderer reads the same RunMapState the live run draws: one track line over the campus
-    // style, camera fitted by the map itself (it has no fence here, so the track is the frame).
-    val mapState = RunMapState(track = points, schoolRoads = schoolRoads)
+    // The renderer reads the same RunMapState the live run draws: the run over the campus style,
+    // with the road network and the cached fence as reference layers. `fitToTrack` opens the
+    // camera on the run's own extent — zooming and panning reach the rest of the campus.
+    val mapState = RunMapState(
+        track = points,
+        schoolRoads = schoolRoads,
+        fences = fences,
+        fitToTrack = true,
+    )
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),

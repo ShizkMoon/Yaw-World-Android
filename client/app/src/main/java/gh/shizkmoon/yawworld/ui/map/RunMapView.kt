@@ -551,8 +551,15 @@ private fun GeoPoint.toLatLng(): LatLng = LatLng(latitude, longitude)
  *
  * Not the full geometry bounds: a footpath clipped 500 m out reaches further than the campus, and
  * bounding the camera by that would still let a pan leave the drawn core on screen.
+ *
+ * A track-fit page (history detail) bounds by the school network's frame first: its fence is a
+ * reference layer drawn under the run, and clamping the camera to it would forbid the pan out to
+ * the roads beyond the run area. Without a network the fence still bounds, as before.
  */
 private fun cameraBounds(state: RunMapState): LatLngBounds? {
+    if (state.fitToTrack) state.schoolRoads?.frame?.let { frame ->
+        return LatLngBounds.from(frame.north, frame.east, frame.south, frame.west)
+    }
     val fence = state.fences.flatten().filter { it.isValid }
     val frame = if (fence.isNotEmpty()) {
         GeoFrame.of(fence)
@@ -562,17 +569,22 @@ private fun cameraBounds(state: RunMapState): LatLngBounds? {
     return LatLngBounds.from(frame.north, frame.east, frame.south, frame.west)
 }
 
-private fun fitPoints(state: RunMapState): List<GeoPoint> = buildList {
-    val fencePoints = state.fences.flatten().filter { it.isValid }
-    if (fencePoints.isNotEmpty()) {
-        addAll(fencePoints)
-    } else {
-        state.checkpoints.forEach { add(it.point) }
-        addAll(state.track)
-        state.runner?.takeIf { followsCamera(it, state.fences) }?.let(::add)
-        state.schoolRoads?.frame?.let {
-            add(GeoPoint(it.south, it.west))
-            add(GeoPoint(it.north, it.east))
+private fun fitPoints(state: RunMapState): List<GeoPoint> {
+    // The history detail page fits the run itself: adding the road network's frame to the fit
+    // points would zoom the campus out and shrink the recorded track into a few pixels.
+    if (state.fitToTrack) return state.track
+    return buildList {
+        val fencePoints = state.fences.flatten().filter { it.isValid }
+        if (fencePoints.isNotEmpty()) {
+            addAll(fencePoints)
+        } else {
+            state.checkpoints.forEach { add(it.point) }
+            addAll(state.track)
+            state.runner?.takeIf { followsCamera(it, state.fences) }?.let(::add)
+            state.schoolRoads?.frame?.let {
+                add(GeoPoint(it.south, it.west))
+                add(GeoPoint(it.north, it.east))
+            }
         }
     }
 }

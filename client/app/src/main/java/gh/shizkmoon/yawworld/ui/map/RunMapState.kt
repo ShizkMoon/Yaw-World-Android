@@ -29,4 +29,13 @@ data class RunMapState(
     val waypoints: List<GeoPoint> = emptyList(),
     /** The school's `campus-nav` road network. Null until it loads. */
     val schoolRoads: SchoolRoads? = null,
+    /**
+     * Fit the first camera move to [track] alone, with the road network and the fences as
+     * reference layers instead of fit subjects.
+     *
+     * The history detail page sets this: its subject is the recorded run, so the camera opens on
+     * the run's own extent whether or not a school network loaded — panning and zooming reach the
+     * rest. The default (false) keeps the run console's fit: fence first, then everything.
+     */
+    val fitToTrack: Boolean = false,
 )

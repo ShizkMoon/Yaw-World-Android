@@ -116,6 +116,8 @@ private fun SignedInApp(
             repository = container.runHistoryRepository,
             schoolRoadsRepository = container.schoolRoadsRepository,
             schoolName = { container.sessionStore.session.value?.school },
+            zoneCache = container.runZoneCache,
+            locationAnchor = { container.locationProvider.currentFix()?.gcj02 },
         ),
     )
     val profileViewModel: ProfileViewModel = viewModel(
