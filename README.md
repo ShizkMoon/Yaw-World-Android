@@ -12,7 +12,7 @@
 
 本仓库包含两部分：
 
-- **`client/`** — 第三方安卓客户端。Kotlin + Jetpack Compose，界面基于 Material Design 3 Expressive，地图引擎为 MapLibre。支持运动世界的跑步记录与成绩上传、老师绑定（成绩归属）、个人信息读取与历史成绩查看。没有广告、统计、推送与社交。
+- **安卓客户端**（仓库根的 Gradle 工程，`app/`）— Kotlin + Jetpack Compose，界面基于 Material Design 3 Expressive，地图引擎为 MapLibre。支持运动世界的跑步记录与成绩上传、老师绑定（成绩归属）、个人信息读取与历史成绩查看。没有广告、统计、推送与社交。
 - **`core/`** — Rust 协议核心库 `yaww-core`。承载与官方服务交互的全部协议行为：请求信封与响应解密、密钥派生、轨迹生成、采集判定引擎、上传包体，通过 C ABI 与 JNI 两层导出。core 不依赖 Android，目标是可移植到任意平台的客户端。
 
 客户端的界面与交互全部落在 Kotlin 侧；所有网络请求都由 core 发出，Kotlin 只做编排。
@@ -20,7 +20,7 @@
 ## 技术构成
 
 <details>
-<summary>客户端（client/）</summary>
+<summary>客户端（app/）</summary>
 <br>
 
 - Kotlin + Jetpack Compose（Material Design 3 Expressive）
@@ -82,7 +82,6 @@
 ### 构建客户端
 
 ```bash
-cd client
 ./gradlew assembleDebug
 ```
 
@@ -93,10 +92,10 @@ cd client
 ```bash
 cd core
 cargo ndk -t arm64-v8a -t x86_64 \
-  -o ../client/app/src/main/jniLibs build --release --features jni-bridge
+  -o ../app/src/main/jniLibs build --release --features jni-bridge
 ```
 
-重编后必须同步 `client/app/src/main/jniLibs/SHA256SUMS` 与 `NativeCore.expectedCoreVersion`，缺一个启动即报错。
+重编后必须同步 `app/src/main/jniLibs/SHA256SUMS` 与 `NativeCore.expectedCoreVersion`，缺一个启动即报错。
 
 ## Roadmap
 
@@ -105,9 +104,9 @@ cargo ndk -t arm64-v8a -t x86_64 \
 ## 仓库结构
 
 ```text
+app/        安卓客户端工程（Kotlin + Compose + MapLibre），含两份预编译 libyaww_core.so
 core/       Rust 协议核心库 yaww-core（信封、解密、KDF、轨迹生成、判定引擎）
-client/     安卓客户端（Kotlin + Compose + MapLibre），含两份预编译 libyaww_core.so
-.agents/    协作工作区：knowledge/（技术知识库）、memory/（决策日志）、skills/、design/
+.agents/    协作工作区：knowledge/（技术知识库）、memory/（决策日志）、skills/
 ```
 
 `.scratch/`、`apk/` 等本地目录不入仓库。

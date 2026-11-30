@@ -93,12 +93,11 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ hashFiles(
-            'client/**/*.gradle.kts',
-            'client/gradle/wrapper/gradle-wrapper.properties') }}
+            '**/*.gradle.kts',
+            'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
 
       - name: Unit tests
-        working-directory: client
         run: ./gradlew :app:testDebugUnitTest --console=plain
 
       - name: Resolve build inputs
@@ -111,9 +110,9 @@ jobs:
           VAR_API_URL: ${{ vars.SPORTS_WORLD_API_BASE_URL }}
         run: |
           VERSION_NAME=$(grep -oP 'versionName = "\K[^"]+' \
-            client/app/build.gradle.kts)
+            app/build.gradle.kts)
           VERSION_CODE=$(grep -oP 'versionCode = \K[0-9]+' \
-            client/app/build.gradle.kts)
+            app/build.gradle.kts)
           TAG="$IN_TAG"
           if [ -z "$TAG" ]; then
             if [ "$REF_TYPE" = "tag" ]; then TAG="$REF_NAME"; fi
@@ -133,7 +132,6 @@ jobs:
           echo "building $VERSION_NAME ($VERSION_CODE) tag=$TAG"
 
       - name: Assemble release APK
-        working-directory: client
         env:
           API_URL: ${{ steps.inputs.outputs.api_url }}
         run: |
@@ -149,7 +147,7 @@ jobs:
         env:
           VERSION_NAME: ${{ steps.inputs.outputs.version_name }}
         run: |
-          DIR=client/app/build/outputs/apk/release
+          DIR=app/build/outputs/apk/release
           APK=$(find "$DIR" -name 'app-release*.apk' | head -1)
           if ls "$DIR" | grep -q unsigned; then
             echo "::error::release APK is unsigned"

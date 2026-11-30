@@ -90,7 +90,7 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 
 ### 1.1 不要动版本号
 
-`client/app/build.gradle.kts` 里的 `versionCode` / `versionName` **交给仓库主随编译分发决定**。我们只做局部功能开发，不自行升版本。同理 `README.md` 进度表里的版本描述也不主动改（那一行上游自己也长期没同步，属于上游遗留，不是我们要修的 bug）。
+`app/build.gradle.kts` 里的 `versionCode` / `versionName` **交给仓库主随编译分发决定**。我们只做局部功能开发，不自行升版本。同理 `README.md` 进度表里的版本描述也不主动改（那一行上游自己也长期没同步，属于上游遗留，不是我们要修的 bug）。
 
 ### 1.2 真实校名、校区必须脱敏
 
@@ -105,8 +105,8 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
   ```bash
   # 学校相关代码与测试：允许界面提示语（中文），不允许任何校名/校区名/拼音缩写
   git grep -n -P '[\x{4e00}-\x{9fff}]' -- \
-    'client/app/src/main/java/gh/shizkmoon/yawworld/data/schoolroads/SchoolRoads*' \
-    'client/app/src/test/java/gh/shizkmoon/yawworld/data/schoolroads/SchoolRoads*'
+    'app/src/main/java/gh/shizkmoon/yawworld/data/schoolroads/SchoolRoads*' \
+    'app/src/test/java/gh/shizkmoon/yawworld/data/schoolroads/SchoolRoads*'
   git ls-files | grep -iE 'guangyao|zhongshan'   # 期望：只剩上游历史遗留，见下
   ```
 
@@ -142,7 +142,7 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 
 **贡献者不参与逆向分析，只读它的结果。** 2026-11-25 起 `apk/` 整目录 gitignore（入库的 `.gitkeep` 已删），根目录的 `SHA256SUMS`、`fetch-apk.sh` 与 `manifest.json` 已删——仓库内不再有分析对象的存放位置。**2026-11-28 起逆向工具也不入库**（unpack/scan/verify/dump-dex/memdump/dexparse/verify-k-wrap/verify-dump/make-license/build-with-sdk 全删）：逆向结论照常进 knowledge，但复现流程不再由本仓库的工具链承担，需要时用开源研究的现成工具或本地一次性脚本。不要在仓库里重建 `apk/` 的存放位置或恢复那几个文件。
 
-**`.scratch/` 是逆向等【非客户端开发行为】的过程产物草稿目录**（2026-11-26 起）：脱壳 dump、抓包、探针原文、机器输出（recon / strings）、反汇编现场、一次性脚本与分析中转文件，统一落这里，**内部结构自由**（按批次、按日期、按工具随便组织）。**截图同样只落 `.scratch/`**——联调验收与 UI 评审的逐状态矩阵（此前 `client/screenshots/` 的 79 张矩阵与根目录 2 张已按此删除），仓库不保留截图；正式发布时文档内插图的规范另行规定。工作流是「在 `.scratch/` 里干粗活 → 有用的结果结论吸纳进 `.agents/knowledge/` → 草稿留在本地或随手删」。它整目录 gitignore，绝不入库。
+**`.scratch/` 是逆向等【非客户端开发行为】的过程产物草稿目录**（2026-11-26 起）：脱壳 dump、抓包、探针原文、机器输出（recon / strings）、反汇编现场、一次性脚本与分析中转文件，统一落这里，**内部结构自由**（按批次、按日期、按工具随便组织）。**截图同样只落 `.scratch/`**——联调验收与 UI 评审的逐状态矩阵（此前 `app/screenshots/` 的 79 张矩阵与根目录 2 张已按此删除），仓库不保留截图；正式发布时文档内插图的规范另行规定。工作流是「在 `.scratch/` 里干粗活 → 有用的结果结论吸纳进 `.agents/knowledge/` → 草稿留在本地或随手删」。它整目录 gitignore，绝不入库。
 
 **`analysis/` 已退役**（2026-11-26）：历史上它是逆向证据与过程产物的落点，其入库内容（端点 catalog、relations、live-probe、findings、recon、strings、native reports 等）已全部吸收进知识库后删除，`.gitignore` 的整目录规则保留防误 add。**不要再往 `analysis/` 写任何东西，也不要重建它的目录结构**——新的过程产物一律进 `.scratch/`。
 
@@ -154,7 +154,7 @@ git merge --squash <旧tip>      # 冲突通常只在版本号
 - **结果**：从过程产物里得出的可读结论——`.agents/knowledge/` 的条目。照常入库，是贡献者与仓库主共享的全部。**逆向结论的单一来源是 knowledge**：89 条端点全景表与逐端点字段表在 [[api-endpoint-contracts]]，批次实验设计在其「探针批次地图」节；历史原文随 git 历史可考。
 - 判断标准：**它是不是有人重读的结论，而不是某次分析的现场**。拿不准就放 `.scratch/`，在 knowledge 对应条目里引用它即可。
 
-分析对象（7.3.93 与 7.4.01）的版本、大小、APK SHA-256 与签名证书 SHA-256 记录在 `.agents/knowledge/reverse-scope.md`，用于核对自取的 APK 与当初分析的对象是否同一份。注意别混淆：`client/app/src/main/jniLibs/SHA256SUMS` 是 core `.so` 的产物契约（见 §2.6 挡路点 2），与本条无关。
+分析对象（7.3.93 与 7.4.01）的版本、大小、APK SHA-256 与签名证书 SHA-256 记录在 `.agents/knowledge/reverse-scope.md`，用于核对自取的 APK 与当初分析的对象是否同一份。注意别混淆：`app/src/main/jniLibs/SHA256SUMS` 是 core `.so` 的产物契约（见 §2.6 挡路点 2），与本条无关。
 
 ### 1.6 `utils/` 存与业务无关的脚本工具
 
@@ -174,12 +174,12 @@ analysis/   逆向过程产物草稿（已退役，只留 gitignore 规则）→
    ↓ 结论
 core/       Rust crate `yaww-core`：信封、解密、KDF、轨迹、判定引擎、包体生成
    ↓ C ABI + JNI
-client/     Android 客户端（Kotlin + Compose + MapLibre）
+app/        Android 客户端（Kotlin + Compose + MapLibre），仓库根即 Gradle 工程根
 ```
 
 ### 2.2 两条网络路径都在 Rust，Kotlin 不再发 HTTP
 
-官方协议网络层已整体搬进 Rust core（`CoreGateway`），Kotlin 侧不再有 Retrofit / 签名 / 信封。第三方 HTTP（高德与 Nominatim 逆地理、jsDelivr 清单与几何）**2026-11-24 起也在 core 的 `source/` 层**：`client/app/src/main` 里已没有 `import okhttp3`，`ThirdPartyHttp.kt` 已删。**OSM/Overpass 底图链路已于 2026-11-25 整体删除**（含 `source::overpass`、`campus_source_overpass` FFI 与 `sourceOverpass` JNI）。
+官方协议网络层已整体搬进 Rust core（`CoreGateway`），Kotlin 侧不再有 Retrofit / 签名 / 信封。第三方 HTTP（高德与 Nominatim 逆地理、jsDelivr 清单与几何）**2026-11-24 起也在 core 的 `source/` 层**：`app/src/main` 里已没有 `import okhttp3`，`ThirdPartyHttp.kt` 已删。**OSM/Overpass 底图链路已于 2026-11-25 整体删除**（含 `source::overpass`、`campus_source_overpass` FFI 与 `sourceOverpass` JNI）。
 
 **`source/` 与 `api/` 不共享任何东西**：不走端点表、不走 23 个公共头、不走 `tokenSign` / `headerSign`、不走 `{d,h,k,p,t}` 信封。它只共享传输层 `core/src/http.rs` 的 `HttpClient` trait，所以测试里换一个 mock 就能断言请求形状。
 
@@ -243,7 +243,7 @@ core 内部按职责分五层：
 **core 独立成仓库时会挡路的五件事**（挡路点 2 与 3 已解决，其余仍在）：
 
 1. **JNI 符号名把 Kotlin 包名写进了 ABI**（`Java_gh_shizkmoon_yawworld_data_api_NativeCore_*`， 33 个）。改包名不会编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
-2. **`.so` 是手工 `cargo ndk` 编好入库的**（`jniLibs/<abi>/`），gradle 里没有编译它的 task。**已解决（批次 B-1，2026-11-24）**：产物契约落在三处——`client/app/src/main/jniLibs/SHA256SUMS` 列出每个 ABI 的 sha256，`verifyCoreChecksums`（`preBuild` 依赖）在缺文件或哈希不符时直接构建失败，`NativeCore.expectedCoreVersion` 固定着「这份 `.so` 是哪套源码编的」。**重编 `.so` 后必须同时改 `SHA256SUMS` 与这个常量**，漏一个启动就 `IllegalStateException`。
+2. **`.so` 是手工 `cargo ndk` 编好入库的**（`jniLibs/<abi>/`），gradle 里没有编译它的 task。**已解决（批次 B-1，2026-11-24）**：产物契约落在三处——`app/src/main/jniLibs/SHA256SUMS` 列出每个 ABI 的 sha256，`verifyCoreChecksums`（`preBuild` 依赖）在缺文件或哈希不符时直接构建失败，`NativeCore.expectedCoreVersion` 固定着「这份 `.so` 是哪套源码编的」。**重编 `.so` 后必须同时改 `SHA256SUMS` 与这个常量**，漏一个启动就 `IllegalStateException`。
 3. **已解决（2026-11-28）**：Kotlin 单测曾按相对路径读 core 的语料 fixture（`File("core/fixtures/...")`）。语料测试已整体删除（见 §3.3 基线注释），跨仓库拆分不再有这个挡路点。
 4. **已解决（批次 B-5，2026-11-24）**：`RunReportBuilder.buildInKotlin` 已从 `src/main` 删除，生产回落消失，`build()` 无 core 即拒绝上传（`UploadResult.Failed`）。JVM 测试通过 `core/target/debug/yaww_core.dll`（`build.gradle.kts` 塞进测试 JVM 的 `java.library.path`）直接打真 core，不再有 Kotlin 参考实现。
 5. **已解决（批次 B-3，2026-11-24）**：`CoreGateway` 曾用 `CoreDevice` / `CoreSession` 逐字段手抄 `session.rs`，靠 JSON 形状维持，两边各改一处就静默漂移。现在会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对会被拒并报字段名）；正文的容器形状判定（`data` 是对象还是数组、行在 `list` 还是 `records`）由 `campus_entity_decode` 回答。**没有搬字段表**：`UserInfo` 57 个字段是界面视图模型，搬进 Rust 只是把「两份必须一致的清单」跨了语言。
@@ -260,7 +260,7 @@ core 内部按职责分五层：
 | --- | --- |
 | JDK | `D:\Program Files\Java\jdk-21.0.13+9`（**不在 PATH，要显式设 `JAVA_HOME`**） |
 | Gradle | `D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat` |
-| Android SDK | `C:\Users\Administrator\AppData\Local\Android\Sdk`（见 `client/local.properties`） |
+| Android SDK | `C:\Users\Administrator\AppData\Local\Android\Sdk`（见根目录 `local.properties`） |
 | adb | `<SDK>\platform-tools\adb.exe`（裸 `adb` 在本机解析不到，用绝对路径） |
 | AVD | `yaww_test`（Pixel 7 / API 36 / x86_64） |
 
@@ -279,12 +279,11 @@ core 内部按职责分五层：
 - 引用别人的实测值时写「据 `ShizkMoon` 的记录」，不要写成「本机」。
 - 判断依据是 **git 提交者 / `gh api user`**，不是猜。
 
-`client/gradle/wrapper/gradle-wrapper.properties` 在 `demoliisher` 的机器上被改成了腾讯镜像（`mirrors.cloud.tencent.com`）。这是**本地改动，不要提交**。
+`gradle/wrapper/gradle-wrapper.properties` 在 `demoliisher` 的机器上被改成了腾讯镜像（`mirrors.cloud.tencent.com`）。这是**本地改动，不要提交**。
 
 ### 3.2 客户端
 
 ```bash
-cd client
 export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
 'D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat' :app:testDebugUnitTest --offline
 'D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat' :app:assembleDebug --offline
@@ -296,7 +295,7 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
 
 ### 3.3 Rust core
 
-`core/` 是 `yaww-core`，`rust-version = "1.88"`。构建 `.so` 用 `cargo ndk -t … -o ../client/app/src/main/jniLibs build --release --features jni-bridge` （`--release` 必须写在 `build` 之后）。
+`core/` 是 `yaww-core`，`rust-version = "1.88"`。构建 `.so` 用 `cargo ndk -t … -o ../app/src/main/jniLibs build --release --features jni-bridge` （`--release` 必须写在 `build` 之后）。
 
 **两台机器现在都能跑 core 测试与重编 `.so`**（2026-11-24 实测）。
 
@@ -324,14 +323,14 @@ rustup run stable-x86_64-pc-windows-gnu cargo test
 
 export ANDROID_NDK_HOME='C:\Users\Administrator\AppData\Local\Android\Sdk\ndk\27.2.12479018'
 rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t x86_64 \
-  -o ../client/app/src/main/jniLibs build --release --features jni-bridge
+  -o ../app/src/main/jniLibs build --release --features jni-bridge
 ```
 
 「没实跑过就不能写通过」这条没变，只是从「跑不了」变成「跑一遍再写」。**`cargo test` 的结论要写明是哪台机器、哪个工具链目标**——两台机器的 C 运行时不同，位级用例的结论不可互换。
 
 **`--features jni-bridge` 不能漏。** 它不是默认 feature（`core/Cargo.toml` 里 `default = []`），漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号都没有，装上去启动就 `UnsatisfiedLinkError: No implementation found for ...NativeCore.version()`。2026-11-24 在 B-3 上踩过一次：`.so` 字节变了、`SHA256SUMS` 也更新了、`cargo test` 全绿，只有真机启动才暴露。**编完用 `strings libyaww_core.so | grep -c Java_gh_shizkmoon` 数一下符号**（当前 33 个），比装上去试快。
 
-重编 `.so` 之后必须同步 `client/app/src/main/jniLibs/SHA256SUMS` 与 `NativeCore.expectedCoreVersion`：前者由 `preBuild` 的 `verifyCoreChecksums` 校验，后者由 `assertCoreVersion()` 在启动时比对，漏一个就直接报错（见 §2.6 挡路点 2）。**`expectedCoreVersion` 的哈希只由 `core/src/` 的内容决定，与编译器、行尾无关**——`build.rs` 在算之前把 CRLF 归一成 LF，否则 Windows 的 `core.autocrlf=true` checkout 会算出另一个哈希，产出一个启动即崩的库。
+重编 `.so` 之后必须同步 `app/src/main/jniLibs/SHA256SUMS` 与 `NativeCore.expectedCoreVersion`：前者由 `preBuild` 的 `verifyCoreChecksums` 校验，后者由 `assertCoreVersion()` 在启动时比对，漏一个就直接报错（见 §2.6 挡路点 2）。**`expectedCoreVersion` 的哈希只由 `core/src/` 的内容决定，与编译器、行尾无关**——`build.rs` 在算之前把 CRLF 归一成 LF，否则 Windows 的 `core.autocrlf=true` checkout 会算出另一个哈希，产出一个启动即崩的库。
 
 ### 3.4 模拟器联调
 
@@ -342,9 +341,9 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t x86_64 \
 
 ### 3.6 构建 daemon 的内存治理（demoliisher 的机器，32GB 内存）
 
-Gradle 与 Kotlin 构建守护进程空闲时也常驻内存（实测各 ~1.4GB / ~1.9GB，堆上限 `-Xmx3g` 来自 `client/gradle.properties`），本仓库里只有 `client/` 会触发它们：跑一次 client 构建（命令行、Studio sync、gradlew）会起一个 Gradle daemon，Gradle 版本或 JVM 不匹配现有 daemon 时还会再起一个；构建第一次编到 Kotlin 源码时会另 fork 一个 Kotlin 编译 daemon。core 的 cargo 构建不产生任何 daemon。daemon 空闲 3h（Gradle）/ 2h（Kotlin）会自灭，但自灭前一直占着内存，**AI 应主动管理它们的去留**。
+Gradle 与 Kotlin 构建守护进程空闲时也常驻内存（实测各 ~1.4GB / ~1.9GB，堆上限 `-Xmx3g` 来自 `gradle.properties`），本仓库里只有客户端工程会触发它们：跑一次客户端构建（命令行、Studio sync、gradlew）会起一个 Gradle daemon，Gradle 版本或 JVM 不匹配现有 daemon 时还会再起一个；构建第一次编到 Kotlin 源码时会另 fork 一个 Kotlin 编译 daemon。core 的 cargo 构建不产生任何 daemon。daemon 空闲 3h（Gradle）/ 2h（Kotlin）会自灭，但自灭前一直占着内存，**AI 应主动管理它们的去留**。
 
-**判断标准只有一条：接下来还会不会构建 client。** 连续迭代 client（改码→编译→装模拟器）时留着 daemon，这是它们唯一的价值时刻；转去做别的（写文档、跑 runner、分析协议）、开模拟器或 Studio 前内存紧、收工或会话结束时都清掉。**杀错的代价几乎为零**（下次构建自动重建，只慢 10–60s），所以拿不准就清。
+**判断标准只有一条：接下来还会不会构建客户端。** 连续迭代客户端（改码→编译→装模拟器）时留着 daemon，这是它们唯一的价值时刻；转去做别的（写文档、跑 runner、分析协议）、开模拟器或 Studio 前内存紧、收工或会话结束时都清掉。**杀错的代价几乎为零**（下次构建自动重建，只慢 10–60s），所以拿不准就清。
 
 操作（Gradle 不在 PATH，JDK 要显式设 `JAVA_HOME`）：
 
@@ -369,9 +368,9 @@ VS Code 的 Java 扩展包（`vscjava.vscode-java-pack` 及其依赖）已于 20
 ```
 .scratch/                                                    # 逆向过程产物草稿（整目录 gitignore）
 apk/                                                         # 分析对象（整目录 gitignore）
-client/app/src/main/assets/gt4-loading.gif                   # release 已摘掉
-client/app/src/main/assets/lsazln.dat                        # release 已摘掉
-client/app/src/main/jniLibs/*/libnetseckit-4.2.4.so          # release 已摘掉
+app/src/main/assets/gt4-loading.gif                   # release 已摘掉
+app/src/main/assets/lsazln.dat                        # release 已摘掉
+app/src/main/jniLibs/*/libnetseckit-4.2.4.so          # release 已摘掉
 eviltransform-0.1.1.tar.gz
 ```
 
@@ -379,7 +378,7 @@ eviltransform-0.1.1.tar.gz
 
 ### 4.2 `core.autocrlf = true`，但有例外
 
-本机 `core.autocrlf=true`。`.gitattributes` 里 `client/app/src/main/jniLibs/SHA256SUMS` 设为 `-text`（原样字节）——行尾 CR 会让 `sha256sum -c` 报格式错误。`core/fixtures/**` 曾有同样一条（字节对拍语料），语料删除后规则已一并移除。
+本机 `core.autocrlf=true`。`.gitattributes` 里 `app/src/main/jniLibs/SHA256SUMS` 设为 `-text`（原样字节）——行尾 CR 会让 `sha256sum -c` 报格式错误。`core/fixtures/**` 曾有同样一条（字节对拍语料），语料删除后规则已一并移除。
 
 ### 4.4 别把工作区文件提交进仓库
 
@@ -430,7 +429,7 @@ eviltransform-0.1.1.tar.gz
 
 ## 8. 仓库没有 docs/ 与 findings/ 目录（现状）
 
-2026-11-26 起 `docs/`、`client/docs/`、`analysis/findings/` 与 `analysis/api/` 的三个 JSON（端点 catalog、relations、live-probe-results）整体删除：两位置 contributor 都是 agent 深度用户，只体验成品与描述需求迭代，仓库闭源、无人类读者；双份文档对 AI 是维护负担，按日归档的证据记录在结论被吸收后只剩维护成本。**技术细节的唯一来源是 `.agents/knowledge/`**（索引按主题分组），`analysis/` 已退役（新过程产物落 `.scratch/`，见 §1.5），`README.md` 只留面向使用者的一页（进度、仓库结构、快速开始）。历史文档与 findings 的结论已全部精读拆解：现行事实进 knowledge 各条目，原文随 git 历史可考。
+2026-11-26 起 `docs/`、`app/docs/`、`analysis/findings/` 与 `analysis/api/` 的三个 JSON（端点 catalog、relations、live-probe-results）整体删除：两位置 contributor 都是 agent 深度用户，只体验成品与描述需求迭代，仓库闭源、无人类读者；双份文档对 AI 是维护负担，按日归档的证据记录在结论被吸收后只剩维护成本。**技术细节的唯一来源是 `.agents/knowledge/`**（索引按主题分组），`analysis/` 已退役（新过程产物落 `.scratch/`，见 §1.5），`README.md` 只留面向使用者的一页（进度、仓库结构、快速开始）。历史文档与 findings 的结论已全部精读拆解：现行事实进 knowledge 各条目，原文随 git 历史可考。
 
 由此确立的行为：
 

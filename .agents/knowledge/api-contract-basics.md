@@ -49,7 +49,7 @@ HTTP 层映射（官方口径）：401 清登录态；**400 同时表示「超�
 三个反直觉点（照抄否则可能不过）：
 
 1. **IMEI / androidId / blMac / wifiMac 硬编码空串且必须发**——`getHeaderMap` 读了真实值却不用。
-2. **CustomDeviceId 发字面量 `""`**（算出来的值写 SP 但不进头）。DeviceId 的推导是 `大写 MD5(OAID)`，取不到则 `MD5(时间戳)`，与 IMEI/AndroidId 无关。**自家客户端的 DeviceId 不同源**：每安装随机 32 hex（`client/app/src/main/java/gh/shizkmoon/yawworld/data/api/DeviceIdentity.kt`），不从设备标识派生——与官方对拍风控结论时记得这一差异。
+2. **CustomDeviceId 发字面量 `""`**（算出来的值写 SP 但不进头）。DeviceId 的推导是 `大写 MD5(OAID)`，取不到则 `MD5(时间戳)`，与 IMEI/AndroidId 无关。**自家客户端的 DeviceId 不同源**：每安装随机 32 hex（`app/src/main/java/gh/shizkmoon/yawworld/data/api/DeviceIdentity.kt`），不从设备标识派生——与官方对拍风控结论时记得这一差异。
 3. **timeStamp 与 uid 都是字符串**；timeStamp 参与 tokenSign，末尾无 `.0`。
 
 ## tokenSign

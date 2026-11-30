@@ -38,4 +38,4 @@ python .agents/skills/extract-session/scripts/extract_session.py --check   # 只
 
 ## Status
 
-2026-11-28 模拟器（campusrun_test / emulator-5554）实测：提取 → 参数文件写出 → 脱敏摘要正常，`--check` 出口正常；app 未登录态退出码 2 走 fill-login 链。原验证 CLI 退役后本技能保留纯提取职能，产物供 `.scratch/` 草稿验证使用。
+2026-11-28 模拟器（旧 AVD campusrun_test / emulator-5554）实测——AVD 现名 yaww_test，此处为当时快照：提取 → 参数文件写出 → 脱敏摘要正常，`--check` 出口正常；app 未登录态退出码 2 走 fill-login 链。原验证 CLI 退役后本技能保留纯提取职能，产物供 `.scratch/` 草稿验证使用。

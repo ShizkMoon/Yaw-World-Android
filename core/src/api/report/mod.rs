@@ -1,7 +1,7 @@
 //! The run upload packet, ported from the Kotlin client so that the client and this core
 //! produce byte-identical bytes.
 //!
-//! Reference implementation: `client/app/src/main/java/gh/shizkmoon/yawworld/data/run/upload/`
+//! Reference implementation: `app/src/main/java/gh/shizkmoon/yawworld/data/run/upload/`
 //! (`RunReportBuilder.kt`, `RunUploadSigner.kt`) and `.../run/track/`
 //! (`RowSeries.kt`, `AnalysisSegment.kt`, `AnalysisLap.kt`, `TenSecondRow.kt`). The former
 //! `StepDistance.kt` / `StepIntervalDiffs.kt` were deleted from the client — their behavior now

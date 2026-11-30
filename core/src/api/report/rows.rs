@@ -1,7 +1,7 @@
 //! Track rows: one `MyLocation` JSON object per sample, plus the per-point series the analysis
 //! tables read back from those rows.
 //!
-//! Ported from `client/app/src/main/java/gh/shizkmoon/yawworld/data/run/upload/RunReportBuilder.kt`
+//! Ported from `app/src/main/java/gh/shizkmoon/yawworld/data/run/upload/RunReportBuilder.kt`
 //! (`rowsOf`, `measuredHops`, `rowPaceMinutesPerKm`, `dexRound2`, `bdAOf`) and
 //! `.../track/RowSeries.kt` (`SegmentClock`, `RowPoint`, `pointsOf`).
 //!
@@ -77,7 +77,7 @@ impl GeoPoint {
     }
 }
 
-/// One accepted GPS fix: `TrackSample` in `client/.../data/run/track/TrackSample.kt`; only the
+/// One accepted GPS fix: `TrackSample` in `app/.../data/run/track/TrackSample.kt`; only the
 /// fields the packet reads.
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]

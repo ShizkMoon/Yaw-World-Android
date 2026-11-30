@@ -21,4 +21,4 @@ updated: 2026-11-30
 - **7.3.93**（versionCode 407，主分析对象，大小 330,321,806 B，`minSdk 26` / `targetSdk 33`，加固壳 netease nis，签名 `CN=zjwh`，证书 SHA-256 `5c385520404ed86dd8aa6adf6c7b954662a5cb221ef79f3757a6b4c8003f101f`）：APK SHA-256 `1eefb0bd81adb5af29ef701fd8f3daf53b926b76f4b2a057e62e195ba873b3c7`
 - **7.4.01**（versionCode 409，交叉复核；曾用于 unidbg 对照，该工具已退役）：APK SHA-256 `59d8fd591516901cd2f5c312e10bcddb6fc22e253d8aa98bb0d1e67a3c7bde61`
 
-**注意**：仓库里另有 `client/app/src/main/jniLibs/SHA256SUMS`（core `.so` 产物契约，见 [[core-artifact-contract]]），与本条无关，不要删。曾有的 `tools/unpack.sh` / `tools/scan.sh` 默认值规则随 2026-11-28 逆向工具退役一并消失。
+**注意**：仓库里另有 `app/src/main/jniLibs/SHA256SUMS`（core `.so` 产物契约，见 [[core-artifact-contract]]），与本条无关，不要删。曾有的 `tools/unpack.sh` / `tools/scan.sh` 默认值规则随 2026-11-28 逆向工具退役一并消失。

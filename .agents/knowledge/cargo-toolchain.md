@@ -10,14 +10,14 @@ updated: 2026-11-30
 
 ## `ShizkMoon` 的机器
 
-`cargo 1.100.0`、`rustc 1.100.0`、`cargo-ndk 4.1.2` 都在 PATH，三个 Android target 已装。`ANDROID_NDK_HOME` / `ANDROID_SDK_ROOT` / `ANDROID_HOME` 都是空的，`client/local.properties` 的 `sdk.dir` cargo-ndk 不读，每次要显式给：
+`cargo 1.100.0`、`rustc 1.100.0`、`cargo-ndk 4.1.2` 都在 PATH，三个 Android target 已装。`ANDROID_NDK_HOME` / `ANDROID_SDK_ROOT` / `ANDROID_HOME` 都是空的，`local.properties` 的 `sdk.dir` cargo-ndk 不读，每次要显式给：
 
 ```bash
 cd core && cargo test
 
 export ANDROID_NDK_HOME='C:/Users/Administrator/agent-src/tools/android-sdk/ndk/android-ndk-r27c'
 cargo ndk -t arm64-v8a -t x86_64 \
-  -o ../client/app/src/main/jniLibs build --release --features jni-bridge
+  -o ../app/src/main/jniLibs build --release --features jni-bridge
 ```
 
 ## `demoliisher` 的机器
@@ -34,7 +34,7 @@ rustup run stable-x86_64-pc-windows-gnu cargo test
 
 export ANDROID_NDK_HOME='C:\Users\Administrator\AppData\Local\Android\Sdk\ndk\27.2.12479018'
 rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t x86_64 \
-  -o ../client/app/src/main/jniLibs build --release --features jni-bridge
+  -o ../app/src/main/jniLibs build --release --features jni-bridge
 ```
 
 ## 两台机器的环境对照
@@ -42,15 +42,15 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t x86_64 \
 | 项 | `demoliisher` 的机器 | `ShizkMoon` 的机器 |
 | --- | --- | --- |
 | JDK | `D:\Program Files\Java\jdk-21.0.13+9`，不在 PATH | `JAVA_HOME=C:\Users\Administrator\agent-src\tools\jdk21`，`java` 在 PATH |
-| Gradle | `D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat` | 用 `client/gradlew`（wrapper dists 已有 8.14.4，`--offline` 可用） |
-| Android SDK | `C:\Users\Administrator\AppData\Local\Android\Sdk` | `client/local.properties` 指向 `C:/Users/Administrator/agent-src/tools/android-sdk` |
+| Gradle | `D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat` | 用 `gradlew`（wrapper dists 已有 8.14.4，`--offline` 可用） |
+| Android SDK | `C:\Users\Administrator\AppData\Local\Android\Sdk` | `local.properties` 指向 `C:/Users/Administrator/agent-src/tools/android-sdk` |
 | cargo / cargo-ndk | `D:\Program Files\rust`，不在 PATH，只能 GNU 目标 | 在 PATH，默认目标即可 |
 
 **不要因为一条路径不存在就判定「旧设备」「过期」，先看它属于哪个账号。**
 
 ## 重编后核对 jniLibs 不混入旧名残留
 
-`cargo ndk` 会把 `target/<triple>/release/` 里**所有** `.so` 拷进 `-o` 指定的目录——crate 改名（campusrun-core → yaww-core）时 cargo 不清理旧产物，target 里残留的 `libcampusrun_core.so` 会被一起拷进 `client/app/src/main/jniLibs/` 并打进 APK（2026-11-30 实测复现，APK 白白多 7 MB）。重编后核对两个 ABI 目录里只有 `libyaww_core.so`；混入旧名就删 target 里的残留产物与 jniLibs 里的拷贝，重新打包。
+`cargo ndk` 会把 `target/<triple>/release/` 里**所有** `.so` 拷进 `-o` 指定的目录——crate 改名（campusrun-core → yaww-core）时 cargo 不清理旧产物，target 里残留的 `libcampusrun_core.so` 会被一起拷进 `app/src/main/jniLibs/` 并打进 APK（2026-11-30 实测复现，APK 白白多 7 MB）。重编后核对两个 ABI 目录里只有 `libyaww_core.so`；混入旧名就删 target 里的残留产物与 jniLibs 里的拷贝，重新打包。
 
 ## `cargo test` 结论不能跨机器复用
 

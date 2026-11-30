@@ -1,6 +1,6 @@
 //! The lap table (`laps_json`): one row per full kilometre plus a closing row, always.
 //!
-//! Ported from `client/app/src/main/java/gh/shizkmoon/yawworld/data/run/track/AnalysisLap.kt`.
+//! Ported from `app/src/main/java/gh/shizkmoon/yawworld/data/run/track/AnalysisLap.kt`.
 
 use super::json::{JObj, JVal};
 use super::rows::RowPoint;
