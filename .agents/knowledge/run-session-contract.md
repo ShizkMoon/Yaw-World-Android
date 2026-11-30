@@ -1,14 +1,14 @@
 ---
 name: run-session-contract
 description: 跑步会话契约：policy 链、取点七字段与离线 sign、isValidPoint 权重表、上传顺序与 gmttime 语义、签名键集合
-updated: 2026-11-27
+updated: 2026-11-30
 ---
 
 # 跑步会话契约（起跑 → 取点 → 判定 → 结束 → 上传）
 
 ## policy：唯一来源 `POST api/v70103/runModePolicy`
 
-body `{runMode, ruleUpdateTime, geoFenceUpdateTime, selectUnid, operateType}`（无坐标）→ `RandomConfigBean.policy`：0 随机 / 1 顺序 / 2 定点。**客户端没有本地常量、没有 fallback**；`home/page` 与 `zonelist` 都不含跑法字段，不能替代。失败 → 开始按钮置灰 + 原样弹 `message`。
+body `{runMode, ruleUpdateTime, geoFenceUpdateTime, selectUnid, operateType}`（无坐标）→ `RandomConfigBean.policy`：0 随机 / 1 顺序 / 2 定点。**客户端没有本地常量、没有 fallback**；`home/page` 与 `zonelist` 都不含跑法字段，不能替代。失败 → 开始按钮置灰 + 原样弹 `message`。非记分跑时段**整链被拒**：2026-11-30 凌晨实测 `runModePolicy` 回 `error=11016 不在有效跑步时间内，无法使用计分跑`，跑圈（围栏/点位）同链拿不到——跑圈按学校缓存（仓库 TODO.md）的动机就在这里。
 
 本账号实测（2026-10-30）：`runMode 0–9` 全扫只回 `policy ∈ {0,1}`、`runAreaModels` 恒 null——**服务端当前不下发 policy=2**，且定点跑路由（见下）线上 404，两条路都堵死。限「当前/本账号/本服务端」口径。
 

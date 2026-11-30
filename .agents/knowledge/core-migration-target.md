@@ -1,7 +1,7 @@
 ---
 name: core-migration-target
 description: core/Kotlin 边界现状：五层分层、归 Kotlin 三样、跑圈数据下载分工
-updated: 2026-11-28
+updated: 2026-11-30
 ---
 
 # core 与 Kotlin 的边界现状

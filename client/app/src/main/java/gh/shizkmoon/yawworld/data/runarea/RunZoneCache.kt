@@ -14,7 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The last successful run-chain answer for one account, kept between launches.
+ * The last successful run-chain answer for one school's campus, kept between launches.
  *
  * The server rate-limits the point route (`5 分钟内 3 次`), and its answer for an identical request
  * changes every time. Re-asking on every cold start, tab switch and resume therefore burned the
@@ -22,8 +22,11 @@ import kotlinx.coroutines.withContext
  * The cache is the fix: the app paints what it already knows first and only asks when the answer
  * is missing, stale, or the runner explicitly tapped 刷新.
  *
- * Entries are per account *and* per campus: [fence] is the ring the chain returned, so a campus the
- * runner moved away from is still there, without ever being drawn under another one.
+ * Entries are per school *and* per campus: the file key is the school-name digest (the same
+ * digest the school-road cache uses), because every field in an answer — fence, points, policy —
+ * describes the campus and nothing about the account, so any account of that school reuses the
+ * file. [fence] is the ring the chain returned, so a campus the runner moved away from is still
+ * there, without ever being drawn under another one.
  */
 data class CachedRunZone(
     /** `System.currentTimeMillis()` when the chain answered. */
@@ -71,7 +74,7 @@ data class CachedRunZone(
     }
 }
 
-/** Storage for [CachedRunZone]s. One file per account, newest entry first. */
+/** Storage for [CachedRunZone]s. One file per school key, newest entry first. */
 interface RunZoneCache {
     /** Every stored answer, newest first. Never throws: an unreadable store is an empty list. */
     suspend fun read(): List<CachedRunZone>
@@ -83,7 +86,11 @@ interface RunZoneCache {
 }
 
 /**
- * `files/run-zones/<account>.json` → the last few campus answers for that account.
+ * `files/run-zones/<school-key>.json` → the last few campus answers for that school.
+ *
+ * [account] is the caller's notion of "which school asked": the app passes the school-name
+ * digest, so every account of the same school shares one file, and an empty key (no session) is
+ * "anonymous" — disposable, gone at the next sign-in's write.
  *
  * Deliberately a plain file rather than SharedPreferences: the blob is a few kilobytes of
  * coordinates, it is disposable, and a corrupt file must degrade to "ask the server" instead of
@@ -91,7 +98,10 @@ interface RunZoneCache {
  */
 class FileRunZoneCache(
     private val directory: File,
-    /** The signed-in account; a different account must never see this one's campus. */
+    /**
+     * The school key the files are filed under — the app passes `SchoolKey.digestOf(campusName)`.
+     * An empty key files under "anonymous": nothing readable for any signed-in school.
+     */
     private val account: () -> String,
 ) : RunZoneCache {
 
@@ -122,8 +132,10 @@ class FileRunZoneCache(
     }
 
     private fun fileFor(account: String): File? {
+        // 64 hex characters is a full SchoolKey digest; longer keys would only come from something
+        // that is not ours, and those are truncated rather than turned into paths.
         val safe = account.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
-            .take(40)
+            .take(64)
             .ifBlank { "anonymous" }
         return File(directory, "$safe.json")
     }
