@@ -14,7 +14,16 @@ class ApiException(
     val code: Int? = null,
     val needsDecryption: Boolean = false,
     cause: Throwable? = null,
-) : IOException(message, cause)
+) : IOException(message, cause) {
+    /** The session itself was refused: token expired (HTTP 401) or kicked (10121). */
+    val isSessionRejection: Boolean
+        get() = code == HTTP_UNAUTHORIZED || code == KICKED_BY_OTHER_DEVICE
+
+    internal companion object {
+        const val HTTP_UNAUTHORIZED = 401
+        const val KICKED_BY_OTHER_DEVICE = 10121
+    }
+}
 
 data class ApiEnvelope(
     val code: Int?,

@@ -2,6 +2,7 @@ package gh.shizkmoon.yawworld.ui.auth
 
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,13 +61,16 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import gh.shizkmoon.yawworld.data.auth.RememberedCredentials
 import gh.shizkmoon.yawworld.data.model.AuthState
 
 @Composable
 fun LoginScreen(
     authState: AuthState,
     errorMessage: String?,
-    onLiveSignIn: (String, String) -> Unit,
+    remembered: RememberedCredentials?,
+    onToggleRememberPassword: (Boolean, String, String) -> Unit,
+    onLiveSignIn: (String, String, Boolean) -> Unit,
 ) {
     val isSigningIn = authState.isBusy()
     val captchaStatus = when (authState) {
@@ -73,8 +78,12 @@ fun LoginScreen(
         AuthState.VerifyingCaptcha -> "正在验证" to "请在验证码窗口完成验证"
         else -> null
     }
-    var account by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    // 记住密码 prefill: read once at first composition, then the fields are the user's to edit.
+    var account by remember { mutableStateOf(remembered?.account ?: "") }
+    var password by remember { mutableStateOf(remembered?.password ?: "") }
+    // The checkbox is its own state: remembered only seeds it (and the fields) once, so a first
+    // run with nothing stored can still check the box and remember what was just typed.
+    var rememberChecked by remember { mutableStateOf(remembered != null) }
     var showPassword by remember { mutableStateOf(false) }
     val canSubmit = account.isNotBlank() && password.isNotBlank() && !isSigningIn
 
@@ -132,8 +141,15 @@ fun LoginScreen(
                 onPasswordChange = { password = it },
                 showPassword = showPassword,
                 onTogglePassword = { showPassword = !showPassword },
+                rememberPassword = rememberChecked,
+                onToggleRememberPassword = { checked ->
+                    rememberChecked = checked
+                    // Hand the current fields over: checking stores what was just typed, unchecking
+                    // wipes whatever was kept (the caller owns the storage).
+                    onToggleRememberPassword(checked, account, password)
+                },
                 enabled = !isSigningIn,
-                onSubmit = { if (canSubmit) onLiveSignIn(account, password) },
+                onSubmit = { if (canSubmit) onLiveSignIn(account, password, rememberChecked) },
             )
             Spacer(Modifier.height(12.dp))
 
@@ -155,7 +171,7 @@ fun LoginScreen(
             Button(
                 onClick = {
                     DiagnosticsLog.i("LoginScreen", "login button clicked")
-                    onLiveSignIn(account, password)
+                    onLiveSignIn(account, password, rememberChecked)
                 },
                 enabled = canSubmit,
                 modifier = Modifier
@@ -263,6 +279,8 @@ private fun LiveLoginForm(
     onPasswordChange: (String) -> Unit,
     showPassword: Boolean,
     onTogglePassword: () -> Unit,
+    rememberPassword: Boolean,
+    onToggleRememberPassword: (Boolean) -> Unit,
     enabled: Boolean,
     onSubmit: () -> Unit,
 ) {
@@ -321,6 +339,24 @@ private fun LiveLoginForm(
                 unfocusedContainerColor = MaterialTheme.colorScheme.surface,
             ),
         )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggleRememberPassword(!rememberPassword) }
+                .testTag("remember_password_row"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(
+                checked = rememberPassword,
+                onCheckedChange = { checked -> onToggleRememberPassword(checked) },
+                modifier = Modifier.testTag("remember_password_checkbox"),
+            )
+            Text(
+                text = "记住密码",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

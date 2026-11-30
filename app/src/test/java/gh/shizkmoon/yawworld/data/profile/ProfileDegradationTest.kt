@@ -155,6 +155,35 @@ class ProfileDegradationTest {
         assertNull(snapshot.teacherError)
     }
 
+    @Test
+    fun aSessionRejectionFailsTheWholeLoadInsteadOfRenderingBehindTheLoginScreen() = runTest {
+        val api = ScriptedApi(
+            userInfo = failed(accountEcho(), 401),
+            baseUserInfo = failed(accountEcho(), 401),
+        )
+
+        val result = repository(api).load()
+
+        // The login screen takes over; per-card error text would render behind it.
+        val error = result.exceptionOrNull()!!
+        assertTrue("expected an ApiException", error is ApiException)
+        assertEquals(401, (error as ApiException).code)
+    }
+
+    @Test
+    fun anOrdinaryFailureIsStillFoldedIntoTheSnapshotCards() = runTest {
+        val api = ScriptedApi(
+            userInfo = failed(accountEcho(), 11016),
+            baseUserInfo = failed(accountEcho(), 11016),
+        )
+
+        val snapshot = repository(api).load().getOrThrow()
+
+        // A business refusal says nothing about the session; the tab keeps its error lines.
+        assertEquals("登录名", snapshot.user.displayName)
+        assertTrue(snapshot.userError!!.contains("11016"))
+    }
+
     /** The wire, scripted with live-shaped bodies (2026-10-30 probe outputs, identities masked). */
     private class ScriptedApi(
         private val homePage: ApiReply = envelope(HOME_PAGE_BODY),

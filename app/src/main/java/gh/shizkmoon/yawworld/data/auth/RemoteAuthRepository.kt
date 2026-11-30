@@ -188,6 +188,17 @@ class RemoteAuthRepository(
         _state.value = AuthState.SignedOut
     }
 
+    override fun onSessionRejected() {
+        // The server refused the session itself (401 / kicked). Unlike signOut there is no point
+        // telling the server to log out — its session for this device is already gone or belongs
+        // to the other device. Clearing the local session is what sends the UI back to the login
+        // screen; the remembered credentials (untouched) prefill it.
+        if (sessionStore.session.value == null && _state.value is AuthState.SignedOut) return
+        DiagnosticsLog.i(TAG, "session rejected by server; dropping local session")
+        sessionStore.clear()
+        _state.value = AuthState.SignedOut
+    }
+
     /**
      * Tells `api/v6/user/logout` the session is over before the token is dropped.
      *

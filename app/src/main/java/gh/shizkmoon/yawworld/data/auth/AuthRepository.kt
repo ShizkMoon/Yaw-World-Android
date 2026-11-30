@@ -17,4 +17,11 @@ interface AuthRepository {
     ): Result<CampusUser>
 
     suspend fun signOut()
+
+    /**
+     * A signed-in request came back with a session-level refusal (HTTP 401, 10121 kicked by
+     * another device). Drops the local session and flips [state] to [AuthState.SignedOut], which
+     * sends the UI back to the login screen; the remembered credentials then prefill it.
+     */
+    fun onSessionRejected()
 }
