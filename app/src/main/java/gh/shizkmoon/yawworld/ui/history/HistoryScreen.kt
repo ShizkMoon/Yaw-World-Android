@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -118,16 +119,8 @@ fun HistoryScreen(
                     contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 30.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    val grouped = groupByDate(state.records)
-                    grouped.forEach { (date, records) ->
-                        item(key = "header-$date") {
-                            Text(
-                                text = date,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 8.dp),
-                            )
-                        }
+                    // 一段日期分组的卡片序列，学期分组与按日回退共用。
+                    fun LazyListScope.semesterItems(records: List<RunRecord>) {
                         itemsIndexed(records, key = { _, run -> run.id }) { _, run ->
                             HistoryCard(
                                 run = run,
@@ -141,6 +134,61 @@ fun HistoryScreen(
                                 },
                                 modifier = Modifier.testTag("history_run_${run.id}"),
                             )
+                        }
+                    }
+
+                    // 有学期区间按学期分组（学期 header 大字，期内沿用日期 header）；学期清单
+                    // 读不到时整页回退按日分组——分组是展示增强，不是数据门槛。
+                    val semesters = state.semesters
+                    if (semesters.isEmpty()) {
+                        groupByDate(state.records).forEach { (date, records) ->
+                            item(key = "header-$date") {
+                                Text(
+                                    text = date,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
+                            }
+                            semesterItems(records)
+                        }
+                    } else {
+                        semesters.forEach { semester ->
+                            val inSemester = state.records.filter { record ->
+                                val millis = java.time.LocalDateTime.from(record.startedAt)
+                                    .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                millis >= semester.startMillis && millis <= semester.endMillis
+                            }
+                            item(key = "semester-${semester.sid}") {
+                                Text(
+                                    text = semester.name.ifBlank { "学期 ${semester.sid}" },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .padding(top = 12.dp)
+                                        .testTag("history_semester_${semester.sid}"),
+                                )
+                            }
+                            if (inSemester.isEmpty()) {
+                                item(key = "semester-${semester.sid}-empty") {
+                                    Text(
+                                        text = "本学期还没有跑步记录",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            } else {
+                                groupByDate(inSemester).forEach { (date, records) ->
+                                    item(key = "header-${semester.sid}-$date") {
+                                        Text(
+                                            text = date,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    semesterItems(records)
+                                }
+                            }
                         }
                     }
                     if (state.loadingMore) {

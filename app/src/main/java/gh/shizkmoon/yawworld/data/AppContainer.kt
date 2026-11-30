@@ -4,7 +4,10 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import gh.shizkmoon.yawworld.data.api.ApiEnvelopes
+import gh.shizkmoon.yawworld.data.api.EntityCodec
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsStore
+import gh.shizkmoon.yawworld.data.model.entity.HomePageInfo
 import gh.shizkmoon.yawworld.data.runarea.FileRunZoneCache
 import gh.shizkmoon.yawworld.data.schoolroads.FileSchoolRoadsCache
 import gh.shizkmoon.yawworld.data.schoolroads.RemoteSchoolRoadsRepository
@@ -119,6 +122,23 @@ class AppContainer(context: Context) {
 
     /** The read side of run history: records paging, detail, and the OBS track. */
     val runHistoryRepository: RunHistoryRepository = RunHistoryRepository(api)
+
+    /**
+     * 账号的学期区间清单（`home/page.semesterInfo` 的 `{sid, sname, startDate, endDate}`），
+     * 历史页按学期分组用。读失败抛错由调用方兜底（分组是展示增强，回退按日）。
+     */
+    val semesterSpans: suspend () -> List<gh.shizkmoon.yawworld.ui.history.RunHistoryViewModel.SemesterSpan> = {
+        val envelope = ApiEnvelopes.read(api.homePage("{}"))
+        val page = EntityCodec.decodeObject(envelope.data, HomePageInfo::class.java, "homePage")
+        page.semesterInfo.orEmpty().map { info ->
+            gh.shizkmoon.yawworld.ui.history.RunHistoryViewModel.SemesterSpan(
+                sid = info.sid,
+                name = info.sname.orEmpty(),
+                startMillis = info.startDate,
+                endMillis = info.endDate,
+            )
+        }
+    }
 
     /** Every finished run is written here; the upload queue later rewrites its snapshot in place. */
     val trackStore = TrackStore(appContext)
