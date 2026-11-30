@@ -90,12 +90,19 @@ class TeacherViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {
+                // 刷新必须绕过仓库缓存：绑定可能在别处（网页端、另一台设备）变动，缓存只会
+                // 把旧列表永远重放。失败不挡后面的读——能读到的仍然读。
+                repository.refresh().onFailure { error ->
+                    _uiState.update { it.copy(error = ErrorMessages.forDisplay(error, "老师绑定读取失败")) }
+                }
                 // The semester flags ride along with the binding read, but a failure there must not
                 // turn a readable teacher list into an error screen.
                 val status = repository.bindingStatus().getOrNull() ?: TeacherBindingStatus.NONE
                 repository.currentBinding()
                     .onSuccess { bound ->
-                        if (bound != null) selectedTeacherStore.select(bound)
+                        // The store follows the server's truth, null included: a binding dropped
+                        // elsewhere must not keep showing on 我的 through the persisted copy.
+                        if (bound != null) selectedTeacherStore.select(bound) else selectedTeacherStore.clear()
                         _uiState.update {
                             it.copy(
                                 isLoading = false,

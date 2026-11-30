@@ -191,6 +191,44 @@ class TeacherViewModelTest {
             assertEquals("the reason is repeated for the other control", "绑定/解绑暂未开放", events.last())
         }
 
+    /**
+     * 刷新绕过缓存：reload 每次都要真的重读服务端（绑定可能在别处变动），而不是命中仓库
+     * 的进程内缓存后原样重放——老师页「刷新按钮没有途径刷新列表」的直接原因。
+     */
+    @Test
+    fun reloadRefreshesBeforeReadingSoTheServerTruthIsFresh() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repository = FakeTeacherRepository(teachers, currentBinding = teachers.first())
+            val viewModel = TeacherViewModel(
+                repository = repository,
+                selectedTeacherStore = SelectedTeacherStore(),
+            )
+            advanceUntilIdle()
+            assertEquals(1, repository.refreshCalls)
+
+            viewModel.reload()
+            advanceUntilIdle()
+            assertEquals("the second reload also bypasses the cache", 2, repository.refreshCalls)
+        }
+
+    /**
+     * 本机存储跟随服务端真相（null 也是真相）：服务端解绑后（currentBinding 为 null），
+     * reload 必须清掉本机持久化的老师，否则「我的」页仍显示已绑定——数据源脱钩的直接原因。
+     */
+    @Test
+    fun aBindingDroppedOnTheServerClearsThePersistedStore() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val store = SelectedTeacherStore()
+            store.select(teachers.first()) // 本机残留：服务端已解绑，但这里还写着
+
+            val repository = FakeTeacherRepository(teachers, currentBinding = null)
+            val viewModel = TeacherViewModel(repository = repository, selectedTeacherStore = store)
+            advanceUntilIdle()
+
+            assertNull("the server has no binding", viewModel.uiState.value.boundTeacher)
+            assertNull("the persisted copy follows the server", store.selected.value)
+        }
+
     private fun teacher(id: String, name: String, department: String) = Teacher(
         id = id,
         name = name,
@@ -211,6 +249,8 @@ class TeacherViewModelTest {
         val bound = mutableListOf<Teacher>()
         var unbindCalls = 0
             private set
+        var refreshCalls = 0
+            private set
         private var binding: Teacher? = currentBinding
 
         override suspend fun currentBinding(): Result<Teacher?> {
@@ -224,6 +264,11 @@ class TeacherViewModelTest {
             } else {
                 Result.success(status)
             }
+
+        override suspend fun refresh(): Result<Unit> {
+            refreshCalls++
+            return Result.success(Unit)
+        }
 
         override suspend fun search(query: String): Result<List<Teacher>> {
             if (fail) return Result.failure(IllegalStateException("测试网络错误"))
