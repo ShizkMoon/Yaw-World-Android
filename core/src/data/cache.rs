@@ -1,6 +1,6 @@
 //! The keyed file cache: one file per key, bounded by size and by count.
 //!
-//! Ported from `client/app/src/main/java/gh/shizkmoon/yawworld/data/location/KeyedFileCache.kt`
+//! Ported from `app/src/main/java/gh/shizkmoon/yawworld/data/location/KeyedFileCache.kt`
 //! with the on-disk layout unchanged, so a build of the client that hands this cache its old
 //! `filesDir` reads the documents the Kotlin cache wrote, and vice versa:
 //!

@@ -18,7 +18,7 @@ updated: 2026-11-28
 
 ## 正确做法
 
-虚线用**几何**画：折线按弧长切成 dash 段，输出 `MultiLineString`。实现在 `client/.../data/map/GeoJsonFeatures.kt` 的 `dashedLine()`：
+虚线用**几何**画：折线按弧长切成 dash 段，输出 `MultiLineString`。实现在 `app/.../data/map/GeoJsonFeatures.kt` 的 `dashedLine()`：
 
 - 切点按**弧长绝对位置**算（`[0,dash]`、`[stride, stride+dash]`…）。**不要写 per-hop 相位状态机**——第一版那样写出来 4778 段、每段 2 点，因为 stride 忘了乘总长。
 - `dash`/`gap` 是**总长的比例**（0.06/0.04），短环与长围墙得到同样**条数**，顶点数不随长度爆炸。

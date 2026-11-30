@@ -6,7 +6,7 @@ updated: 2026-11-29
 
 # core 产物契约：两份 `.so` 是入库产物，用「字节 + 源码」两把钉子钉住
 
-`client/app/src/main/jniLibs/<abi>/libyaww_core.so` 两份（`arm64-v8a`、`x86_64`）是**手工 `cargo ndk` 编好再提交的二进制**。Gradle 里**故意没有**编译它们的 task：core 之后可能独立成仓库，产物跟着 core 走，客户端只消费。
+`app/src/main/jniLibs/<abi>/libyaww_core.so` 两份（`arm64-v8a`、`x86_64`）是**手工 `cargo ndk` 编好再提交的二进制**。Gradle 里**故意没有**编译它们的 task：core 之后可能独立成仓库，产物跟着 core 走，客户端只消费。
 
 「APK 里跑的是哪份 core」有两个失效方向，各一把钉子：
 
@@ -23,7 +23,7 @@ updated: 2026-11-29
 
 ## 重编之后必须做的三件事
 
-1. `cargo ndk -t arm64-v8a -t x86_64 -o ../client/app/src/main/jniLibs build --release --features jni-bridge`（`--features jni-bridge` 不能漏：不是默认 feature，漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号都没有，装上启动即 `UnsatisfiedLinkError`。编完用 `strings libyaww_core.so | grep -c Java_gh_shizkmoon` 数符号验证，当前 33 个）
+1. `cargo ndk -t arm64-v8a -t x86_64 -o ../app/src/main/jniLibs build --release --features jni-bridge`（`--features jni-bridge` 不能漏：不是默认 feature，漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号都没有，装上启动即 `UnsatisfiedLinkError`。编完用 `strings libyaww_core.so | grep -c Java_gh_shizkmoon` 数符号验证，当前 33 个）
 2. `sha256sum -b` 两份 `.so` 写回 `SHA256SUMS`，格式 `<hash>` + 空格 + `*` + `<abi>/libyaww_core.so`（二进制模式标记），行尾 LF。`.gitattributes` 已用 `-text` 钉死（autocrlf 克隆换成 CRLF 后 `sha256sum -c` 直接报格式错误）。
 3. 把 `.so` 自报的版本串（`adb` 装包启动失败信息或 cargo 运行 `version()` 都能看到）抄进 `NativeCore.expectedCoreVersion`。
 

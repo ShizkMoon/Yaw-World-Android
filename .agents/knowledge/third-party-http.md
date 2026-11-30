@@ -6,7 +6,7 @@ updated: 2026-11-29
 
 # 第三方数据在 core 的 `source/` 层，不进端点表
 
-- **现状**：高德与 Nominatim 逆地理、jsDelivr 清单与几何都在 `core/src/source/`（`mod.rs` / `geocode.rs` / `cdn.rs`），`campus_source_amap` / `campus_source_nominatim` / `campus_source_catalog` / `campus_source_geojson` 四个 C ABI + 四个 JNI。`client/app/src/main` 里 `import okhttp3` 已归零。OSM / Overpass 底图链已于 2026-11-25 整体删除。
+- **现状**：高德与 Nominatim 逆地理、jsDelivr 清单与几何都在 `core/src/source/`（`mod.rs` / `geocode.rs` / `cdn.rs`），`campus_source_amap` / `campus_source_nominatim` / `campus_source_catalog` / `campus_source_geojson` 四个 C ABI + 四个 JNI。`app/src/main` 里 `import okhttp3` 已归零。OSM / Overpass 底图链已于 2026-11-25 整体删除。
 - **不进 29 行端点表，也不进信封模型**。端点表假定「路径 + 方法 + `@ApiCrypto` 四标志 + `{d,h,k,p,t}` 信封」全套存在，第三方请求一样都没有。
 - `source/` 只共享传输层：`core/src/http.rs` 的 `HttpClient` trait。测试里换一个 mock 就能断言请求形状，不必起本地服务器。
 - 超时各自声明：CDN 45 s / 逆地理 4 s，写在 `core/src/source/mod.rs` 的 `Budgets`，并有 `the_budgets_are_forty_five_and_four_seconds` 测试钉住不可相等。

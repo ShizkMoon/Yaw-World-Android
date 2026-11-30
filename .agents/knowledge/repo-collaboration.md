@@ -24,9 +24,9 @@ merge 上游之后、push 之前，对每个「两边都动过」的文件核对
 
 ## 构建 daemon 的内存治理（demoliisher 的机器，32GB）
 
-Gradle 与 Kotlin 构建守护进程空闲时也常驻内存（实测各 ~1.4GB / ~1.9GB，堆上限 `-Xmx3g`）。只有 `client/` 会触发它们；core 的 cargo 构建不产生 daemon（验证 CLI 已退役）。daemon 空闲 3h（Gradle）/ 2h（Kotlin）自灭，但自灭前一直占内存。
+Gradle 与 Kotlin 构建守护进程空闲时也常驻内存（实测各 ~1.4GB / ~1.9GB，堆上限 `-Xmx3g`）。只有 客户端工程会触发它们；core 的 cargo 构建不产生 daemon（验证 CLI 已退役）。daemon 空闲 3h（Gradle）/ 2h（Kotlin）自灭，但自灭前一直占内存。
 
-**判断标准只有一条：接下来还会不会构建 client。** 连续迭代 client 时留着；转去做别的、开模拟器或 Studio 前内存紧、收工时清掉。杀错的代价几乎为零（下次构建自动重建，只慢 10–60s），拿不准就清。
+**判断标准只有一条：接下来还会不会构建客户端。** 连续迭代客户端时留着；转去做别的、开模拟器或 Studio 前内存紧、收工时清掉。杀错的代价几乎为零（下次构建自动重建，只慢 10–60s），拿不准就清。
 
 操作（JDK 要显式设 `JAVA_HOME`）：`gradle.bat --status` 只读探测安全；`--stop` 只杀匹配版本的 daemon；Kotlin daemon 按 PID 杀（命令行含 `KotlinCompileDaemon` 的 java 进程）。VS Code 的 Java 扩展包会拉起自己的一整套 Gradle daemon，**不要装回来**。
 

@@ -1,0 +1,101 @@
+package gh.shizkmoon.yawworld.data.model
+
+import gh.shizkmoon.yawworld.data.model.entity.ClassResModel
+import java.time.LocalDateTime
+
+data class CampusUser(
+    val id: String,
+    val displayName: String,
+    val school: String,
+    val studentNo: String,
+)
+
+data class AuthCredentials(
+    val account: String,
+    val password: String,
+)
+
+sealed interface AuthState {
+    data object SignedOut : AuthState
+    data object GeeTestRequired : AuthState
+    data object VerifyingCaptcha : AuthState
+    data object SigningIn : AuthState
+    data class SignedIn(val user: CampusUser) : AuthState
+}
+
+/**
+ * A teacher row for the binding screen.
+ *
+ * Every field here comes from the server (`entity.TeacherResModel` + `ClassResModel`); there is
+ * **no** rating, session-count or campus field on the wire, so the client keeps none — the class
+ * name stands in for the department and [tags] carries the class names the search filters on.
+ */
+data class Teacher(
+    val id: String,
+    val name: String,
+    val title: String,
+    val department: String,
+    /** The class names this teacher runs; the search haystack and the card's chips. */
+    val tags: List<String> = emptyList(),
+    val classId: Int? = null,
+    val teacherMid: Int? = null,
+    /**
+     * Every class this teacher runs, in server order. A teacher is not a binding target on its
+     * own — `choose/class` takes a `cid` — so the page lets the student pick among these when
+     * there is a real choice to make.
+     */
+    val classes: List<ClassResModel> = emptyList(),
+    /** True for the teacher the account is currently bound to (from this launch's API read). */
+    val isBound: Boolean = false,
+)
+
+/**
+ * What `api/v69/student/get/class` says about this account's semester.
+ *
+ * [quitClass] is the server's own "this semester's class was quit" flag (the field the response
+ * raw body carries). It is a **note**, not a gate: a runner whose class was quit still records on
+ * this device, the record just will not count towards a course. [semesterName] is only used to
+ * make that sentence readable.
+ */
+data class TeacherBindingStatus(
+    val quitClass: Boolean = false,
+    val semesterName: String? = null,
+) {
+    /** The sentence to show next to the start button; null when there is nothing to say. */
+    fun sentence(): String? = if (quitClass) {
+        if (semesterName.isNullOrBlank()) {
+            "本学期课程已退出，成绩不会记录"
+        } else {
+            "本学期课程已退出（$semesterName），成绩不会记录"
+        }
+    } else {
+        null
+    }
+
+    companion object {
+        val NONE = TeacherBindingStatus()
+    }
+}
+
+data class RunRecord(
+    val id: String,
+    val startedAt: LocalDateTime,
+    val distanceMeters: Int,
+    val durationMillis: Long,
+    val coachName: String,
+    val routeName: String,
+    /** 达标（records 列表键 complete）；本机构造的记录没有服务端判定，恒 false。 */
+    val complete: Boolean = false,
+    /**
+     * 服务端记录行键 rrid；本机记录没有，null。详情请求的关键参数（实测只发 rrid 即
+     * 200），uuid 存在时也必须一起带上，rrid 缺失会被服务端以参数错误拒绝。
+     */
+    val rrid: Int? = null,
+)
+
+enum class RunStatus {
+    IDLE,
+    RUNNING,
+    PAUSED,
+    FINISHED,
+}

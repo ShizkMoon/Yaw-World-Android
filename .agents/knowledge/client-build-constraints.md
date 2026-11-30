@@ -9,10 +9,9 @@ updated: 2026-11-29
 ## 服务域名内置为常量（构建不需要域名参数）
 
 ```bash
-cd client
 export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'   # demoliisher 的机器，JDK 不在 PATH
-'D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat' :app:testDebugUnitTest --offline
-'D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat' :app:assembleDebug --offline
+./gradlew :app:testDebugUnitTest --offline
+./gradlew :app:assembleDebug --offline
 ```
 
 服务域名是 Kotlin 常量 `AppContainer.kt` 的 `SERVER_BASE_URL`（`https://run.gxapp.iydsj.com`）；core 的 `session::DEFAULT_BASE_URL` 是同一域名，并同时作为 `path_sign` 签名 origin 的缺省值（Kotlin 侧调用只传 path，签名契约见 [[run-session-contract]]）。

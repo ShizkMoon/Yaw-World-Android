@@ -1,4 +1,4 @@
-# 分析对象 APK 不随仓库走：逆向由仓库主在自己环境完成，见 AGENTS.md §1.7
+# 分析对象 APK 不随仓库走：逆向由仓库主在自己环境完成，见 AGENTS.md §1.5
 apk/
 # 草稿目录：逆向等【非客户端开发行为】的过程产物（脱壳 dump、抓包、机器输出、探针原文、
 # 一次性脚本）统一落这里，内部结构自由。只把有用的结果结论吸纳进 .agents/knowledge/，
@@ -16,13 +16,15 @@ build/
 *.oat
 *.class
 *.jar
-!client/gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.jar
 
 *.log
 *.tmp
 .idea/
 .gradle/
 local.properties
+captures/
+*.iml
 
 # scratch: probe payloads, saved APKs, disassembly dumps (never commit)
 .probe/
@@ -43,16 +45,22 @@ e2e/
 .tmp/
 
 # Kotlin compiler session artifacts
-client/.kotlin/
+.kotlin/
 
 # 联调现场：uiautomator dump、截图、一次性脚本（曾经整目录入库，见 2026-11-23 那次清理）
 .w/
 
+# Release signing material lives in ~/.android/ (see app/build.gradle.kts).
+# Belt and braces: a stray copy must not become a commit.
+*.jks
+*.keystore
+yaww-release.pass
+
 # 只在本地存在、上游 `5765b13` 有意从 release 里摘掉的二进制：调试包要它们，入库不该要。
 # 现在它们是未跟踪状态，`git add -A` 会把它们重新加进来，所以在这里钉住。
-client/app/src/main/assets/gt4-loading.gif
-client/app/src/main/assets/lsazln.dat
-client/app/src/main/jniLibs/*/libnetseckit-4.2.4.so
+app/src/main/assets/gt4-loading.gif
+app/src/main/assets/lsazln.dat
+app/src/main/jniLibs/*/libnetseckit-4.2.4.so
 
 # 第三方源码包
 eviltransform-*.tar.gz
