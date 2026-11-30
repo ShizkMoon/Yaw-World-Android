@@ -143,6 +143,7 @@ fun ProfileScreen(
                         isLoading = state.isLoading,
                         error = snapshot?.semesterError,
                         onRetry = profileViewModel::refresh,
+                        onClick = onOpenHistory,
                     )
                 }
             }
@@ -153,7 +154,6 @@ fun ProfileScreen(
                     teacherCount = snapshot?.teacherCount,
                     teacherError = snapshot?.teacherError,
                     onChooseTeacher = onChooseTeacher,
-                    onOpenHistory = onOpenHistory,
                     onSignOut = { showSignOutDialog = true },
                     geeTestSettings = geeTestSettings,
                 )
@@ -376,7 +376,6 @@ private fun ProfileActions(
     teacherCount: TeacherCount?,
     teacherError: String?,
     onChooseTeacher: () -> Unit,
-    onOpenHistory: () -> Unit,
     onSignOut: () -> Unit,
     geeTestSettings: GeeTestSettings,
 ) {
@@ -401,14 +400,6 @@ private fun ProfileActions(
                 trailing = selectedTeacher?.name ?: "未绑定",
                 onClick = onChooseTeacher,
                 modifier = Modifier.testTag("profile_teacher_row"),
-            )
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-            ProfileActionRow(
-                icon = Icons.Rounded.History,
-                title = "跑步记录",
-                subtitle = "云端同步的历史跑步，含轨迹与每公里数据",
-                onClick = onOpenHistory,
-                modifier = Modifier.testTag("profile_history_row"),
             )
             if (geeTestSettings.automationAvailable) {
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
@@ -570,9 +561,10 @@ private fun SemesterCard(semester: SemesterSummary?,
     isLoading: Boolean,
     error: String?,
     onRetry: () -> Unit,
+    onClick: () -> Unit,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth().testTag("semester_card"),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("semester_card"),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -652,6 +644,15 @@ private fun SemesterCard(semester: SemesterSummary?,
                                 ),
                             )
                         }
+                        // The whole card opens the run-history page; the corner icon marks the
+                        // affordance instead of a chevron.
+                        Spacer(Modifier.weight(1f))
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = "查看跑步记录",
+                            modifier = Modifier.size(22.dp).testTag("semester_history_icon"),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        )
                     }
                     if (error != null) {
                         Spacer(Modifier.height(9.dp))
