@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
+import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.model.RunRecord
 import gh.shizkmoon.yawworld.data.run.history.RunHistoryRepository
 import gh.shizkmoon.yawworld.data.run.history.RunRecordDetail
 import gh.shizkmoon.yawworld.data.run.history.RunTrack
+import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,9 +31,21 @@ class RunHistoryViewModel(
     private val schoolRoadsRepository: SchoolRoadsRepository? = null,
     /** The signed-in account's `campusName`, which selects the network. */
     private val schoolName: () -> String? = { null },
+    /**
+     * The run area's own cache, read-only here. The history page never asks the server for the
+     * fence: the point route is capped at three requests per five minutes and a read-only page
+     * must not spend one — the fence only appears when the run console (or the record page) has
+     * already cached it for this campus.
+     */
+    private val zoneCache: RunZoneCache? = null,
+    /** Where the runner is, so a cached answer from another campus is not drawn here. */
+    private val locationAnchor: () -> GeoPoint? = { null },
 ) : ViewModel() {
 
     private var schoolRoadsRequested = false
+
+    /** Whether this ViewModel has already read the run area cache; [ensureFences]'s latch. */
+    private var fencesRequested = false
 
     /** The list screen's state. */
     data class ListState(
@@ -54,6 +68,8 @@ class RunHistoryViewModel(
         val error: String? = null,
         /** The account's `campus-nav` network under the track, as a reference; null until loaded. */
         val schoolRoads: SchoolRoads? = null,
+        /** The run area's fence from the run area cache, under the track; empty until read. */
+        val fences: List<List<GeoPoint>> = emptyList(),
     )
 
     private val _list = MutableStateFlow(ListState())
@@ -115,8 +131,13 @@ class RunHistoryViewModel(
 
     /** Open one record: the summary first, then the track in parallel. */
     fun open(uuid: String?, rrid: Int) {
-        _detail.update { DetailState(loading = true) }
+        // The two reference layers are kept across records: both are latched per ViewModel, so a
+        // fresh DetailState here would drop them and a second opened card would draw bare.
+        _detail.update {
+            DetailState(loading = true, schoolRoads = it.schoolRoads, fences = it.fences)
+        }
         ensureSchoolRoads()
+        ensureFences()
         viewModelScope.launch {
             repository.loadDetail(uuid, rrid).fold(
                 onSuccess = { value -> _detail.update { it.copy(loading = false, detail = value) } },
@@ -163,6 +184,38 @@ class RunHistoryViewModel(
         }
     }
 
+    /**
+     * The run area's fence under the track, read from the run area cache only.
+     *
+     * Deliberately not a server path: the point route is capped at three requests per five
+     * minutes, and a read-only page opened from a list must never spend one — that also makes the
+     * fence appear outside scoring windows, when the server refuses the run chain entirely. A
+     * stale answer still draws: a campus fence does not move, and here it is a reference layer,
+     * not the live ring a run is judged against. A cache miss (first launch, never opened the run
+     * console) stays silent — the map simply has no fence layer.
+     */
+    private fun ensureFences() {
+        val cache = zoneCache ?: return
+        if (fencesRequested) return
+        fencesRequested = true
+        viewModelScope.launch {
+            val anchor = locationAnchor()
+            val cached = cache.read().firstOrNull {
+                it.usable && it.covers(anchor)
+            } ?: run {
+                DiagnosticsLog.w("HistoryMap", "no cached run area; detail map has no fence")
+                return@launch
+            }
+            val rings = listOfNotNull(cached.zone.fence?.boundary ?: cached.zone.zone?.boundary)
+                .filter { ring -> ring.size >= 3 }
+            if (rings.isEmpty()) {
+                DiagnosticsLog.w("HistoryMap", "cached run area carries no fence ring")
+                return@launch
+            }
+            _detail.update { it.copy(fences = rings) }
+        }
+    }
+
     companion object {
         private const val TRACK_ABSENT = "这条记录没有存储轨迹"
 
@@ -170,11 +223,19 @@ class RunHistoryViewModel(
             repository: RunHistoryRepository,
             schoolRoadsRepository: SchoolRoadsRepository? = null,
             schoolName: () -> String? = { null },
+            zoneCache: RunZoneCache? = null,
+            locationAnchor: () -> GeoPoint? = { null },
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    RunHistoryViewModel(repository, schoolRoadsRepository, schoolName) as T
+                    RunHistoryViewModel(
+                        repository,
+                        schoolRoadsRepository,
+                        schoolName,
+                        zoneCache,
+                        locationAnchor,
+                    ) as T
             }
     }
 }
