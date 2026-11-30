@@ -43,13 +43,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import gh.shizkmoon.yawworld.data.model.AuthState
 
 @Composable
@@ -104,7 +113,7 @@ fun LoginScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "第三方客户端",
+                        text = "《运动世界》第三方客户端",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -112,17 +121,7 @@ fun LoginScreen(
             }
 
             Spacer(Modifier.height(64.dp))
-            Text(
-                text = "去跑，\n去遇见。",
-                style = MaterialTheme.typography.displayLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = "一段路，一位带跑老师，一次好好出发。",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            WarCry()
 
             Spacer(Modifier.height(46.dp))
 
@@ -137,8 +136,6 @@ fun LoginScreen(
                 onSubmit = { if (canSubmit) onLiveSignIn(account, password) },
             )
             Spacer(Modifier.height(12.dp))
-
-            ModeNotice()
 
             if (errorMessage != null) {
                 Spacer(Modifier.height(12.dp))
@@ -276,7 +273,7 @@ private fun LiveLoginForm(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("login_account"),
-            label = { Text("账号 / 学号") },
+            label = { Text("账号") },
             singleLine = true,
             enabled = enabled,
             keyboardOptions = KeyboardOptions(
@@ -327,33 +324,80 @@ private fun LiveLoginForm(
     }
 }
 
+/**
+ * The declaration-of-war line: "您已偏航，即将为您重新规划路线" — the app's name (偏航) spoken in
+ * the navigation voice, aimed at the official client (万航). Both halves render at the same size
+ * (displayMedium, between the retired displayLarge headline and bodyLarge subtitle), sized down
+ * just enough for the second half to hold one line. The base weight is dropped to Normal so the
+ * ExtraBold on 「航」 and 「规划路线」 — the characters the slogan turns on — actually reads as
+ * bold against it. No text decoration anywhere: the only underline is the hand-drawn fluorescent
+ * bar, laid under each highlighted range's glyphs (right edge = left edge of the offset *after*
+ * the range, i.e. the last glyph's right edge; clamped to the line when the range ends the text).
+ */
 @Composable
-private fun ModeNotice() {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Lock,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.secondary,
+private fun WarCry() {
+    val highlight = FontWeight.ExtraBold
+    val glow = MaterialTheme.colorScheme.secondary
+
+    data class Mark(val start: Int, val text: String)
+
+    val text = "您已偏航，\n即将为您重新规划路线"
+    val marks = buildList {
+        val hang = text.indexOf("航")
+        add(Mark(hang, "航"))
+        add(Mark(text.indexOf("规划路线"), "规划路线"))
+    }
+    val annotated = buildAnnotatedString {
+        append(text)
+        marks.forEach { mark ->
+            addStyle(
+                SpanStyle(fontWeight = highlight),
+                mark.start,
+                mark.start + mark.text.length,
             )
-            Spacer(Modifier.width(10.dp))
-            Column {
-                // One sentence, in the runner's terms. The old second line described the request
-                // pipeline to whoever wrote it ("needsDecryption", "API Base URL") — a failure is
-                // an error banner, and a success needs no explanation at all.
-                Text(
-                    text = "登录到学校账号",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
         }
     }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    Text(
+        text = annotated,
+        style = MaterialTheme.typography.displayMedium.copy(
+            fontSize = 28.sp,
+            lineHeight = 36.sp,
+            fontWeight = FontWeight.Normal,
+        ),
+        color = MaterialTheme.colorScheme.onBackground,
+        onTextLayout = { layout = it },
+        // The fluorescent bar is the only underline. getHorizontalPosition(o) is the LEFT edge of
+        // the glyph at o, so the bar's right edge is the position of `end` (one past the last
+        // glyph) — using `end - 1` here would shave the final character off the bar.
+        modifier = Modifier.drawWithContent {
+            drawContent()
+            val textLayout = layout ?: return@drawWithContent
+            marks.forEach { mark ->
+                val start = mark.start
+                val end = mark.start + mark.text.length
+                for (line in textLayout.getLineForOffset(start)..textLayout.getLineForOffset(end - 1)) {
+                    val left = if (line == textLayout.getLineForOffset(start)) {
+                        textLayout.getHorizontalPosition(start, usePrimaryDirection = true)
+                    } else {
+                        textLayout.getLineLeft(line)
+                    }
+                    val right = when {
+                        end >= text.length && line == textLayout.getLineForOffset(end - 1) ->
+                            textLayout.getLineRight(line)
+
+                        line == textLayout.getLineForOffset(end) ->
+                            textLayout.getHorizontalPosition(end, usePrimaryDirection = true)
+
+                        else -> textLayout.getLineRight(line)
+                    }
+                    drawRect(
+                        color = glow.copy(alpha = 0.55f),
+                        topLeft = Offset(left, textLayout.getLineBottom(line) - 3.dp.toPx()),
+                        size = Size(right - left, 3.dp.toPx()),
+                    )
+                }
+            }
+        },
+    )
 }

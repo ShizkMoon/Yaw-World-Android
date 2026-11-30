@@ -322,7 +322,7 @@ rustup run stable-x86_64-pc-windows-gnu cargo test
 # 复检替代黑箱对拍、向量与登录链 APP 实际运行用不上即删），GNU 目标不再有已知失败。
 
 export ANDROID_NDK_HOME='C:\Users\Administrator\AppData\Local\Android\Sdk\ndk\27.2.12479018'
-rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a -t x86_64 \
+rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a \
   -o ../app/src/main/jniLibs build --release --features jni-bridge
 ```
 
