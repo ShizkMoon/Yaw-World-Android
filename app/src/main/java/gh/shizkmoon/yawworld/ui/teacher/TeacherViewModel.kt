@@ -76,7 +76,9 @@ class TeacherViewModel(
 
     fun reload() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
+            // 进页即全新开始：残留的搜索词与解绑后残留搜索词是同一个坑——把名单缩成上一次
+            // 查过的那几个人，看起来像没有别的老师可选。
+            _uiState.update { it.copy(isLoading = true, error = null, query = "") }
             try {
                 // 刷新必须绕过仓库缓存：绑定可能在别处（网页端、另一台设备）变动，缓存只会
                 // 把旧列表永远重放。失败不挡后面的读——能读到的仍然读。
@@ -95,9 +97,12 @@ class TeacherViewModel(
                             it.copy(
                                 isLoading = false,
                                 boundTeacher = bound,
-                                pendingTeacher = bound ?: it.pendingTeacher,
-                                pendingClasses = bound?.classes ?: it.pendingClasses,
-                                pendingClassId = bound?.classId ?: it.pendingClassId,
+                                // A page (re)entry is a fresh start: whatever class-picking was in
+                                // flight when the list went away is discarded, the dialog is closed
+                                // by recomposition anyway.
+                                pendingTeacher = null,
+                                pendingClasses = emptyList(),
+                                pendingClassId = null,
                                 binding = status,
                             )
                         }
@@ -121,7 +126,7 @@ class TeacherViewModel(
                     )
                 }
             }
-            runSearch(_uiState.value.query, debounce = false)
+            runSearch("", debounce = false)
         }
     }
 
@@ -142,6 +147,13 @@ class TeacherViewModel(
 
     fun selectClass(classId: Int) {
         _uiState.update { state -> state.copy(pendingClassId = classId) }
+    }
+
+    /** Closes the class dialog without arming anything. */
+    fun dismissPending() {
+        _uiState.update {
+            it.copy(pendingTeacher = null, pendingClasses = emptyList(), pendingClassId = null)
+        }
     }
 
     fun bindSelected() {
@@ -191,8 +203,20 @@ class TeacherViewModel(
                     .onSuccess {
                         selectedTeacherStore.clear()
                         _uiState.update {
-                            it.copy(isUnbinding = false, boundTeacher = null, pendingTeacher = null)
+                            it.copy(
+                                isUnbinding = false,
+                                boundTeacher = null,
+                                pendingTeacher = null,
+                                pendingClasses = emptyList(),
+                                pendingClassId = null,
+                                // 改选从完整名单开始：解绑多半发生在「搜某人→绑定→发现选错」
+                                // 的路上，残留的搜索词会把名单缩成刚解绑的那一个人，看起来
+                                // 像没有别的老师可选。解绑的验证回读刚刷新过缓存，立即重搜
+                                // 拿到的就是解绑后的完整列表。
+                                query = "",
+                            )
                         }
+                        runSearch("", debounce = false)
                         _events.emit("已解绑老师")
                     }
                     .onFailure { error ->

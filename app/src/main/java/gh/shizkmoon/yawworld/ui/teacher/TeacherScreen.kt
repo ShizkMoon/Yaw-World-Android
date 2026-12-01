@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,9 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
@@ -30,9 +27,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -53,13 +48,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import gh.shizkmoon.yawworld.data.model.Teacher
 import gh.shizkmoon.yawworld.data.model.entity.ClassResModel
@@ -115,12 +109,9 @@ fun TeacherScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showUnbindDialog by remember { mutableStateOf(false) }
     val pendingTeacher = uiState.pendingTeacher
-    val bindBarVisible = pendingTeacher != null && pendingTeacher.id != uiState.boundTeacher?.id
-    // Measured, not computed. The bar's height depends on whether a class chip row is present and
-    // on the font scale the student runs, so the list's bottom tie is read from the bar once it has
-    // laid out; the 118/158 dp pair this replaced was two guesses that were wrong at fontScale 2.0.
-    val density = LocalDensity.current
-    var bindBarHeight by remember { mutableStateOf(0.dp) }
+    // The class dialog replaces the old bottom bind bar: picking happens centered, the confirm
+    // button lives in the dialog, and the list needs no measured clearance under a floating panel.
+    val showClassDialog = pendingTeacher != null && pendingTeacher.id != uiState.boundTeacher?.id
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { onMessage(it) }
@@ -141,13 +132,8 @@ fun TeacherScreen(
                 end = PAGE_GUTTER,
                 top = 16.dp,
                 // Scaffold has already reserved the navigation bar's height, so the list only needs
-                // its own air under the last card; a floating bind bar is the one thing that can
-                // sit over the list, and it is measured rather than guessed.
-                bottom = if (bindBarVisible) {
-                    bindBarHeight + BIND_BAR_GAP
-                } else {
-                    24.dp
-                },
+                // its own air under the last card.
+                bottom = 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -252,35 +238,43 @@ fun TeacherScreen(
                     )
                 }
 
-                // `animateItem()` moves cards that already exist instead of hard-cutting them
-                // when the candidate list changes. An empty→populated list still appears in one
-                // frame: there is no item from which to animate a position, which is the point —
-                // a result is not a page change and must not play like one.
-                else -> items(uiState.candidates, key = { it.id }) { teacher ->
-                    TeacherCard(
-                        teacher = teacher,
-                        isPending = uiState.pendingTeacher?.id == teacher.id,
-                        isBound = uiState.boundTeacher?.id == teacher.id,
-                        onClick = { viewModel.selectPending(teacher) },
-                        modifier = Modifier.animateItem(),
-                    )
+                // Two columns, filled left→right then top→down, so the eye scans name pairs the
+                // way the list loads. `animateItem()` moves cards that already exist instead of
+                // hard-cutting them when the candidate list changes.
+                else -> {
+                    val rows = uiState.candidates.chunked(2)
+                    items(rows, key = { it[0].id }) { row ->
+                        Row(modifier = Modifier.animateItem()) {
+                            TeacherCard(
+                                teacher = row[0],
+                                isBound = uiState.boundTeacher?.id == row[0].id,
+                                onClick = { viewModel.selectPending(row[0]) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (row.size > 1) {
+                                Spacer(Modifier.width(10.dp))
+                                TeacherCard(
+                                    teacher = row[1],
+                                    isBound = uiState.boundTeacher?.id == row[1].id,
+                                    onClick = { viewModel.selectPending(row[1]) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        if (pendingTeacher != null && bindBarVisible) {
-            BindBar(
-                pending = pendingTeacher,
+        if (pendingTeacher != null && showClassDialog) {
+            ClassPickDialog(
+                teacher = pendingTeacher,
                 classes = uiState.pendingClasses,
                 selectedClassId = uiState.pendingClassId,
                 isBinding = uiState.isBinding,
                 onSelectClass = viewModel::selectClass,
-                onBind = viewModel::bindSelected,
-                // Sits outside `BindBar`'s own padding, so the reported height is everything the
-                // bar covers at the bottom of the page, capsule clearance included.
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .onSizeChanged { bindBarHeight = with(density) { it.height.toDp() } },
+                onConfirm = viewModel::bindSelected,
+                onDismiss = { viewModel.dismissPending() },
             )
         }
     }
@@ -377,65 +371,149 @@ private fun BoundTeacherCard(
 }
 
 /**
- * How much of the primary container a pending candidate carries.
+ * The class-picking dialog: one teacher row names a person, the write names a class.
  *
- * A quarter: enough to see which row is armed, light enough that the name and the department keep
- * their contrast. The bound card is solid `primaryContainer` and the identity panel on 我的 is 1.0,
- * so "chosen" is one fill and "about to be chosen" is a tint of it.
+ * Centered (Compose `Dialog` default), classes listed vertically — a teacher with ten classes is a
+ * scroll, not a squeezed row. Selection reuses the pending tint + outline family from the old list
+ * row; the confirm button is the bind bar's own button style.
+ */
+@Composable
+private fun ClassPickDialog(
+    teacher: Teacher,
+    classes: List<ClassResModel>,
+    selectedClassId: Int?,
+    isBinding: Boolean,
+    onSelectClass: (Int) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = PAGE_GUTTER)
+                .testTag("class_pick_dialog"),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "选择 ${teacher.name} 的班级",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(12.dp))
+                LazyColumn(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(classes, key = { it.cid }) { cls ->
+                        val selected = cls.cid == selectedClassId
+                        Surface(
+                            onClick = { onSelectClass(cls.cid) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("class_option_${cls.cid}"),
+                            shape = MaterialTheme.shapes.medium,
+                            border = if (selected) {
+                                BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                            } else {
+                                null
+                            },
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = PENDING_CONTAINER_ALPHA)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                        ) {
+                            Text(
+                                text = cls.className.orEmpty().ifBlank { "班级 ${cls.cid}" },
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("取消")
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Button(
+                        onClick = onConfirm,
+                        enabled = !isBinding && selectedClassId != null,
+                        modifier = Modifier.weight(1f).testTag("confirm_teacher"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            when {
+                                isBinding -> "提交中"
+                                else -> "绑定"
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * How much of the primary container a chosen class row carries.
+ *
+ * A quarter: enough to see which row is armed, light enough that the name keeps its contrast.
+ * The bound card is solid `primaryContainer`, so "chosen" is one fill and "about to be chosen" is
+ * a tint of it.
  */
 private const val PENDING_CONTAINER_ALPHA = 0.24f
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TeacherCard(
     teacher: Teacher,
-    isPending: Boolean,
     isBound: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    // Every candidate is one card; selection is carried by the tint and the outline below rather
-    // than by a different container, so a row does not change material when it is tapped. The tint
-    // is a quarter-strength primaryContainer, light enough that the name still reads at full
-    // contrast against the page.
-    val container = if (isPending) {
-        colors.primaryContainer.copy(alpha = PENDING_CONTAINER_ALPHA)
+    // Selection has moved into the class dialog; the only edge a candidate still draws is the
+    // bound one, a half-strength primary that reads as "this is taken" without shouting.
+    val border: BorderStroke? = if (isBound) {
+        BorderStroke(1.dp, colors.primary.copy(alpha = 0.5f))
     } else {
-        colors.surfaceContainerHigh
-    }
-    // Selection and binding are edges: a card that is armed or already bound draws 1 dp of primary,
-    // and every other candidate takes Card's own empty border.
-    val border: BorderStroke? = when {
-        isPending -> BorderStroke(1.dp, colors.primary)
-        isBound -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.5f))
-        else -> null
+        null
     }
     Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().testTag("teacher_item_${teacher.id}"),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = container),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),
         border = border,
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(name = teacher.name, size = 40.dp)
-            Spacer(Modifier.width(11.dp))
+            Avatar(name = teacher.name, size = 34.dp)
+            Spacer(Modifier.width(9.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = teacher.name,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = teacher.title,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (isBound) {
                         Spacer(Modifier.width(5.dp))
@@ -447,142 +525,21 @@ private fun TeacherCard(
                         )
                     }
                 }
+                // The full class list lives one tap away in the dialog; the card only says how
+                // many so the grid stays two lines tall.
                 Text(
-                    text = if (teacher.classes.size > 1) {
-                        "${teacher.classes.size} 个班 · ${teacher.classes.joinToString("、") { it.className.orEmpty() }}"
-                    } else {
-                        teacher.department
+                    text = when (val count = teacher.classes.size) {
+                        0 -> "暂无班级"
+                        1 -> teacher.classes.first().className.orEmpty().ifBlank { "1 个班" }
+                        else -> "$count 个班"
                     },
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-                if (teacher.tags.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        teacher.tags.take(3).forEach { tag ->
-                            // 12 sp is the smallest the type scale goes for readable body copy; the
-                            // chip is a label, so it takes `labelMedium` like every other label and
-                            // the shared floating container instead of a fourth surface token.
-                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-                                Text(
-                                    text = tag,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun BindBar(
-    pending: Teacher,
-    classes: List<ClassResModel>,
-    selectedClassId: Int?,
-    isBinding: Boolean,
-    onSelectClass: (Int) -> Unit,
-    onBind: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    ElevatedCard(
-        modifier = modifier
-            // The binding bar floats over the list: the page gutter on both sides, and 16 dp of air
-            // above the bottom bar Scaffold has already reserved.
-            .padding(
-                start = PAGE_GUTTER,
-                end = PAGE_GUTTER,
-                bottom = 16.dp,
-            )
-            .fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-    ) {
-        Row(
-            // 16 / 12, the console panel's inner padding: the two are the same kind of floating
-            // panel and read as one family.
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "待绑定 · ${pending.name}",
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = when {
-                        isBinding -> "正在提交"
-                        classes.size > 1 && selectedClassId == null -> "先选一个班级"
-                        else -> "绑定后用于下一次定点跑"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                // A teacher row names a person; the write names a class. When the server lists
-                // more than one, the student has to choose — submitting the first would bind a
-                // timetable slot by accident.
-                if (classes.size > 1) {
-                    Spacer(Modifier.height(6.dp))
-                    // One row that scrolls sideways: a teacher with ten classes must not push the
-                    // bar up over half the screen.
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(classes, key = { it.cid }) { cls ->
-                            FilterChip(
-                                selected = cls.cid == selectedClassId,
-                                onClick = { onSelectClass(cls.cid) },
-                                label = {
-                                    Text(
-                                        text = cls.className.orEmpty().ifBlank { "班级 ${cls.cid}" },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                                // M3's own chip geometry: one control shape for everything the
-                                // bar holds, taken from the theme rather than spelled per chip.
-                                modifier = Modifier.testTag("class_chip_${cls.cid}"),
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Button(
-                onClick = onBind,
-                enabled = !isBinding && (classes.size <= 1 || selectedClassId != null),
-                modifier = Modifier.testTag("confirm_teacher"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    when {
-                        isBinding -> "提交中"
-                        else -> "绑定"
-                    },
                 )
             }
         }
     }
 }
 
-
-/**
- * The air between the list's last card and the bind bar over it.
- *
- * The bar is 12 dp of panel padding away from the page edge, and the list has to stop short of the
- * bar by the same amount, so the last card is not flush against a floating panel.
- */
-private val BIND_BAR_GAP = 12.dp

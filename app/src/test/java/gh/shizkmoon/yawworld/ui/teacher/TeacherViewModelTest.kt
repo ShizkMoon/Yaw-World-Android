@@ -68,6 +68,57 @@ class TeacherViewModelTest {
             assertEquals(1, repository.unbindCalls)
         }
 
+    /**
+     * 解绑是「搜某人 → 绑定 → 发现选错」路上的动作：搜索词不清掉，名单就缩成刚解绑的
+     * 那一个人，看起来像没有别的老师可选——必须回到「我的」再进才恢复。解绑后立即清词
+     * 重搜，改选从完整名单开始。
+     */
+    @Test
+    fun unbindRestoresTheFullCandidateListImmediately() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repository = FakeTeacherRepository(teachers, currentBinding = teachers.first())
+            val viewModel = TeacherViewModel(
+                repository = repository,
+                selectedTeacherStore = SelectedTeacherStore(),
+            )
+            advanceUntilIdle()
+
+            viewModel.onQueryChange("林")
+            advanceTimeBy(300)
+            advanceUntilIdle()
+            assertEquals(listOf("林知夏"), viewModel.uiState.value.candidates.map { it.name })
+
+            viewModel.unbind()
+            advanceUntilIdle()
+
+            assertEquals("搜索词清空", "", viewModel.uiState.value.query)
+            assertEquals(
+                "改选从完整名单开始",
+                listOf("林知夏", "周衍"),
+                viewModel.uiState.value.candidates.map { it.name },
+            )
+        }
+
+    /** 取消班级弹窗只收起弹层，不动已绑定的老师。 */
+    @Test
+    fun dismissingTheClassDialogKeepsEverythingElse() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val repository = FakeTeacherRepository(teachers, currentBinding = teachers.first())
+            val viewModel = TeacherViewModel(
+                repository = repository,
+                selectedTeacherStore = SelectedTeacherStore(),
+            )
+            advanceUntilIdle()
+
+            viewModel.selectPending(teachers.last())
+            assertEquals("周衍", viewModel.uiState.value.pendingTeacher?.name)
+            viewModel.dismissPending()
+            advanceUntilIdle()
+
+            assertNull(viewModel.uiState.value.pendingTeacher)
+            assertEquals("林知夏", viewModel.uiState.value.boundTeacher?.name)
+        }
+
     @Test
     fun emptySearchAndFailureAreExposed() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
