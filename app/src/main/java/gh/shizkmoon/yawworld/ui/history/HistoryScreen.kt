@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -159,25 +161,43 @@ fun HistoryScreen(
                                     .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
                                 millis >= semester.startMillis && millis <= semester.endMillis
                             }
+                            // 没有记录的学期整组不出现：服务端的学期清单一直发到入学前
+                            // （array[20]），空学期列出来只是噪音。
+                            if (inSemester.isEmpty()) return@forEach
+                            val expanded = semester.sid in state.expandedSemesters
                             item(key = "semester-${semester.sid}") {
-                                Text(
-                                    text = semester.name.ifBlank { "学期 ${semester.sid}" },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
+                                Row(
                                     modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { viewModel.toggleSemester(semester.sid) }
                                         .padding(top = 12.dp)
                                         .testTag("history_semester_${semester.sid}"),
-                                )
-                            }
-                            if (inSemester.isEmpty()) {
-                                item(key = "semester-${semester.sid}-empty") {
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     Text(
-                                        text = "本学期还没有跑步记录",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = semester.name.ifBlank { "学期 ${semester.sid}" },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Spacer(Modifier.weight(1f))
+                                    Text(
+                                        text = "${inSemester.size} 条",
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
+                                    Spacer(Modifier.width(8.dp))
+                                    Icon(
+                                        imageVector = if (expanded) {
+                                            Icons.Rounded.KeyboardArrowDown
+                                        } else {
+                                            Icons.Rounded.KeyboardArrowRight
+                                        },
+                                        contentDescription = if (expanded) "收起" else "展开",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                            } else {
+                            }
+                            if (expanded) {
                                 groupByDate(inSemester).forEach { (date, records) ->
                                     item(key = "header-${semester.sid}-$date") {
                                         Text(

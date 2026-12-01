@@ -74,6 +74,8 @@ class RunHistoryViewModel(
          * ——空列表让页面回退按日分组。
          */
         val semesters: List<SemesterSpan> = emptyList(),
+        /** 学期组当前展开的 sid 集合；不在集合里的学期组收起。 */
+        val expandedSemesters: Set<Int> = emptySet(),
     )
 
     /** The detail screen's state. */
@@ -114,6 +116,11 @@ class RunHistoryViewModel(
                             nextPage = 1,
                             error = null,
                             semesters = spans.sortedByDescending(SemesterSpan::startMillis),
+                            // 最新学期（排序后的第一个）默认展开，其余收起：一页里通常只看
+                            // 本学期，旧学期安静躺着，点 header 再展开。
+                            expandedSemesters = spans.maxByOrNull(SemesterSpan::startMillis)
+                                ?.let { setOf(it.sid) }
+                                ?: emptySet(),
                         )
                     }
                 },
@@ -126,8 +133,12 @@ class RunHistoryViewModel(
         }
     }
 
-    /** Scroll-past-the-end load: one more page, appended. */
-    fun loadMore() {
+    /** 切换一个学期组的展开/收起。 */
+    fun toggleSemester(sid: Int) {
+        _list.update { it.copy(expandedSemesters = if (sid in it.expandedSemesters) it.expandedSemesters - sid else it.expandedSemesters + sid) }
+    }
+
+    /** Scroll-past-the-end load: one more page, appended. */    fun loadMore() {
         val state = _list.value
         if (state.loading || state.loadingMore || !state.hasMore) return
         _list.update { it.copy(loadingMore = true) }

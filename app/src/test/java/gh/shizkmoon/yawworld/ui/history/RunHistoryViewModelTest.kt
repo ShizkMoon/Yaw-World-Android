@@ -64,4 +64,29 @@ class RunHistoryViewModelTest {
             assertTrue("the records still load", state.records.isNotEmpty())
             assertTrue(state.semesters.isEmpty())
         }
+
+    /** 默认只展开最新学期，点 header 切换展开/收起——旧学期安静躺着。 */
+    @Test
+    fun theNewestSemesterStartsExpandedAndHeadersToggleIt() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val span2025 = RunHistoryViewModel.SemesterSpan(9500, "2025-2026-2", 1_740_000_000_000, 1_750_000_000_000)
+            val span2026 = RunHistoryViewModel.SemesterSpan(9617, "2026-2027-1", 1_760_000_000_000, 1_770_000_000_000)
+            val viewModel = RunHistoryViewModel(
+                repository = RunHistoryRepository(TwoRowGateway()),
+                semesterSpans = { listOf(span2025, span2026) },
+            )
+            viewModel.refresh()
+            advanceUntilIdle()
+
+            assertEquals("最新学期默认展开", setOf(9617), viewModel.list.value.expandedSemesters)
+
+            viewModel.toggleSemester(9617)
+            assertEquals("点 header 收起", emptySet<Int>(), viewModel.list.value.expandedSemesters)
+
+            viewModel.toggleSemester(9500)
+            assertEquals("旧学期可单独展开", setOf(9500), viewModel.list.value.expandedSemesters)
+
+            viewModel.toggleSemester(9617)
+            assertEquals("两个学期可同时展开", setOf(9500, 9617), viewModel.list.value.expandedSemesters)
+        }
 }
