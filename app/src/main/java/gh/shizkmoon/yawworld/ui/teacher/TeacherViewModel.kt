@@ -48,12 +48,6 @@ data class TeacherUiState(
     val error: String? = null,
     val isBinding: Boolean = false,
     val isUnbinding: Boolean = false,
-    /**
-     * False while the write contract is unverified. The page keeps the bind/unbind controls
-     * **visible but disabled** and shows [writesDisabledReason]; nothing pretends to succeed.
-     */
-    val writesEnabled: Boolean = true,
-    val writesDisabledReason: String? = null,
 )
 
 /**
@@ -77,12 +71,6 @@ class TeacherViewModel(
     private var searchJob: Job? = null
 
     init {
-        _uiState.update {
-            it.copy(
-                writesEnabled = repository.writesEnabled,
-                writesDisabledReason = repository.writesDisabledReason,
-            )
-        }
         reload()
     }
 
@@ -168,14 +156,6 @@ class TeacherViewModel(
             return
         }
         val target = pending.copy(classId = state.pendingClassId ?: pending.classId)
-        // Guarded here as well as in the repository: with writes disabled the tap reports the
-        // reason instead of starting a request that cannot be honoured.
-        if (!state.writesEnabled) {
-            viewModelScope.launch {
-                _events.emit(state.writesDisabledReason ?: "绑定暂未开放")
-            }
-            return
-        }
         _uiState.update { it.copy(isBinding = true) }
         viewModelScope.launch {
             try {
@@ -204,12 +184,6 @@ class TeacherViewModel(
 
     fun unbind() {
         if (_uiState.value.isUnbinding) return
-        if (!_uiState.value.writesEnabled) {
-            viewModelScope.launch {
-                _events.emit(_uiState.value.writesDisabledReason ?: "解绑暂未开放")
-            }
-            return
-        }
         _uiState.update { it.copy(isUnbinding = true) }
         viewModelScope.launch {
             try {

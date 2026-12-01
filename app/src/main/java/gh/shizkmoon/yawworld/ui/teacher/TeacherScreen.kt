@@ -164,16 +164,6 @@ fun TeacherScreen(
             item {
                 SectionHeading(title = "当前绑定")
                 Spacer(Modifier.height(8.dp))
-                // The criterion is worth stating: "当前绑定" is the row the server flags
-                // `myTeacher == true`, not the first row of the list. When every row is false the
-                // account has no binding (a quit semester reads exactly like this).
-                Text(
-                    text = "以服务端标记「我的老师」的那一位为准；全部未标记时视为尚未绑定。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("binding_criterion"),
-                )
-                Spacer(Modifier.height(8.dp))
                 val bound = uiState.boundTeacher
                 if (bound == null) {
                     Surface(
@@ -201,7 +191,7 @@ fun TeacherScreen(
                                 val note = uiState.binding.sentence()
                                 if (note != null) {
                                     Text(
-                                        text = "$note。绑定后成绩才能记入课程。",
+                                        text = note,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.testTag("quit_class_note"),
@@ -214,15 +204,8 @@ fun TeacherScreen(
                     BoundTeacherCard(
                         teacher = bound,
                         isUnbinding = uiState.isUnbinding,
-                        writesEnabled = uiState.writesEnabled,
                         onUnbind = { showUnbindDialog = true },
                     )
-                }
-                // The write contract is unverified, so the controls stay visible and disabled and
-                // the page says why. Hiding them would leave a student hunting for a button.
-                if (!uiState.writesEnabled) {
-                    Spacer(Modifier.height(8.dp))
-                    ReadOnlyNotice(reason = uiState.writesDisabledReason)
                 }
             }
 
@@ -291,8 +274,6 @@ fun TeacherScreen(
                 classes = uiState.pendingClasses,
                 selectedClassId = uiState.pendingClassId,
                 isBinding = uiState.isBinding,
-                writesEnabled = uiState.writesEnabled,
-                writesDisabledReason = uiState.writesDisabledReason,
                 onSelectClass = viewModel::selectClass,
                 onBind = viewModel::bindSelected,
                 // Sits outside `BindBar`'s own padding, so the reported height is everything the
@@ -308,7 +289,6 @@ fun TeacherScreen(
         AlertDialog(
             onDismissRequest = { showUnbindDialog = false },
             title = { Text("解绑老师？") },
-            text = { Text("解绑后本次成绩不会记入课程，跑步本身不受影响。") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -332,32 +312,10 @@ fun TeacherScreen(
     }
 }
 
-/**
- * The visible reason the bind/unbind controls do nothing: the server's write contract has never
- * been verified, so the client keeps the binding read-only. Rendered next to disabled controls,
- * never instead of them.
- */
-@Composable
-private fun ReadOnlyNotice(reason: String?) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().testTag("writes_disabled_notice"),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Text(
-            text = reason ?: "绑定/解绑暂未开放。",
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
 @Composable
 private fun BoundTeacherCard(
     teacher: Teacher,
     isUnbinding: Boolean,
-    writesEnabled: Boolean,
     onUnbind: () -> Unit,
 ) {
     Card(
@@ -400,7 +358,7 @@ private fun BoundTeacherCard(
             // destructive control (放弃本次 in the finish dialog).
             TextButton(
                 onClick = onUnbind,
-                enabled = writesEnabled && !isUnbinding,
+                enabled = !isUnbinding,
                 modifier = Modifier.testTag("unbind_teacher"),
                 colors = ButtonDefaults.textButtonColors(
                     contentColor = MaterialTheme.colorScheme.error,
@@ -409,7 +367,6 @@ private fun BoundTeacherCard(
             ) {
                 Text(
                     when {
-                        !writesEnabled -> "未开放"
                         isUnbinding -> "解绑中"
                         else -> "解绑"
                     },
@@ -531,8 +488,6 @@ private fun BindBar(
     classes: List<ClassResModel>,
     selectedClassId: Int?,
     isBinding: Boolean,
-    writesEnabled: Boolean,
-    writesDisabledReason: String?,
     onSelectClass: (Int) -> Unit,
     onBind: () -> Unit,
     modifier: Modifier = Modifier,
@@ -564,7 +519,6 @@ private fun BindBar(
                 )
                 Text(
                     text = when {
-                        !writesEnabled -> writesDisabledReason ?: "绑定暂未开放"
                         isBinding -> "正在提交"
                         classes.size > 1 && selectedClassId == null -> "先选一个班级"
                         else -> "绑定后用于下一次定点跑"
@@ -573,12 +527,11 @@ private fun BindBar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = if (!writesEnabled) Modifier.testTag("bind_disabled_reason") else Modifier,
                 )
                 // A teacher row names a person; the write names a class. When the server lists
                 // more than one, the student has to choose — submitting the first would bind a
                 // timetable slot by accident.
-                if (classes.size > 1 && writesEnabled) {
+                if (classes.size > 1) {
                     Spacer(Modifier.height(6.dp))
                     // One row that scrolls sideways: a teacher with ten classes must not push the
                     // bar up over half the screen.
@@ -605,7 +558,7 @@ private fun BindBar(
             Spacer(Modifier.width(12.dp))
             Button(
                 onClick = onBind,
-                enabled = writesEnabled && !isBinding && (classes.size <= 1 || selectedClassId != null),
+                enabled = !isBinding && (classes.size <= 1 || selectedClassId != null),
                 modifier = Modifier.testTag("confirm_teacher"),
             ) {
                 Icon(
@@ -616,7 +569,6 @@ private fun BindBar(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     when {
-                        !writesEnabled -> "未开放"
                         isBinding -> "提交中"
                         else -> "绑定"
                     },

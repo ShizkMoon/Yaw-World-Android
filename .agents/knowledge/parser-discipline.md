@@ -1,7 +1,7 @@
 ---
 name: parser-discipline
 description: 解析器要被真实响应钉住不许猜形状，失败不许静默假兜底，错误要分层 Carry
-updated: 2026-11-28
+updated: 2026-12-01
 ---
 
 # 解析器必须被真实响应钉住，失败不许静默假兜底

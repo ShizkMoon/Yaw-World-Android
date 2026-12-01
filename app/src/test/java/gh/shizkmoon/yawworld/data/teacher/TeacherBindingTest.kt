@@ -175,14 +175,6 @@ class TeacherBindingTest {
         assertTrue(result.exceptionOrNull()!!.message!!.contains("王红娟"))
     }
 
-    @Test
-    fun thePageIsToldWritesAreOpen() {
-        val repository = RemoteTeacherRepository(ScriptedApi(reads = listOf(unbound)))
-
-        assertTrue(repository.writesEnabled)
-        assertNull(repository.writesDisabledReason)
-    }
-
     /** Nothing may call the write paths except through the verification loop. */
     private class ScriptedApi(
         reads: List<String?>,
