@@ -20,6 +20,7 @@ import gh.shizkmoon.yawworld.data.runarea.RunChainStage
 import gh.shizkmoon.yawworld.data.runarea.RunChainUnavailable
 import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
 import gh.shizkmoon.yawworld.data.runarea.RunZoneData
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolKey
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import gh.shizkmoon.yawworld.data.run.RunMode
@@ -362,8 +363,12 @@ class RunViewModel(
         cacheJob = viewModelScope.launch {
             val entries = cache.read()
             val anchor = locationProvider.currentFix()?.gcj02
-            val fresh = entries.firstOrNull { it.usable && it.covers(anchor) && !it.isStale(wallClock()) }
-            shownZone = fresh ?: entries.firstOrNull()?.takeIf { it.usable }
+            // 条目自证归属（写入时落的校名 digest）：digest 不匹配的条目先排除，几何判别只在
+            // 同校条目内进行。无 digest 的旧条目按几何兜底（belongsTo 放行）。
+            val digest = schoolName()?.takeIf(String::isNotBlank)?.let(SchoolKey::digestOf).orEmpty()
+            val local = entries.filter { it.belongsTo(digest) }
+            val fresh = local.firstOrNull { it.usable && it.covers(anchor) && !it.isStale(wallClock()) }
+            shownZone = fresh ?: local.firstOrNull()?.takeIf { it.usable }
         shownZone?.let { applyZone(it.zone, fromCache = true) }
         when {
             fresh != null -> {
@@ -423,7 +428,16 @@ class RunViewModel(
                         } else {
                             checkpointTracker.rebuilt(data.checkpoints, sequentialOf(data))
                         }
-                        val entry = CachedRunZone(wallClock(), data)
+                        val entry = CachedRunZone(
+                            savedAtMillis = wallClock(),
+                            zone = data,
+                            // 条目自证归属：把写入时的校名 digest 落进条目，读取方不再只靠
+                            // 几何推断「这条属于哪个校区」。没有会话（digest 为空）时留空，
+                            // 读取方按旧条目对待。
+                            schoolDigest = schoolName()?.takeIf(String::isNotBlank)
+                                ?.let(SchoolKey::digestOf)
+                                .orEmpty(),
+                        )
                         shownZone = entry
                         dismissedCampus = null
                         _uiState.update {

@@ -10,6 +10,7 @@ import gh.shizkmoon.yawworld.data.run.history.RunHistoryRepository
 import gh.shizkmoon.yawworld.data.run.history.RunRecordDetail
 import gh.shizkmoon.yawworld.data.run.history.RunTrack
 import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolKey
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -232,8 +233,11 @@ class RunHistoryViewModel(
         fencesRequested = true
         viewModelScope.launch {
             val anchor = locationAnchor()
+            // 条目自证归属（写入时落的校名 digest）：digest 不匹配的条目先排除，几何判别只在
+            // 同校条目内进行。无 digest 的旧条目按几何兜底（belongsTo 放行）。
+            val digest = schoolName()?.takeIf(String::isNotBlank)?.let(SchoolKey::digestOf).orEmpty()
             val cached = cache.read().firstOrNull {
-                it.usable && it.covers(anchor)
+                it.usable && it.belongsTo(digest) && it.covers(anchor)
             } ?: run {
                 DiagnosticsLog.w("HistoryMap", "no cached run area; detail map has no fence")
                 return@launch
