@@ -1,8 +1,6 @@
-# 分析对象 APK 不随仓库走：逆向由仓库主在自己环境完成，见 AGENTS.md §1.5
+# 分析对象 APK 与逆向过程产物不随仓库走：草稿统一落工作区根 .scratch/（见工作区根 AGENTS.md），
+# 仓库内不再有 apk/ 与 .scratch/ 的存放位置；规则保留防误 add。
 apk/
-# 草稿目录：逆向等【非客户端开发行为】的过程产物（脱壳 dump、抓包、机器输出、探针原文、
-# 一次性脚本）统一落这里，内部结构自由。只把有用的结果结论吸纳进 .agents/knowledge/，
-# 本目录绝不入库，也不进 git 历史。
 .scratch/
 # analysis/ 已于 2026-11-26 退役（其入库内容全部吸收进知识库后删除）；整目录规则保留防误 add，
 # 旧的逐子目录规则不再需要。
@@ -32,7 +30,8 @@ captures/
 # Python 工具的字节码缓存
 __pycache__/
 
-# fill-login 技能：模拟器联调账密与凭据，只被技能脚本读写，绝不入库
+# 联调账密与凭据现落工作区根 .agents/secrets/（fill-login / extract-session 技能读写）；
+# 本仓库不再有 secrets 目录，规则保留防误 add。
 .agents/secrets/
 
 # e2e 运行时状态目录（CLI 已退役；防 target/ 里残留的旧 e2e.exe 按运行 cwd 再生成）

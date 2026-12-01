@@ -201,17 +201,19 @@ val verifyCoreChecksums = tasks.register("verifyCoreChecksums") {
 // Packaging must not run on an unverified artifact.
 tasks.named("preBuild") { dependsOn(verifyCoreChecksums) }
 
-// Unit tests run on the desktop JVM, which has no Android `.so` — but the same core builds here
-// as a Windows DLL (`cargo build` in `core/`, GNU toolchain, `core/target/debug`). Point the
-// test JVM's `java.library.path` at it and `System.loadLibrary("yaww_core")` succeeds, so
-// `CoreRunPacket` (and the packet tests through it) exercise the *real* Rust core instead of a
-// Kotlin oracle. No DLL simply leaves the path unchanged and the core falls back to answering
-// nothing — tests that require it fail there, which is the honest reading.
+// Unit tests run on the desktop JVM, which has no Android `.so` — but yaw-world-core
+// (https://github.com/demoliisher/yaw-world-core, its own repository now) builds the same core as a
+// Windows DLL (`cargo build`, GNU toolchain, `target/debug/`). Point the test JVM's
+// `java.library.path` at it and `System.loadLibrary("yaww_core")` succeeds, so `CoreRunPacket`
+// (and the packet tests through it) exercise the *real* Rust core instead of a Kotlin oracle. No
+// `YAW_WORLD_CORE_HOME` or no DLL simply leaves the path unchanged and the core falls back to
+// answering nothing — tests that require it fail there, which is the honest reading.
 android {
     testOptions {
         unitTests.all { test ->
-            val dllDir = rootProject.file("core/target/debug")
-            if (dllDir.isDirectory) {
+            val dllDir = providers.environmentVariable("YAW_WORLD_CORE_HOME")
+                .orNull?.let { file(it) }?.resolve("target/debug")
+            if (dllDir?.isDirectory == true) {
                 test.systemProperty(
                     "java.library.path",
                     dllDir.absolutePath,

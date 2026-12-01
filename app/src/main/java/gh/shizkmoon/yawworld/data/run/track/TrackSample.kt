@@ -17,7 +17,7 @@ data class TrackSample(
      * [Double.NaN] 表示平台没给海拔（不是「海拔为零」）。官方 `bdA` 来自高德
      * `AMapLocation.getAltitude()`，类型是 `double`，Gson 必序列化，非 GPS 点返回 **0.0**，
      * 官方**从不省略这个键**。上传端因此把 NaN 写成 `0.0` 发送，与官方「高德在非 GPS 点返回 0」
-     * 同形；`totalAscent` 也按同一个「NaN → 0.0」口径参与计算（`core/src/api/report/packet.rs`
+     * 同形；`totalAscent` 也按同一个「NaN → 0.0」口径参与计算（`yaww-core/src/api/report/packet.rs`
      * 的 `total_ascent` 与 `bd_a_of`）。
      */
     val altitudeMeters: Double = Double.NaN,
@@ -33,10 +33,10 @@ data class TrackSample(
     val startsNewSegment: Boolean = false,
     /**
      * 上传行 `MyLocation.count`，即官方 `AMapLocation.getSatellites()` 报的卫星数；同时是收点
-     * 打分制的 `countTier` 输入（`core/src/collect/score.rs` 的 `satellite_points`）。
+     * 打分制的 `countTier` 输入（`yaww-core/src/collect/score.rs` 的 `satellite_points`）。
      *
      * 0 表示平台没有报（无 GNSS 回调、网络定位、旧记录没有这个字段）。**0 在打分制里是 `<3`
-     * 一档、0 分**，见 `core/src/collect/score.rs` 的风险说明。它不参与签名。
+     * 一档、0 分**，见 `yaww-core/src/collect/score.rs` 的风险说明。它不参与签名。
      */
     val satellites: Int = 0,
     /**
@@ -65,7 +65,7 @@ data class TrackSample(
      * | `0` | 正常有效点 |
      * | `-1` | `SportJniUtils.isValidPoint` 判否，但官方**照样落库、照样上传** |
      * | `3` | 出了围栏（`changeInArea(false)`）：同一版本的 230 行、4.7% |
-     * | `5` | 起跑行（由报文层对首个有效行覆盖，`core/src/api/report/rows.rs`） |
+     * | `5` | 起跑行（由报文层对首个有效行覆盖，`yaww-core/src/api/report/rows.rs`） |
      * | `6` | 收尾行（对最后一个有效行覆盖；官方 `updateLastValidPoint` 也是改最后一条有效行） |
      * | `7` | 本跳配速 `< 2.0 min/km`（快于 30 km/h）⇒ 视为跳变，**不计入里程** |
      * | `8` | 恢复跑步（未拉活） |
@@ -143,7 +143,7 @@ data class TrackSample(
  *
  * 两条判定分开，不能互相反推：
  *
- * - **收不收这个点**：官方 `SportJniUtils.isValidPoint` 的加权打分制（`core/src/collect/score.rs`），
+ * - **收不收这个点**：官方 `SportJniUtils.isValidPoint` 的加权打分制（`yaww-core/src/collect/score.rs`），
  *   总分严格 `> 65`、`provider == "gps"`、且坐标不与上一个**被接受**的点完全相等才收。被拒的
  *   点照样进行表（`Collector` 的 `samples`；官方查轨迹不按 type 过滤），只是行 `type = -1`、不推进基线。
  * - **算不算这一跳的距离**：官方 `Oooo00O` 的配速分支（[countsTowardDistance]）。一个被收下的
@@ -168,7 +168,7 @@ object TrackMath {
      * （`45000 / (45 × 60) = 16.7 min/km`），官方算式会照加。保留它作为最后一道防线，
      * 不改变常规 5 s 跑步的里程。
      *
-     * **它只用于距离判定，不参与收点**：收点由 `core/src/collect/score.rs` 决定。
+     * **它只用于距离判定，不参与收点**：收点由 `yaww-core/src/collect/score.rs` 决定。
      */
     const val MAX_HOP_METERS = 150.0
 
@@ -207,8 +207,8 @@ object TrackMath {
      * `Oooo00O` + `Oooo`: does the hop from [previous] to [current], spanning [elapsedMillis], add
      * to `totalDis`?
      *
-     * 这是与「收不收这个点」分开的第二个判定，`Collector::fix`（`core/src/collect/mod.rs`）
-     * 与报文层的 `measured_hops`（`core/src/api/report/rows.rs`）都只调用它——两处算出的距离
+     * 这是与「收不收这个点」分开的第二个判定，`Collector::fix`（`yaww-core/src/collect/mod.rs`）
+     * 与报文层的 `measured_hops`（`yaww-core/src/api/report/rows.rs`）都只调用它——两处算出的距离
      * 物理上不可能分叉。
      *
      * - `previous == null`（本段第一点）和 `elapsedMillis <= 0`（恢复基线，见

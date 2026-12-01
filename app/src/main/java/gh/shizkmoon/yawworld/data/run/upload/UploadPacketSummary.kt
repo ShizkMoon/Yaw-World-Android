@@ -36,7 +36,7 @@ internal object UploadPacketSummary {
 
     /**
      * Every body field the export prints, in the order the packet's body writes them
-     * (`core/src/api/report/packet.rs` 的 `body_of`).
+     * (`yaww-core/src/api/report/packet.rs` 的 `body_of`).
      * It covers the rule inputs (`selDistance`, `policy`, `selRunTime`), the run's own totals, and
      * the verdict `CreditRunPIml.getSportRecord` signs from the status machine rather than fixing
      * at the history builder's `true`/`0`/`0`.

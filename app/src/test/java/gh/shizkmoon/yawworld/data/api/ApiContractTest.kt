@@ -11,10 +11,13 @@ import org.junit.Test
  * The Kotlin-to-core row contract.
  *
  * After the thin-shell cutover the client no longer carries paths, verbs or headers: it names a row
- * of `core/src/api/endpoints.rs` and core builds the request. Two defects remain possible on this
+ * of the Rust endpoint table ([yaww-core](https://github.com/demoliisher/yaw-world-core),
+ * `src/api/endpoints.rs`) and core builds the request. Two defects remain possible on this
  * side — a row name that core does not have (a runtime "unknown endpoint") and a row name that two
  * methods share (one call would silently answer for the other). Both are checked here against the
- * actual Rust table, so the test fails in the same run that introduces the typo.
+ * actual Rust table, so the test fails in the same run that introduces the typo. The core lives in
+ * its own repository now, so the table is found through `YAW_WORLD_CORE_HOME` (the yaw-world-core
+ * checkout); unset, the cross-repo assertions are skipped instead of guessed.
  */
 class ApiContractTest {
     @Test
@@ -31,7 +34,7 @@ class ApiContractTest {
     @Test
     fun theGatewayRowSetIsThePinnedOne() {
         // A change here is a change to the wire surface; it must be deliberate and paired with a
-        // new row in core/src/api/endpoints.rs.
+        // new row in yaww-core/src/api/endpoints.rs.
         assertEquals(EXPECTED_ROWS, gatewayRows().toSortedSet().toList())
     }
 
@@ -52,30 +55,37 @@ class ApiContractTest {
 
     /** The first string literal of every `get(...)`/`post(...)` row in the Rust table. */
     private fun coreEndpointNames(): Set<String> {
-        val file = File(repoRoot(), "core/src/api/endpoints.rs")
-        assumeTrue("core endpoint table not present at $file", file.isFile)
+        val file = coreRepoRoot()?.let { File(it, "src/api/endpoints.rs") }
+        assumeTrue(
+            "yaw-world-core checkout not found; set YAW_WORLD_CORE_HOME to run this assertion",
+            file?.isFile == true,
+        )
         val pattern = Regex("""\b(?:get|post|put)(?:_query|_path)?\(\s*"([A-Za-z]+)"""")
-        return pattern.findAll(file.readText()).map { it.groupValues[1] }.toSet()
+        return pattern.findAll(file!!.readText()).map { it.groupValues[1] }.toSet()
     }
 
     private fun gatewaySource(): String = File(gatewayDir(), "CoreGateway.kt").readText()
 
     private fun sportsWorldApiSource(): String = File(gatewayDir(), "SportsWorldApi.kt").readText()
 
-    private fun gatewayDir(): File {
-        val file = File(repoRoot(), "app/src/main/java/gh/shizkmoon/yawworld/data/api")
-        assumeTrue("app api sources not present at $file", file.isDirectory)
-        return file
-    }
-
     /** `app` is the unit test's working directory; walk up to the repo root. */
-    private fun repoRoot(): File {
+    private fun gatewayDir(): File {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {
-            if (File(dir, "core/src/api/endpoints.rs").isFile) return dir
+            val candidate = File(dir, "app/src/main/java/gh/shizkmoon/yawworld/data/api")
+            if (candidate.isDirectory) return candidate
             dir = dir.parentFile
         }
-        return File(".").absoluteFile
+        val fallback = File("app/src/main/java/gh/shizkmoon/yawworld/data/api")
+        assumeTrue("app api sources not present at $fallback", fallback.isDirectory)
+        return fallback
+    }
+
+    /** The yaw-world-core checkout, pointed at by `YAW_WORLD_CORE_HOME`; null when unset. */
+    private fun coreRepoRoot(): File? {
+        val home = System.getenv("YAW_WORLD_CORE_HOME") ?: return null
+        val dir = File(home).absoluteFile
+        return if (dir.isDirectory) dir else null
     }
 
     private companion object {
