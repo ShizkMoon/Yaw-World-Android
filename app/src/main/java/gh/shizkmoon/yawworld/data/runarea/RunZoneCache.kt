@@ -32,6 +32,12 @@ data class CachedRunZone(
     /** `System.currentTimeMillis()` when the chain answered. */
     val savedAtMillis: Long,
     val zone: RunZoneData,
+    /**
+     * `SchoolKey.digestOf(school)` of the campus this answer describes, written when the entry is
+     * stored. Empty on entries written before the field existed — those can only be matched by
+     * geometry ([covers]/[sameCampusAs]), which is the fallback the readers keep.
+     */
+    val schoolDigest: String = "",
 ) {
     /** The fence ring of this answer, or empty when the server never got that far. */
     val fence: List<GeoPoint> get() = zone.fence?.boundary ?: zone.zone?.boundary.orEmpty()
@@ -64,6 +70,14 @@ data class CachedRunZone(
     /** Whether this answer can start a run: points, a policy and a run area. */
     val usable: Boolean
         get() = zone.checkpoints.isNotEmpty() && zone.policy.minDistanceMeters > 0
+
+    /**
+     * Whether this entry belongs to [digest]. Entries without a stored digest (pre-field files)
+     * belong to whichever campus geometry says, so they pass; a written digest must match
+     * exactly — that is the whole point of carrying it.
+     */
+    fun belongsTo(digest: String): Boolean =
+        schoolDigest.isBlank() || schoolDigest == digest
 
     companion object {
         /**
@@ -211,11 +225,18 @@ internal object RunZoneCodec {
 
     private data class StoredEntry(
         val savedAt: Long,
+        /**
+         * 归一化校名的 SHA-256。**必须可空**：Gson 用 Unsafe 分配绕过 Kotlin 默认值，存量文件
+         * 缺这个键时这里会塞 null 而不是空串——non-null 声明会让每一条旧条目在 [toModel] 里
+         * 抛 NPE、整份文件被 runCatching 吞成空列表。
+         */
+        val schoolDigest: String? = null,
         val zone: StoredZone? = null,
         val fence: StoredFence? = null,
         val policy: StoredPolicy? = null,
         val checkpoints: List<StoredCheckpoint>? = null,
-        val geoFencesJson: String = "",
+        /** 同 [schoolDigest]：必须可空，Gson 对缺键的 non-null String 会塞 null。 */
+        val geoFencesJson: String? = null,
     ) {
         fun toModel(): CachedRunZone? {
             val storedPolicy = policy ?: return null
@@ -239,6 +260,7 @@ internal object RunZoneCodec {
             }
             return CachedRunZone(
                 savedAtMillis = savedAt,
+                schoolDigest = schoolDigest.orEmpty(),
                 zone = RunZoneData(
                     zone = zone?.let {
                         CampusZone(id = it.id, name = it.name, boundary = ring, checkpoints = points)
@@ -269,7 +291,7 @@ internal object RunZoneCodec {
                             bareBoundary = bare.takeIf { entry -> entry.size == fenceRing.size },
                         )
                     },
-                    geoFencesJson = geoFencesJson,
+                    geoFencesJson = geoFencesJson.orEmpty(),
                 ),
             )
         }
@@ -283,6 +305,7 @@ internal object RunZoneCodec {
                 fun store(point: GeoPoint) = StoredPoint(point.latitude, point.longitude)
                 return StoredEntry(
                     savedAt = entry.savedAtMillis,
+                    schoolDigest = entry.schoolDigest.ifBlank { null },
                     zone = data.zone?.let { zone ->
                         StoredZone(zone.id, zone.name, zone.boundary.map(::store))
                     },

@@ -14,6 +14,7 @@ import gh.shizkmoon.yawworld.data.geo.GeoMath
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
 import gh.shizkmoon.yawworld.data.runarea.RunZoneData
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolKey
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import gh.shizkmoon.yawworld.data.run.RunMode
@@ -337,8 +338,11 @@ class RecordGenViewModel(
             // The run console's filter, verbatim (`RunViewModel.loadZoneFromCacheThenMaybeRefresh`):
             // a stored answer the anchor sits outside of is not this campus's points.
             val anchor = locationAnchor()
+            // 条目自证归属（写入时落的校名 digest）：digest 不匹配的条目不属于当前校区，
+            // 不能因为几何恰好覆盖就当成这个校区的点位。无 digest 的旧条目按几何兜底。
+            val digest = school()?.takeIf(String::isNotBlank)?.let(SchoolKey::digestOf).orEmpty()
             val cached = zoneCache?.read()?.firstOrNull {
-                it.usable && it.covers(anchor) && !it.isStale(nowMillis())
+                it.usable && it.belongsTo(digest) && it.covers(anchor) && !it.isStale(nowMillis())
             }
             if (cached != null) {
                 applyZone(cached.zone)
