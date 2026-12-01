@@ -1,7 +1,7 @@
 ---
 name: api-contract-basics
 description: 官方协议公共层：四域基址（run/discovery/partner/datapoint）、BasicBean 信封、错误码、23 个公共头与 Authorization/headerSign、tokenSign/headerSign 算法、body 加密规则、uuid 角色、路由探测判据
-updated: 2026-11-29
+updated: 2026-12-01
 ---
 
 # 官方协议公共层
