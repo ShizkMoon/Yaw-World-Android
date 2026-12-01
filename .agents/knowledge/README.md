@@ -6,8 +6,8 @@
 | --- | --- |
 | `AGENTS.md` | **会改变行为的硬性规则**。写错了会做错事的那些 |
 | `.agents/knowledge/`（本目录） | **最新的技术事实**。协议契约、逆向结论、架构现状、环境实测、已删清单——只留最新事实，不记「什么时候定的」 |
-| `.agents/memory/` | **决策日志**。按日记录决策的变动、谁拍的板、为什么改（一一日一文件） |
-| `analysis/` | **已退役**：过程产物草稿的新落点是 `.scratch/`（不入库，结论吸收进本目录后草稿可删）。曾入库的探针原文、catalog / relations / live-probe JSON、findings、recon / strings / native reports 等已全部吸收进本目录后删除并 gitignore——现行结论只在本目录，原文随 git 历史可考，探针批次的实验设计见 [[api-endpoint-contracts]]「探针批次地图」 |
+| 工作区根 `.agents/memory/`（纯本地不入库） | **决策日志**。按日记录决策的变动、谁拍的板、为什么改（一一日一文件）。2026-12-01 起从本仓库迁出到工作区根 |
+| 工作区根 `.scratch/`（纯本地不入库） | **过程产物草稿**。逆向现场、探针原文、机器输出、一次性脚本；结论吸收进本目录后草稿可删。曾入库的 analysis/ 内容已全部吸收进本目录后删除，原文随 git 历史可考，探针批次的实验设计见 [[api-endpoint-contracts]]「探针批次地图」 |
 
 **一个事实两个维度的分法**：它**现在是什么** → 本目录；它**怎么变成这样的**（决策过程、反转、来由）→ memory 日志。知识必须自洽，不需要读日志就能照着做。
 
@@ -33,12 +33,12 @@
 | [[server-behavior]] | 点集不稳定必须冻结、取点限流、官方包体必须保留的「怪」、网关空 200 行为 |
 | [[geo-datums]] | 三套坐标基准、换轴唯一处、`glon/glat` 与 `lon/lat` 的实测结论 |
 
-### core 与自家客户端
+### core（[yaw-world-core](https://github.com/demoliisher/yaw-world-core)，独立仓库）与自家客户端
 
 | 文件 | 一句话 |
 | --- | --- |
 | [[core-migration-target]] | core/Kotlin 边界现状：五层、归 Kotlin 三样、session/ 待建边界与 RunSessionController 不搬的理由 |
-| [[core-artifact-contract]] | 两份 `.so` 的字节+源码双钉子，重编后三件事 |
+| [[core-artifact-contract]] | arm64 一份 `.so` 的字节+源码双钉子，重编后三件事 |
 | [[core-abi-surface]] | C ABI 约定、JNI 面、客户端的消费方式、登录链三特例、位级一致性事实 |
 | [[collect-engine]] | 采集判定引擎唯一规则文档：八入口、11 键出口、拒因顺序、十秒窗口、恢复语义 |
 | [[third-party-http]] | 第三方 HTTP 在 `source/` 层；core 只发单个请求，编排留 Kotlin |

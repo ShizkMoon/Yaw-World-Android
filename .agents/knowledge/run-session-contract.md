@@ -1,7 +1,7 @@
 ---
 name: run-session-contract
 description: 跑步会话契约：policy 链、取点七字段与离线 sign、isValidPoint 权重表、上传顺序与 gmttime 语义、签名键集合
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # 跑步会话契约（起跑 → 取点 → 判定 → 结束 → 上传）
@@ -76,7 +76,7 @@ body `{runMode, ruleUpdateTime, geoFenceUpdateTime, selectUnid, operateType}`（
 
 **字段单位与公式**（四处 speed 单位各不同）：正文 `speed` = min/km × 1000（秒/1000m）；行内 `speed` = min/km、`avgSpeed` = m/s；`segment_json` 的 `avgSpeed` 也是 min/km 浮点（公式 `(1000×段秒)÷(ceil2(段米)×60)`，`segments.rs`，2026-11-30 读回样本 6.99=6'59"/km 实证；detail 顶层 `speed` 同单位）。官方 `setSpeed` 实参 = `totalTime / round2(km) * 50 / 3`；`avgPower = (weight×1.1×60/pace)/3.6`；`avgStepFreq = round(stepsNum×60.0/totalTime)`（不是 10 秒行步频的平均，分母暂停不推进）；`totalAscent` = 输入含被拒点的三数中位数包络 → `(int) max(max−min, 0)`，NaN→0.0 参与；`unauthorized` 官方公式 = `(三权限全授予 && 后台定位 ? 1 : 0) ^ 1`（「缺权限」标记）。行内 `fivePointJson.position` 是 0 基。`faceCheck` 无人脸配置恒 0（线上 19 份 `runFaceCheckConfigDTO` 全 null）。
 
-**`calorie`（千卡）官方口径**：逐 10 秒段累加——每满 10 秒用**当时**累计时间/距离算一次 MET（表 `33/p+4.1` 三段式，`Math.rint(x*10)/10` 五成双）再乘体重（user/info `weight/sex`，兜底 67/54 kg）加总；落库取 `MAX(total_kcal)`。core 移植在 `core/src/data/calorie.rs`（`calories_by_ten_second_segments`）；尾段（不足 10 秒）是否计入未定（`TAIL_SEGMENT_INCLUDED=false` 待官方样本定论）。
+**`calorie`（千卡）官方口径**：逐 10 秒段累加——每满 10 秒用**当时**累计时间/距离算一次 MET（表 `33/p+4.1` 三段式，`Math.rint(x*10)/10` 五成双）再乘体重（user/info `weight/sex`，兜底 67/54 kg）加总；落库取 `MAX(total_kcal)`。core 移植在 `yaww-core/src/data/calorie.rs`（`calories_by_ten_second_segments`）；尾段（不足 10 秒）是否计入未定（`TAIL_SEGMENT_INCLUDED=false` 待官方样本定论）。
 
 **`complete` 三元组与 reason 码表**：`complete=(mStatus==1)`；`unCompleteReason` 映射（RunRandomPImpl）：2/4→2、5→3、6→1、9→9、10→10（RunEndPImpl 另一份）。
 

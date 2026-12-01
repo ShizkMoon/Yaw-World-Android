@@ -1,23 +1,25 @@
 ---
 name: cargo-toolchain
 description: 两台机器 cargo 都已装但路径与目标不同：ShizkMoon 在 PATH 默认目标即可，demoliisher 在 D:\Program Files\rust 只能 GNU 目标
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # 两台机器的 cargo 工具链（都可用，结论不可互换）
 
-**两台机器都能跑 `cargo test` 与重编两 ABI 的 `.so`，但路径与工具链目标不同。** 环境结论必须标 GitHub 账户名，两套实测值互不通用。
+**两台机器都能跑 `cargo test` 与重编 arm64 的 `.so`，但路径与工具链目标不同。** 环境结论必须标 GitHub 账户名，两套实测值互不通用。
 
 ## `ShizkMoon` 的机器
 
 `cargo 1.100.0`、`rustc 1.100.0`、`cargo-ndk 4.1.2` 都在 PATH，三个 Android target 已装。`ANDROID_NDK_HOME` / `ANDROID_SDK_ROOT` / `ANDROID_HOME` 都是空的，`local.properties` 的 `sdk.dir` cargo-ndk 不读，每次要显式给：
 
 ```bash
-cd core && cargo test
+# 工作目录：yaw-world-core 仓库（github.com/demoliisher/yaw-world-core）
+
+rustup run stable-x86_64-pc-windows-gnu cargo test
 
 export ANDROID_NDK_HOME='C:/Users/Administrator/agent-src/tools/android-sdk/ndk/android-ndk-r27c'
 cargo ndk -t arm64-v8a \
-  -o ../app/src/main/jniLibs build --release --features jni-bridge
+  -o <yaw-world-android>/app/src/main/jniLibs build --release --features jni-bridge
 ```
 
 ## `demoliisher` 的机器
@@ -29,12 +31,11 @@ export RUSTUP_HOME='D:\Program Files\rust\rustup'
 export CARGO_HOME='D:\Program Files\rust\cargo'
 export PATH="/d/Program Files/mingw64/bin:/d/Program Files/rust/cargo/bin:$PATH"
 
-cd core
 rustup run stable-x86_64-pc-windows-gnu cargo test
 
 export ANDROID_NDK_HOME='C:\Users\Administrator\AppData\Local\Android\Sdk\ndk\27.2.12479018'
 rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a \
-  -o ../app/src/main/jniLibs build --release --features jni-bridge
+  -o <yaw-world-android>/app/src/main/jniLibs build --release --features jni-bridge
 ```
 
 ## 两台机器的环境对照
@@ -50,7 +51,7 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a \
 
 ## 重编后核对 jniLibs 不混入旧名残留
 
-`cargo ndk` 会把 `target/<triple>/release/` 里**所有** `.so` 拷进 `-o` 指定的目录——crate 改名（campusrun-core → yaww-core）时 cargo 不清理旧产物，target 里残留的 `libcampusrun_core.so` 会被一起拷进 `app/src/main/jniLibs/` 并打进 APK（2026-11-30 实测复现，APK 白白多 7 MB）。重编后核对两个 ABI 目录里只有 `libyaww_core.so`；混入旧名就删 target 里的残留产物与 jniLibs 里的拷贝，重新打包。
+`cargo ndk` 会把 `target/<triple>/release/` 里**所有** `.so` 拷进 `-o` 指定的目录——crate 改名（campusrun-core → yaww-core）时 cargo 不清理旧产物，target 里残留的 `libcampusrun_core.so` 会被一起拷进 `app/src/main/jniLibs/` 并打进 APK（2026-11-30 实测复现，APK 白白多 7 MB）。重编后核对 jniLibs 的 ABI 目录里只有 `libyaww_core.so`；混入旧名就删 target 里的残留产物与 jniLibs 里的拷贝，重新打包。
 
 ## `cargo test` 结论不能跨机器复用
 
