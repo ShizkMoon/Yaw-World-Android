@@ -9,7 +9,7 @@ updated: 2026-12-01
 ## 渠道与登录
 
 - 客户端只有**官方一条通道**：服务域名内置为 Kotlin 常量（同 core 的 `DEFAULT_BASE_URL`），构建不需要域名参数（[[client-build-constraints]]）。
-- 装完 debug 包后的登录态：冷启动由 `RemoteAuthRepository` 构造时从 `SessionStore`（SharedPreferences `session_store`）恢复已存会话直接进 `SignedIn`，不需要重登；未登录时停在登录页，测试账号用 `.agents/skills/fill-login` 的脚本填（账密在 gitignore 的 `.agents/secrets/`，脚本只回显长度），**不要替用户输入用户本人的凭据**。滑块由 app 自动过（`geetest_auto_switch` 默认开）。「记住密码」（2026-12-01 起）只预填登录页，勾选状态存 SharedPreferences，不等于自动登录。
+- 装完 debug 包后的登录态：冷启动由 `RemoteAuthRepository` 构造时从 `SessionStore`（SharedPreferences `session_store`）恢复已存会话直接进 `SignedIn`，不需要重登；未登录时停在登录页，测试账号用工作区根 `.agents/skills/fill-login` 的脚本填（账密在工作区根 gitignore 的 `.agents/secrets/`，脚本只回显长度），**不要替用户输入用户本人的凭据**。滑块由 app 自动过（`geetest_auto_switch` 默认开）。「记住密码」（2026-12-01 起）只预填登录页，勾选状态存 SharedPreferences，不等于自动登录。
 - **DebugOverrides 调试开关**：`files/overrides.json` 可覆盖 `signMode`（hash/tree/linked/lite/noauth）、`bodyJson`、`encryptBody`、`loginType`、`deviceName`、`osVersion`；解析失败静默回退默认 body。logcat 三个 tag：`WireLog`（SecureHeadersInterceptor 之前执行，不打印请求体）、`SignPayload`（Authorization 恒显示 `Basic ***`）、`CryptoBody`。实现在 `app/src/main/java/gh/shizkmoon/yawworld/data/api/DebugOverrides.kt`。
 - **`pm clear` 连 SharedPreferences 的会话与记住密码一起删且不可逆**——需要「未登录冷启动」时用 `am force-stop` + `pm clear`（此时它反而是正确的工具，因为没有 files 凭据文件要保了）；只想换账号不删缓存时用「我的」页退出登录。
 - **白盒库 arm-only 的旧边界已随 release 摘除 netseckit 消解**（信封归 `libyaww_core.so`，见 [[unidbg-and-sign]]）：x86_64 debug 模拟器 Live 登录实测可用（2026-11-24、2026-11-28）。release 仍只发 arm 双 ABI（`abiFilters`），x86_64 只有 debug 包。

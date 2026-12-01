@@ -1,7 +1,7 @@
 ---
 name: server-behavior
 description: 服务端行为与协议怪癖：点集不稳定、取点限流、官方包体的反直觉字节行为
-updated: 2026-11-29
+updated: 2026-12-01
 ---
 
 # 服务端行为与协议怪癖
@@ -23,7 +23,7 @@ updated: 2026-11-29
 
 ## 官方包体里必须保留的「怪」（改了就不再字节对齐）
 
-- `useMobilityTools` 的百分比是 `(int)((unqualified/size)*100.0f)`，`2/4` 先截断成 0 ⇒ **0%**；「4 段 2 段 = 50%」是需求 brief 的误读。core（`core/src/report/segments.rs`）保留整数除法。
+- `useMobilityTools` 的百分比是 `(int)((unqualified/size)*100.0f)`，`2/4` 先截断成 0 ⇒ **0%**；「4 段 2 段 = 50%」是需求 brief 的误读。core（`yaww-core/src/report/segments.rs`）保留整数除法。
 - 正文 `segmentJson` 恒 `""` 是官方 `setSegmentJson` 末行无条件清空的结果，不是缺口；信封里的 `segment_json` 是直接从本地表序列化的另一条路，不受清空影响。
 - `is131017` 是官方方法名笔误，常量实为 131072；`state` 是等值判断不是位掩码，`256|131072` 时两个判断都不命中（官方 bug，照抄未修）。
 - `Utils.OooOOOO` 用 `setScale(2, RoundingMode.UP)`，与 `HALF_UP` 只在 1490–1495 m 这段（规则是 1500 m）不同。

@@ -1,12 +1,12 @@
 ---
 name: core-migration-target
 description: core/Kotlin 边界现状：五层分层、归 Kotlin 三样、跑圈数据下载分工
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # core 与 Kotlin 的边界现状
 
-目标形态（owner 2026-11-24 拍板）：**Rust core 本身是功能完整的跨平台核心；Kotlin 只承担前端**。core 后续可能独立成仓库，这条边界当契约维护。「哪些东西在 core 里」是契约问题，不是代码组织偏好；迁移是**换语言重写**，不是挪文件，每批结束删掉 Kotlin 那份。
+目标形态（owner 2026-11-24 拍板）：**Rust core 本身是功能完整的跨平台核心；Kotlin 只承担前端**。core 已是独立仓库 [yaw-world-core](https://github.com/demoliisher/yaw-world-core)（2026-12-01 起，从本仓库 `core/` 整体迁出），这条边界当契约维护。「哪些东西在 core 里」是契约问题，不是代码组织偏好；迁移是**换语言重写**，不是挪文件，每批结束删掉 Kotlin 那份。
 
 ## core 内部五层
 
@@ -16,7 +16,7 @@ updated: 2026-11-30
 | `source/` | 第三方 HTTP：高德与 Nominatim 逆地理、jsDelivr 清单与几何 | 无信封无签名不进端点表；走 `HttpClient` trait 可 mock（见 [[third-party-http]]） |
 | `data/` | 纯数据语义：缓存（`cache.rs`）、路网实体与清单查表（`school_roads.rs`）、校名归一化与 digest（`school_key.rs`）、卡路里（`calorie.rs`）、逆地理响应解析（`geocode.rs`）、正文容器判定（`entity.rs`） | 不碰网络、不认识 Kotlin 类型、**不读时钟**（"now" 由调用方传入）。**有意没有 `geojson` 模块**：绘图半在 Kotlin 的 `GeoJsonFeatures.kt`，core 只留唯一一处换轴在 `school_roads::point_of` |
 | `collect/` | 判定引擎（规则见 [[collect-engine]]） | 只有一份实现，Kotlin 不再判收点、建行、算窗口 |
-| `session/` | 会话状态机（起跑 → 取点 → 判定 → 结束 → 上传） | 会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对被拒并报字段名）；正文容器形状判定由 `campus_entity_decode` 回答。打卡点判定已收进 `core/src/session/checkpoints.rs`（25 m 闭区间、顺序认第一个未过、随机认半径内、已过不变回），`CheckpointTracker`/`RunSessionState` 都走可注入的 `CheckpointRules`。**`RunSessionController`（900 行）不搬**：每步绑定位订阅/前台服务/落盘/上传队列，core 不管 Android 生命周期 |
+| `session/` | 会话状态机（起跑 → 取点 → 判定 → 结束 → 上传） | 会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对被拒并报字段名）；正文容器形状判定由 `campus_entity_decode` 回答。打卡点判定已收进 `yaww-core/src/session/checkpoints.rs`（25 m 闭区间、顺序认第一个未过、随机认半径内、已过不变回），`CheckpointTracker`/`RunSessionState` 都走可注入的 `CheckpointRules`。**`RunSessionController`（900 行）不搬**：每步绑定位订阅/前台服务/落盘/上传队列，core 不管 Android 生命周期 |
 
 验收标准：线上字节不变、断言在 cargo test、薄壳不加 JVM 测试、Kotlin 旧实现删干净。
 
@@ -33,7 +33,7 @@ updated: 2026-11-30
 | 跑区围栏 / 打卡点 | core（`geofence` / `fivePoint`，`sign` 走 `campus_path_sign`） | Kotlin |
 | 上传 | core 全链（含包体与签名） | — |
 
-> 曾经的 e2e 验证 CLI（2026-11-27 归 core）已于 2026-11-28 整体退役，core 独立成仓库时不再随行第二个消费者。
+> 曾经的 e2e 验证 CLI（2026-11-27 归 core）已于 2026-11-28 整体退役，core 独立后不随行第二个消费者。
 
 ## 判断一段逻辑归谁
 
