@@ -4,8 +4,8 @@
 //! failure, and hands the `data` member back as compact JSON text ([`crate::api::ApiResult`]). What
 //! it does not do is say what that member *is*: a record list, one record, a page object whose rows
 //! live under `list` or `records`, a bare integer, a string. Every caller then re-derived that for
-//! itself, and the re-derivations disagreed — one accepted `data.list` and `data.records`, the
-//! Kotlin `RemoteRunRepository` accepted only a bare array, and
+//! itself, and the re-derivations disagreed — one accepted `data.list` and `data.records`, another
+//! accepted only a bare array, and
 //! `ApiEnvelopes` re-derived the whole success/refusal split a second time with a *different* set of
 //! success codes (`{0, 10000}` against core's `10000`).
 //!

@@ -18,5 +18,5 @@
 - [ ] 跑圈数据按学校标识符缓存（键已改，剩余是条目键）：文件键已从账号 uid 换成校名 digest（`AppContainer` 的 `account` 提供者 + `fileFor` 放宽到 64 位），同校多账号共用一份缓存——但存量 `<uid>.json` 不会自动迁移，且条目内部仍没有学校字段，多校区条目靠 `covers` 几何判别。剩余：为条目补学校标识字段（写入时落、读取时校验），使「哪条属于哪个校区」不依赖几何推断；跑区链在非记分时段仍被服务端整链拒绝（2026-11-30 凌晨实测 `runModePolicy` 回 `11016 不在有效跑步时间内`），缓存只保证「曾经拿到的就一直在」。
 - [ ] 轨迹拟真改造：步频与海拔（联动 campus-nav 路网数据）
 - [ ] 校内路网寻路：沿路网的路径规划
-- [ ] 旧 `RemoteRunRepository` 与 `RunHistoryMapping` 归并清理（旧测试归并后删除）
+- [x] 旧 `RemoteRunRepository` 与 `RunHistoryMapping` 归并清理（2026-12-01 核实收尾：`RemoteRunRepository` 与旧 `RunRepository` 已在 c27952c 死码清理整删，`RunHistoryMapping` 是历史页现用映射非旧码、其测试全测现用行为无需归并；知识库与 core 注释里的旧名残留已改写）
 - [ ] 项目正式名称与开源发布准备：更换仓库名（现名是历史遗留）、确定许可协议
