@@ -18,7 +18,7 @@ updated: 2026-11-29
 
 ## 客户端行名映射（22 行 + 3 个非行入口）
 
-客户端没有开关没有回落：能发的行全部经 `CoreGateway` 走 core。调用方分布：读侧 `userInfo/homePageBaseUserInfo/homePage/semesterSummary/personalSemesterInfo`（Profile）、`records/recordDetail`（RemoteRunRepository）；跑步链 `runModePolicy`（RunPolicy）、`zonelist/geofence`（RunFence）、`fivePoint`/`destinationRunPoints` + `pathSign`（CheckpointRepository）；上传 `obsTicket/saveRecord/originalSign/gmttime` + `obsPut`；老师 `studentClass/chooseStudentClass/cancelStudentClass`；登录链 `checkGeeUse/geevalidate/logout` + `login`。客户端不碰的 6 行：`loginNoAuth/preLogin/dataIndex/homePageHead/recordDetailLegacy/obsError`。
+客户端没有开关没有回落：能发的行全部经 `CoreGateway` 走 core。调用方分布：读侧 `userInfo/homePageBaseUserInfo/homePage/semesterSummary/personalSemesterInfo`（Profile）、`records/recordDetail`（RunHistoryRepository）；跑步链 `runModePolicy`（RunPolicy）、`zonelist/geofence`（RunFence）、`fivePoint`/`destinationRunPoints` + `pathSign`（CheckpointRepository）；上传 `obsTicket/saveRecord/originalSign/gmttime` + `obsPut`；老师 `studentClass/chooseStudentClass/cancelStudentClass`；登录链 `checkGeeUse/geevalidate/logout` + `login`。客户端不碰的 6 行：`loginNoAuth/preLogin/dataIndex/homePageHead/recordDetailLegacy/obsError`。
 
 ## 登录链三特例
 
