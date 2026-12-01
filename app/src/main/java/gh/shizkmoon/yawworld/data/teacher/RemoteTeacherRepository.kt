@@ -108,10 +108,6 @@ class RemoteTeacherRepository(
         Result.failure(ApiException("老师绑定读取失败：${error.message ?: error.javaClass.simpleName}", cause = error))
     }
 
-    override val writesEnabled: Boolean = true
-
-    override val writesDisabledReason: String? = null
-
     /**
      * Bind [teacher], proving it rather than assuming it.
      *

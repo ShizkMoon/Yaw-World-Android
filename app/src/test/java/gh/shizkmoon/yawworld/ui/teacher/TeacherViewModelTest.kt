@@ -12,7 +12,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -152,46 +151,6 @@ class TeacherViewModelTest {
         }
 
     /**
-     * Read-only mode: the page must still show the candidate rows, but the bind control is
-     * disabled and a tap explains why — it must not start a request or emit a success.
-     */
-    @Test
-    fun aDisabledBindingExplainsItselfAndNeverPretendsToSucceed() =
-        runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val store = SelectedTeacherStore()
-            val repository = FakeTeacherRepository(
-                teachers,
-                writesEnabled = false,
-                writesDisabledReason = "绑定/解绑暂未开放",
-            )
-            val viewModel = TeacherViewModel(repository = repository, selectedTeacherStore = store)
-            advanceUntilIdle()
-
-            val events = mutableListOf<String>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.collect(events::add) }
-
-            val state = viewModel.uiState.value
-            assertFalse(state.writesEnabled)
-            assertEquals("绑定/解绑暂未开放", state.writesDisabledReason)
-            assertEquals("the list is still readable", 2, state.candidates.size)
-
-            viewModel.selectPending(teachers.first())
-            viewModel.bindSelected()
-            advanceUntilIdle()
-
-            assertTrue("nothing was sent", repository.bound.isEmpty())
-            assertNull(store.selected.value)
-            assertNull(viewModel.uiState.value.boundTeacher)
-            // The same reason covers both controls; nothing reports success.
-            assertEquals(listOf("绑定/解绑暂未开放"), events)
-
-            viewModel.unbind()
-            advanceUntilIdle()
-            assertEquals(0, repository.unbindCalls)
-            assertEquals("the reason is repeated for the other control", "绑定/解绑暂未开放", events.last())
-        }
-
-    /**
      * 刷新绕过缓存：reload 每次都要真的重读服务端（绑定可能在别处变动），而不是命中仓库
      * 的进程内缓存后原样重放——老师页「刷新按钮没有途径刷新列表」的直接原因。
      */
@@ -243,8 +202,6 @@ class TeacherViewModelTest {
         private val currentBinding: Teacher? = null,
         private var status: TeacherBindingStatus = TeacherBindingStatus.NONE,
         var statusFails: Boolean = false,
-        override val writesEnabled: Boolean = true,
-        override val writesDisabledReason: String? = null,
     ) : TeacherRepository {
         val bound = mutableListOf<Teacher>()
         var unbindCalls = 0

@@ -44,18 +44,6 @@ interface TeacherRepository {
 
     /** Unbind through `api/v43/student/cancel/class`. */
     suspend fun unbind(): Result<Unit>
-
-    /**
-     * Whether [bind]/[unbind] may reach the server at all.
-     *
-     * The live repository is `false`: both write contracts are unconfirmed and the operator keeps
-     * the binding read-only. The page renders the button **visible but disabled** with
-     * [writesDisabledReason] — never hidden, never a fake success.
-     */
-    val writesEnabled: Boolean get() = true
-
-    /** The sentence to show under a disabled bind button; null when writes are enabled. */
-    val writesDisabledReason: String? get() = null
 }
 
 /**
