@@ -1,7 +1,7 @@
 ---
 name: client-architecture
 description: 客户端现状事实：历史记录页两页读服务端、跑圈 GeoJSON 四份现拼字符串、MD3 无皮肤层、data 层按域分包
-updated: 2026-11-29
+updated: 2026-12-01
 ---
 
 # 客户端架构事实

@@ -1,7 +1,7 @@
 ---
 name: client-build-constraints
 description: 客户端构建硬约束：服务域名内置为常量（无需域名参数）、testDebugUnitTest 命令、JNI DLL 必须带 jni-bridge
-updated: 2026-11-29
+updated: 2026-12-01
 ---
 
 # 客户端构建硬约束

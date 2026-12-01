@@ -1,7 +1,7 @@
 ---
 name: core-abi-surface
 description: core 的 JNI 面、客户端的消费方式、登录链三特例、位级一致性事实
-updated: 2026-11-29
+updated: 2026-12-01
 ---
 
 # core 的对外面（JNI / 路由）
