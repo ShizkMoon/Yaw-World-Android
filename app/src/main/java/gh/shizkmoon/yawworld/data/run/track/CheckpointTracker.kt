@@ -63,7 +63,7 @@ data class CheckpointState(
  * any unpassed point within the radius (`RunRandomPImpl.java:338-360`). Both judge with the same
  * `<= 25.0` rule as the official client.
  *
- * **The rule itself is core's** (`core/src/session/checkpoints.rs`, reached through
+ * **The rule itself is core's** (`yaww-core/src/session/checkpoints.rs`, reached through
  * [NativeCheckpointRules]). This class is the holder: it keeps the point list in the shape the
  * screens and the persisted session already use, and asks the rules who passed and who is next.
  * The reason for the split is that the rule had a second copy — `RunSessionState.nextCheckpoint`
@@ -203,7 +203,7 @@ interface CheckpointRules {
 }
 
 /**
- * [CheckpointRules] answered by core (`campus_checkpoints`, `core/src/session/checkpoints.rs`).
+ * [CheckpointRules] answered by core (`campus_checkpoints`, `yaww-core/src/session/checkpoints.rs`).
  *
  * The whole list goes over on each call, because the rule is stateless from this side's point of
  * view: the flags it needs are in the list it is handed, and the answer carries them back. That is

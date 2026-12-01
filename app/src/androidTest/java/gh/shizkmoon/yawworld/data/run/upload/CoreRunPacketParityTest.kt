@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
  * Device-side checks on the packet core builds, which the desktop JVM cannot make.
  *
  * B-5 删掉了 Kotlin oracle（`buildInKotlin`），包体只剩 core 一处实现，规则断言由
- * `core/src/api/report/` 的单测完成。这一份留下的是**设备上才有意义**的两条：ART 的 bionic libm 与
+ * `yaww-core/src/api/report/` 的单测完成。这一份留下的是**设备上才有意义**的两条：ART 的 bionic libm 与
  * core 链接的是同一个库，逐点距离的位级必须一致（桌面 JVM 是 HotSpot 的实现，比不了）；以及
  * 真机上 `NativeCore.buildRunPacket` 加载得住、输入能答全。
  */

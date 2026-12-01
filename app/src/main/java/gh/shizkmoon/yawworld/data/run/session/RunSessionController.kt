@@ -84,9 +84,9 @@ class RunSessionController(
     private val idFactory: () -> String = { "local-${System.currentTimeMillis()}" },
     private val checkpointRadiusMeters: Double = CHECKPOINT_RADIUS_METERS,
     /**
-     * 判定层：默认是 Rust 引擎（`core/src/collect/mod.rs`）。JVM 单测注入脚本化实现，因为
+     * 判定层：默认是 Rust 引擎（`yaww-core/src/collect/mod.rs`）。JVM 单测注入脚本化实现，因为
      * `System.loadLibrary` 在测试 JVM 上不成立，而判定本身的正确性钉在
-     * `core/src/collect/` 的单测里。
+     * `yaww-core/src/collect/` 的单测里。
      */
     private val engine: RunCollectorEngine = NativeRunCollector,
 ) {
@@ -568,7 +568,7 @@ class RunSessionController(
      * 跑步计时的一拍：推进跑步钟，并在满 10 个跑步秒时结一个窗口。
      *
      * 窗口逻辑（边界、差值、`queueNum`、一次跳多个边界只结一行）全在引擎里
-     * （`core/src/collect/sampler.rs`）；控制器只把这一拍的累计步数递进去、把结出来的行接上。
+     * （`yaww-core/src/collect/sampler.rs`）；控制器只把这一拍的累计步数递进去、把结出来的行接上。
      * 计时轴是 [RunSessionState.elapsedMillis]（暂停不推进的跑步钟），不是墙钟。
      */
     private fun tick(nowElapsedMillis: Long) {

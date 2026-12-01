@@ -15,7 +15,7 @@ package gh.shizkmoon.yawworld.data.run.track
  *   时段数一致，只因 GPS 回调与 10 秒计时器的相位差可能在换号处差一行。`timeInterval < 10`
  *   时恒 0（官方不启用分段）。口径与推导见 [analysisQueueNum] 的 KDoc。
  *   上传时 core 会把它换成从 `run_data` 行里读回的同一个号
- *   （`core/src/api/report/series.rs` 的 `queue_num_at`），所以最终发出去的字节不看这里的相位估。
+ *   （`yaww-core/src/api/report/series.rs` 的 `queue_num_at`），所以最终发出去的字节不看这里的相位估。
  * - [maxDiff]/[minDiff]/[avgDiff] 恒为 `0f / 1000f / 0f`：官方三条真机记录的 616 行全是这三个值
  *   （`0/0/1000`，含 `stepsNum = 0` 的窗口）。旧实现按窗口步数反推间隔统计，真机数据否掉了那条路。
  * - 键序是**字典序**，不是 `StepsPerTenSec.java` 的 `@Column` 顺序：真机记录的 `step_freq_json`

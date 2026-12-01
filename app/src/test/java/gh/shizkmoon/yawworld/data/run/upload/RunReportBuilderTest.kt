@@ -20,10 +20,10 @@ import org.junit.Test
 /**
  * The upload packet of `api/v70260/runnings/save/record`, now built by yaww-core.
  *
- * `RunReportBuilder.build` goes through the desktop DLL (`core/target/debug`, wired into the test
+ * `RunReportBuilder.build` goes through the desktop DLL (`yaw-world-core/target/debug`, wired into the test
  * JVM's `java.library.path` by `app/build.gradle.kts`), so every assertion below exercises
  * the same Rust implementation the phone ships. The formulas themselves are additionally pinned in
- * `cargo test` (`core/src/api/report/`); the expectations that came from hand arithmetic (the 2026-10-30
+ * `cargo test` (`yaww-core/src/api/report/`); the expectations that came from hand arithmetic (the 2026-10-30
  * captured record, the float-rounding boundaries) live there now.
  *
  * Every expectation comes from somewhere other than the implementation:
@@ -288,7 +288,7 @@ class RunReportBuilderTest {
     }
 
     /**
-     * 步骤行的 `state` 恒 0 是采样器契约（`core/src/collect/sampler.rs` 硬编码），core 的
+     * 步骤行的 `state` 恒 0 是采样器契约（`yaww-core/src/collect/sampler.rs` 硬编码），core 的
      * `steps_num_of` 因此不过滤 state——它根本收不到 state。发给 core 的窗口模型里没有这一列，
      * 一个「带 state 的步骤行」投影不成 core 的窗口，包层拒绝（返回 null → 上传失败），
      * 而不是把 999 静默计进去。
@@ -796,7 +796,7 @@ class RunReportBuilderTest {
             RunReportBuilder.build(noClock, rrid = "0")!!.signFields["totalTime"],
         )
         // The fallback arithmetic itself (`duration_seconds`) is pinned in
-        // `core/src/api/report/mod.rs`; a second input shape hits the same branch:
+        // `yaww-core/src/api/report/mod.rs`; a second input shape hits the same branch:
         val zeroClock = RunReportBuilder.build(
             input(durationMillis = 1_800_000L, runDurationMillis = 0L),
             rrid = "0",
@@ -1205,7 +1205,7 @@ class RunReportBuilderTest {
         assertEquals(0, body.get("useMobilityTools").asInt)
 
         // 打开 `intervalStepModel = 1` 并让一段超速：1/3、2/4 在官方公式里都是 int 除法 ⇒ 0%，
-        // 所以这里只验证「body 与签名同值」，门槛跨越由 core/src/api/report/segments.rs 的用例覆盖。
+        // 所以这里只验证「body 与签名同值」，门槛跨越由 yaww-core/src/api/report/segments.rs 的用例覆盖。
         val fourSteps = stepRows + stepRows[0].copy(
             beginTime = tenSecFlag + 30_000,
             endTime = tenSecFlag + 40_000,
@@ -1488,7 +1488,7 @@ class RunReportBuilderTest {
     /**
      * 行 `bdA` 是 `AMapLocation.getAltitude()` 的原样回显（`BaseRunPImpl.java:2392`）：有海拔就写
      * 该值，平台没给（NaN）就写 0.0——与官方「高德在非 GPS 点返回 0」同形，不伪造测量值。
-     * `total_ascent`（`core/src/api/report/packet.rs`）用的也是同一个 `bd_a_of`，两处口径一致。
+     * `total_ascent`（`yaww-core/src/api/report/packet.rs`）用的也是同一个 `bd_a_of`，两处口径一致。
      */
     @Test
     fun eachRowEchoesTheSampleAltitudeAsBdAAndUsesZeroWhenMissing() {
