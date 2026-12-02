@@ -10,7 +10,7 @@
 
 仓库结构与文档索引以 [`README.md`](README.md) 为准，不在这里重复。
 
-> 最新的技术事实在 [`.agents/knowledge/`](.agents/knowledge/)（索引见其 README，只留现状）。知识库与仓库主共享；跨会话协作的其他底稿（技能、决策日志、联调凭据）在工作区根的 `.agents/`，不随本仓库走。
+> 最新的技术事实在 [`.agents/knowledge/`](.agents/knowledge/)（索引见其 README，只留现状）。知识库与 markdown-reflow 技能随本仓库分发（克隆即得）；其余协作底稿（其余技能、决策日志、联调凭据）在协作者本地的共享 `.agents/` 目录，不随本仓库走，见工作区层面的手册。
 
 ---
 
@@ -18,7 +18,7 @@
 
 ### 0.1 直接在原仓库开发，不用 fork
 
-- 本地只有 `origin` 一个 remote，指向 `ShizkMoon/sports-world-campus-analysis`（仓库名是历史遗留）。
+- 本地只有 `origin` 一个 remote，指向 `ShizkMoon/Yaw-World-Android`。
 - 小改动直接 push `main`；需要留评审记录时才开 PR（同仓库分支不写 `owner:` 前缀）。
 
 ### 0.2 push 之前必须 fetch 检查落后情况（硬性要求）
@@ -44,17 +44,19 @@ git rev-list --left-right --count origin/main...main    # 左=落后几条，右
 git push --force-with-lease=main:<远端当前SHA> origin main
 ```
 
-### 0.3 长期待办进 TODO.md
+### 0.3 长期待办进 TODO.md（分仓）
 
-需要跨会话推进的长期待办写进工作区根目录的 `TODO.md`（不在本仓库），用待办列表语法（`- [ ]` / `- [x]`）管理，完成即勾选或删除条目。
+**本仓库的 TODO.md 入库**，放 APP 产品相关的待办（进行中 / 计划中 / 已完成存档三节），用待办列表语法（`- [ ]` / `- [x]`）管理，完成即勾选或删除。
+
+**不进本仓库的待办**（core 仓库的开发事项——开发在 yaw-world-core、历史数据分析等工作区级事项）写进仓库外的待办文件，落点与格式由各协作者的本地工作区自行约定（在本仓库入库文件里写那个路径没有意义，别的读者没有这个上下文）。两边各管各的，不要混放也不要互相复制。
 
 ---
 
 ## 1. 硬性约束
 
-### 1.1 不要动版本号
+### 1.1 版本号只有仓库主（owner）能改
 
-`app/build.gradle.kts` 里的 `versionCode` / `versionName` **交给仓库主随编译分发决定**。我们只做局部功能开发，不自行升版本。
+`app/build.gradle.kts` 里的 `versionCode` / `versionName` **由仓库主随编译分发决定与修改**。**本条约束的是协开发（collaborator）**：协开发只做局部功能开发，不升版本号，也不顺手改版本描述。owner 自己改版本号是正常操作，协开发侧的 agent 不要因为读到本条而去「纠正」或回滚 owner 的版本改动。
 
 ### 1.2 真实校名、校区必须脱敏
 
@@ -81,7 +83,7 @@ git push --force-with-lease=main:<远端当前SHA> origin main
 - 标题用 Conventional Commits：`feat(scope): …` / `fix: …` / `docs: …` / `refactor: …` / `chore: …`。
 - 本仓库历史以**中文正文**为主，保持一致；标题可英文可中文，两种都被接受过。
 - 正文写「为什么」，不要只写「改了什么」——尤其是取舍与被否掉的方案。
-- **一切 Markdown 内容避免折行，尤其是中文文档。** 这不是排版偏好：GFM（GitHub）和不少编辑器**在折行处渲染出一个空格**。英文里那正好是词边界（所以英文折行无害），中文没有词间空格，那个空格就是凭空多出来的视觉污染。源码不折行是唯一与渲染器无关的写法。**改完用技能自查**：工作区根 `.agents/skills/markdown-reflow/`（`scripts/scan.py` 复扫必须是 `files_with_wrap=0`；改写与验收都别手写正则，脚本已经处理了代码块、表格、嵌套列表、frontmatter 与 CRLF）。
+- **一切 Markdown 内容避免折行，尤其是中文文档。** 这不是排版偏好：GFM（GitHub）和不少编辑器**在折行处渲染出一个空格**。英文里那正好是词边界（所以英文折行无害），中文没有词间空格，那个空格就是凭空多出来的视觉污染。源码不折行是唯一与渲染器无关的写法。**改完用本仓库自带的 markdown-reflow 技能自查**（`.agents/skills/markdown-reflow/`，`scripts/scan.py` 复扫必须是 `files_with_wrap=0`；改写与验收都别手写正则，脚本已经处理了代码块、表格、嵌套列表、frontmatter 与 CRLF）。
 - **文档与提交信息用平实中文**，避免互联网公司行话（「落地」「对齐」之类），用任何人都看得懂的常用词。
 
 ### 1.4 不要擅自扩范围
@@ -186,7 +188,7 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a \
 
 - **只有官方一条通道**（没有演示模式）：服务域名内置为常量（§3.2），模拟器上的包直接连官方服务。
 - **认清包名**：debug 包是 `gh.shizkmoon.yawworld.debug`（`applicationIdSuffix`），不是 `gh.shizkmoon.yawworld`。查设备上装了什么用 `adb shell pm list packages | grep yawworld`，不要拿一个残留包名去 `dumpsys` 并把它的属性读成新包的。
-- 联调登录用工作区根 `.agents/skills/fill-login/` 技能模拟手填（凭据在工作区根 `.agents/secrets/`，agent 不读内容）；装完 debug 包后停在登录页等登录完成。
+- 联调登录用 fill-login 技能模拟手填（技能脚本随协作者本地共享 `.agents/` 分发，凭据同处的 `.agents/secrets/`，agent 不读内容）；装完 debug 包后停在登录页等登录完成。
 - `adb push` 到 `/sdcard/...` 时必须加 `MSYS_NO_PATHCONV=1`，否则 Git Bash 会把路径改写成 `C:/Program Files/Git/sdcard/...`。
 
 ### 3.5 构建 daemon 的内存治理（demoliisher 的机器，32GB 内存）
@@ -226,11 +228,9 @@ eviltransform-0.1.1.tar.gz
 
 本机 `core.autocrlf=true`。`.gitattributes` 里 `app/src/main/jniLibs/SHA256SUMS` 设为 `-text`（原样字节）——行尾 CR 会让 `sha256sum -c` 报格式错误。
 
-### 4.3 别把工作区文件提交进仓库
+### 4.3 本仓库入库内容的边界
 
-工作区根目录（`D:\Projects\SportsWorldCrack\`）**不是 git 仓库**，它自己的 `AGENTS.md` 与 `TODO.md` 是纯本地文件，不要提交进本仓库。
-
-本仓库自己的 `AGENTS.md` 和 `.agents/knowledge/` 是**属于本仓库**的，正常提交。
+`AGENTS.md`、`TODO.md`（APP 产品待办）、`.agents/knowledge/` 与 `.agents/skills/markdown-reflow/`（折行自查工具，克隆即得）属于本仓库，正常提交。仓库克隆所在工作区根目录上可能还有别的文件（其他仓库、共享的 agent 底稿、草稿目录等，见工作区层面的手册）——**它们不属于本仓库，一律不提交**；拿不准某个文件属不属于本仓库，用 `git status` 的未跟踪状态加文件内容判断，不要按路径猜。
 
 ### 4.4 已删除但文档里还提到的东西
 

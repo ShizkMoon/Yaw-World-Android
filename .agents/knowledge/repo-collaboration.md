@@ -1,7 +1,7 @@
 ---
 name: repo-collaboration
 description: 协作流程事实：无 CI 绿了靠本地、上游会 force-push 且 merge 后要逐条核对索引、squash 合入、daemon 内存治理
-updated: 2026-11-29
+updated: 2026-12-02
 ---
 
 # 协作与环境事实
@@ -20,7 +20,7 @@ merge 上游之后、push 之前，对每个「两边都动过」的文件核对
 
 ## 合入上游用 squash
 
-一批相关提交最终在历史里**只有一条**（指提交粒度，不是 push 次数）：`git switch -c <branch> origin/main` 后 `git merge --squash <旧tip>`。冲突的默认解是**保留上游的版本号**——版本号归 owner 随编译分发决定，squash 时曾解成「保留我们的 0.6.0」被 owner 纠正。
+一批相关提交最终在历史里**只有一条**（指提交粒度，不是 push 次数）：`git switch -c <branch> origin/main` 后 `git merge --squash <旧tip>`。冲突的默认解是**保留上游（owner）的版本号**——APP 版本号只有 owner 能改（协开发不升版本，见 ywa AGENTS §1.1），squash 时曾解成「保留我们的 0.6.0」被 owner 纠正。
 
 ## 构建 daemon 的内存治理（demoliisher 的机器，32GB）
 
@@ -32,6 +32,6 @@ Gradle 与 Kotlin 构建守护进程空闲时也常驻内存（实测各 ~1.4GB 
 
 ## Markdown 一律不折行
 
-GFM 等渲染器在折行处补一个空格：英文是词边界无害，中文没有词间空格，那个空格就是凭空多出来的视觉污染。源码不折行是唯一与渲染器无关的写法。自查用工作区根 `.agents/skills/markdown-reflow/` 的 `scan.py`（必须 `files_with_wrap=0`）。
+GFM 等渲染器在折行处补一个空格：英文是词边界无害，中文没有词间空格，那个空格就是凭空多出来的视觉污染。源码不折行是唯一与渲染器无关的写法。自查用本仓库 `.agents/skills/markdown-reflow/` 的 `scan.py`（必须 `files_with_wrap=0`）。
 
 改写器与检查器**必须共享同一份「结构」定义**，否则检查器会报出改写器永远不会处理的告警（实测：YAML frontmatter 的 `description:` 是一行长文本，扫描器不认就会永远误报）。其他硬约束：接缝留不留空格看行内标记里的实字符（`` `x.kt` ``+中文留空格、`**粗**`+`。`不留）；CRLF/LF 原样还回去；验收忽略空白比对 + 标记计数两组并用，但接缝空格要人工看渲染结果确认。
