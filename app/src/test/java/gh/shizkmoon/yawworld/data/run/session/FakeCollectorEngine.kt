@@ -13,7 +13,7 @@ import com.google.gson.JsonParser
  * 判定引擎的替身，只复刻**可观察契约**：跑步钟怎么走、每个入口的出口形状、行里的十一列怎么填。
  *
  * 判定规则（打分制、配速门、围栏、行类型分支、10 秒窗口的边界算法）**不在**这里复刻：它们在
- * `yaww-core/src/collect/` 的 Rust 单测里有逐字段断言。
+ * `yaw-world-protocol/src/collect/` 的 Rust 单测里有逐字段断言。
  * 控制器单测测的是管道：钟怎么传进去、快照怎么并回会话、落盘与恢复、事件与收尾判定。
  *
  * 假引擎仍然做四件与真引擎同构的算术，因为管道断言离不开它们：跑步钟（暂停冻结、恢复只计到
@@ -122,7 +122,7 @@ class FakeCollectorEngine : RunCollectorEngine {
         val json = request(requestJson)
         advanceClock(json.long("nowElapsedMillis"))
         val point = GeoPoint(json.double("lat"), json.double("lng"), CoordinateSystem.GCJ02)
-        // mock 点连行都不建（引擎 `yaww-core/src/collect/mod.rs` 的 `REJECTION_MOCK` 分支）：设备上
+        // mock 点连行都不建（引擎 `yaw-world-protocol/src/collect/mod.rs` 的 `REJECTION_MOCK` 分支）：设备上
         // 这是模拟位置提供方塞进来的假点，存进轨迹就污染了记录。
         if (json.boolean("isMock")) {
             val answer = snapshotJson()

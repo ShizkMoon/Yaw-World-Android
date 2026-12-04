@@ -6,9 +6,9 @@ updated: 2026-12-01
 
 # 签名链路与仲裁（unidbg 已退役）
 
-- **签名归 core**：23 个公共头、`tokenSign`、`headerSign`、两层包体信封全部在 `yaww-core/src/api/crypto.rs` + `api/headers.rs` 里生成，两端不发第二实现。Java 协议层已随原验证 CLI 的 Rust 化（2026-11-27）彻底消失，该 CLI 本身也于 2026-11-28 整体退役——签名调用方只剩客户端 JNI。
+- **签名归 core**：23 个公共头、`tokenSign`、`headerSign`、两层包体信封全部在 `yaw-world-protocol/src/api/crypto.rs` + `api/headers.rs` 里生成，两端不发第二实现。Java 协议层已随原验证 CLI 的 Rust 化（2026-11-27）彻底消失，该 CLI 本身也于 2026-11-28 整体退役——签名调用方只剩客户端 JNI。
 - core 的 cargo 构建不产生 JVM、不产生 Gradle daemon。
-- **JNI 符号名把 Kotlin 包名钉进了 ABI**（`Java_gh_shizkmoon_yawworld_data_api_NativeCore_*`，33 个）：改包名不会编译失败，只在第一次调用时 `UnsatisfiedLinkError`。core 已独立成仓库（yaw-world-core），这条仍适用：JNI 符号钉的是客户端包名，随客户端走。
+- **JNI 符号名把 Kotlin 包名钉进了 ABI**（`Java_gh_shizkmoon_yawworld_data_api_NativeCore_*`，32 个）：改包名不会编译失败，只在第一次调用时 `UnsatisfiedLinkError`。core 已独立成仓库(yaw-world-protocol)，这条仍适用：JNI 符号钉的是客户端包名，随客户端走。
 - 轨迹本体下载（`run_data` 的 GET）读路径归客户端历史页 + core 的 `campus_obs_run_read`；core 里 `http::get_bytes` 只被 obs_read 用。
 
 ## unidbg `SignService`（已退役，2026-11-28）

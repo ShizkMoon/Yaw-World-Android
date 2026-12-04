@@ -32,7 +32,7 @@ internal enum class KeyPolicy(val label: String) {
  * three chances to get the path validation wrong, and one of them (the basemap) had already
  * skipped it.
  *
- * The implementation is now core's (`yaww-core/src/data/cache.rs`, `FileCache`), with the on-disk
+ * The implementation is now core's (`yaw-world-protocol/src/data/cache.rs`, `FileCache`), with the on-disk
  * layout unchanged: an entry written by the Kotlin cache is still read after the swap, and the
  * `2..=maxBytes` / oldest-first rules live in one place. What is left here is the request
  * (root, key rule, both bounds) and folding core's answer back into the old signatures — a

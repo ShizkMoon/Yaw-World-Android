@@ -23,7 +23,7 @@ import org.junit.Test
  * 2. `timeInterval < 10` 时全 0（官方不启用分段）；
  * 3. 10 秒数组的行在换号行**之后**建，读到的已经是 `+1` 的号，因此第一行（结束于跑步秒 10）
  *    是 1 —— 与 `run_data.drop(1)` 恒差一行，这是官方两处建行时机的差，不是分叉。上传时 core
- *    会把发出去的号换成从 `run_data` 行读回的同一个值（`yaww-core/src/api/report/series.rs` 的
+ *    会把发出去的号换成从 `run_data` 行读回的同一个值（`yaw-world-protocol/src/api/report/series.rs` 的
  *    `queue_num_at`），最后一条用例钉的是这一层。
  */
 class RunDataQueueNumTest {
@@ -59,7 +59,7 @@ class RunDataQueueNumTest {
     /**
      * 同一跑的 10 秒行：四个窗口，每个窗口 10 步、20 m，结束于跑步秒 10/20/30/40。
      *
-     * 窗口怎么切、行结束时按哪个跑步秒打号都在判定引擎里（`yaww-core/src/collect/sampler.rs`），
+     * 窗口怎么切、行结束时按哪个跑步秒打号都在判定引擎里（`yaw-world-protocol/src/collect/sampler.rs`），
      * 这里按引擎的出口形状直接摆出行，测的是上传层怎么读它们。
      */
     private fun tenSecondRows(timeIntervalSeconds: Int): TenSecondRows {

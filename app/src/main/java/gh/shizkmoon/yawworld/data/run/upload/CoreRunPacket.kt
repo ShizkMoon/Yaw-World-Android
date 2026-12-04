@@ -10,13 +10,13 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
 /**
- * 同一份上传包体，由 yaww-core 生成——这是唯一的实现。
+ * 同一份上传包体，由 yaw-world-protocol 生成——这是唯一的实现。
  *
- * 把 [RunReportInput] 序列化成 core 的 `ReportInput`（`yaww-core/src/api/report/mod.rs` 的 serde 形状，
+ * 把 [RunReportInput] 序列化成 core 的 `ReportInput`（`yaw-world-protocol/src/api/report/mod.rs` 的 serde 形状，
  * camelCase），调 `NativeCore.buildRunPacket`，再把返回的 body / envelope / 签名读回
  * [RunReport]。core 不可用（库加载失败）或输入无法表达成 core 的形状时返回 `null`——
  * **没有 Kotlin 回落**：`buildInKotlin` 已在 B-5 删除，调用方（[RunUploadRepository]）把
- * `null` 变成 `UploadResult.Failed`。JVM 单测靠 `yaw-world-core/target/debug/yaww_core.dll`
+ * `null` 变成 `UploadResult.Failed`。JVM 单测靠 `yaw-world-protocol/target/debug/yaw_world_protocol.dll`
  * （`app/build.gradle.kts` 把它放进测试 JVM 的 `java.library.path`）走同一个真 core。
  *
  * 序列化只写 core 需要的键，键名与 core 的 `ReportInput` serde 形状同名同大小写；这里显式写出
@@ -179,7 +179,7 @@ internal object CoreRunPacket {
      * - 两列必须等长：core 的窗口同时写两行，少一行或多一行都无法表示；
      * - 同一窗口的 `beginTime` / `endTime` / `flag` / `id` 必须两列一致：core 一个窗口只写一组值。
      *
-     * 线上两列由 `yaww-core/src/collect/sampler.rs` / `TrackFabricator` 成对写出，落盘再读回来也保持成对；
+     * 线上两列由 `yaw-world-protocol/src/collect/sampler.rs` / `TrackFabricator` 成对写出，落盘再读回来也保持成对；
      * 这两条用来挡住「存档行自相矛盾」，不是常态分支。核算的代价是一次遍历，换的是「core 产出的
      * 表永远等于存档里的表」。
      */

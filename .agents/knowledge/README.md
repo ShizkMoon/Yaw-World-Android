@@ -33,12 +33,12 @@
 | [[server-behavior]] | 点集不稳定必须冻结、取点限流、官方包体必须保留的「怪」、网关空 200 行为 |
 | [[geo-datums]] | 三套坐标基准、换轴唯一处、`glon/glat` 与 `lon/lat` 的实测结论 |
 
-### core（[yaw-world-core](https://github.com/demoliisher/yaw-world-core)，独立仓库）与自家客户端
+### core（[yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol)，独立仓库）与自家客户端
 
 | 文件 | 一句话 |
 | --- | --- |
 | [[core-migration-target]] | core/Kotlin 边界现状：五层、归 Kotlin 三样、session/ 待建边界与 RunSessionController 不搬的理由 |
-| [[core-artifact-contract]] | arm64 一份 `.so` 的字节+源码双钉子，重编后三件事 |
+| [[core-artifact-contract]] | arm64 一份 `.so` 的版本串钉子，重编后两件事 |
 | [[core-abi-surface]] | C ABI 约定、JNI 面、客户端的消费方式、登录链三特例、位级一致性事实 |
 | [[collect-engine]] | 采集判定引擎唯一规则文档：八入口、11 键出口、拒因顺序、十秒窗口、恢复语义 |
 | [[third-party-http]] | 第三方 HTTP 在 `source/` 层；core 只发单个请求，编排留 Kotlin |

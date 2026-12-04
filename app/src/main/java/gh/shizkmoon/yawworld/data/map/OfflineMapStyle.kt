@@ -152,8 +152,8 @@ object OfflineMapStyle {
         if (!root.has("name")) root.addProperty("name", "YawWorld offline style")
 
         val metadata = root.getAsJsonObject("metadata") ?: JsonObject().also { root.add("metadata", it) }
-        if (!metadata.has("yaww:offline")) metadata.addProperty("yaww:offline", true)
-        if (!metadata.has("yaww:datum")) metadata.addProperty("yaww:datum", "GCJ-02")
+        if (!metadata.has("yaw-world:offline")) metadata.addProperty("yaw-world:offline", true)
+        if (!metadata.has("yaw-world:datum")) metadata.addProperty("yaw-world:datum", "GCJ-02")
 
         val sources = JsonObject()
         val features = sourceFeatures(run)

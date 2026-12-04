@@ -6,7 +6,7 @@
 > * 本地 Github 登录凭据是判断用户身份（仓库主、协开发、其他贡献者）的唯一方式，不要理解错授权来源。
 > * AGENTS.md 内不宜留决策历史，倾向只记录要点而不详细展开。
 
-本仓库是《运动世界校园》的第三方 Android 客户端（产品名**偏航世界 / Yaw World**）。协议协议核心在独立的姊妹仓库 [yaw-world-core](https://github.com/demoliisher/yaw-world-core)（Rust），客户端通过 JNI 消费它的预编译产物。本文件是给在此仓库工作的 agent 看的操作手册，**只写会改变行为的东西**：协作方式、硬性约束、验证命令、踩过的坑。
+本仓库是《运动世界校园》的第三方 Android 客户端（产品名**偏航世界 / Yaw World**）。协议协议核心在独立的姊妹仓库 [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol)（Rust），客户端通过 JNI 消费它的预编译产物。本文件是给在此仓库工作的 agent 看的操作手册，**只写会改变行为的东西**：协作方式、硬性约束、验证命令、踩过的坑。
 
 仓库结构与文档索引以 [`README.md`](README.md) 为准，不在这里重复。
 
@@ -48,7 +48,7 @@ git push --force-with-lease=main:<远端当前SHA> origin main
 
 **本仓库的 TODO.md 入库**，放 APP 产品相关的待办（进行中 / 计划中 / 已完成存档三节），用待办列表语法（`- [ ]` / `- [x]`）管理，完成即勾选或删除。
 
-**不进本仓库的待办**（core 仓库的开发事项——开发在 yaw-world-core、历史数据分析等工作区级事项）写进仓库外的待办文件，落点与格式由各协作者的本地工作区自行约定（在本仓库入库文件里写那个路径没有意义，别的读者没有这个上下文）。两边各管各的，不要混放也不要互相复制。
+**不进本仓库的待办**（core 仓库的开发事项——开发在 yaw-world-protocol、历史数据分析等工作区级事项）写进仓库外的待办文件，落点与格式由各协作者的本地工作区自行约定（在本仓库入库文件里写那个路径没有意义，别的读者没有这个上下文）。两边各管各的，不要混放也不要互相复制。
 
 ---
 
@@ -99,16 +99,16 @@ git push --force-with-lease=main:<远端当前SHA> origin main
 ### 2.1 客户端与 core 的关系
 
 ```
-yaw-world-core（独立仓库，github.com/demoliisher/yaw-world-core）
-   Rust crate yaww-core：信封、解密、KDF、轨迹、判定引擎、包体生成
-   ↓ C ABI + JNI（预编译 libyaww_core.so 入库在 app/src/main/jniLibs/）
+yaw-world-protocol（独立仓库，github.com/demoliisher/yaw-world-protocol）
+   Rust crate yaw-world-protocol：信封、解密、KDF、轨迹、判定引擎、包体生成
+   ↓ C ABI + JNI（预编译 libyaw_world_protocol.so 入库在 app/src/main/jniLibs/）
 app/   Android 客户端（Kotlin + Compose + MapLibre），仓库根即 Gradle 工程根
 ```
 
 - **core 是功能完整的核心，Kotlin 只剩前端**：Compose UI、平台胶水（传感器 / 位置 / 通知 / 持久化）、JSON 薄壳。薄壳把 core 交回的正文塞进 Gson 模型，不做业务判断；core 算出的 `dataJson` 客户端**不读**。
 - **新代码一律写进 core**（在它的仓库里）：在 Kotlin 里再实现一份业务逻辑，等于给删除清单添一条。
 - 两条网络路径都在 Rust，Kotlin 不发 HTTP：官方协议走 `CoreGateway`（行名调 core），第三方 HTTP（高德 / Nominatim 逆地理、jsDelivr 清单）也在 core 的 `source/` 层。`app/src/main` 里出现 `import okhttp3` 就是回归。
-- 改 core 源码、跑 core 测试都在 yaw-world-core 仓库进行；本仓库只消费 `.so` 产物。
+- 改 core 源码、跑 core 测试都在 yaw-world-protocol 仓库进行；本仓库只消费 `.so` 产物。
 
 ### 2.2 地理坐标有三套基准
 
@@ -120,7 +120,7 @@ app/   Android 客户端（Kotlin + Compose + MapLibre），仓库根即 Gradle 
 
 ### 2.3 校内路网的清单只有一份
 
-`campus-nav` 仓库发布 `assets/school-roads.json`（走 jsDelivr），本仓库的客户端**读取**它。**不要在两处各存一份清单**，也不要往 APK 里打副本——那是第二个真相源，有人加学校的那一刻就过期。
+`yaw-world-school-modules` 仓库（`demoliisher/yaw-world-school-modules`，走 jsDelivr）发布 mod 文件，本仓库的客户端**读取**它。**不要在两处各存一份清单**，也不要往 APK 里打副本——那是第二个真相源，有人加学校的那一刻就过期。
 
 键是归一化校名的 SHA-256（归一化规则见 [[school-key-normalization]]）。归一化是**契约**，改它等于让清单里所有条目失效。
 
@@ -142,7 +142,7 @@ app/   Android 客户端（Kotlin + Compose + MapLibre），仓库根即 Gradle 
 | Gradle | `D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat` |
 | Android SDK | `C:\Users\Administrator\AppData\Local\Android\Sdk`（见根目录 `local.properties`） |
 | adb | `<SDK>\platform-tools\adb.exe`（裸 `adb` 在本机解析不到，用绝对路径） |
-| AVD | `yaww_test`（Pixel 7 / API 36 / x86_64） |
+| AVD | `yaw-world-test`（Pixel 7 / API 36 / x86_64） |
 
 #### 环境记忆必须标账号（硬性要求）
 
@@ -168,21 +168,21 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
 
 - **首次**拉依赖需要代理：`-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897`（https 同理）。依赖进缓存后 `--offline` 可用。
 - 服务域名内置为 Kotlin 常量（`AppContainer.kt` 的 `SERVER_BASE_URL`），构建不需要域名参数。
-- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。2026-12-01 基线（demoliisher）：**716 项 / 80 个类，0 失败，2 跳过**——基线成立的前提是环境变量 `YAW_WORLD_CORE_HOME` 指向 yaw-world-core 的 checkout（JVM 测试打真 core），没设时涉及真 core 的 upload 用例会失败，这是有意设计（见 [[client-build-constraints]]）。
+- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。2026-12-01 基线（demoliisher）：**716 项 / 80 个类，0 失败，2 跳过**——基线成立的前提是环境变量 `YAW_WORLD_PROTOCOL_HOME` 指向 yaw-world-protocol 的 checkout（JVM 测试打真 core），没设时涉及真 core 的 upload 用例会失败，这是有意设计（见 [[client-build-constraints]]）。
 
 ### 3.3 重编 core 的 `.so`（跨仓库操作）
 
-`.so` 是**手工 `cargo ndk` 编好入库的产物**，Gradle 里没有编译它的 task。重编在 yaw-world-core 仓库进行，产物直接输出到本仓库：
+`.so` 是**手工 `cargo ndk` 编好入库的产物**，Gradle 里没有编译它的 task。重编在 yaw-world-protocol 仓库进行，产物直接输出到本仓库：
 
 ```bash
-# 工作目录：yaw-world-core 仓库；demoliisher 的机器必须带工具链名（GNU 链），工具链细节见 [[cargo-toolchain]]
+# 工作目录：yaw-world-protocol 仓库；demoliisher 的机器必须带工具链名（GNU 链），工具链细节见 [[cargo-toolchain]]
 rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a \
   -o <yaw-world-android>/app/src/main/jniLibs build --release --features jni-bridge
 ```
 
-**`--features jni-bridge` 不能漏**：不是默认 feature，漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号都没有，装上去启动就 `UnsatisfiedLinkError`。编完用 `strings libyaww_core.so | grep -c Java_gh_shizkmoon` 数一下符号（当前 33 个），比装上去试快。
+**`--features jni-bridge` 不能漏**：不是默认 feature，漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号都没有，装上去启动就 `UnsatisfiedLinkError`。编完用 `strings libyaw_world_protocol.so | grep -c Java_gh_shizkmoon` 数一下符号（当前 32 个），比装上去试快。
 
-重编 `.so` 之后必须同步 `app/src/main/jniLibs/SHA256SUMS` 与 `NativeCore.expectedCoreVersion`：前者由 `preBuild` 的 `verifyCoreChecksums` 校验，后者由 `assertCoreVersion()` 在启动时比对，漏一个就直接报错。**`expectedCoreVersion` 的哈希只由 core `src/` 的内容决定，与编译器、行尾无关**（`build.rs` 算之前把 CRLF 归一成 LF）。完整契约见 [[core-artifact-contract]]。
+重编 `.so` 之后必须同步 `NativeCore.expectedCoreVersion`：`assertCoreVersion()` 在启动时比对，漏改直接报错。**`expectedCoreVersion` 的哈希只由 core `src/` 的内容决定，与编译器、行尾无关**（`build.rs` 算之前把 CRLF 归一成 LF）。完整契约见 [[core-artifact-contract]]。
 
 ### 3.4 模拟器联调
 
@@ -224,9 +224,9 @@ eviltransform-0.1.1.tar.gz
 
 2026-11-23 起这些已写进 `.gitignore`，但**仍要看 `git status`**：规则是防「顺手 add」，不是防「有意 add」。正确做法是**按路径 add**。
 
-### 4.2 `core.autocrlf = true`，但有例外
+### 4.2 `core.autocrlf = true`
 
-本机 `core.autocrlf=true`。`.gitattributes` 里 `app/src/main/jniLibs/SHA256SUMS` 设为 `-text`（原样字节）——行尾 CR 会让 `sha256sum -c` 报格式错误。
+本机 `core.autocrlf=true`。仓库没有需要钉住行尾的文件（曾有的 `SHA256SUMS` 条目随校验机制移除，`.gitattributes` 已删）。
 
 ### 4.3 本仓库入库内容的边界
 

@@ -6,11 +6,11 @@ updated: 2026-12-01
 
 # core 的对外面（JNI / 路由）
 
-> 对外面只有一条：Android JNI。`yaww-core/src/jni.rs` 是 JNI 门，`yaww-core/src/ffi.rs` 是它下面的 JSON 辅助层（一函数对一 Kotlin 入口），两者只在 `jni-bridge` feature 下编译。曾经面向验证 CLI 与桌面工具的 48 个 `campus_*` C ABI 导出已随 CLI 退役删除（2026-11-29），需要时从 git 历史找回。
+> 对外面只有一条：Android JNI。`yaw-world-protocol/src/jni.rs` 是 JNI 门，`yaw-world-protocol/src/ffi.rs` 是它下面的 JSON 辅助层（一函数对一 Kotlin 入口），两者只在 `jni-bridge` feature 下编译。曾经面向验证 CLI 与桌面工具的 48 个 `campus_*` C ABI 导出已随 CLI 退役删除（2026-11-29），需要时从 git 历史找回。
 
 ## JNI 面
 
-33 个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号，Kotlin 声明 32 个 `external fun`，一一对应。JNI 符号名把 Kotlin 包名钉进 ABI：改包名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
+32 个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号，Kotlin 声明 32 个 `external fun`，一一对应。JNI 符号名把 Kotlin 包名钉进 ABI：改包名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
 
 ## 客户端是 core 唯一的消费者
 
@@ -28,7 +28,7 @@ updated: 2026-12-01
 
 ## sid 与字节对齐
 
-`runnings/records` 的 `sid` 唯一准确来源是 `home/page` 的 `data.semesterInfoModel.sid`（[[api-endpoint-contracts]]）。`headerSign` 覆盖的签名文本两侧必须逐字节相同：Gson 默认 HTML-safe（`< > & = '` 写 unicode 转义），fastjson 不转——core 侧 `yaww-core/src/api/headers.rs` 的 `gson_escape` 是这张表的唯一实现，两端共享。
+`runnings/records` 的 `sid` 唯一准确来源是 `home/page` 的 `data.semesterInfoModel.sid`（[[api-endpoint-contracts]]）。`headerSign` 覆盖的签名文本两侧必须逐字节相同：Gson 默认 HTML-safe（`< > & = '` 写 unicode 转义），fastjson 不转——core 侧 `yaw-world-protocol/src/api/headers.rs` 的 `gson_escape` 是这张表的唯一实现，两端共享。
 
 ## 位级一致性事实（改形态层前必读）
 

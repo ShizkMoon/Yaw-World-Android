@@ -10,7 +10,7 @@ import gh.shizkmoon.yawworld.data.geo.GeoPoint
  * **This is a test double, not a second implementation of the product.** The assertions about the
  * rule itself — the closed 25 m interval, one point per fix in a sequential run, a checkpoint never
  * un-passing, the nearest-versus-first choice — live in `cargo test`
- * (`yaww-core/src/session/checkpoints.rs`). What the JVM tests need is a judge that answers the same
+ * (`yaw-world-protocol/src/session/checkpoints.rs`). What the JVM tests need is a judge that answers the same
  * way so that `RunSessionControllerTest`, `RunViewModelTest` and `CheckpointTrackerTest` keep
  * testing *their* subject — the controller's wiring, the screen's state — rather than the rule.
  *

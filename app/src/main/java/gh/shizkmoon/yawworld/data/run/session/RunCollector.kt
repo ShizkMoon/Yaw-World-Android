@@ -15,10 +15,10 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
 /**
- * 跑步判定层（Rust，`yaww-core/src/collect/mod.rs`）在客户端侧的接口：一个 JSON 文档进，一个出来。
+ * 跑步判定层（Rust，`yaw-world-protocol/src/collect/mod.rs`）在客户端侧的接口：一个 JSON 文档进，一个出来。
  *
  * 接口存在是为了让 JVM 单测能驱动 [RunSessionController] 而不加载 `.so`。任何实现都必须与引擎
- * 同一份契约，规则本身钉在 `yaww-core/src/collect/` 的单测里。
+ * 同一份契约，规则本身钉在 `yaw-world-protocol/src/collect/` 的单测里。
  *
  * 钟由调用方传（`SystemClock.elapsedRealtime()` 与 `System.currentTimeMillis()`），引擎不读平台钟。
  */
@@ -41,12 +41,12 @@ interface RunCollectorEngine {
 }
 
 /**
- * 打分制判否的原因码之一（`yaww-core/src/collect/score.rs` 的 `REJECTION_SIGNAL`）。分数不够、
+ * 打分制判否的原因码之一（`yaw-world-protocol/src/collect/score.rs` 的 `REJECTION_SIGNAL`）。分数不够、
  * 星数/精度不达标都是这个码，所以它只决定「发一次弱信号事件」，不代表唯一原因。
  */
 const val REJECTION_SIGNAL = "SIGNAL"
 
-/** `FixAnswer.rejection` 里 mock 点的原因码（`yaww-core/src/collect/mod.rs` 的 `REJECTION_MOCK`）。 */
+/** `FixAnswer.rejection` 里 mock 点的原因码（`yaw-world-protocol/src/collect/mod.rs` 的 `REJECTION_MOCK`）。 */
 const val REJECTION_MOCK = "MOCK"
 
 /** 真实现：八个入口都是 `NativeCore` 的同名 external。 */
@@ -103,7 +103,7 @@ data class CollectorTick(
 /**
  * 请求文档与答案的 JSON 编织，全部集中在这里。
  *
- * 请求的键名与 `yaww-core/src/collect/mod.rs` 的 serde 结构同名同大小写（那里 `rename_all =
+ * 请求的键名与 `yaw-world-protocol/src/collect/mod.rs` 的 serde 结构同名同大小写（那里 `rename_all =
  * "camelCase"`）；答案的键名同理。坐标一律 GCJ-02：`LocationFix.gcj02` 是适配层的转换结果，
  * 引擎不做基准变换。
  */

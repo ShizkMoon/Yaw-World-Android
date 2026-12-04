@@ -95,9 +95,8 @@ class AppContainer(context: Context) {
      * holds no HTTP client, no header block and no cipher of its own.
      */
     private val api: CoreGateway = run {
-        // `SHA256SUMS` proves the committed `.so` bytes are the ones on disk; it says nothing about
-        // whether those bytes were built from the source this APK expects. This compares the
-        // library's own version string against `NativeCore.expectedCoreVersion`.
+        // The checked-in `.so` carries its own version string; this checks it against
+        // `NativeCore.expectedCoreVersion` so a stale artifact fails fast at launch.
         NativeCore.assertCoreVersion()
         DiagnosticsStore.append(
             DiagnosticsStore.LEVEL_INFO,

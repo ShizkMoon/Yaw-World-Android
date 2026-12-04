@@ -1,16 +1,16 @@
 ---
 name: collect-engine
-description: 采集判定引擎规则（yaww-core/src/collect/ 唯一规则文档）：八入口、11 键出口、拒因顺序、打分表、十秒窗口、恢复语义
+description: 采集判定引擎规则（yaw-world-protocol/src/collect/ 唯一规则文档）：八入口、11 键出口、拒因顺序、打分表、十秒窗口、恢复语义
 updated: 2026-12-01
 ---
 
-# 采集判定引擎（`yaww-core/src/collect/`）
+# 采集判定引擎（`yaw-world-protocol/src/collect/`）
 
 真跑的判定层只有这一份实现：收点、建行、十秒窗口、围栏、屏幕列全在 Rust。Kotlin 只剩事件编排与适配，接口面是 `RunCollectorEngine`（八个 `String → String`）与 `NativeRunCollector`（转发 JNI）；控制器与单测都只认前者，桩可整体替换。**时钟归 Kotlin**：每个入口从调用方拿「现在」（`nowElapsedMillis` / `nowWallMillis`），引擎不读平台时钟，暂停算术在 `cargo test` 里可重放。`.so` 装不上就是起跑拒绝，没有兜底。
 
 ## 八个 JNI 入口
 
-`collectorBegin / Restore / Fix / Tick / ScreenState / Pause / Resume / Finish`（`yaww-core/src/jni.rs`），与 `yaww-core/src/ffi.rs` 的 C ABI 同源，都调 `collect/mod.rs` 的 `*_json`。进程内单会话（`static SESSION: OnceLock<Mutex<Option<Collector>>>`）；空会话上任何入口都是无操作并回空快照。各入口请求键：Begin 要 `nowElapsedMillis/nowWallMillis/timeIntervalSeconds/fence(可空)`；Restore 要 13 键（见下「恢复」）；Fix 要定位点九键；Tick 要 `stepsSoFar` 等；其余只要时钟。
+`collectorBegin / Restore / Fix / Tick / ScreenState / Pause / Resume / Finish`（`yaw-world-protocol/src/jni.rs`），与 `yaw-world-protocol/src/ffi.rs` 的 C ABI 同源，都调 `collect/mod.rs` 的 `*_json`。进程内单会话（`static SESSION: OnceLock<Mutex<Option<Collector>>>`）；空会话上任何入口都是无操作并回空快照。各入口请求键：Begin 要 `nowElapsedMillis/nowWallMillis/timeIntervalSeconds/fence(可空)`；Restore 要 13 键（见下「恢复」）；Fix 要定位点九键；Tick 要 `stepsSoFar` 等；其余只要时钟。
 
 ## 出口形状：11 键，不是 12 列
 
@@ -26,7 +26,7 @@ updated: 2026-12-01
 | `rowState` | `1` 亮屏、`2` 息屏、`3` 息屏超 60 秒。**官方原语义是「3 = 解锁（USER_PRESENT）」**——收集器没有解锁广播源，用「息屏超 60 秒」近似，是有意设计偏离，不是笔误 |
 | `stepDistance` | 恒 `0.0`（见下缺口表） |
 
-**`bdG` 与 `speed` 不在出口里**：由包体层从已有列派生（`yaww-core/src/report/rows.rs` 的 `gps_status()` 与相邻行球面距离）。引擎自己写一列等于给同一件事造第二个来源。**别和生成器混**：`genRunTrack` 的 `fixes_json` 是 12 列（生成器有 `bdG`/`speed`），采集行 11 键，键名相同不代表同一张表。
+**`bdG` 与 `speed` 不在出口里**：由包体层从已有列派生（`yaw-world-protocol/src/report/rows.rs` 的 `gps_status()` 与相邻行球面距离）。引擎自己写一列等于给同一件事造第二个来源。**别和生成器混**：`genRunTrack` 的 `fixes_json` 是 12 列（生成器有 `bdG`/`speed`），采集行 11 键，键名相同不代表同一张表。
 
 ## 一次 fix 判两次，两次不合并
 
@@ -77,7 +77,7 @@ updated: 2026-12-01
 
 ## 引擎正确性的判据
 
-规则的逐字段断言钉在 `yaww-core/src/collect/` 各模块的单测里；设备接线由 androidTest 的 `CollectorEngineSmokeTest`（真 `.so` 跑一整场）验证。曾经的金标语料对拍（`yaww-core/fixtures/collector_corpus.json` + `core/tests/collector_corpus.rs`，迁移前 Kotlin 状态机跑出的 11 例 135 op 金标）于 2026-11-28 整体删除：用户拍板黑箱字节对拍由数据可视化复检替代——对人眼黑箱的语料换成人可读的现场复查，bug 修复更依赖 app 的数据与日志本地存档（`TrackStore` / `RunSessionStateStore` / `DiagnosticsStore`）。
+规则的逐字段断言钉在 `yaw-world-protocol/src/collect/` 各模块的单测里；设备接线由 androidTest 的 `CollectorEngineSmokeTest`（真 `.so` 跑一整场）验证。曾经的金标语料对拍（`yaw-world-protocol/fixtures/collector_corpus.json` + `core/tests/collector_corpus.rs`，迁移前 Kotlin 状态机跑出的 11 例 135 op 金标）于 2026-11-28 整体删除：用户拍板黑箱字节对拍由数据可视化复检替代——对人眼黑箱的语料换成人可读的现场复查，bug 修复更依赖 app 的数据与日志本地存档（`TrackStore` / `RunSessionStateStore` / `DiagnosticsStore`）。
 
 `Math.toRadians(x)` 在该 JDK 与 `x * (PI / 180)` 逐位相同（Rust `to_radians` 用后者）；写成 `x / 180 * PI` 可能差 1 ULP。距离或配速出现末位漂移先查这里。
 

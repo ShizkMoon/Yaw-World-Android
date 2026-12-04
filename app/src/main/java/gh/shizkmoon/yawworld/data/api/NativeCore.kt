@@ -1,9 +1,9 @@
 package gh.shizkmoon.yawworld.data.api
 
-/** JNI bridge to the Rust yaww-core library. */
+/** JNI bridge to the Rust yaw-world-protocol library. */
 object NativeCore {
     init {
-        System.loadLibrary("yaww_core")
+        System.loadLibrary("yaw_world_protocol")
     }
 
     /**
@@ -15,7 +15,7 @@ object NativeCore {
      * 返回 `{"samples":[{"lat","lng","alt","acc","speed","sats","type","t","bdG",
      * "locType","rowState","stepDistance"}]}`：GCJ-02 坐标、海拔米、精度米、m/s、卫星数、行类型
      * （5 起跑 / 0 正常 / 6 收尾）、epoch millis，外加报文行要的四列（`bdG` / `locType` /
-     * `rowState` / `stepDistance`，见 `yaww-core/src/api/track.rs`）。十二列是**生成器**的行，不是
+     * `rowState` / `stepDistance`，见 `yaw-world-protocol/src/api/track.rs`）。十二列是**生成器**的行，不是
      * `buildRunPacket` 的入参：那里的一份采样是十一键，`bdG` 与 `speed` 由 packet 层自己派生。
      * 计划不合法（里程 < 100 m、时长 < 30 s、围栏不足三个顶点）时返回 `{"error":..}`，
      * 调用方必须先查 `error` 再读 `samples`。
@@ -24,7 +24,7 @@ object NativeCore {
 
     /**
      * 生成一次跑步的上传包体，`requestJson` 是 `{"rrid":..,"salt5":..,"input":<ReportInput>}`，
-     * 与 ffi 辅助层的 `build_run_packet_json` 同一份实现（模型定义见 `yaww-core/src/api/report/mod.rs`）。
+     * 与 ffi 辅助层的 `build_run_packet_json` 同一份实现（模型定义见 `yaw-world-protocol/src/api/report/mod.rs`）。
      *
      * 返回 `{"body","envelope","objectKey","runData","stepsPerTenSec","speedPerTenSec",
      * "laps","segments","fivePointJson","locJson","signFields","originalSign","signature",
@@ -39,7 +39,7 @@ object NativeCore {
      *
      * `requestJson` 是 `{"endpoint":<行名>,"params":<体文本>,"vars":{..},"session":<会话文档>}`；
      * 方法、路径、23 个公共头 + `Authorization` + `headerSign`、包体信封与响应信封都由
-     * `yaww-core/src/api/call.rs` 决定。返回 `{"endpoint","ok","status","error","message","dataJson",
+     * `yaw-world-protocol/src/api/call.rs` 决定。返回 `{"endpoint","ok","status","error","message","dataJson",
      * "raw","decrypted"}`：`status` 为 0 表示请求没发出去，`decrypted` 是解开信封后的明文。
      * 输入不成形（行名不认识、占位符没值）时返回 `{"error":..}`。
      */
@@ -66,7 +66,7 @@ object NativeCore {
      * `{"startTime","uuid","sportType"}` 由 core 构造键），或 legacy 记录的
      * `{"detail":<recordDetail 的 data>}`（jsonFromObs=0，轨迹内联，不联网）。
      * 返回 `{"source","runData":[行],"steps","speeds","laps","segments","fixedPoints",
-     * "columnBytes":{列:字节数}}`，或 `{"error":".."}`。规则在 `yaww-core/src/api/obs_read.rs`。
+     * "columnBytes":{列:字节数}}`，或 `{"error":".."}`。规则在 `yaw-world-protocol/src/api/obs_read.rs`。
      */
     external fun obsRunRead(requestJson: String): String
 
@@ -84,7 +84,7 @@ object NativeCore {
      */
     external fun pathSign(requestJson: String): String
 
-    // ---- 跑步采集引擎（`yaww-core/src/collect/mod.rs`） -------------------------
+    // ---- 跑步采集引擎（`yaw-world-protocol/src/collect/mod.rs`） -------------------------
     //
     // 判定层在 Rust：Kotlin 只推事件，引擎持跑步状态并回答。八个入口一一对应
     // `Collector::begin/restore/fix/tick/screen_state/pause/resume/finish`，全部是
@@ -94,7 +94,7 @@ object NativeCore {
     // 出口的每一行是报文里的十一键（`lat`/`lng`/`timestampMillis`/`accuracyMeters?`/
     // `altitudeMeters?`/`satellites`/`rowType`/`startsNewSegment`/`locType`/`rowState`/
     // `stepDistance`），**没有** `bdG` 与 `speed`：那两列是报文层从 `locType` + `satellites`
-    // 和几何自己派生的（`yaww-core/src/api/report/rows.rs`）。不要把这里的十一键和 [genRunTrack]
+    // 和几何自己派生的（`yaw-world-protocol/src/api/report/rows.rs`）。不要把这里的十一键和 [genRunTrack]
     // 的十二列混为一谈。文档不成形时返回 `{"error":..}`。
 
     /** 起跑：`{"nowElapsedMillis","nowWallMillis","timeIntervalSeconds"?,"fence"?}` 进，快照出。 */
@@ -121,7 +121,7 @@ object NativeCore {
     /** 收尾：返回最终快照（`distanceMeters` 与跑步钟就是落库记录引用的那两个数）。 */
     external fun collectorFinish(requestJson: String): String
 
-    // ---- 数据层（`yaww-core/src/data/`） -----------------------------------------
+    // ---- 数据层（`yaw-world-protocol/src/data/`） -----------------------------------------
     //
     // 客户端的 `data/` 纯逻辑：校名归一化与 digest、路网清单与几何解析、逆地理响应取段、
     // 按 key 读写的文件缓存。仍然是一份 JSON 进、一份 JSON 出；路径（缓存根）由调用方给，
@@ -185,7 +185,7 @@ object NativeCore {
      *
      * **只发一个请求，不做回退。** 回退顺序（先高德后 Nominatim）、共享的四秒截止时间、以及
      * Nominatim 的每秒一次限速都在调用方：前两者要一个时钟，后者是进程级状态，一次 FFI 调用
-     * 装不下。理由见 `yaww-core/src/source/geocode.rs` 的模块注释。
+     * 装不下。理由见 `yaw-world-protocol/src/source/geocode.rs` 的模块注释。
      */
     external fun sourceAmap(requestJson: String): String
 
@@ -214,9 +214,9 @@ object NativeCore {
     external fun sourceGeojson(requestJson: String): String
 
     /**
-     * 一次网关调用签名用的会话文档，由 `yaww-core/src/session/mod.rs` 的 `Session` 自己拼。
+     * 一次网关调用签名用的会话文档，由 `yaw-world-protocol/src/session/mod.rs` 的 `Session` 自己拼。
      * `requestJson` 是 `{"uid","token","unid","sid","account","server","device":[九个值]}`，
-     * `device` 的顺序见 `yaww-core/src/session/mod.rs` 的 `DEVICE_FIELDS`（个数不符会被拒）。
+     * `device` 的顺序见 `yaw-world-protocol/src/session/mod.rs` 的 `DEVICE_FIELDS`（个数不符会被拒）。
      *
      * 返回 `Session` 文档，或 `{"error":".."}`。**这份文档的形状归 core**：客户端以前用两个
      * 手抄的 data class 逐字段镜像 core 的结构体，任一边加字段都会静默丢掉，症状是服务端绑不上
@@ -230,7 +230,7 @@ object NativeCore {
      * "fix":{"lat","lng"},"sequential":..,"radius":..}`，返回 `{"ok":true,"points":[..],"passed":N,
      * "total":N,"next":<点>|null,"newlyPassed":[..]}` 或 `{"error":".."}`。
      *
-     * 规则在 `yaww-core/src/session/checkpoints.rs`：25 m 闭区间、顺序跑一次只认第一个未过的点、
+     * 规则在 `yaw-world-protocol/src/session/checkpoints.rs`：25 m 闭区间、顺序跑一次只认第一个未过的点、
      * 随机跑认任意半径内的点、已过点不再变回未过。**这份规则以前在 Kotlin 里有两份**——
      * `CheckpointTracker` 与 `RunSessionState.nextCheckpoint` 各写一遍。
      */
@@ -240,16 +240,15 @@ object NativeCore {
     external fun version(): String
 
     /**
-     * 入库的 `libyaww_core.so` 应当报告的 core 版本，形如 `0.1.0+4feb42bd9aec`：crate 包版本
-     * 拼上核心源文件集的 sha256 前 12 位，由 `yaww-core/build.rs` 在编译期注入（`yaww-core/src/ffi.rs` 的
+     * 入库的 `libyaw_world_protocol.so` 应当报告的 core 版本，形如 `0.1.0+4feb42bd9aec`：crate 包版本
+     * 拼上核心源文件集的 sha256 前 12 位，由 `yaw-world-protocol/build.rs` 在编译期注入（`yaw-world-protocol/src/ffi.rs` 的
      * `CORE_VERSION`，JNI 的 `version()` 读的就是这个常量）。
      *
-     * 为什么需要这个常量：两份 `.so` 是**入库产物**，Gradle 里没有任何 task 会重新编译它们，所以
-     * 「APK 里的 core 是哪份源码编出来的」要靠两个钉子共同回答。`jniLibs/SHA256SUMS` 钉字节
-     * （`verifyCoreChecksums` 在打包前校验），这个常量钉源码。只重编 `.so` 而不改这里，或者改了
+     * 为什么需要这个常量：`.so` 是**入库产物**，Gradle 里没有任何 task 会重新编译它，所以
+     * 「APK 里的 core 是哪份源码编出来的」只能靠这个常量钉住：只重编 `.so` 而不改这里，或者改了
      * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
      */
-    const val expectedCoreVersion = "0.1.0+1732adf4e301"
+    const val expectedCoreVersion = "0.1.0+d489a05309f5"
 
     /**
      * 断言当前加载的 core 就是本仓库编出来的那一份。
@@ -261,8 +260,7 @@ object NativeCore {
         val actual = version()
         check(actual == expectedCoreVersion) {
             "core 版本不符：期望 $expectedCoreVersion，实际 $actual。" +
-                "按 `.agents/knowledge/core-abi-surface.md` 的产物契约重编 .so，再同步 " +
-                "jniLibs/SHA256SUMS 与本常量。"
+                "按 `.agents/knowledge/core-artifact-contract.md` 的产物契约重编 .so，再同步本常量。"
         }
     }
 }
