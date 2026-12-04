@@ -1,7 +1,7 @@
 ---
 name: run-session-contract
 description: 跑步会话契约：policy 链、取点七字段与离线 sign、isValidPoint 权重表、上传顺序与 gmttime 语义、签名键集合
-updated: 2026-12-01
+updated: 2026-12-03
 ---
 
 # 跑步会话契约（起跑 → 取点 → 判定 → 结束 → 上传）
@@ -11,6 +11,8 @@ updated: 2026-12-01
 body `{runMode, ruleUpdateTime, geoFenceUpdateTime, selectUnid, operateType}`（无坐标）→ `RandomConfigBean.policy`：0 随机 / 1 顺序 / 2 定点。**客户端没有本地常量、没有 fallback**；`home/page` 与 `zonelist` 都不含跑法字段，不能替代。失败 → 开始按钮置灰 + 原样弹 `message`。非记分跑时段**整链被拒**：2026-11-30 凌晨实测 `runModePolicy` 回 `error=11016 不在有效跑步时间内，无法使用计分跑`，跑圈（围栏/点位）同链拿不到——跑圈按学校缓存（仓库 TODO.md）的动机就在这里。
 
 本账号实测（2026-10-30）：`runMode 0–9` 全扫只回 `policy ∈ {0,1}`、`runAreaModels` 恒 null——**服务端当前不下发 policy=2**，且定点跑路由（见下）线上 404，两条路都堵死。限「当前/本账号/本服务端」口径。
+
+**规则全字段实测**（2026-12-03，`7.3.92` 参照客户端 + debug 包提取登录态，`runMode` 1 与 4 返回同一份 `runRuleModel`；`data` 顶层键 `freezeRunTime/geoFence/message/policy/runAreaModels/runFaceCheckConfigDTO/runRuleModel/timestamp`，两账号 `freezeRunTime=0`、`runFaceCheckConfigDTO=null`、`runAreaModels=null`）：**性别差异只在三个里程数**——`dayGoal` 女 5000.0 / 男 8000.0（米/日）、`minDistance` 女 1000 / 男 1500（米，取点 `{d}` 用）；`minRunTime 360`（秒）、`speedTop 2.17` / `speedBottom 10.0`（min/km，float）、`stepTop 300` / `stepBottom 60`、`timeInterval 30`（秒）、`validTime [{06:00:00–21:00:00}]`、`runningPauseTime 900`（秒，单次暂停上限）、`unqualifiedRate 30`（%）、`intervalStepModel 0`、`speedStandard 900`、`sequenceRule 1`、`freedomElectronicFence 0`、`bluetoothVerify/faceVerify/endRunCalculate/endRunCalculateSingle/freedomRunCalculateSingle` 全 false、`runValidWeek/sequenceStrength` null/0 两账号相同。围栏同 id 1421（37 顶点）。历史 103 条记录（2025-10~2026-11）聚合佐证：`speedTop` 曾是 3.0（2025 学年）现 2.17（2026-03 起），`speedBottom 10.0`、`stepTop 300`、`stepBottom 60` 恒定——**学校会改配置，规则值要按次拉取，不要固化**。
 
 `type` 路由（取点分派）：type 2（随机/顺序）→ `distance/{d}`；type 3（定点）→ `destinationRun/points`（**线上 absent**，`type != 2` 无回退）；type 1 死分支。
 
