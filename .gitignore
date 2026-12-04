@@ -53,7 +53,7 @@ e2e/
 # Belt and braces: a stray copy must not become a commit.
 *.jks
 *.keystore
-yaww-release.pass
+yaw-world-release.pass
 
 # 只在本地存在、上游 `5765b13` 有意从 release 里摘掉的二进制：调试包要它们，入库不该要。
 # 现在它们是未跟踪状态，`git add -A` 会把它们重新加进来，所以在这里钉住。

@@ -176,7 +176,7 @@ data class RecordGenUiState(
  * network — and 生成 again re-rolls it, so a route that reads wrong costs one tap, not one upload.
  *
  * The trajectory comes from `NativeCore.genRunTrack` when the bundled core has it. A core without
- * the symbol (an APK built from an older `libyaww_core`), a rejected plan, or a malformed
+ * the symbol (an APK built from an older `libyaw_world_protocol`), a rejected plan, or a malformed
  * answer falls back to [TrackFabricator], so the page, the store and the upload chain all stay
  * exercisable on the build the phone actually has. Which one produced the record is logged and
  * shown on the preview line: the saved row is the same shape either way.

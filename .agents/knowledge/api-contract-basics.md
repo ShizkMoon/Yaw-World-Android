@@ -44,7 +44,7 @@ HTTP 层映射（官方口径）：401 清登录态；**400 同时表示「超�
 
 ## 23 个公共头（外加 Authorization 与 headerSign）
 
-公共头共 23 个，即 core 的 `HEADER_COUNT`（`yaww-core/src/headers.rs`）：Accept / Content-Type / appVersion / osType(“0”) / DeviceId / osVersion / deviceName / IMEI / logicPixel / physicPixel / androidId / blMac / wifiMac / cpuModel / isRoot / appUpdateTime / appInstallTime / nonce(每请求新 UUID) / timeStamp / CustomDeviceId / uid / token / tokenSign。另有两项出现在实际请求里但不属于公共头：`Authorization`(仅登录重载) 与 `headerSign`(签名后追加)。
+公共头共 23 个，即 core 的 `HEADER_COUNT`（`yaw-world-protocol/src/headers.rs`）：Accept / Content-Type / appVersion / osType(“0”) / DeviceId / osVersion / deviceName / IMEI / logicPixel / physicPixel / androidId / blMac / wifiMac / cpuModel / isRoot / appUpdateTime / appInstallTime / nonce(每请求新 UUID) / timeStamp / CustomDeviceId / uid / token / tokenSign。另有两项出现在实际请求里但不属于公共头：`Authorization`(仅登录重载) 与 `headerSign`(签名后追加)。
 
 三个反直觉点（照抄否则可能不过）：
 

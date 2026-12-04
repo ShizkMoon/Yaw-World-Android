@@ -2,10 +2,10 @@
   "version": 8,
   "name": "YawWorld offline style",
   "metadata": {
-    "yaww:offline": true,
-    "yaww:datum": "GCJ-02",
-    "yaww:attribution": "© OpenStreetMap contributors",
-    "yaww:note": "Runtime injects inline GeoJSON sources. This template has no remote URL, glyphs or sprite."
+    "yaw-world:offline": true,
+    "yaw-world:datum": "GCJ-02",
+    "yaw-world:attribution": "© OpenStreetMap contributors",
+    "yaw-world:note": "Runtime injects inline GeoJSON sources. This template has no remote URL, glyphs or sprite."
   },
   "sources": {},
   "layers": []

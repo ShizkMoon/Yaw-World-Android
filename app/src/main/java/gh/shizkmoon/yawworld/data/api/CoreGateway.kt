@@ -31,9 +31,9 @@ data class LoginSession(val uid: Int, val token: String, val unid: Int)
 data class LoginReply(val reply: ApiReply, val session: LoginSession?, val sessionError: String)
 
 /**
- * The whole network layer, over `yaww_core`.
+ * The whole network layer, over `yaw_world_protocol`.
  *
- * Every call is one `NativeCore.apiCall` with a row name that `yaww-core/src/api/endpoints.rs`
+ * Every call is one `NativeCore.apiCall` with a row name that `yaw-world-protocol/src/api/endpoints.rs`
  * defines: the method, path, query, the 24 headers, the header signature, the body envelope and
  * the response envelope are all core's. This class only decides which row, hands over the params
  * the caller built, and gives the session document the row signs with.
@@ -255,7 +255,7 @@ class CoreGateway(
 
     /**
      * The session document a gateway call signs with, built by core's `Session`
-     * (`yaww-core/src/session/mod.rs`).
+     * (`yaw-world-protocol/src/session/mod.rs`).
      *
      * The device block goes over as its nine values in core's `DEVICE_FIELDS` order, and core
      * builds the rest. This class used to spell the whole document out field by

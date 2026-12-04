@@ -19,7 +19,7 @@ class RunMapViewSourceTest {
     /**
      * The renderer switch is a BuildConfig field, not a system property.
      *
-     * An earlier version read `System.getProperty("yaww.map.texture")`, which can never be set
+     * An earlier version read `System.getProperty("yaw-world.map.texture")`, which can never be set
      * on Android: `adb shell setprop` writes `android.os.SystemProperties`, a different table from
      * the ART property table `System.getProperty` reads, and no `-D` can be injected into an app's
      * process. The flag was dead code that read as a test hook.

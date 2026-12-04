@@ -1,3 +1,0 @@
-
-# `sha256sum -c` 直接吃这份清单，行尾 CR 会让它报 "no properly formatted checksum lines found"。
-app/src/main/jniLibs/SHA256SUMS -text

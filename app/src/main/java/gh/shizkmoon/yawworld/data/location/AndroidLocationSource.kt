@@ -56,7 +56,7 @@ class AndroidLocationSource(
      * Satellites used in the fix, straight from the GNSS engine — the same signal quality number
      * the official app reads from the AMap callback (`bdGpsStatus`), without the SDK.
      *
-     * 这个计数同时是收点打分制（`yaww-core/src/collect/score.rs` 的 `satellite_points`）的 `countTier` 输入。它会在
+     * 这个计数同时是收点打分制（`yaw-world-protocol/src/collect/score.rs` 的 `satellite_points`）的 `countTier` 输入。它会在
      * 无 GNSS 硬件、只有网络定位、测试夹具、冷启动尚未收到 `GnssStatus` 回调时保持 0，而 0 落
      * `<3` 一档、0 分。这是「拿不到就按最差算」的直接后果：上传行里的 `count` 也是 0，官方在
      * 那个场景同样无从填出真实卫星数 —— 不是这里少采了一个可以采的量。

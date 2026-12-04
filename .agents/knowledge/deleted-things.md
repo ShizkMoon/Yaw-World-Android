@@ -32,7 +32,7 @@ updated: 2026-12-01
 
 ## e2e 验证 CLI（2026-11-28 删）
 
-原名 runner 的 core 验证 CLI（`yaww-core/src/bin/e2e/` + `harness/` 编排，2026-11-27 Rust 化、同日更名）于 2026-11-28 整体退役：用户评估后拍板删除——联网全链验证改走模拟器手测，编排行数省不掉只能选语言与位置，而 core 的 FFI 面不提供「一次完整跑」入口。连带处理：import-session 技能精简为 `extract-session` 纯提取版（提取能力保留供 `.scratch/` 草稿验证，用户追加拍板）、`e2e/` 运行时目录与 gitignore 规则删除、`e2e-cli.md` 知识条目删除（CLI 使用契约随工具消失；fetch-points 四调用顺序、上传时序等协议事实本就在 [[run-session-contract]] 与 [[record-generate-upload]]）。删除前基线 311 项测试（lib 296 + e2e bin 7 + api_pipeline 8），删除后 304 项全绿。同批按「core 只留通用且最精简的功能」定调删除 `yaww-core/src/bin/test_encrypt.rs`（17 行信封手测实验 bin）与整个 `src/bin/`——core 不再有 Windows 侧手工实验工具。
+原名 runner 的 core 验证 CLI（`yaw-world-protocol/src/bin/e2e/` + `harness/` 编排，2026-11-27 Rust 化、同日更名）于 2026-11-28 整体退役：用户评估后拍板删除——联网全链验证改走模拟器手测，编排行数省不掉只能选语言与位置，而 core 的 FFI 面不提供「一次完整跑」入口。连带处理：import-session 技能精简为 `extract-session` 纯提取版（提取能力保留供 `.scratch/` 草稿验证，用户追加拍板）、`e2e/` 运行时目录与 gitignore 规则删除、`e2e-cli.md` 知识条目删除（CLI 使用契约随工具消失；fetch-points 四调用顺序、上传时序等协议事实本就在 [[run-session-contract]] 与 [[record-generate-upload]]）。删除前基线 311 项测试（lib 296 + e2e bin 7 + api_pipeline 8），删除后 304 项全绿。同批按「core 只留通用且最精简的功能」定调删除 `yaw-world-protocol/src/bin/test_encrypt.rs`（17 行信封手测实验 bin）与整个 `src/bin/`——core 不再有 Windows 侧手工实验工具。
 
 ## 归档目录
 
@@ -40,4 +40,4 @@ updated: 2026-12-01
 
 ## 重构删除的死代码（2026-11-23，约 500 行）
 
-联调现场（`.w/` 29 个文件含真实围栏坐标与打卡点名、`tools/.pair.json`、`tools/.fp*.out|err` 含真实 token）、资产真实地名（`campus-roads.json` 107 个 OSM 名称清空成虚构演示校名）、死代码（`MapProjection.kt` 整份、`CampusRoads` 七个零调用成员、`core/test_encrypt.rs`（该文件现随 yaw-world-core 仓库））。
+联调现场（`.w/` 29 个文件含真实围栏坐标与打卡点名、`tools/.pair.json`、`tools/.fp*.out|err` 含真实 token）、资产真实地名（`campus-roads.json` 107 个 OSM 名称清空成虚构演示校名）、死代码（`MapProjection.kt` 整份、`CampusRoads` 七个零调用成员、`core/test_encrypt.rs`（该文件现随 yaw-world-protocol 仓库））。

@@ -13,7 +13,7 @@ updated: 2026-12-01
 `cargo 1.100.0`、`rustc 1.100.0`、`cargo-ndk 4.1.2` 都在 PATH，三个 Android target 已装。`ANDROID_NDK_HOME` / `ANDROID_SDK_ROOT` / `ANDROID_HOME` 都是空的，`local.properties` 的 `sdk.dir` cargo-ndk 不读，每次要显式给：
 
 ```bash
-# 工作目录：yaw-world-core 仓库（github.com/demoliisher/yaw-world-core）
+# 工作目录：yaw-world-protocol 仓库（github.com/demoliisher/yaw-world-protocol）
 
 rustup run stable-x86_64-pc-windows-gnu cargo test
 
@@ -51,7 +51,7 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a \
 
 ## 重编后核对 jniLibs 不混入旧名残留
 
-`cargo ndk` 会把 `target/<triple>/release/` 里**所有** `.so` 拷进 `-o` 指定的目录——crate 改名（campusrun-core → yaww-core）时 cargo 不清理旧产物，target 里残留的 `libcampusrun_core.so` 会被一起拷进 `app/src/main/jniLibs/` 并打进 APK（2026-11-30 实测复现，APK 白白多 7 MB）。重编后核对 jniLibs 的 ABI 目录里只有 `libyaww_core.so`；混入旧名就删 target 里的残留产物与 jniLibs 里的拷贝，重新打包。
+`cargo ndk` 会把 `target/<triple>/release/` 里**所有** `.so` 拷进 `-o` 指定的目录——crate 改名（campusrun-core → yaw-world-protocol，历经中间名 yaww-core）时 cargo 不清理旧产物，target 里残留的 `libcampusrun_core.so` 会被一起拷进 `app/src/main/jniLibs/` 并打进 APK（2026-11-30 实测复现，APK 白白多 7 MB）。重编后核对 jniLibs 的 ABI 目录里只有 `libyaw_world_protocol.so`；混入旧名就删 target 里的残留产物与 jniLibs 里的拷贝，重新打包。
 
 ## `cargo test` 结论不能跨机器复用
 

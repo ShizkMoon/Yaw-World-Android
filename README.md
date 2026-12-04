@@ -10,10 +10,10 @@
 
 名字里的 yaw 是飞行姿态的偏航角。开发公司是浙江万航信息科技有限公司（官方包名 `zjwh` 即其拼音缩写），中文名「偏航世界」对着「万航」说一句导航软件的话：您已偏[航](https://www.baidu.com/s?wd=%E6%B5%99%E6%B1%9F%E4%B8%87%E8%88%AA%E4%BF%A1%E6%81%AF%E7%A7%91%E6%8A%80%E6%9C%89%E9%99%90%E5%85%AC%E5%8F%B8)，已为您重新规划路线。yaw 又与 your 同音，Your World，打卡省下的时间还给你。
 
-本仓库是安卓客户端；协议核心是独立的姊妹仓库 [yaw-world-core](https://github.com/demoliisher/yaw-world-core)。
+本仓库是安卓客户端；协议核心是独立的姊妹仓库 [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol)。
 
 - **安卓客户端**（本仓库，`app/`）— Kotlin + Jetpack Compose，界面基于 Material Design 3 Expressive，地图引擎为 MapLibre。支持运动世界的跑步记录与成绩上传、老师绑定（成绩归属）、个人信息读取与历史成绩查看。没有广告、统计、推送与社交。
-- **[yaw-world-core](https://github.com/demoliisher/yaw-world-core)** — Rust 协议核心库 `yaww-core`。承载与官方服务交互的全部协议行为：请求信封与响应解密、密钥派生、轨迹生成、采集判定引擎、上传包体，通过 C ABI 与 JNI 两层导出。core 不依赖 Android，目标是可移植到任意平台的客户端。
+- **[yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol)** — Rust 协议核心库 `yaw-world-protocol`。承载与官方服务交互的全部协议行为：请求信封与响应解密、密钥派生、轨迹生成、采集判定引擎、上传包体，通过 C ABI 与 JNI 两层导出。core 不依赖 Android，目标是可移植到任意平台的客户端。
 
 客户端的界面与交互全部落在 Kotlin 侧；所有网络请求都由 core 发出，Kotlin 只做编排。
 
@@ -31,13 +31,13 @@
 </details>
 
 <details>
-<summary>协议核心（yaw-world-core）</summary>
+<summary>协议核心（yaw-world-protocol）</summary>
 <br>
 
-- Rust 1.88（crate 名 `yaww-core`）
+- Rust 1.88（crate 名 `yaw-world-protocol`）
 - rustls + 内置根证书 — TLS
 - C ABI 导出 + JNI 桥接（`--features jni-bridge`）
-- arm64-v8a 一份预编译 `libyaww_core.so` 随本仓库分发
+- arm64-v8a 一份预编译 `libyaw_world_protocol.so` 随本仓库分发
 
 </details>
 
@@ -77,7 +77,7 @@
 ### 前置要求
 
 - JDK 21 与 Android SDK（或 Android Studio）。
-- 直接使用仓库内预编译的 `.so` 时不需要 Rust 环境；要重编 core 时需要 Rust 1.88+ 与 Android NDK r27（源码在 [yaw-world-core](https://github.com/demoliisher/yaw-world-core) 仓库）。
+- 直接使用仓库内预编译的 `.so` 时不需要 Rust 环境；要重编 core 时需要 Rust 1.88+ 与 Android NDK r27（源码在 [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol) 仓库）。
 
 ### 构建客户端
 
@@ -89,14 +89,14 @@
 
 ### 构建协议核心（可选）
 
-在 [yaw-world-core](https://github.com/demoliisher/yaw-world-core) 仓库里：
+在 [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol) 仓库里：
 
 ```bash
 cargo ndk -t arm64-v8a \
   -o <本仓库>/app/src/main/jniLibs build --release --features jni-bridge
 ```
 
-重编后必须同步 `app/src/main/jniLibs/SHA256SUMS` 与 `NativeCore.expectedCoreVersion`，缺一个启动即报错。JVM 单测打真 core 另需设环境变量 `YAW_WORLD_CORE_HOME` 指向 yaw-world-core 的 checkout。
+重编后必须同步 `NativeCore.expectedCoreVersion`（漏改启动即报错）。JVM 单测打真 core 另需设环境变量 `YAW_WORLD_PROTOCOL_HOME` 指向 yaw-world-protocol 的 checkout。
 
 ## Roadmap
 
@@ -105,11 +105,11 @@ cargo ndk -t arm64-v8a \
 ## 仓库结构
 
 ```text
-app/        安卓客户端工程（Kotlin + Compose + MapLibre），含预编译 libyaww_core.so
+app/        安卓客户端工程（Kotlin + Compose + MapLibre），含预编译 libyaw_world_protocol.so
 .agents/    协作工作区：knowledge/（技术知识库）
 ```
 
-协议核心在姊妹仓库 [yaw-world-core](https://github.com/demoliisher/yaw-world-core)（Rust：信封、解密、KDF、轨迹生成、判定引擎）。
+协议核心在姊妹仓库 [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol)（Rust：信封、解密、KDF、轨迹生成、判定引擎）。
 
 `.scratch/`、`apk/` 等本地目录不入仓库。
 
@@ -125,5 +125,5 @@ app/        安卓客户端工程（Kotlin + Compose + MapLibre），含预编�
 ## 致谢
 
 - [MapLibre](https://maplibre.org/) — 地图引擎
-- [campus-nav](https://github.com/demoliisher/campus-nav) — 校内路网清单数据源
+- [campus-nav](https://github.com/demoliisher/campus-nav) — 校内路网清单数据源（已退役，由 [yaw-world-school-modules](https://github.com/demoliisher/yaw-world-school-modules) 接管）
 - [awesome-readme-template](https://github.com/Louis3797/awesome-readme-template) — 本 README 的排版模板
