@@ -1,12 +1,12 @@
 ---
 name: record-generate-upload
-description: 模拟页生成只画不写、上传才落盘；轨迹来自 core simRun（sim crate 门面），配速步频由拟真模型给出、超 mod 规则带红标禁上传；输入一变预览失效
+description: 模拟页生成只画不写、上传才落盘；轨迹来自 core simRun（sim crate 门面），配速步频由拟真模型给出、超 mod 规则带红标禁上传；目标里程滑杆边界随 mod 规则带收缩、默认拉满；模拟页忽视定位；输入一变预览失效
 updated: 2026-12-05
 ---
 
 # 模拟页生成与上传是两个点击
 
-模拟页（`ui/record/`，底栏 2026-12-05 起改名「模拟」）的「生成并上传」拆成两个按钮：左「生成」（预览后变「重新生成」）、右「上传」。**生成只把轨迹画在页面地图上，不碰 `TrackStore`、不排队、不发业务请求**；`upload()` 才落盘并进 `RunUploadQueue`。
+模拟页（`ui/record/`，底栏 2026-12-05 起改名「模拟」，且是启动默认页 `startDestination = Routes.RECORD`）的「生成并上传」拆成两个按钮：左「生成」（预览后变「重新生成」）、右「上传」。**生成只把轨迹画在页面地图上，不碰 `TrackStore`、不排队、不发业务请求**；`upload()` 才落盘并进 `RunUploadQueue`。
 
 状态机六态：`IDLE / GENERATING / PREVIEWED / SAVING / SAVED / FAILED`，派生量 `canGenerate` / `canUpload`——`upload()` 自带双重守卫（`canUpload` + `qualification.qualified`），无合格预览时点上传是空操作。
 
@@ -14,8 +14,8 @@ updated: 2026-12-05
 
 ## 生成链（2026-12-05 换 sim 后）
 
-1. 数据源：跑区（`RunZoneCache` 缓存优先 + 服务端 `runModePolicy → geofence → fivePoint`，打卡点 `RunCheckpoint` 含 `isFixed`）+ 校 mod（`SchoolModRepository`，roads/fence/rules）+ 账号性别（`RunProfileRepository.user().sex`，1 男 0 女 -1 未设）。
-2. 轨迹来自 `NativeCore.simRun`：输入 `{"mod":<mod 原文>,"start":[lng,lat],"points":[…],"gender":"male"|"female","targetM":米,"seed":u64}`，输出 sim 的 RunRecord（snake_case；`fixes[].t` 相对秒、`fixes[].steps` 累计步数）。`SimRecordBuilder` 转 `TrackSample`（t×1000 拼墙钟，start = now − total_sec）与 10 秒行。Kotlin 兜底 `TrackFabricator` 已整体退役。
+1. 数据源：跑区（`RunZoneCache` 缓存优先 + 服务端 `runModePolicy → geofence → fivePoint`，打卡点 `RunCheckpoint` 含 `isFixed`）+ 校 mod（`SchoolModRepository`，roads/fence/rules）+ 账号性别（`RunProfileRepository.user().sex`，1 男 0 女 -1 未设）。**模拟页忽视定位**（2026-12-05 用户口径）：缓存条目按校名 digest 挑选，不拿 GNSS anchor 做 `covers()` 过滤——人在哪里与「给哪个校区拟计划」无关，定位缺失或基准差（模拟器 500 m 级）不应把好缓存变成一次服务器往返；服务端请求仍传 anchor，null 时链路自会回落围栏质心。
+2. 轨迹来自 `NativeCore.simRun`：输入 `{"mod":<mod 原文>,"start":[lng,lat],"points":[…],"gender":"male"|"female","targetM":米,"seed":u64}`，输出 sim 的 RunRecord（snake_case；`fixes[].t` 相对秒、`fixes[].steps` 累计步数）。`SimRecordBuilder` 转 `TrackSample`（t×1000 拼墙钟，start = now − total_sec）与 10 秒行。Kotlin 兜底 `TrackFabricator` 已整体退役。**目标里程滑杆边界随 mod 规则带收缩**（2026-12-05 TODO 落地）：mod 到达后从 `rules[gender]` 读 `minDistance`（起计）/`dayGoal`（日上限）收缩 `distanceBandKm`（同 sim `resolve_target` 的 fast-fail 带，滑杆不再提供会被拒绝的值）；默认值拉满带上限（2026-12-05 用户口径）；规则缺失（0 值或无性别）回落页面自带 0.5–21 km。0.5 km 刻度随带宽算。
 3. 合格判定（`RecordQualification`）：配速带 `[speedTop×60, speedBottom×60]` 秒/公里（规则值是 min/km 浮点）、步频带 `[stepBottom, stepTop]` 步/分（规则值已是 spm，**无 ×6 换算**，core `segments.rs` 的 avg_step=steps×60/total_time）、有效时段（只审开跑时刻是否落在 mod 规则的 `validTime` 窗口内，判定在 `SchoolModDoc.coversStart`，与历史页、我的页计数同一处）。任一不合格：数字红标、上传按钮灰禁、`upload()` 内二次 gate。
 
 ## 三条规则
