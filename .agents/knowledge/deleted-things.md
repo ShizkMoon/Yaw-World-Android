@@ -1,14 +1,14 @@
 ---
 name: deleted-things
-description: 已删除的东西清单：底图链、CampusMap、演示模式、OEM 皮肤层、归档目录、逆向工具——旧文档提到别照着恢复
-updated: 2026-12-01
+description: 已删除的东西清单：底图链、CampusMap、演示模式、OEM 皮肤层、genRunTrack/TrackFabricator、campus-nav 清单链、归档目录、逆向工具——旧文档提到别照着恢复
+updated: 2026-12-05
 ---
 
 # 已删除的东西（旧文档提到别照着恢复）
 
 ## 底图整条链（2026-11-25 删）
 
-客户端地图的数据来源只有两个：**服务端跑圈**（围栏 / 打卡点 / 轨迹）与 **campus-nav 校内路网**。已删：内置 `assets/campus-roads.json`、Overpass 远程底图整条链（core 的 `source::overpass`、`campus_source_overpass` FFI、`sourceOverpass` JNI、`Budgets.overpass` 90 s）、两份 Overpass 测试语料、`CampusRoads` 本体、`CampusBasemap*` 四件套、`RemoteCampusBasemapRepository`、`RunRoadsCoordinator`（路网 latch 内联进 `RunViewModel`，它只剩这一件事）。campus frame 提取为独立 `GeoFrame`（`data/location/GeoFrame.kt`）。
+客户端地图的数据来源只有两个：**服务端跑圈**（围栏 / 打卡点 / 轨迹）与 **校内路网 overlay**（现走 `yaw-world-school-modules` 的 mod 文件，见 [[school-roads-manifest]]）。已删：内置 `assets/campus-roads.json`、Overpass 远程底图整条链（core 的 `source::overpass`、`campus_source_overpass` FFI、`sourceOverpass` JNI、`Budgets.overpass` 90 s）、两份 Overpass 测试语料、`CampusRoads` 本体、`CampusBasemap*` 四件套、`RemoteCampusBasemapRepository`、`RunRoadsCoordinator`（路网 latch 内联进 `RunViewModel`，它只剩这一件事）。campus frame 提取为独立 `GeoFrame`（`data/location/GeoFrame.kt`）。
 
 **为什么**：内置底图对应一所虚拟校（虚构名「江城大学·东湖校区」，几何落点杭州），对实际开发没有服务对象（用户与仓库主都是 GDPU 学生，开发围绕自己的学校）；「跟随账号校区」的 Overpass 远程底图在单校场景下没有第二个消费者。两条底图链 + 概念护栏（`basemapFor` 跨校区拒画）+ ODbL 署名，维护成本全在为不存在的行为付费。当时被否掉的选项：只删 Overpass 留内置资产（虚拟校资产无用，留着就是下一个被排查对象）；保留 `CampusRoads` 类只删数据（除 Frame/sameCampus 外全部成员唯一用途就是底图，留空壳不如删净）；保留 OSM 署名徽章（ODbL 义务来自 OSM 几何，几何没了署名也没了）。
 
@@ -41,3 +41,7 @@ updated: 2026-12-01
 ## 重构删除的死代码（2026-11-23，约 500 行）
 
 联调现场（`.w/` 29 个文件含真实围栏坐标与打卡点名、`tools/.pair.json`、`tools/.fp*.out|err` 含真实 token）、资产真实地名（`campus-roads.json` 107 个 OSM 名称清空成虚构演示校名）、死代码（`MapProjection.kt` 整份、`CampusRoads` 七个零调用成员、`core/test_encrypt.rs`（该文件现随 yaw-world-protocol 仓库））。
+
+## 生成链旧实现（2026-12-05 删，换 sim）
+
+`NativeCore.genRunTrack` external 声明（core 侧符号随 `b7afc95` 退役）、Kotlin 兜底 `TrackFabricator` 整份、配速/步频/开始时间三滑杆与 `offsetMinutes`/`reroll` 旧语义、`SchoolRoadsCatalog`/`SchoolRoadsSource`（campus-nav 清单解析，宿主仓库已删）、`NativeCore.sourceCatalog`/`schoolCatalog` 两个 FFI 入口的 Kotlin 声明与 androidTest 断言。替代品见 [[record-generate-upload]] 与 [[school-roads-manifest]]。

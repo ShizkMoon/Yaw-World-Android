@@ -1,7 +1,7 @@
 ---
 name: core-abi-surface
 description: core 的 JNI 面、客户端的消费方式、登录链三特例、位级一致性事实
-updated: 2026-12-01
+updated: 2026-12-05
 ---
 
 # core 的对外面（JNI / 路由）
@@ -10,11 +10,11 @@ updated: 2026-12-01
 
 ## JNI 面
 
-32 个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号，Kotlin 声明 32 个 `external fun`，一一对应。JNI 符号名把 Kotlin 包名钉进 ABI：改包名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
+33 个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号（2026-12-05 加 `simRun`），Kotlin 声明 33 个 `external fun`，一一对应。JNI 符号名把 Kotlin 包名钉进 ABI：改包名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
 
 ## 客户端是 core 唯一的消费者
 
-曾经的 e2e 验证 CLI（原名 runner）已于 2026-11-28 整体退役（编排与其配套的内缩、步数合成随之消失，客户端本就走 Kotlin `TrackFabricator.insetFence` 与真实步数的平行实现）；Java 协议实现此前已随其 Rust 化删除。现在 core 的消费方只有客户端 JNI 一条。
+曾经的 e2e 验证 CLI（原名 runner）已于 2026-11-28 整体退役；Java 协议实现此前已随其 Rust 化删除。现在 core 的消费方只有客户端 JNI 一条。
 
 ## 客户端行名映射（22 行 + 3 个非行入口）
 

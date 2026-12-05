@@ -26,7 +26,7 @@ updated: 2026-12-01
 | `rowState` | `1` 亮屏、`2` 息屏、`3` 息屏超 60 秒。**官方原语义是「3 = 解锁（USER_PRESENT）」**——收集器没有解锁广播源，用「息屏超 60 秒」近似，是有意设计偏离，不是笔误 |
 | `stepDistance` | 恒 `0.0`（见下缺口表） |
 
-**`bdG` 与 `speed` 不在出口里**：由包体层从已有列派生（`yaw-world-protocol/src/report/rows.rs` 的 `gps_status()` 与相邻行球面距离）。引擎自己写一列等于给同一件事造第二个来源。**别和生成器混**：`genRunTrack` 的 `fixes_json` 是 12 列（生成器有 `bdG`/`speed`），采集行 11 键，键名相同不代表同一张表。
+**`bdG` 与 `speed` 不在出口里**：由包体层从已有列派生（`yaw-world-protocol/src/report/rows.rs` 的 `gps_status()` 与相邻行球面距离）。引擎自己写一列等于给同一件事造第二个来源。**别和生成器混**：simRun 生成的 RunRecord（`fixes` 相对秒 + 累计步数，经 `SimRecordBuilder` 转 TrackSample 与 10 秒行）与采集行是两张表，键名相同不代表同一张表（见 [[record-generate-upload]]）。
 
 ## 一次 fix 判两次，两次不合并
 
