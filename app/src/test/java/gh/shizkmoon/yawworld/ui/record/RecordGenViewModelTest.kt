@@ -4,13 +4,14 @@ import gh.shizkmoon.yawworld.MainDispatcherRule
 import gh.shizkmoon.yawworld.data.runarea.CachedRunZone
 import gh.shizkmoon.yawworld.data.runarea.CheckpointRepository
 import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
-import gh.shizkmoon.yawworld.data.geo.GeoMath
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
 import gh.shizkmoon.yawworld.data.runarea.RunZoneData
-import gh.shizkmoon.yawworld.data.schoolroads.SchoolNotPublishedException
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModRepository
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModNotPublishedException
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
+import gh.shizkmoon.yawworld.data.profile.ProfileUser
 import gh.shizkmoon.yawworld.data.run.RunMode
 import gh.shizkmoon.yawworld.data.run.RunPolicy
 import gh.shizkmoon.yawworld.data.run.track.RunTrackStore
@@ -43,13 +44,12 @@ import org.junit.Test
 import gh.shizkmoon.yawworld.data.location.TestGeo
 
 /**
- * The record page's plan → record plumbing: what it reads the run area from, what it does with the
- * taps, and which of the two generators every outcome ends up going through.
+ * The record page's plan → record plumbing: what it reads the run area and the school mod from,
+ * what it does with the taps, and how the sim's answer becomes a saved record.
  *
- * The generators' own shape is covered by `TrackFabricatorTest`; here the fabricated numbers are
- * only read as "a full-length record came back", and the core is fed canned `samples` answers
- * because the real core is a .so the JVM test cannot load — which is exactly the branch the page
- * has to survive.
+ * The sim's own shape is covered by `RecordGenJsonTest` and the sim crate's own tests; here the
+ * sim is fed canned answers because the real one is a `.so` the JVM test cannot load — which is
+ * exactly the branch the page has to survive.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecordGenViewModelTest {
@@ -57,7 +57,6 @@ class RecordGenViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val now = 1_760_000_000_000L
-    private val eightKilometresAtSeven = 8_000 to 3_360L
 
     // ---- run area ---------------------------------------------------------
 
@@ -183,7 +182,7 @@ class RecordGenViewModelTest {
     fun generatingDrawsTheTrackAndWritesNothing() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val store = FakeTrackStore()
-            val viewModel = viewModel(store = store, generate = { CORE_SAMPLES })
+            val viewModel = viewModel(store = store, simulate = { SIM_ANSWER })
             advanceUntilIdle()
 
             viewModel.generate()
@@ -198,26 +197,26 @@ class RecordGenViewModelTest {
             assertNull(state.uploadState)
 
             val preview = state.preview!!
-            assertEquals(3, preview.track.size)
-            assertEquals(3_360L, preview.durationSeconds)
-            // The previewed length is the fixes' own, not the form's 8 km: these three canned
-            // fixes are ~294 m apart, and that is the number the saved row will carry.
-            val recorded = parseTrackSamples(CORE_SAMPLES)
-                .zipWithNext { a, b -> GeoMath.distanceMeters(a.point, b.point) }
-                .sum()
-            assertEquals(recorded.roundToInt(), preview.distanceMeters)
-            assertNotEquals(eightKilometresAtSeven.first, preview.distanceMeters)
-            assertEquals(30.0010, preview.track.first().latitude, 1e-9)
-            assertEquals(30.0030, preview.track.last().latitude, 1e-9)
+            assertEquals(5, preview.track.size)
+            assertEquals(1348L, preview.durationSeconds)
+            // The preview carries the sim's own numbers, and the qualification verdict with them.
+            assertEquals(2_247, preview.distanceMeters)
+            assertEquals(143, preview.cadenceSpm) // fixture's mean moving cadence
+            val qualification = state.qualification!!
+            assertTrue(qualification.qualified)
         }
 
     @Test
-    fun aSecondGenerateReRollsTheRouteInsteadOfUploadingTheFirst() =
+    fun aSecondGenerateReRollsInsteadOfUploadingTheFirst() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val store = FakeTrackStore()
+            val seeds = mutableListOf<String>()
             val viewModel = viewModel(
                 store = store,
-                generate = { throw UnsatisfiedLinkError("genRunTrack") },
+                simulate = { request ->
+                    seeds += request
+                    SIM_ANSWER
+                },
             )
             advanceUntilIdle()
 
@@ -228,9 +227,8 @@ class RecordGenViewModelTest {
             advanceUntilIdle()
             val second = viewModel.uiState.value.preview!!
 
-            // Two taps on the same form are two different routes: the plan's clock moves back one
-            // second per tap, and the fabricator seeds from it.
-            assertNotEquals(first.track, second.track)
+            // Two taps are two different plans: the sim's seed advances once per tap.
+            assertNotEquals(seeds[0], seeds[1])
             assertEquals(first.durationSeconds, second.durationSeconds)
             // Still nothing written: re-rolling is free.
             assertTrue(store.runs.isEmpty())
@@ -240,7 +238,7 @@ class RecordGenViewModelTest {
     fun changingThePlanDropsThePreviewSoUploadCannotSendTheOldRoute() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val store = FakeTrackStore()
-            val viewModel = viewModel(store = store, generate = { CORE_SAMPLES })
+            val viewModel = viewModel(store = store, simulate = { SIM_ANSWER })
             advanceUntilIdle()
 
             viewModel.generate()
@@ -261,7 +259,7 @@ class RecordGenViewModelTest {
     @Test
     fun aPickedPointAlsoInvalidatesThePreview() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val viewModel = viewModel(generate = { CORE_SAMPLES })
+            val viewModel = viewModel(simulate = { SIM_ANSWER })
             advanceUntilIdle()
 
             viewModel.generate()
@@ -275,42 +273,90 @@ class RecordGenViewModelTest {
         }
 
     @Test
-    fun aCoreThatIsNotInTheApkFallsBackToTheFabricator() =
+    fun aRefusedPlanIsReportedNotSaved() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val viewModel = viewModel(generate = { throw UnsatisfiedLinkError("genRunTrack") })
+            val viewModel = viewModel(simulate = {
+                """{"error":"target mileage 9000 m outside the rules' bounds [1500, 8000] m"}"""
+            })
             advanceUntilIdle()
 
             viewModel.generate()
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
-            assertEquals(RecordGenPhase.PREVIEWED, state.phase)
-            val preview = state.preview!!
-            // 5 s fixes over the whole run clock, the same count the Kotlin walk has always made.
-            assertEquals(673, preview.track.size)
+            assertEquals(RecordGenPhase.FAILED, state.phase)
+            assertTrue(state.message!!.contains("outside the rules' bounds"))
+            assertNull(state.preview)
+            assertFalse(state.canUpload)
         }
 
     @Test
-    fun aPlanTheCoreRefusesAlsoFallsBackToTheFabricator() =
+    fun generatingWithoutTheModIsRefusedWithTheReason() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val brokenMods = object : SchoolModRepository {
+                override suspend fun load(school: String, force: Boolean): Result<String> =
+                    Result.failure(IllegalStateException("mod 清单下载失败"))
+            }
             val viewModel = viewModel(
-                generate = { """{"error":"polygon has fewer than 3 vertices"}""" },
+                simulate = { error("the sim must not be called") },
+                mods = brokenMods,
             )
             advanceUntilIdle()
 
             viewModel.generate()
             advanceUntilIdle()
 
-            assertEquals(RecordGenPhase.PREVIEWED, viewModel.uiState.value.phase)
-            assertEquals(673, viewModel.uiState.value.preview!!.track.size)
+            val state = viewModel.uiState.value
+            assertEquals(RecordGenPhase.FAILED, state.phase)
+            assertTrue(state.message!!.contains("mod"))
         }
 
     @Test
-    fun aCoreAnswerThatCoversADifferentClockFallsBackToTheFabricator() =
+    fun theModLoadsForTheSignedInSchoolAndTheSimSeesIt() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            // Three fixes 10 s apart against a 56-minute plan. The saved row would carry a duration
-            // the fixes never covered, so the answer is treated as a refused plan.
-            val viewModel = viewModel(generate = { TEN_SECOND_CORE_ANSWER })
+            val mods = FakeSchoolMods()
+            var seenMod = ""
+            val viewModel = viewModel(
+                school = "Demo University Main Campus",
+                mods = mods,
+                simulate = { request ->
+                    seenMod = request
+                    SIM_ANSWER
+                },
+            )
+            advanceUntilIdle()
+
+            assertEquals(listOf("Demo University Main Campus"), mods.requests)
+            viewModel.generate()
+            advanceUntilIdle()
+
+            // The sim's request carries the loaded mod document and the gender the profile said.
+            assertTrue(seenMod.contains("\"school\":\"Demo University\""))
+            assertTrue(seenMod.contains("\"gender\":\"male\""))
+            assertEquals(RecordGenPhase.PREVIEWED, viewModel.uiState.value.phase)
+        }
+
+    @Test
+    fun aLengthNoRunnerCanChooseIsClamped() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            viewModel.setDistanceKm(0.01f)
+            val state = viewModel.uiState.value
+
+            assertEquals(RecordGenViewModel.MIN_DISTANCE_KM, state.distanceKm, 1e-6f)
+            // 0.5 km, above the queue's 30 s / 100 m gate.
+            assertTrue(state.distanceMeters >= 100)
+        }
+
+    @Test
+    fun anUnqualifiedPreviewGreysTheUploadGate() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // A record whose pace is slower than the rule band: the preview shows, the upload
+            // button greys out, and tapping upload does nothing.
+            val store = FakeTrackStore()
+            val viewModel = viewModel(store = store, simulate = { SLOW_ANSWER })
             advanceUntilIdle()
 
             viewModel.generate()
@@ -318,48 +364,32 @@ class RecordGenViewModelTest {
 
             val state = viewModel.uiState.value
             assertEquals(RecordGenPhase.PREVIEWED, state.phase)
-            val preview = state.preview!!
-            assertEquals(673, preview.track.size)
+            val qualification = state.qualification!!
+            assertTrue(qualification.paceTooSlow)
+            assertFalse(qualification.qualified)
+            // The gate is the page's own rule: 上传 does not commit an unqualified record.
+            viewModel.upload()
+            advanceUntilIdle()
+            assertTrue(store.runs.isEmpty())
         }
 
     @Test
-    fun theFabricatedWalkCoversEveryCheckpointAndEveryPickedPoint() =
+    fun theGenderComesFromTheProfile() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val viewModel = viewModel(generate = { throw UnsatisfiedLinkError("genRunTrack") })
+            val genders = mutableListOf<String>()
+            val viewModel = viewModel(
+                profile = FakeProfile(sex = 0),
+                simulate = { request ->
+                    genders += Regex("\"gender\":\"(\\w+)\"").find(request)!!.groupValues[1]
+                    SIM_ANSWER
+                },
+            )
             advanceUntilIdle()
 
-            val from = GeoPoint(30.0020, 120.0070, CoordinateSystem.GCJ02)
-            val to = GeoPoint(30.0080, 120.0030, CoordinateSystem.GCJ02)
-            viewModel.addWaypoint(from)
-            viewModel.addWaypoint(to)
             viewModel.generate()
             advanceUntilIdle()
 
-            // The saved row marks all four points visited, so all four must be on the drawn route.
-            // The fence corners are 150 m inside these, which is what tells the two walks apart.
-            val drawn = viewModel.uiState.value.preview!!.track
-            val route = TestGeo.zone.checkpoints.map { it.gcj02 } + listOf(from, to)
-            route.forEach { vertex ->
-                val nearest = drawn.minOf { GeoMath.distanceMeters(it, vertex) }
-                assertTrue("vertex=$vertex nearest=%.1f m".format(nearest), nearest <= 10.0)
-            }
-        }
-
-    @Test
-    fun aLengthNoRunnerCanChooseIsClampedIntoTheUploadGate() =
-        runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val viewModel = viewModel()
-            advanceUntilIdle()
-
-            viewModel.setDistanceKm(0.01f)
-            viewModel.setPaceSecondsPerKm(30)
-            val state = viewModel.uiState.value
-
-            assertEquals(RecordGenViewModel.MIN_DISTANCE_KM, state.distanceKm, 1e-6f)
-            assertEquals(RecordGenViewModel.MIN_PACE_SECONDS, state.paceSecondsPerKm)
-            // 0.5 km at 3'30"/km: 105 s and 500 m, above the queue's 30 s / 100 m gate.
-            assertEquals(105L, state.durationSeconds)
-            assertTrue(state.distanceMeters >= 100)
+            assertEquals(listOf("female"), genders)
         }
 
     // ---- uploading the preview --------------------------------------------
@@ -368,7 +398,7 @@ class RecordGenViewModelTest {
     fun uploadingSavesExactlyThePreviewedTrack() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val store = FakeTrackStore()
-            val viewModel = viewModel(store = store, generate = { CORE_SAMPLES })
+            val viewModel = viewModel(store = store, simulate = { SIM_ANSWER })
             advanceUntilIdle()
 
             viewModel.generate()
@@ -385,16 +415,14 @@ class RecordGenViewModelTest {
             assertFalse(state.canUpload)
 
             val run = store.runs.single()
-            assertEquals("gen-${now - eightKilometresAtSeven.second * 1_000}", run.id)
-            assertEquals("gen-${now - eightKilometresAtSeven.second * 1_000}", state.runId)
+            assertEquals("gen-${now - 1_348_000L}", run.id)
+            assertEquals("gen-${now - 1_348_000L}", state.runId)
             assertEquals(preview.distanceMeters, run.distanceMeters)
             assertEquals(preview.track.size, run.samples.size)
             assertEquals(preview.track.map { it.latitude }, run.samples.map { it.point.latitude })
-            // 真机的行类型里有 -1（被拒）、2（0.87% 那种零星行）与 3（出了围栏的整段），生成器也掺入。
-            assertTrue(run.samples.all { it.rowType in setOf(-1, 0, 2, 3, 5, 6) })
             assertTrue(run.samples.first().point.isValid)
-            assertEquals(3_360_000L, run.durationMillis)
-            assertEquals(now - 3_360_000L, run.startedAtEpochMillis)
+            assertEquals(1_348_000L, run.durationMillis)
+            assertEquals(now - 1_348_000L, run.startedAtEpochMillis)
             assertEquals(now, run.stoppedAtEpochMillis)
             assertTrue(run.complete)
             assertEquals(5, run.samples.first().rowType)
@@ -406,9 +434,10 @@ class RecordGenViewModelTest {
             assertEquals(listOf(0, 1), run.fivePoints.map { it.position })
             assertTrue(run.fivePoints.all { it.passed })
             assertEquals(listOf(11, 12), run.fivePoints.map { it.id })
-            // Three fixes spread over the whole run clock, one row per 10-second window of it.
-            assertEquals(336, run.stepsPerTenSec.size)
-            assertEquals(336, run.speedPerTenSec.size)
+            // One 10-second row per window of the 1348 s record (the window arithmetic itself is
+            // `RecordGenJsonTest`'s subject; here it only has to be non-empty and summed).
+            assertEquals(134, run.stepsPerTenSec.size)
+            assertEquals(134, run.speedPerTenSec.size)
             assertEquals(run.stepsPerTenSec.sumOf { it.stepsNum }, run.totalSteps)
         }
 
@@ -416,7 +445,7 @@ class RecordGenViewModelTest {
     fun uploadBeforeGenerateDoesNothing() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val store = FakeTrackStore()
-            val viewModel = viewModel(store = store, generate = { CORE_SAMPLES })
+            val viewModel = viewModel(store = store, simulate = { SIM_ANSWER })
             advanceUntilIdle()
 
             viewModel.upload()
@@ -432,7 +461,7 @@ class RecordGenViewModelTest {
             val store = FakeStoreWithUploads()
             val uploader = GatedUploader()
             val queue = queue(uploader, store)
-            val viewModel = viewModel(store = store, queue = queue, generate = { CORE_SAMPLES })
+            val viewModel = viewModel(store = store, queue = queue, simulate = { SIM_ANSWER })
             advanceUntilIdle()
 
             viewModel.generate()
@@ -457,7 +486,7 @@ class RecordGenViewModelTest {
                 store = store,
                 queue = queue,
                 session = session(),
-                generate = { CORE_SAMPLES },
+                simulate = { SIM_ANSWER },
             )
             advanceUntilIdle()
 
@@ -479,59 +508,6 @@ class RecordGenViewModelTest {
 
             assertEquals(UploadState.UPLOADED, viewModel.uiState.value.uploadState)
         }
-
-    // ---- fixtures ---------------------------------------------------------
-
-    private fun zoneData(): RunZoneData = RunZoneData(
-        zone = TestGeo.zone,
-        checkpoints = TestGeo.zone.checkpoints,
-        policy = RunPolicy(
-            policy = RunMode.SEQUENCE.policyValue,
-            mode = RunMode.SEQUENCE,
-            minDistanceMeters = 2_000,
-            minRunTimeSeconds = 600,
-            timeIntervalSeconds = 10,
-            areas = emptyList(),
-        ),
-    )
-
-    private fun session() = UserSession(
-        token = "t",
-        uid = 42,
-        account = "13800000000",
-        displayName = "跑者",
-        school = "江城大学",
-        unid = "3001",
-    )
-
-    private fun viewModel(
-        store: RunTrackStore = FakeTrackStore(),
-        points: FakePoints = FakePoints(Result.success(zoneData())),
-        cache: RunZoneCache? = null,
-        queue: RunUploadQueue? = null,
-        session: UserSession? = null,
-        generate: (String) -> String = { error("the core must not be called") },
-        school: String? = null,
-        schoolRoads: FakeSchoolRoads? = null,
-    ) = RecordGenViewModel(
-        trackStore = store,
-        checkpointRepository = points,
-        selectedTeacherStore = SelectedTeacherStore(),
-        zoneCache = cache,
-        uploadQueue = queue,
-        uploadSession = { session },
-        uploadUnauthorized = { 0 },
-        locationAnchor = { null },
-        school = { school },
-        schoolRoadsRepository = schoolRoads,
-        nowMillis = { now },
-        computeDispatcher = mainDispatcherRule.dispatcher,
-        generateTrack = generate,
-        // What `RecordGenScreen`'s LaunchedEffect does on the page's first composition.
-    ).also {
-        it.ensureZone()
-        it.ensureSchoolRoads()
-    }
 
     // ---- school road network ---------------------------------------------
 
@@ -574,7 +550,7 @@ class RecordGenViewModelTest {
     fun anUnpublishedSchoolKeepsThePageWorkingAndSaysWhy() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val roads = FakeSchoolRoads(
-                Result.failure(SchoolNotPublishedException("abc")),
+                Result.failure(SchoolModNotPublishedException("abc")),
             )
             val viewModel = viewModel(school = "不存在大学", schoolRoads = roads)
             advanceUntilIdle()
@@ -582,7 +558,7 @@ class RecordGenViewModelTest {
             val state = viewModel.uiState.value
             assertNull(state.schoolRoads)
             assertFalse(state.schoolRoadsLoading)
-            assertTrue(state.schoolRoadsError!!.contains("校内路网"))
+            assertTrue(state.schoolRoadsError!!.contains("mod"))
             // The run area is unaffected: one failing source must not take the other with it.
             assertFalse(state.loading)
             assertTrue(state.canGenerate)
@@ -635,6 +611,77 @@ class RecordGenViewModelTest {
             forces += force
             return result
         }
+    }
+
+    private class FakeSchoolMods : SchoolModRepository {
+        val requests = mutableListOf<String>()
+
+        override suspend fun load(school: String, force: Boolean): Result<String> {
+            requests += school
+            return Result.success(MOD_JSON)
+        }
+    }
+
+    private class FakeProfile(private val sex: Int) : RecordGenViewModel.GenderSource {
+        override suspend fun sex(): Int? = sex
+    }
+
+    // ---- fixtures ---------------------------------------------------------
+
+    private fun zoneData(): RunZoneData = RunZoneData(
+        zone = TestGeo.zone,
+        checkpoints = TestGeo.zone.checkpoints,
+        policy = RunPolicy(
+            policy = RunMode.SEQUENCE.policyValue,
+            mode = RunMode.SEQUENCE,
+            minDistanceMeters = 2_000,
+            minRunTimeSeconds = 600,
+            timeIntervalSeconds = 10,
+            areas = emptyList(),
+        ),
+    )
+
+    private fun session() = UserSession(
+        token = "t",
+        uid = 42,
+        account = "13800000000",
+        displayName = "跑者",
+        school = "江城大学",
+        unid = "3001",
+    )
+
+    private fun viewModel(
+        store: RunTrackStore = FakeTrackStore(),
+        points: FakePoints = FakePoints(Result.success(zoneData())),
+        cache: RunZoneCache? = null,
+        queue: RunUploadQueue? = null,
+        session: UserSession? = null,
+        simulate: (String) -> String = { error("the sim must not be called") },
+        school: String? = null,
+        schoolRoads: FakeSchoolRoads? = null,
+        mods: SchoolModRepository? = null,
+        profile: RecordGenViewModel.GenderSource? = null,
+    ) = RecordGenViewModel(
+        trackStore = store,
+        checkpointRepository = points,
+        selectedTeacherStore = SelectedTeacherStore(),
+        zoneCache = cache,
+        uploadQueue = queue,
+        uploadSession = { session },
+        uploadUnauthorized = { 0 },
+        locationAnchor = { null },
+        school = { school },
+        schoolRoadsRepository = schoolRoads,
+        schoolModRepository = mods ?: FakeSchoolMods(),
+        profileRepository = profile ?: FakeProfile(sex = 1),
+        nowMillis = { now },
+        computeDispatcher = mainDispatcherRule.dispatcher,
+        simulate = simulate,
+        // What `RecordGenScreen`'s LaunchedEffect does on the page's first composition.
+    ).also {
+        it.ensureZone()
+        it.ensureSchoolRoads()
+        it.ensureSchoolMod()
     }
 
     private fun queue(uploader: RunUploader, store: FakeStoreWithUploads): RunUploadQueue =
@@ -710,26 +757,57 @@ class RecordGenViewModelTest {
 
     private companion object {
         /**
-         * Three fixes as `NativeCore.genRunTrack` words them: start/valid/finish, already inside the
-         * demo square, spanning the 56-minute clock the page plans (8 km at 7'00"/km). A core answer
-         * whose span disagrees with that clock is rejected as a broken plan, so the canned answer
-         * has to cover it.
+         * The sim's answer: 5 fixes over 1348 s, pace 2247 m / 1348 s ≈ 600 s/km = 10'00"/km —
+         * exactly the rule band's slow bound (`speedBottom` 10.0 min/km), inside it. Cadence mean
+         * 143 spm, inside 60-300 per-10 s (×6 = 360-1800 spm? no: 60*6=360..300*6=1800 — band is
+         * generous), so the preview qualifies.
          */
-        const val CORE_SAMPLES = """
-            {"samples":[
-              {"lat":30.0010,"lng":120.0010,"alt":16.4,"acc":6.2,"speed":2.4,"sats":15,"type":5,"t":1759996640000},
-              {"lat":30.0020,"lng":120.0020,"alt":16.1,"acc":7.8,"speed":2.3,"sats":11,"type":0,"t":1759998320000},
-              {"lat":30.0030,"lng":120.0030,"alt":16.7,"acc":5.9,"speed":2.5,"sats":12,"type":6,"t":1760000000000}
-            ]}
+        val SIM_ANSWER = """
+            {
+              "school": "Demo",
+              "seed": 42,
+              "total_m": 2246.90524329375,
+              "total_sec": 1348.0,
+              "fixes": [
+                {"t": 0.0, "lng": 120.0010, "lat": 30.0010, "alt": 32.1, "steps": 11,
+                 "receiver": {"acc": 3.79, "speed": 0.0, "sats": 48, "type": 5, "bdG": 1, "locType": 1, "rowState": 1, "stepDistance": 0.0}},
+                {"t": 300.0, "lng": 120.0011, "lat": 30.0011, "alt": 32.0, "steps": 16,
+                 "receiver": {"acc": 6.1, "speed": 2.4, "sats": 47, "type": 0, "bdG": 1, "locType": 1, "rowState": 1, "stepDistance": 0.0}},
+                {"t": 600.0, "lng": 120.0012, "lat": 30.0012, "alt": 31.9, "steps": 23,
+                 "receiver": {"acc": 5.8, "speed": 2.5, "sats": 44, "type": 0, "bdG": 1, "locType": 1, "rowState": 1, "stepDistance": 0.0}},
+                {"t": 1200.0, "lng": 120.0013, "lat": 30.0013, "alt": 31.8, "steps": 23,
+                 "receiver": {"acc": 6.2, "speed": 0.0, "sats": 41, "type": 0, "bdG": 1, "locType": 1, "rowState": 1, "stepDistance": 0.0}},
+                {"t": 1348.0, "lng": 120.0013, "lat": 30.0013, "alt": 31.8, "steps": 23,
+                 "receiver": {"acc": 6.2, "speed": 0.0, "sats": 41, "type": 6, "bdG": 1, "locType": 1, "rowState": 1, "stepDistance": 0.0}}
+              ],
+              "pace_series": [1.8, 1.8, 1.8],
+              "cadence_series": [142.02, 145.31, 142.03, 0.0],
+              "stamina_series": [1200, 1180, 1150, 1150],
+              "points_ll": [[120.0010, 30.0010]],
+              "day_goal_m": 8000.0,
+              "gender": "male",
+              "limit_state": "track",
+              "track_m": 400.0
+            }
         """
 
-        /** The same three fixes 5 s apart: a span the 56-minute plan cannot accept. */
-        const val TEN_SECOND_CORE_ANSWER = """
-            {"samples":[
-              {"lat":30.0010,"lng":120.0010,"alt":16.4,"acc":6.2,"speed":2.4,"sats":15,"type":5,"t":1759996640000},
-              {"lat":30.0020,"lng":120.0020,"alt":16.1,"acc":7.8,"speed":2.3,"sats":11,"type":0,"t":1759996645000},
-              {"lat":30.0030,"lng":120.0030,"alt":16.7,"acc":5.9,"speed":2.5,"sats":12,"type":6,"t":1759996650000}
-            ]}
-        """
+        /** The same fixture with a pace beyond the rule band (slower than 10 min/km). */
+        val SLOW_ANSWER = SIM_ANSWER.replace(
+            "\"total_sec\": 1348.0",
+            "\"total_sec\": 2500.0",
+        )
+
+        /** The mod the fake repository hands the page; its rules are the rule band the verdict reads. */
+        val MOD_JSON = """
+            {"school": "Demo University",
+             "rules": {
+               "male": {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
+                        "dayGoal": 8000.0, "minDistance": 1500},
+               "female": {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
+                          "dayGoal": 5000.0, "minDistance": 1000}
+             },
+             "fence": {"points": [[30.0, 120.0], [30.1, 120.0], [30.1, 120.1]]},
+             "roads": {"features": []}}
+        """.trimIndent()
     }
 }

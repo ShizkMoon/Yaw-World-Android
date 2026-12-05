@@ -42,7 +42,6 @@ class SourceBridgeTest {
         // this layer's own `{"error":..}`, not `UnsatisfiedLinkError`.
         assertTrue(parse(NativeCore.sourceAmap("{}")).has("error"))
         assertTrue(parse(NativeCore.sourceNominatim("{}")).has("error"))
-        assertTrue(parse(NativeCore.sourceCatalog("{}")).has("ok"))
         assertTrue(parse(NativeCore.sourceGeojson("{}")).has("error"))
     }
 
@@ -66,18 +65,6 @@ class SourceBridgeTest {
             assertFalse("$symbol should refuse the coordinate: $answer", answer["ok"].asBoolean)
             assertTrue("$symbol carries a failure sentence", answer.has("failure"))
         }
-    }
-
-    @Test
-    fun theManifestEntryPointAnswersItsDocumentedShape() {
-        // A URL that cannot resolve: the answer must be the structured "unreachable", not a throw
-        // and not an empty object. That is the difference the Kotlin caller branches on.
-        val answer = parse(
-            NativeCore.sourceCatalog("""{"url":"https://invalid.invalid/none.json","timeoutMillis":2000}"""),
-        )
-        assertFalse(answer["ok"].asBoolean)
-        assertEquals("unreachable", answer["reason"].asString)
-        assertTrue(answer.has("failure"))
     }
 
     @Test

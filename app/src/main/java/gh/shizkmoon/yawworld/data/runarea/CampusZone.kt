@@ -47,20 +47,20 @@ data class CampusZone(
  * fixes and the map. Named `gcj02` so no caller can mistake the datum for a choice.
  */
 data class RunCheckpoint(
-    val id: Int,
-    val name: String,
+    override val id: Int,
+    override val name: String,
     val gcj02: GeoPoint,
     /**
      * Inside this radius the checkpoint counts as reached (`<=`, matching the official client).
      * A server-supplied `radius` still wins; the default is [CHECKPOINT_RADIUS_METERS] because the
      * server does not send the field today, so the default *is* the judgement value.
      */
-    val radiusMeters: Double = DEFAULT_RADIUS_METERS,
+    override val radiusMeters: Double = DEFAULT_RADIUS_METERS,
     /** `pointsResModels[].isFixed == 1`: the one fixed point of this round, else a random one. */
-    val isFixed: Boolean = false,
-) {
+    override val isFixed: Boolean = false,
+) : gh.shizkmoon.yawworld.data.run.track.SimRecordBuilder.RunCheckpointLite {
     /** Same as [gcj02]; the name the older call sites use. */
-    val point: GeoPoint get() = gcj02
+    override val point: GeoPoint get() = gcj02
 
     init {
         require(point.system == CoordinateSystem.GCJ02) { "checkpoint must be GCJ-02" }

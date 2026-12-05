@@ -9,21 +9,18 @@ import gh.shizkmoon.yawworld.data.AppContainer
 import gh.shizkmoon.yawworld.data.api.NativeCore
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import gh.shizkmoon.yawworld.data.runarea.CheckpointRepository
-import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
-import gh.shizkmoon.yawworld.data.geo.GeoMath
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
 import gh.shizkmoon.yawworld.data.runarea.RunZoneData
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolKey
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModRepository
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import gh.shizkmoon.yawworld.data.run.RunMode
 import gh.shizkmoon.yawworld.data.run.track.CheckpointState
 import gh.shizkmoon.yawworld.data.run.track.RunTrackStore
 import gh.shizkmoon.yawworld.data.run.track.SavedRun
-import gh.shizkmoon.yawworld.data.run.track.SpeedPerTenSec
-import gh.shizkmoon.yawworld.data.run.track.StepsPerTenSec
-import gh.shizkmoon.yawworld.data.run.track.TrackFabricator
+import gh.shizkmoon.yawworld.data.run.track.SimRecordBuilder
 import gh.shizkmoon.yawworld.data.run.track.TrackSample
 import gh.shizkmoon.yawworld.data.run.track.UploadState
 import gh.shizkmoon.yawworld.data.run.upload.RunCompletion
@@ -33,16 +30,9 @@ import gh.shizkmoon.yawworld.data.run.upload.RunUploadTask
 import gh.shizkmoon.yawworld.data.run.upload.UploadContext
 import gh.shizkmoon.yawworld.data.session.UserSession
 import gh.shizkmoon.yawworld.data.teacher.SelectedTeacherStore
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.util.Random
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -58,24 +48,24 @@ import kotlinx.coroutines.withContext
  *
  * 生成 and 上传 are separate taps on purpose. A generated track is the one thing on this page a
  * runner has to *see* before it becomes a record — the trajectory is the whole point of the page,
- * and it is also where a new router (the school's road network, later) is checked by eye. So
- * building one writes nothing: [PREVIEWED] means the geometry is on the map and on nobody's server,
- * and only [upload] appends it to the store.
+ * and it is also where the sim's plan is checked by eye. So building one writes nothing:
+ * [PREVIEWED] means the geometry is on the map and on nobody's server, and only [upload] appends
+ * it to the store.
  */
 enum class RecordGenPhase {
     /** Form is editable; nothing has been generated for the current inputs yet. */
     IDLE,
 
-    /** The core (or the Kotlin fallback) is building the track. */
+    /** The sim is building the record. */
     GENERATING,
 
-    /** A track is drawn on the map and waiting for 上传; nothing has been written yet. */
+    /** A record is drawn on the map and waiting for 上传; nothing has been written yet. */
     PREVIEWED,
 
-    /** 上传 was tapped and the previewed track is being appended to the store. */
+    /** 上传 was tapped and the previewed record is being appended to the store. */
     SAVING,
 
-    /** The previewed track was appended; [RecordGenUiState.uploadTask] says what the queue did. */
+    /** The previewed record was appended; [RecordGenUiState.uploadTask] says what the queue did. */
     SAVED,
 
     /** The last build or save failed; [RecordGenUiState.message] says why. */
@@ -83,29 +73,33 @@ enum class RecordGenPhase {
 }
 
 /**
- * What 生成 left on the map: the trajectory 上传 will save, in the runner's own numbers.
+ * What 生成 left on the map: the simulated record 上传 will save, in the runner's own numbers.
  *
  * [track] is the fix positions only — the same geometry the map draws and the store keeps.
- * [distanceMeters] is the length of that polyline, not the form's figure: the generator draws a
- * recorded length inside 50 m of the request, and the saved row and the uploaded `totalDis` both
- * read this number.
+ * [distanceMeters] is the sim's own `total_m`, and [durationSeconds] its own `total_sec`: the
+ * sim plans a recorded length inside the rules' bounds and paces it with the physiological model,
+ * so the preview, the saved row and the uploaded `totalDis` all read these numbers.
  */
 data class RecordPreview(
     val track: List<GeoPoint>,
     val distanceMeters: Int,
     val durationSeconds: Long,
+    /** Effective pace of the simulated record, seconds per kilometre. */
+    val paceSecondsPerKm: Int,
+    /** Mean moving cadence of the simulated record, steps per minute. */
+    val cadenceSpm: Int,
 )
 
 /**
- * The record page's state: the loaded run area, the points picked on the map, the four parameters,
- * the previewed trajectory, and the last save's outcome.
+ * The record page's state: the loaded run area, the reference points, the mileage target, the
+ * simulated record, its qualifying verdict, and the last save's outcome.
  *
  * [uploadTask] is the queue's own object, copied in rather than re-derived: a generation that was
- * never queued (no session, a run under the upload gate) leaves it null while
- * [uploadState] is also null, and the page says which of those happened in [message].
+ * never queued (no session, a run under the upload gate) leaves it null while [uploadState] is
+ * also null, and the page says which of those happened in [message].
  *
- * [preview] is the only thing 生成 writes. It is dropped whenever an input changes, so what the map
- * draws and what 上传 would save are always the same plan.
+ * [preview] is the only thing 生成 writes. It is dropped whenever an input changes, so what the
+ * map draws and what 上传 would save are always the same plan.
  */
 data class RecordGenUiState(
     val loading: Boolean = true,
@@ -113,24 +107,21 @@ data class RecordGenUiState(
     val zoneName: String? = null,
     val fences: List<List<GeoPoint>> = emptyList(),
     val checkpoints: List<CheckpointState> = emptyList(),
+    /** Reference points picked on the map; context for the runner, not sim inputs. */
     val waypoints: List<GeoPoint> = emptyList(),
-    /** Requested distance, kilometres. */
+    /** Requested distance, kilometres — the sim's mileage target. */
     val distanceKm: Float = RecordGenViewModel.DEFAULT_DISTANCE_KM,
-    /** Requested pace, seconds per kilometre. */
-    val paceSecondsPerKm: Int = RecordGenViewModel.DEFAULT_PACE_SECONDS_PER_KM,
-    /** Steps per minute; 0 asks the generator for a random runner (170-190). */
-    val stepFrequency: Int = 0,
-    /** How far the whole run is pushed back from "just now", in minutes. */
-    val offsetMinutes: Int = 0,
     val phase: RecordGenPhase = RecordGenPhase.IDLE,
-    /** The trajectory the last 生成 built: on the map, in nobody's store. */
+    /** The simulated record the last 生成 built: on the map, in nobody's store. */
     val preview: RecordPreview? = null,
+    /** The qualifying verdict on [preview]; null when nothing is previewed. */
+    val qualification: RecordQualification? = null,
     val message: String? = null,
     val runId: String? = null,
     val uploadState: UploadState? = null,
     val uploadTask: RunUploadTask? = null,
     /**
-     * The account's school road network (`campus-nav`), drawn under the run area.
+     * The account's school road network, drawn under the run area.
      *
      * Null until it loads, and null forever when the school has no published network — the page
      * then says so in [schoolRoadsError] and keeps working on the basemap alone.
@@ -138,48 +129,78 @@ data class RecordGenUiState(
     val schoolRoads: SchoolRoads? = null,
     val schoolRoadsLoading: Boolean = false,
     val schoolRoadsError: String? = null,
+    /** The school mod behind the simulation; loading and failure each get their own sentence. */
+    val modLoading: Boolean = false,
+    val modError: String? = null,
 ) {
-    /** The distance the plan will record, in metres. */
+    /** The distance the plan will record, in metres — the sim's mileage target. */
     val distanceMeters: Double get() = distanceKm * 1000.0
-
-    /** The run clock the plan will record, in seconds. */
-    val durationSeconds: Long get() = (distanceKm * paceSecondsPerKm).roundToLong()
 
     /**
      * Whether 生成 can do anything: the run area's points are loaded and no build is running.
      *
-     * The waypoint list is deliberately not required: the Rust core tours the checkpoints and the
-     * fence by itself, and a runner who wants the plain loop should not have to place two pins to
-     * get one.
+     * The reference points are deliberately not required: the sim plans from the server's
+     * checkpoint answer and the mod's road network by itself.
      */
     val canGenerate: Boolean
         get() = !loading && checkpoints.isNotEmpty() &&
             phase != RecordGenPhase.GENERATING && phase != RecordGenPhase.SAVING
 
     /**
-     * Whether 上传 can do anything: there is a preview and nothing is being written.
+     * Whether 上传 can do anything: there is a qualified preview and nothing is being written.
      *
      * It is a separate button, not a follow-up to 生成, because the preview is the thing being
-     * approved. 生成 again replaces it, which is how a route is re-rolled.
+     * approved. An unqualified preview keeps it grey — that fact is the page's own upload gate.
      */
     val canUpload: Boolean get() = phase == RecordGenPhase.PREVIEWED && preview != null
 }
 
 /**
- * The record generator: pick points on the campus map, build a plausible trajectory through them,
- * look at it on the map, then commit it to the store and the upload queue.
+ * The qualifying verdict on one previewed record, against the rule the run area carried.
  *
- * The page is deliberately two taps. 生成 builds a track and draws it; it writes nothing anywhere.
- * 上传 takes the track that is on screen, appends it to [RunTrackStore] and hands it to the app's
- * upload queue. That split exists so the trajectory can be judged before it becomes a record —
- * today by the runner, tomorrow by whoever is checking a route planner against the school's road
- * network — and 生成 again re-rolls it, so a route that reads wrong costs one tap, not one upload.
+ * The page refuses to upload an unqualified record outright — the button greys out and the failing
+ * numbers turn red — because a record the server would reject should not leave the phone on the
+ * runner's tap. Each field is null when there is no rule value to check against.
+ */
+data class RecordQualification(
+    /** 模拟记录的有效配速，秒/公里；规则带 `speedTop`（快界）/`speedBottom`（慢界）都是 min/km。 */
+    val paceSecondsPerKm: Int,
+    /** 模拟记录的平均移动步频，步/分；规则带 `stepBottom`/`stepTop` 同为步/分。 */
+    val cadenceSpm: Int,
+    /** Rule thresholds, null when the server sent none. */
+    val paceBottomSecondsPerKm: Int?,
+    val paceTopSecondsPerKm: Int?,
+    val cadenceBottomSpm: Int?,
+    val cadenceTopSpm: Int?,
+) {
+    val paceTooSlow: Boolean
+        get() = paceBottomSecondsPerKm?.let { paceSecondsPerKm > it } == true
+    val paceTooFast: Boolean
+        get() = paceTopSecondsPerKm?.let { paceSecondsPerKm < it } == true
+    val cadenceTooLow: Boolean
+        get() = cadenceBottomSpm?.let { cadenceSpm < it } == true
+    val cadenceTooHigh: Boolean
+        get() = cadenceTopSpm?.let { cadenceSpm > it } == true
+
+    val qualified: Boolean
+        get() = !paceTooSlow && !paceTooFast && !cadenceTooLow && !cadenceTooHigh
+}
+
+/**
+ * The record generator: load the run area and the school mod, simulate a plausible scoring run
+ * through the server's checkpoints, look at it on the map, then commit it to the store and the
+ * upload queue — only when it qualifies.
  *
- * The trajectory comes from `NativeCore.genRunTrack` when the bundled core has it. A core without
- * the symbol (an APK built from an older `libyaw_world_protocol`), a rejected plan, or a malformed
- * answer falls back to [TrackFabricator], so the page, the store and the upload chain all stay
- * exercisable on the build the phone actually has. Which one produced the record is logged and
- * shown on the preview line: the saved row is the same shape either way.
+ * The trajectory comes from `NativeCore.simRun`: the sim is the generator now (2026-12-05 TODO
+ * 批注：ywa 直接依赖 sim crate，protocol 不收编), reached over the same `.so` every other core
+ * call uses. Its plan is the school mod's roads/fence/rules plus the server's checkpoint answer,
+ * so the drawn route always follows the campus's own network and the recorded numbers come from
+ * the physiological model, not from slider guesses.
+ *
+ * The page is deliberately two taps. 生成 builds a record and draws it; it writes nothing anywhere.
+ * 上传 takes the record that is on screen, appends it to [RunTrackStore] and hands it to the app's
+ * upload queue — and only when it qualifies. 生成 again re-rolls it, so a route that reads wrong
+ * costs one tap, not one upload.
  *
  * The run area is read cache-first for the reason the run page is: the server allows three point
  * requests per five minutes, and opening a second page must not spend one of them.
@@ -196,23 +217,28 @@ class RecordGenViewModel(
     /** Where the runner is, so the repository picks the campus they stand on; null is "unknown". */
     private val locationAnchor: () -> GeoPoint? = { null },
     /**
-     * The account's school name (`campusName` from the profile), which selects the road network.
-     * Null in a build with no session; the school network is then simply not loaded.
+     * The account's school name (`campusName` from the profile), which selects the mod and the
+     * road network. Null in a build with no session; both overlays are then simply not loaded.
      */
     private val school: () -> String? = { null },
     /** The school → network manifest lookup. Null disables the overlay entirely (old builds). */
     private val schoolRoadsRepository: SchoolRoadsRepository? = null,
+    /** The school → mod lookup. Null disables generation (the page says so instead of guessing). */
+    private val schoolModRepository: SchoolModRepository? = null,
+    /** The account's profile fact source; sex picks the sim's gender and rules side. */
+    private val profileRepository: GenderSource? = null,
     private val nowMillis: () -> Long = { System.currentTimeMillis() },
     /**
-     * Where the trajectory is built. Injected so a test can pin it to the dispatcher its clock runs
-     * on: the walk is tens of thousands of arithmetic steps and has no business on the main thread.
+     * Where the record is built. Injected so a test can pin it to the dispatcher its clock runs
+     * on: the simulation is tens of thousands of arithmetic steps and has no business on the main
+     * thread.
      */
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     /**
-     * The core call, injected so a JVM test can drive both branches: a canned `samples` answer, and
-     * an `{"error":..}` or an absent symbol, which must fall back to [TrackFabricator].
+     * The sim call, injected so a JVM test can drive it with canned answers without a native
+     * library: the production call is [NativeCore.simRun].
      */
-    private val generateTrack: (String) -> String = { input -> NativeCore.genRunTrack(input) },
+    private val simulate: (String) -> String = { input -> NativeCore.simRun(input) },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(RecordGenUiState())
@@ -222,18 +248,22 @@ class RecordGenViewModel(
     private var loadedZone: RunZoneData? = null
 
     /**
-     * The built trajectory behind [RecordGenUiState.preview], with its rows.
+     * The built record behind [RecordGenUiState.preview], with its rows.
      *
      * Kept out of the UI state for the same reason as [loadedZone]: the page draws a polyline and
-     * four numbers, not the ten-second rows. It is what 上传 saves, so it is only ever the track
+     * a few numbers, not the ten-second rows. It is what 上传 saves, so it is only ever the record
      * the preview describes — an input change drops both.
      */
-    private var previewedTrack: PreviewedTrack? = null
+    private var previewedRecord: PreviewedRecord? = null
+
+    /** The school mod text, loaded once per ViewModel and reused across re-rolls. */
+    private var loadedMod: String? = null
 
     private var zoneJob: Job? = null
     private var generateJob: Job? = null
     private var uploadJob: Job? = null
     private var schoolRoadsJob: Job? = null
+    private var modJob: Job? = null
 
     /** Whether this ViewModel has already asked for the run area; [ensureZone]'s latch. */
     private var zoneRequested = false
@@ -241,14 +271,10 @@ class RecordGenViewModel(
     /** Whether the school network has been asked for; its own latch, so both loads stay cheap. */
     private var schoolRequested = false
 
-    /**
-     * How many 生成 taps this ViewModel has made, which is what makes each one a different track.
-     *
-     * The generators seed from the plan's own numbers, and the only number that changes between two
-     * taps with the same form is the clock. Pushing the plan window back [REROLL_STEP_MILLIS] per
-     * tap moves the seed, and because the whole window moves with it the fixes, the row timestamps
-     * and the saved record's clock all still describe the same run.
-     */
+    /** Whether the mod has been asked for; its own latch, same reason. */
+    private var modRequested = false
+
+    /** What makes each 生成 tap a different record: the sim's seed moves one step per tap. */
     private var reroll = 0
 
     init {
@@ -276,13 +302,25 @@ class RecordGenViewModel(
      * The record page's second first-composition call: load the account's school network once.
      *
      * Separate from [ensureZone] on purpose. The two come from different places (the server's run
-     * chain vs. a jsDelivr-hosted `campus-nav` document), fail for different reasons, and one must
-     * never block the other: a school with no published network still gets its run area, and a
-     * server hiccup still gets the overlay if it was cached.
+     * chain vs. a jsDelivr-hosted document), fail for different reasons, and one must never block
+     * the other: a school with no published network still gets its run area, and a server hiccup
+     * still gets the overlay if it was cached.
      */
     fun ensureSchoolRoads() {
         if (schoolRequested) return
         loadSchoolRoads()
+    }
+
+    /**
+     * The record page's third first-composition call: load the account's school mod once.
+     *
+     * Generation without a mod is refused with the reason, not silently attempted: the sim's
+     * roads/fence/rules are the plan's whole substance, and a missing mod is a configuration gap
+     * the page can name.
+     */
+    fun ensureSchoolMod() {
+        if (modRequested) return
+        loadSchoolMod()
     }
 
     /**
@@ -320,6 +358,29 @@ class RecordGenViewModel(
                     _uiState.update {
                         it.copy(schoolRoadsLoading = false, schoolRoadsError = message)
                     }
+                }
+        }
+    }
+
+    /** Fetches (or reads from cache) the mod for [school]. [force] re-fetches. */
+    fun loadSchoolMod(force: Boolean = false) {
+        if (modJob?.isActive == true) return
+        val repository = schoolModRepository ?: return
+        val name = school().orEmpty()
+        modRequested = true
+        modJob = viewModelScope.launch {
+            _uiState.update { it.copy(modLoading = true, modError = null) }
+            repository.load(name, force)
+                .onSuccess { mod ->
+                    DiagnosticsLog.i(TAG, "school mod loaded (${mod.length} chars)")
+                    loadedMod = mod
+                    _uiState.update { it.copy(modLoading = false, modError = null) }
+                }
+                .onFailure { error ->
+                    val message = error.message?.takeIf { it.isNotBlank() } ?: "mod 文件加载失败"
+                    DiagnosticsLog.w(TAG, "school mod load failed: $message")
+                    loadedMod = null
+                    _uiState.update { it.copy(modLoading = false, modError = message) }
                 }
         }
     }
@@ -395,20 +456,26 @@ class RecordGenViewModel(
         }
     }
 
+    /** The server's own checkpoint rows, carrying `isFixed`; empty before the zone loads. */
+    private fun serverCheckpoints(): List<gh.shizkmoon.yawworld.data.runarea.RunCheckpoint> =
+        loadedZone?.checkpoints.orEmpty()
+
     // ---- pick points ------------------------------------------------------
 
     /**
      * One tap on the map. Ignored while a build or a save is running, so the plan cannot move
      * under it.
      *
-     * A tap outside the run area's fence is refused by name: the row is saved as a run that stayed
-     * inside the campus, so a pin out in the street would make it a lie.
+     * A tap outside the run area's fence is refused by name: the record is saved as a run that
+     * stayed inside the campus, so a pin out in the street would make it a lie. Waypoints are
+     * advisory context for the runner's own reading of the route; the sim plans from the server's
+     * checkpoint answer and the mod's road network, so a pick does not change the next 生成.
      */
     fun addWaypoint(point: GeoPoint) {
         if (!point.isValid) return
         if (isBusy()) return
         val fence = _uiState.value.fences.firstOrNull()
-        if (fence != null && !GeoMath.contains(point, fence)) {
+        if (fence != null && !gh.shizkmoon.yawworld.data.geo.GeoMath.contains(point, fence)) {
             _uiState.update { it.copy(message = OUTSIDE_FENCE) }
             return
         }
@@ -438,23 +505,6 @@ class RecordGenViewModel(
         }
     }
 
-    fun setPaceSecondsPerKm(value: Int) {
-        dropStalePreview()
-        _uiState.update {
-            it.copy(paceSecondsPerKm = value.coerceIn(MIN_PACE_SECONDS, MAX_PACE_SECONDS))
-        }
-    }
-
-    fun setStepFrequency(value: Int) {
-        dropStalePreview()
-        _uiState.update { it.copy(stepFrequency = value.coerceIn(0, MAX_STEP_FREQUENCY)) }
-    }
-
-    fun setOffsetMinutes(value: Int) {
-        dropStalePreview()
-        _uiState.update { it.copy(offsetMinutes = value.coerceIn(0, MAX_OFFSET_MINUTES)) }
-    }
-
     /** A build or a save owns the plan; taps and sliders wait for it. */
     private fun isBusy(): Boolean = when (_uiState.value.phase) {
         RecordGenPhase.GENERATING, RecordGenPhase.SAVING -> true
@@ -473,20 +523,18 @@ class RecordGenViewModel(
         val stale = state.phase == RecordGenPhase.PREVIEWED ||
             (state.phase == RecordGenPhase.FAILED && state.preview != null)
         if (!stale) return
-        previewedTrack = null
+        previewedRecord = null
         _uiState.update { it.copy(phase = RecordGenPhase.IDLE, preview = null) }
     }
 
     // ---- generate (preview only) ------------------------------------------
 
     /**
-     * Builds the route for the current plan and draws it. Writes nothing.
+     * Simulates the record for the current plan and draws it. Writes nothing.
      *
-     * Every tap re-rolls. The generators seed from the plan's own numbers (`startMillis` first), so
-     * the plan window is pushed back one second per tap: that is what makes a second tap a
-     * different track rather than the same one again, and it keeps the saved record's clock, the
-     * fixes' timestamps and the upload rows on the same stretch of time. A run that ended 8 seconds
-     * ago instead of 0 is what a phone would have logged anyway.
+     * Every tap re-rolls: the sim's seed advances once per tap, so two taps on the same form are
+     * two different records. The plan's clock is stamped by the submission chain's rule — the run
+     * just ended, `start = now − total seconds` — so the form has no time slider to hold.
      *
      * Nothing is appended to the store here. 上传 is the only thing that commits, and it commits
      * exactly the geometry on the map.
@@ -501,33 +549,46 @@ class RecordGenViewModel(
             }
             return
         }
-
-        val request = GenRequest(
-            distanceMeters = state.distanceMeters,
-            durationSeconds = state.durationSeconds,
-            stopMillis = nowMillis() - state.offsetMinutes * 60_000L - reroll * REROLL_STEP_MILLIS,
-            waypoints = state.waypoints,
-            stepFrequency = state.stepFrequency,
-            timeIntervalSeconds = zone.policy.timeIntervalSeconds,
-        )
-        // Counted after the request is built, so the first tap is exactly the clock the form says
-        // and every later tap is one step further back.
-        reroll++
-        previewedTrack = null
-        _uiState.update {
-            it.copy(
-                phase = RecordGenPhase.GENERATING,
-                preview = null,
-                message = null,
-                runId = null,
-                uploadState = null,
-                uploadTask = null,
-            )
+        val mod = loadedMod
+        if (mod == null) {
+            _uiState.update {
+                it.copy(
+                    phase = RecordGenPhase.FAILED,
+                    message = state.modError ?: "mod 文件还没加载出来，先点「重新加载路网」等它完成",
+                )
+            }
+            return
         }
         generateJob = viewModelScope.launch {
-            val built = withContext(computeDispatcher) { buildTrack(request, zone) }
+            val gender = genderOf()
+            if (gender == null) {
+                _uiState.update {
+                    it.copy(phase = RecordGenPhase.FAILED, message = "拿不到账号性别，模拟不了规则侧")
+                }
+                return@launch
+            }
+            val request = SimRequest(
+                modJson = mod,
+                gender = gender,
+                targetMeters = state.distanceMeters,
+                seed = (nowMillis() / 1000 + reroll * REROLL_STEP_SECONDS) and 0x7FFFFFFF,
+            )
+            reroll++
+            previewedRecord = null
+            _uiState.update {
+                it.copy(
+                    phase = RecordGenPhase.GENERATING,
+                    preview = null,
+                    qualification = null,
+                    message = null,
+                    runId = null,
+                    uploadState = null,
+                    uploadTask = null,
+                )
+            }
+            val built = withContext(computeDispatcher) { buildRecord(request, zone) }
             built
-                .onSuccess { track -> preview(track, request) }
+                .onSuccess { record -> preview(record, request) }
                 .onFailure { error ->
                     DiagnosticsLog.w(TAG, "generate failed: ${error.message}")
                     _uiState.update {
@@ -540,151 +601,159 @@ class RecordGenViewModel(
         }
     }
 
-    /** Publishes a built track as the preview: the map's polyline and the four numbers above it. */
-    private fun preview(track: GeneratedTrack, request: GenRequest) {
-        // The previewed length is the trajectory's own, not the form's number: the generator draws
-        // a recorded length inside 50 m of the request (a real run never ends on the round figure
-        // the form was filled with), and the packet spreads this value across the rows, so reading
-        // it back off the samples is what keeps the preview, the saved row and the uploaded
-        // `totalDis` in step.
-        val meters = track.samples.zipWithNext { a, b ->
-            GeoMath.distanceMeters(a.point, b.point)
-        }.sum().roundToInt()
-        previewedTrack = PreviewedTrack(track = track, request = request, distanceMeters = meters)
+    /**
+     * The rule band the record must satisfy, read from the mod's own `rules[gender]`: `speedTop` /
+     * `speedBottom` are min/km floats; `stepTop` / `stepBottom` are steps per minute. Null when the
+     * mod does not carry the gender's rules — the verdict then has no thresholds to fail on.
+     */
+    private fun modRules(modJson: String, gender: String): ModRuleBand? = runCatching {
+        val rules = com.google.gson.JsonParser.parseString(modJson).asJsonObject
+            .getAsJsonObject("rules")?.getAsJsonObject(gender)
+            ?: return null
+        ModRuleBand(
+            speedTop = rules.get("speedTop")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
+            speedBottom = rules.get("speedBottom")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
+            stepTop = rules.get("stepTop")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+            stepBottom = rules.get("stepBottom")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
+        )
+    }.getOrNull()
+
+    /** The four rule-band values the qualification reads, in the rule's own units. */
+    private data class ModRuleBand(
+        val speedTop: Double,
+        val speedBottom: Double,
+        val stepTop: Int,
+        val stepBottom: Double,
+    )
+
+    /**
+     * Where the generator reads the account's sex from. `RunProfileRepository` satisfies it in
+     * production; a test satisfies it with a fixture, because the repository's HTTP face is not
+     * something a JVM test should stand up.
+     */
+    interface GenderSource {
+        /** `UserInfo.sex` as the wire sent it: 1 male, 0 female, -1 unset. Null when unknown. */
+        suspend fun sex(): Int?
+    }
+
+    /** The sim's gender key from the profile: `male` / `female`; null when the profile has none. */
+    private suspend fun genderOf(): String? {
+        val sex = profileRepository?.sex() ?: return null
+        return when (sex) {
+            PROFILE_SEX_MALE -> "male"
+            PROFILE_SEX_FEMALE -> "female"
+            else -> null
+        }
+    }
+
+    /** Publishes a built record as the preview: the map's polyline and the numbers beside it. */
+    private fun preview(record: SimRecordBuilder.SimRecord, request: SimRequest) {
+        previewedRecord = PreviewedRecord(record = record, request = request)
+        // The rule band comes from the mod's own rules (the same document the sim paced against),
+        // not from the server's live `runModePolicy` — an out-of-window policy read would compare
+        // the record against rules it never ran under.
+        val rule = modRules(request.modJson, request.gender)
+        val qualification = RecordQualification(
+            paceSecondsPerKm = record.paceSecondsPerKm,
+            cadenceSpm = record.avgCadenceSpm,
+            // The pace band is min/km (`speedTop` 2.17 = fastest allowed, `speedBottom` 10.0 =
+            // slowest allowed — both floats, per the rule-field dump): converted here to the
+            // seconds-per-kilometre the runner reads.
+            paceBottomSecondsPerKm = rule?.speedBottom?.takeIf { it > 0.0 }?.let { (it * 60.0).toInt() },
+            paceTopSecondsPerKm = rule?.speedTop?.takeIf { it > 0.0 }?.let { (it * 60.0).toInt() },
+            // The step band is already steps per minute (`stepBottom` 60 / `stepTop` 300): core's
+            // segment judgement divides summed 10-second rows by elapsed minutes
+            // (`avg_step = steps*60/total_time`, `segments.rs`), so no conversion applies.
+            cadenceBottomSpm = rule?.stepBottom?.takeIf { it > 0.0 }?.toInt(),
+            cadenceTopSpm = rule?.stepTop?.takeIf { it > 0 },
+        )
         _uiState.update {
             it.copy(
                 phase = RecordGenPhase.PREVIEWED,
                 preview = RecordPreview(
-                    track = track.samples.map { sample -> sample.point },
-                    distanceMeters = meters,
-                    durationSeconds = request.durationSeconds,
+                    track = record.samples.map { sample -> sample.point },
+                    distanceMeters = record.distanceMeters,
+                    durationSeconds = record.durationSeconds,
+                    paceSecondsPerKm = record.paceSecondsPerKm,
+                    cadenceSpm = record.avgCadenceSpm,
                 ),
+                qualification = qualification,
                 message = null,
             )
         }
         DiagnosticsLog.i(
             TAG,
-            "previewed source=${track.source} distance=$meters " +
-                "duration=${request.durationSeconds}s samples=${track.samples.size}",
+            "previewed distance=${record.distanceMeters} duration=${record.durationSeconds}s " +
+                "pace=${record.paceSecondsPerKm}s/km cadence=${record.avgCadenceSpm}spm " +
+                "samples=${record.samples.size} qualified=${qualification.qualified}",
         )
     }
 
-    /** Core first, [TrackFabricator] second. Pure apart from the injected call; off the main thread. */
-    private fun buildTrack(request: GenRequest, zone: RunZoneData): Result<GeneratedTrack> {
-        val random = Random(request.startMillis)
-        val fromCore = runCatching {
-            val raw = generateTrack(
-                trackRequestJson(
-                    distanceMeters = request.distanceMeters,
-                    durationSeconds = request.durationSeconds,
-                    startMillis = request.startMillis,
-                    checkpoints = zone.checkpoints.map { it.gcj02 },
-                    // The core has no idea where the fence is: it is handed the inset ring, the
-                    // same one the Kotlin fabricator walks.
-                    polygon = TrackFabricator.insetFence(
-                        zone.fence?.boundary ?: zone.zone?.boundary.orEmpty(),
-                    ),
-                    waypoints = request.waypoints,
-                    stepFrequency = request.stepFrequency,
+    /** The sim call. Pure apart from the injected call; off the main thread. */
+    private fun buildRecord(request: SimRequest, zone: RunZoneData): Result<SimRecordBuilder.SimRecord> {
+        return runCatching {
+            val serverPoints = zone.checkpoints
+            // The plan starts where the server's first point is: the sim walks from the network
+            // near it, and the checkpoint answer is the run's whole mandatory skeleton.
+            val start = serverPoints.firstOrNull()?.gcj02
+                ?: throw IllegalStateException("没有可用的起点")
+            val raw = simulate(
+                SimRecordBuilder.requestJson(
+                    modJson = request.modJson,
+                    start = start,
+                    checkpoints = serverPoints,
+                    gender = request.gender,
+                    targetMeters = request.targetMeters,
+                    seed = request.seed,
                 ),
             )
-            parseTrackSamples(raw).also { samples ->
-                // The row's clock comes from the form, not from the fixes. A track covering a
-                // different stretch of time would be saved under a duration it never ran, so it
-                // counts as a refused plan and the fabricator walks the plan instead.
-                val spanMillis = samples.last().timestampMillis - samples.first().timestampMillis
-                check(abs(spanMillis - request.durationSeconds * 1000L) <= DURATION_SLACK_MILLIS) {
-                    "轨迹跨度 ${spanMillis / 1000} s，计划 ${request.durationSeconds} s"
-                }
-            }
+            // The record just ended: its relative seconds are stamped onto a clock that ends now.
+            val startWallMillis = nowMillis() - rawLengthSeconds(raw) * 1000L
+            SimRecordBuilder.parse(raw, startWallMillis)
         }
-        fromCore.getOrNull()?.let { samples ->
-            val rows = TrackFabricator.rowsFor(
-                samples = samples,
-                stepFrequency = request.stepFrequency,
-                timeIntervalSeconds = request.timeIntervalSeconds,
-                random = random,
-            )
-            return Result.success(
-                GeneratedTrack(
-                    samples = samples,
-                    stepsPerTenSec = rows.steps,
-                    speedPerTenSec = rows.speeds,
-                    totalSteps = rows.totalSteps,
-                    source = SOURCE_CORE,
-                ),
-            )
-        }
-        DiagnosticsLog.w(
-            TAG,
-            "genRunTrack unavailable or rejected the plan, fabricating in Kotlin: " +
-                (fromCore.exceptionOrNull()?.message ?: "no reason"),
-        )
-        val fabricated = TrackFabricator.fabricate(
-            TrackFabricator.Plan(
-                distanceMeters = request.distanceMeters,
-                durationMillis = request.durationSeconds * 1000L,
-                fenceRing = zone.fence?.boundary ?: zone.zone?.boundary.orEmpty(),
-                startEpochMillis = request.startMillis,
-                // Checkpoints first, then the picks: the saved row says every point was passed, so
-                // the route has to go through them. The core does the same on its side, where it
-                // splices `pathWaypoints` into the checkpoint tour.
-                waypoints = zone.checkpoints.map { it.gcj02 } + request.waypoints,
-                stepFrequency = request.stepFrequency,
-                timeIntervalSeconds = request.timeIntervalSeconds,
-                random = random,
-            ),
-        ).getOrElse { failure ->
-            return Result.failure(
-                IllegalStateException(failure.message ?: "围栏无法生成轨迹", failure),
-            )
-        }
-        return Result.success(
-            GeneratedTrack(
-                samples = fabricated.samples,
-                stepsPerTenSec = fabricated.stepsPerTenSec,
-                speedPerTenSec = fabricated.speedPerTenSec,
-                totalSteps = fabricated.totalSteps,
-                source = SOURCE_KOTLIN,
-            ),
-        )
     }
+
+    /** The record's total seconds, read before parsing so the clock can be stamped first. */
+    private fun rawLengthSeconds(raw: String): Long = runCatching {
+        com.google.gson.JsonParser.parseString(raw).asJsonObject
+            .get("total_sec")?.takeIf { it.isJsonPrimitive }?.asDouble?.toLong()
+    }.getOrNull() ?: 0L
 
     // ---- upload (commit the preview) --------------------------------------
 
     /**
-     * Commits the previewed track: append it to the store, then hand it to the upload queue.
+     * Commits the previewed record: append it to the store, then hand it to the upload queue.
      *
-     * This is the only path that writes anything, and it writes exactly what 生成 drew — the
-     * captured [PreviewedTrack], never the form as it stands now. The order is the one a finished
-     * run takes (`RunViewModel.debugInjectAndFinish`): the row is written first and the queue is
-     * handed the same object, so a failed upload can be retried from 跑步记录 without regenerating
-     * anything.
+     * Only a qualified record reaches here — the button is disabled otherwise, and this guard is
+     * the second half of the same rule. This is the only path that writes anything, and it writes
+     * exactly what 生成 drew — the captured [PreviewedRecord], never the form as it stands now.
      *
      * Nothing here is a network call on the page's own thread: `enqueue` starts the queue's job.
      */
     fun upload() {
         if (!_uiState.value.canUpload) return
-        val previewed = previewedTrack ?: return
+        // The second half of the page's upload gate: the button is greyed out in the UI, and this
+        // guard keeps a tap that slips through (a stale state, a test) from committing an
+        // unqualified record anyway.
+        if (_uiState.value.qualification?.qualified == false) return
+        val previewed = previewedRecord ?: return
         val zone = loadedZone ?: return
         uploadJob = viewModelScope.launch {
             _uiState.update { it.copy(phase = RecordGenPhase.SAVING, message = null) }
-            save(previewed.track, previewed.request, zone, previewed.distanceMeters)
+            save(previewed.record, zone)
         }
     }
 
     private fun save(
-        track: GeneratedTrack,
-        request: GenRequest,
+        record: SimRecordBuilder.SimRecord,
         zone: RunZoneData,
-        recordedMeters: Int,
     ) {
         val session = uploadSession()
         val teacherName = selectedTeacherStore.selected.value?.name ?: UNBOUND_TEACHER
         val unid = session?.unid?.toIntOrNull() ?: -1
         // The generator reaches every mandatory point (that is what it is for), so the rows are the
         // whole set with the visit flag set and `position` as the server's array index.
-        val fivePoints = zone.checkpoints.mapIndexed { index, checkpoint ->
+        val fivePoints = serverCheckpoints().mapIndexed { index, checkpoint ->
             RunFivePoint(
                 id = checkpoint.id,
                 name = checkpoint.name,
@@ -694,23 +763,25 @@ class RecordGenViewModel(
                 position = index,
             )
         }
+        val startMillis = record.samples.first().timestampMillis
+        val stopMillis = record.samples.last().timestampMillis
         val run = SavedRun(
-            id = "gen-${request.startMillis}",
-            startedAt = localDateTimeOf(request.startMillis),
-            endedAt = localDateTimeOf(request.stopMillis),
-            startedAtEpochMillis = request.startMillis,
-            calibratedStartEpochMillis = request.startMillis,
-            stoppedAtEpochMillis = request.stopMillis,
-            durationMillis = request.durationSeconds * 1000L,
-            distanceMeters = recordedMeters,
+            id = "gen-$startMillis",
+            startedAt = localDateTimeOf(startMillis),
+            endedAt = localDateTimeOf(stopMillis),
+            startedAtEpochMillis = startMillis,
+            calibratedStartEpochMillis = startMillis,
+            stoppedAtEpochMillis = stopMillis,
+            durationMillis = record.durationSeconds * 1000L,
+            distanceMeters = record.distanceMeters,
             checkpointsPassed = fivePoints.size,
             checkpointsTotal = fivePoints.size,
             coachName = teacherName,
             zoneName = zone.zone?.name ?: UNKNOWN_ZONE,
-            samples = track.samples,
-            stepsPerTenSec = track.stepsPerTenSec,
-            speedPerTenSec = track.speedPerTenSec,
-            totalSteps = track.totalSteps,
+            samples = record.samples,
+            stepsPerTenSec = record.stepsPerTenSec,
+            speedPerTenSec = record.speedPerTenSec,
+            totalSteps = record.totalSteps,
             unid = unid,
             fivePoints = fivePoints,
             geoFencesJson = zone.geoFencesJson,
@@ -765,18 +836,19 @@ class RecordGenViewModel(
 
         DiagnosticsLog.i(
             TAG,
-            "saved source=${track.source} distance=${run.distanceMeters} " +
+            "saved distance=${run.distanceMeters} " +
                 "duration=${run.durationMillis / 1000}s samples=${run.samples.size} " +
                 "rows=${run.stepsPerTenSec.size} steps=${run.totalSteps} queued=$queued",
         )
-        // The committed track is no longer a preview: it is a record, and 上传 has nothing left to
-        // send until the next 生成. Dropping it here is also what stops a second tap from writing
-        // the same run twice.
-        previewedTrack = null
+        // The committed record is no longer a preview: it is a record, and 上传 has nothing left
+        // to send until the next 生成. Dropping it here is also what stops a second tap from
+        // writing the same run twice.
+        previewedRecord = null
         _uiState.update {
             it.copy(
                 phase = RecordGenPhase.SAVED,
                 preview = null,
+                qualification = null,
                 runId = run.id,
                 uploadState = if (queued) UploadState.PENDING else null,
                 uploadTask = null,
@@ -802,62 +874,42 @@ class RecordGenViewModel(
         }
     }
 
-    /** The plan one 生成并上传 tap commits to; captured so the build cannot read a moving form. */
-    private data class GenRequest(
-        val distanceMeters: Double,
-        val durationSeconds: Long,
-        /** Wall clock at the moment the run ended; [startMillis] is this minus the run clock. */
-        val stopMillis: Long,
-        val waypoints: List<GeoPoint>,
-        val stepFrequency: Int,
-        val timeIntervalSeconds: Int,
-    ) {
-        val startMillis: Long get() = stopMillis - durationSeconds * 1000L
-        val durationMillis: Long get() = durationSeconds * 1000L
-    }
-
-    /** One built trajectory, whichever side produced it. */
-    private data class GeneratedTrack(
-        val samples: List<TrackSample>,
-        val stepsPerTenSec: List<StepsPerTenSec>,
-        val speedPerTenSec: List<SpeedPerTenSec>,
-        val totalSteps: Int,
-        val source: String,
+    /** The plan one 生成 tap commits to; captured so the build cannot read a moving form. */
+    private data class SimRequest(
+        val modJson: String,
+        val gender: String,
+        /** The mileage target, metres; the sim checks it against the mod's rules bounds. */
+        val targetMeters: Double,
+        /** The sim's seed; one step per tap makes each tap a different record. */
+        val seed: Long,
     )
 
     /**
-     * What 生成 built and 上传 will commit: the track, the plan it was built from, and the length
-     * read off its own samples.
+     * What 生成 built and 上传 will commit: the record, and the request it was built from.
      *
      * The request is captured here rather than re-read from the form at 上传 time: a slider nudged
-     * between the two taps would otherwise save a row whose clock and distance disagree with the
-     * geometry under them.
+     * between the two taps would otherwise save a row whose distance disagrees with the geometry
+     * under it.
      */
-    private data class PreviewedTrack(
-        val track: GeneratedTrack,
-        val request: GenRequest,
-        val distanceMeters: Int,
+    private data class PreviewedRecord(
+        val record: SimRecordBuilder.SimRecord,
+        val request: SimRequest,
     )
 
     companion object {
         const val TAG = "RecordGen"
 
-        /** Which generator produced the row, for the diagnostics line. */
-        const val SOURCE_CORE = "core"
-        const val SOURCE_KOTLIN = "kotlin"
-
         const val DEFAULT_DISTANCE_KM = 8f
-        const val DEFAULT_PACE_SECONDS_PER_KM = 420
 
         // The floors are the upload gate's, with room to spare: the shortest plan this page can
-        // express is 0.5 km at 3'30"/km, i.e. 105 s and 500 m, both above `save/record`'s 30 s and
-        // 100 m. Lower either and `RunUploadQueue.enqueue` starts refusing what the page builds.
+        // express is 0.5 km, above `save/record`'s 30 s and 100 m gate. The ceiling is the sim's
+        // own sanity bound; the mod's rules (`dayGoal`) are what the sim checks the target against.
         const val MIN_DISTANCE_KM = 0.5f
         const val MAX_DISTANCE_KM = 21f
-        const val MIN_PACE_SECONDS = 210
-        const val MAX_PACE_SECONDS = 600
-        const val MAX_STEP_FREQUENCY = 220
-        const val MAX_OFFSET_MINUTES = 120
+
+        /** Profile sex constants (`ProfileUser.SEX_*`) without importing the class here. */
+        const val PROFILE_SEX_MALE = 1
+        const val PROFILE_SEX_FEMALE = 0
 
         const val UNKNOWN_ZONE = "未识别校园区"
         const val UNBOUND_TEACHER = "未绑定"
@@ -865,17 +917,8 @@ class RecordGenViewModel(
         /** What a tap outside the fence says. */
         const val OUTSIDE_FENCE = "点在围栏外，未采用"
 
-        /**
-         * How far each 生成 tap pushes the plan's clock back, in milliseconds.
-         *
-         * Two taps on the same form must not produce the same track, and the generators' seed is
-         * built from the plan's numbers. One second is enough to change the seed and small enough
-         * that a re-roll still reads as "just now" — the page's own offsets are whole minutes.
-         */
-        private const val REROLL_STEP_MILLIS = 1_000L
-
-        /** Two sample periods: the slack a core answer's span may differ from the planned clock. */
-        private const val DURATION_SLACK_MILLIS = 10_000L
+        /** How far each 生成 tap advances the sim's seed, in seconds. */
+        private const val REROLL_STEP_SECONDS = 1L
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {
@@ -890,102 +933,16 @@ class RecordGenViewModel(
                     locationAnchor = { container.locationProvider.currentFix()?.gcj02 },
                     school = { container.sessionStore.session.value?.school },
                     schoolRoadsRepository = container.schoolRoadsRepository,
+                    schoolModRepository = container.schoolModRepository,
+                    profileRepository = object : GenderSource {
+                        override suspend fun sex(): Int? =
+                            container.runnerProfileRepository.user()?.sex
+                    },
                 )
             }
         }
     }
 }
-
-/**
- * The request body `NativeCore.genRunTrack` parses: GCJ-02 `[lat, lng]` pairs, metres, seconds.
- *
- * `polygon` is the fence **already inset** by the caller, and `stepFreq` is carried for the core's
- * own step rows; a core that does not read it yet ignores the key.
- */
-internal fun trackRequestJson(
-    distanceMeters: Double,
-    durationSeconds: Long,
-    startMillis: Long,
-    checkpoints: List<GeoPoint>,
-    polygon: List<GeoPoint>,
-    waypoints: List<GeoPoint>,
-    stepFrequency: Int,
-): String = JsonObject().apply {
-    addProperty("distanceMeters", distanceMeters)
-    addProperty("durationSeconds", durationSeconds)
-    addProperty("startMillis", startMillis)
-    add("checkpoints", positions(checkpoints))
-    add("polygon", positions(polygon))
-    add("pathWaypoints", positions(waypoints))
-    addProperty("stepFreq", stepFrequency)
-}.toString()
-
-/**
- * Reads `{"samples":[{"lat","lng","alt","acc","speed","sats","type","t","bdG","locType",
- * "rowState","stepDistance"}]}` into the app's sample type, or throws with the core's own sentence
- * when it answered `{"error":..}`.
- *
- * Every fix is tagged GCJ-02 because that is the datum the request was made in; the core never
- * reprojects. A missing key is a broken answer, not a default: an invented altitude or accuracy
- * would be signed into the record. The four row-shape columns are the exception: a `.so` built
- * before the core carried them answers without them, and the fallback is the sample's own default
- * (`locType = 1`, `rowState = 1`, `stepDistance = 0.0`), which is the shape those rows really had.
- * `bdG` is not read here because the client derives it from `locType` and `satellites` itself.
- */
-internal fun parseTrackSamples(raw: String): List<TrackSample> {
-    val root = JsonParser.parseString(raw).asJsonObject
-    root.get("error")?.let { throw IllegalStateException("这份计划没能生成轨迹：${it.asString}") }
-    val rows = root.getAsJsonArray("samples")
-        ?: throw IllegalStateException("轨迹生成没有返回轨迹数据")
-    if (rows.size() == 0) throw IllegalStateException("轨迹生成返回了空轨迹")
-    return rows.map { element ->
-        val row = element.asJsonObject
-        val altitude = row.required("alt")
-        TrackSample(
-            point = GeoPoint(
-                latitude = row.required("lat"),
-                longitude = row.required("lng"),
-                system = CoordinateSystem.GCJ02,
-                altitudeMeters = altitude,
-            ),
-            timestampMillis = row.required("t").toLong(),
-            accuracyMeters = row.required("acc").toFloat(),
-            altitudeMeters = altitude,
-            satellites = row.required("sats").toInt(),
-            provider = if (row.optionalInt("locType", 1) == 1) "gps" else "network",
-            speedMetersPerSecond = row.required("speed").toFloat(),
-            rowType = row.required("type").toInt(),
-            // 形态层给的三个列值：网络补点的 `locType` 4/5、屏幕状态 1→2→3、锁死的步距。缺了就是
-            // 旧 `.so` 的答案，退回样本自己的缺省值（与那些行当时实际的列值一致）。
-            locType = row.optionalInt("locType", 1),
-            rowState = row.optionalInt("rowState", 1),
-            stepDistanceMeters = row.optionalDouble("stepDistance", 0.0),
-        )
-    }
-}
-
-private fun positions(points: List<GeoPoint>): JsonArray = JsonArray().apply {
-    points.filter { it.isValid }.forEach { point ->
-        add(
-            JsonArray().apply {
-                add(point.latitude)
-                add(point.longitude)
-            },
-        )
-    }
-}
-
-private fun JsonObject.required(key: String): Double {
-    val element = get(key) ?: throw IllegalStateException("轨迹缺少 $key")
-    if (!element.isJsonPrimitive) throw IllegalStateException("轨迹的 $key 不是数字")
-    return element.asDouble
-}
-
-private fun JsonObject.optionalInt(key: String, fallback: Int): Int =
-    get(key)?.takeIf { it.isJsonPrimitive }?.asInt ?: fallback
-
-private fun JsonObject.optionalDouble(key: String, fallback: Double): Double =
-    get(key)?.takeIf { it.isJsonPrimitive }?.asDouble ?: fallback
 
 private fun localDateTimeOf(epochMillis: Long): LocalDateTime =
     Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDateTime()
