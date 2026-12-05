@@ -89,6 +89,8 @@ data class RecordPreview(
     val paceSecondsPerKm: Int,
     /** Mean moving cadence of the simulated record, steps per minute. */
     val cadenceSpm: Int,
+    /** Wall-clock start of the simulated run (now − total seconds), epoch milliseconds. */
+    val startEpochMillis: Long,
 )
 
 /**
@@ -187,8 +189,13 @@ data class RecordGenUiState(
     val zoneName: String? = null,
     val fences: List<List<GeoPoint>> = emptyList(),
     val checkpoints: List<CheckpointState> = emptyList(),
-    /** Reference points picked on the map; context for the runner, not sim inputs. */
-    val waypoints: List<GeoPoint> = emptyList(),
+    /**
+     * The start point picked on the map, GCJ-02 — where the simulated run begins and where the
+     * walk-home leg returns to, the same semantics the Windows client's 起点 carries. Null falls
+     * back to the server's first checkpoint, which was the page's behaviour before a pick
+     * existed.
+     */
+    val startPoint: GeoPoint? = null,
     /** Requested distance, kilometres — the sim's mileage target. */
     val distanceKm: Float = RecordGenViewModel.DEFAULT_DISTANCE_KM,
     val phase: RecordGenPhase = RecordGenPhase.IDLE,
@@ -223,8 +230,8 @@ data class RecordGenUiState(
     /**
      * Whether 生成 can do anything: the run area's points are loaded and no build is running.
      *
-     * The reference points are deliberately not required: the sim plans from the server's
-     * checkpoint answer and the mod's road network by itself.
+     * The start point is deliberately not required: without a pick the sim plans from the
+     * server's first checkpoint, exactly as it always has.
      */
     val canGenerate: Boolean
         get() = !loading && checkpoints.isNotEmpty() &&
@@ -235,8 +242,11 @@ data class RecordGenUiState(
      *
      * It is a separate button, not a follow-up to 生成, because the preview is the thing being
      * approved. An unqualified preview keeps it grey — that fact is the page's own upload gate.
+     * 计入为 0（不合规或低于起计里程）同样置灰：服务端对这样的记录不给里程，不该上传。
      */
-    val canUpload: Boolean get() = phase == RecordGenPhase.PREVIEWED && preview != null
+    val canUpload: Boolean
+        get() = phase == RecordGenPhase.PREVIEWED && preview != null &&
+            (qualification == null || qualification.creditedMeters > 0)
 }
 
 /**
@@ -262,6 +272,12 @@ data class RecordQualification(
      * 11016，这样的记录不该离开手机，按钮灰掉而不是靠服务端退回。
      */
     val insideValidTime: Boolean?,
+    /**
+     * 计入里程，米：实跑里程按规则上下限截断后的那部分（低于下限记 0，超出日目标封顶）。
+     * 任一判定（配速、步频、有效时段）不合规时也是 0——服务端对不合规记录不给里程。规则
+     * 值缺失（下限/上限为 0 或 null）时如实按实跑里程计，无上下限可截。
+     */
+    val creditedMeters: Int,
 ) {
     val paceTooSlow: Boolean
         get() = paceBottomSecondsPerKm?.let { paceSecondsPerKm > it } == true
@@ -398,7 +414,7 @@ class RecordGenViewModel(
      *
      * The shell creates this ViewModel on cold start, next to the run console's, so loading from
      * `init` spent one of the allow-listed point requests before the page had ever been opened. The
-     * page calls this instead, and the latch means a recomposition, a second entry into 记录, or a
+     * page calls this instead, and the latch means a recomposition, a second entry into 模拟, or a
      * failed load all leave the quota alone; only 「重新加载跑区」 spends another request.
      */
     fun ensureZone() {
@@ -545,18 +561,18 @@ class RecordGenViewModel(
     private fun serverCheckpoints(): List<gh.shizkmoon.yawworld.data.runarea.RunCheckpoint> =
         loadedZone?.checkpoints.orEmpty()
 
-    // ---- pick points ------------------------------------------------------
+    // ---- start point ------------------------------------------------------
 
     /**
-     * One tap on the map. Ignored while a build or a save is running, so the plan cannot move
-     * under it.
+     * One tap on the map sets (or moves) the start point. Ignored while a build or a save is
+     * running, so the plan cannot move under it.
      *
      * A tap outside the run area's fence is refused by name: the record is saved as a run that
-     * stayed inside the campus, so a pin out in the street would make it a lie. Waypoints are
-     * advisory context for the runner's own reading of the route; the sim plans from the server's
-     * checkpoint answer and the mod's road network, so a pick does not change the next 生成.
+     * stayed inside the campus, so a pin out in the street would make it a lie. The point is a
+     * sim input, not decoration — the next 生成 plans from it, and the walk-home leg returns to
+     * it (the Windows client's 起点 semantics).
      */
-    fun addWaypoint(point: GeoPoint) {
+    fun setStartPoint(point: GeoPoint) {
         if (!point.isValid) return
         if (isBusy()) return
         val fence = _uiState.value.fences.firstOrNull()
@@ -565,20 +581,14 @@ class RecordGenViewModel(
             return
         }
         dropStalePreview()
-        _uiState.update { it.copy(waypoints = it.waypoints + point, message = null) }
+        _uiState.update { it.copy(startPoint = point, message = null) }
     }
 
-    fun undoWaypoint() {
+    fun clearStartPoint() {
         if (isBusy()) return
-        if (_uiState.value.waypoints.isEmpty()) return
+        if (_uiState.value.startPoint == null) return
         dropStalePreview()
-        _uiState.update { it.copy(waypoints = it.waypoints.dropLast(1)) }
-    }
-
-    fun clearWaypoints() {
-        if (isBusy()) return
-        dropStalePreview()
-        _uiState.update { it.copy(waypoints = emptyList()) }
+        _uiState.update { it.copy(startPoint = null) }
     }
 
     // ---- parameters -------------------------------------------------------
@@ -673,6 +683,7 @@ class RecordGenViewModel(
             val request = SimRequest(
                 modJson = mod,
                 gender = gender,
+                startPoint = state.startPoint,
                 targetMeters = state.distanceMeters,
                 seed = (nowMillis() / 1000 + reroll * REROLL_STEP_SECONDS) and 0x7FFFFFFF,
                 params = PhysioParams.wireOf(state.physio),
@@ -719,16 +730,43 @@ class RecordGenViewModel(
             speedBottom = rules.get("speedBottom")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
             stepTop = rules.get("stepTop")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
             stepBottom = rules.get("stepBottom")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
+            minDistanceMeters = rules.get("minDistance")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+            dayGoalMeters = rules.get("dayGoal")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
         )
     }.getOrNull()
 
-    /** The four rule-band values the qualification reads, in the rule's own units. */
+    /** The rule-band values the qualification and the credited distance read, in the rule's units. */
     private data class ModRuleBand(
         val speedTop: Double,
         val speedBottom: Double,
         val stepTop: Int,
         val stepBottom: Double,
+        /** 起计里程（米）：低于它服务端不给里程；0 表示规则没给。 */
+        val minDistanceMeters: Int,
+        /** 每日计分上限（米）：超出部分不计；0 表示规则没给。 */
+        val dayGoalMeters: Double,
     )
+
+    /**
+     * 计入里程：实跑里程按规则截断（低于起计记 0、超出日目标封顶）；配速、步频、有效时段
+     * 任一不合规直接记 0——服务端对不合规记录不给里程。规则值缺失（0）时那一级截断不存在。
+     */
+    private fun creditedMeters(
+        distanceMeters: Int,
+        minMeters: Int,
+        capMeters: Int,
+        paceTooSlow: Boolean,
+        paceTooFast: Boolean,
+        cadenceTooLow: Boolean,
+        cadenceTooHigh: Boolean,
+        outsideValidTime: Boolean,
+    ): Int {
+        if (paceTooSlow || paceTooFast || cadenceTooLow || cadenceTooHigh || outsideValidTime) return 0
+        var credited = distanceMeters
+        if (minMeters > 0 && credited < minMeters) return 0
+        if (capMeters > 0) credited = credited.coerceAtMost(capMeters)
+        return credited
+    }
 
     /**
      * Where the generator reads the account's sex from. `RunProfileRepository` satisfies it in
@@ -757,6 +795,15 @@ class RecordGenViewModel(
         // not from the server's live `runModePolicy` — an out-of-window policy read would compare
         // the record against rules it never ran under.
         val rule = modRules(request.modJson, request.gender)
+        // 判定先算（计入依赖它们的结论），再一起交给 RecordQualification。
+        val paceBottomSecondsPerKm = rule?.speedBottom?.takeIf { it > 0.0 }?.let { (it * 60.0).toInt() }
+        val paceTopSecondsPerKm = rule?.speedTop?.takeIf { it > 0.0 }?.let { (it * 60.0).toInt() }
+        val cadenceBottomSpm = rule?.stepBottom?.takeIf { it > 0.0 }?.toInt()
+        val cadenceTopSpm = rule?.stepTop?.takeIf { it > 0 }
+        val paceTooSlow = paceBottomSecondsPerKm?.let { record.paceSecondsPerKm > it } == true
+        val paceTooFast = paceTopSecondsPerKm?.let { record.paceSecondsPerKm < it } == true
+        val cadenceTooLow = cadenceBottomSpm?.let { record.avgCadenceSpm < it } == true
+        val cadenceTooHigh = cadenceTopSpm?.let { record.avgCadenceSpm > it } == true
         // 只审开跑时刻（2026-12-05 用户口径：拟真链的开始时间 = 当前时刻 − 总用时，开跑在
         // 窗内即有效；服务端 11016 同口径）。
         val inside = modState?.state?.value?.doc?.coversStart(
@@ -768,14 +815,24 @@ class RecordGenViewModel(
             // The pace band is min/km (`speedTop` 2.17 = fastest allowed, `speedBottom` 10.0 =
             // slowest allowed — both floats, per the rule-field dump): converted here to the
             // seconds-per-kilometre the runner reads.
-            paceBottomSecondsPerKm = rule?.speedBottom?.takeIf { it > 0.0 }?.let { (it * 60.0).toInt() },
-            paceTopSecondsPerKm = rule?.speedTop?.takeIf { it > 0.0 }?.let { (it * 60.0).toInt() },
+            paceBottomSecondsPerKm = paceBottomSecondsPerKm,
+            paceTopSecondsPerKm = paceTopSecondsPerKm,
             // The step band is already steps per minute (`stepBottom` 60 / `stepTop` 300): core's
             // segment judgement divides summed 10-second rows by elapsed minutes
             // (`avg_step = steps*60/total_time`, `segments.rs`), so no conversion applies.
-            cadenceBottomSpm = rule?.stepBottom?.takeIf { it > 0.0 }?.toInt(),
-            cadenceTopSpm = rule?.stepTop?.takeIf { it > 0 },
+            cadenceBottomSpm = cadenceBottomSpm,
+            cadenceTopSpm = cadenceTopSpm,
             insideValidTime = inside,
+            creditedMeters = creditedMeters(
+                distanceMeters = record.distanceMeters,
+                minMeters = rule?.minDistanceMeters?.takeIf { it > 0 } ?: 0,
+                capMeters = rule?.dayGoalMeters?.takeIf { it > 0.0 }?.toInt() ?: 0,
+                paceTooSlow = paceTooSlow,
+                paceTooFast = paceTooFast,
+                cadenceTooLow = cadenceTooLow,
+                cadenceTooHigh = cadenceTooHigh,
+                outsideValidTime = inside == false,
+            ),
         )
         _uiState.update {
             it.copy(
@@ -786,6 +843,7 @@ class RecordGenViewModel(
                     durationSeconds = record.durationSeconds,
                     paceSecondsPerKm = record.paceSecondsPerKm,
                     cadenceSpm = record.avgCadenceSpm,
+                    startEpochMillis = record.samples.firstOrNull()?.timestampMillis ?: nowMillis(),
                 ),
                 qualification = qualification,
                 message = null,
@@ -804,9 +862,12 @@ class RecordGenViewModel(
     private fun buildRecord(request: SimRequest, zone: RunZoneData): Result<SimRecordBuilder.SimRecord> {
         return runCatching {
             val serverPoints = zone.checkpoints
-            // The plan starts where the server's first point is: the sim walks from the network
-            // near it, and the checkpoint answer is the run's whole mandatory skeleton.
-            val start = serverPoints.firstOrNull()?.gcj02
+            // The plan starts at the picked start point when there is one; without a pick the
+            // server's first point stands in. The start matters beyond leg one: the sim's
+            // walk-home leg returns to it, so a default of "first checkpoint" is exactly what
+            // made the return leg head for that point instead of where the runner stood.
+            val start = request.startPoint
+                ?: serverPoints.firstOrNull()?.gcj02
                 ?: throw IllegalStateException("没有可用的起点")
             val raw = simulate(
                 SimRecordBuilder.requestJson(
@@ -846,8 +907,10 @@ class RecordGenViewModel(
         if (!_uiState.value.canUpload) return
         // The second half of the page's upload gate: the button is greyed out in the UI, and this
         // guard keeps a tap that slips through (a stale state, a test) from committing an
-        // unqualified record anyway.
+        // unqualified record anyway. 计入 0 是同一个门的第三道闩：不合规或不足起计的记录没有
+        // 里程可计，不离开手机。
         if (_uiState.value.qualification?.qualified == false) return
+        if (_uiState.value.qualification?.creditedMeters == 0) return
         val previewed = previewedRecord ?: return
         val zone = loadedZone ?: return
         uploadJob = viewModelScope.launch {
@@ -990,6 +1053,8 @@ class RecordGenViewModel(
     private data class SimRequest(
         val modJson: String,
         val gender: String,
+        /** The picked start point, GCJ-02; null plans from the server's first checkpoint. */
+        val startPoint: GeoPoint?,
         /** The mileage target, metres; the sim checks it against the mod's rules bounds. */
         val targetMeters: Double,
         /** The sim's seed; one step per tap makes each tap a different record. */

@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,12 +29,12 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
@@ -42,7 +44,7 @@ import gh.shizkmoon.yawworld.ui.map.RunMapView
 import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
 
 /**
- * 记录: simulate a plausible scoring run over the server's checkpoints, look at it, upload it.
+ * 模拟: simulate a plausible scoring run over the server's checkpoints, look at it, upload it.
  *
  * The page is three things, top to bottom: the map with the fence and the simulated route; the one
  * parameter left to the runner (the mileage target); and two buttons. No hero, no wizard, no step
@@ -62,7 +64,7 @@ import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
 fun RecordGenScreen(viewModel: RecordGenViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // The shell builds this ViewModel on cold start, so the run area is asked for here instead, on
-    // the first composition of the page that shows it. `ensureZone` is latched: re-entering 记录,
+    // the first composition of the page that shows it. `ensureZone` is latched: re-entering 模拟,
     // or a rotation, costs nothing. The school network and the mod each have their own latch.
     LaunchedEffect(Unit) {
         viewModel.ensureZone()
@@ -90,32 +92,31 @@ fun RecordGenScreen(viewModel: RecordGenViewModel) {
         ) {
             MapCard(
                 state = state,
-                onMapTap = viewModel::addWaypoint,
+                onMapTap = viewModel::setStartPoint,
             )
-            ParameterCard(
+            PreviewCard(state.preview, state.qualification)
+            ControlsCard(
                 state = state,
                 onDistanceChange = viewModel::setDistanceKm,
+                onPhysioChange = viewModel::setPhysio,
+                onPhysioReset = viewModel::resetPhysio,
             )
-            PhysioCard(
-                params = state.physio,
-                onChanged = viewModel::setPhysio,
-                onReset = viewModel::resetPhysio,
-            )
-            PointsCard(
-                count = state.waypoints.size,
+            StartPointCard(
+                hasPoint = state.startPoint != null,
                 busy = state.isBusy,
-                canUndo = state.waypoints.isNotEmpty(),
-                onUndo = viewModel::undoWaypoint,
-                onClear = viewModel::clearWaypoints,
+                onClear = viewModel::clearStartPoint,
             )
-            ActionButtons(
-                state = state,
-                onGenerate = viewModel::generate,
-                onUpload = viewModel::upload,
-            )
-            PreviewLine(state.preview, state.qualification)
             Outcome(state)
         }
+        // 生成与上传钉在页面底部，不随内容滚动：这页的两个主操作在任何滚动位置都伸手可及，
+        // 而滚动区里它们会跟着滑条沉到看不见的地方。
+        ActionButtons(
+            state = state,
+            onGenerate = viewModel::generate,
+            onUpload = viewModel::upload,
+            modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
+        )
+        Outcome(state, modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp))
     }
 }
 
@@ -130,7 +131,7 @@ private fun RecordTopBar(
     onReloadPoints: () -> Unit,
 ) {
     TopAppBar(
-        title = { Text("记录", style = MaterialTheme.typography.titleLarge) },
+        title = { Text("模拟", style = MaterialTheme.typography.titleLarge) },
         actions = {
             // One action, because there is one server quota left: the mod and the road overlay
             // read the session's own cached state (loaded by 我的 and refreshed there), and the
@@ -156,7 +157,7 @@ private fun MapCard(
     val mapState = remember(
         state.checkpoints,
         state.fences,
-        state.waypoints,
+        state.startPoint,
         state.schoolRoads,
         state.preview,
     ) {
@@ -167,7 +168,7 @@ private fun MapCard(
             nextCheckpoint = null,
             track = previewTrack,
             fences = state.fences,
-            waypoints = state.waypoints,
+            waypoints = listOfNotNull(state.startPoint),
             schoolRoads = state.schoolRoads,
         )
     }
@@ -190,8 +191,8 @@ private fun MapCard(
                     state.checkpoints.isEmpty() -> "正在找点位"
                     state.phase == RecordGenPhase.GENERATING -> "正在模拟记录"
                     state.preview != null -> "模拟路线 ${state.preview.track.size} 点"
-                    state.waypoints.isEmpty() -> "点一下地图标记参考点"
-                    else -> "已选 ${state.waypoints.size} 个参考点"
+                    state.startPoint == null -> "点一下地图设定起跑点"
+                    else -> "起跑点已设定"
                 },
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -218,44 +219,6 @@ private fun MapHint(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ParameterCard(
-    state: RecordGenUiState,
-    onDistanceChange: (Float) -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Parameter(
-                label = "距离",
-                value = formatDistance(state.distanceKm),
-            ) {
-                Slider(
-                    value = state.distanceKm,
-                    onValueChange = onDistanceChange,
-                    valueRange = RecordGenViewModel.MIN_DISTANCE_KM..RecordGenViewModel.MAX_DISTANCE_KM,
-                    // 0.5 km stops: 41 positions, which is what a runner reads as "half k".
-                    steps = DISTANCE_STEPS,
-                    modifier = Modifier.testTag("record_distance"),
-                )
-            }
-            Text(
-                text = "配速与步频由拟真模型决定；生成后在此下方查看是否达标",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
 private fun Parameter(label: String, value: String, slider: @Composable () -> Unit) {
     Column {
         Row(
@@ -275,18 +238,18 @@ private fun Parameter(label: String, value: String, slider: @Composable () -> Un
 }
 
 /**
- * 拟真生理参数，同 Windows 版的滑条面板：折起只占一行（当前有没有偏离默认值一目了然），
- * 展开是七个滑条，各带模型边界与默认值。全部在默认值时生成请求不带 `params`，模型用自己的
- * 默认表；任一移动后生成即按滑条值跑。
+ * 模拟器的全部输入，一张操作卡：目标里程 + 拟真生理参数（同 Windows 版的滑条面板，七个滑条
+ * 常驻平铺，各带模型边界与默认值；「已调整」标记与「恢复默认」只看生理参数）。全部在默认值
+ * 时生成请求不带 `params`，模型用自己的默认表；任一移动后生成即按滑条值跑。
  */
 @Composable
-private fun PhysioCard(
-    params: List<PhysioParam>,
-    onChanged: (String, Float) -> Unit,
-    onReset: () -> Unit,
+private fun ControlsCard(
+    state: RecordGenUiState,
+    onDistanceChange: (Float) -> Unit,
+    onPhysioChange: (String, Float) -> Unit,
+    onPhysioReset: () -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    val modified = params.any { it.value != it.default }
+    val modified = state.physio.any { it.value != it.default }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -298,6 +261,19 @@ private fun PhysioCard(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            Parameter(
+                label = "目标里程",
+                value = formatDistance(state.distanceKm),
+            ) {
+                Slider(
+                    value = state.distanceKm,
+                    onValueChange = onDistanceChange,
+                    valueRange = RecordGenViewModel.MIN_DISTANCE_KM..RecordGenViewModel.MAX_DISTANCE_KM,
+                    // 0.5 km stops: 41 positions, which is what a runner reads as "half k".
+                    steps = DISTANCE_STEPS,
+                    modifier = Modifier.testTag("record_distance"),
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -308,43 +284,40 @@ private fun PhysioCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton(onClick = { expanded = !expanded }) {
-                    Text(if (expanded) "收起" else "展开")
-                }
-            }
-            if (expanded) {
-                params.forEach { param ->
-                    Parameter(
-                        label = param.label,
-                        value = param.format(param.value),
-                    ) {
-                        Slider(
-                            value = param.value,
-                            onValueChange = { onChanged(param.key, it) },
-                            valueRange = param.min..param.max,
-                            steps = param.steps,
-                        )
-                    }
-                }
-                TextButton(onClick = onReset, modifier = Modifier.testTag("physio_reset")) {
+                TextButton(onClick = onPhysioReset, enabled = modified, modifier = Modifier.testTag("physio_reset")) {
                     Text("恢复默认")
                 }
-                Text(
-                    text = "默认值即拟真模型的实测基线；随意加大跑速会让记录更假",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
+            state.physio.forEach { param ->
+                Parameter(
+                    label = param.label,
+                    value = param.format(param.value),
+                ) {
+                    Slider(
+                        value = param.value,
+                        onValueChange = { onPhysioChange(param.key, it) },
+                        valueRange = param.min..param.max,
+                        steps = param.steps,
+                    )
+                }
+            }
+            Text(
+                text = "默认值即拟真模型的实测基线；随意加大跑速会让记录更假",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
 
+/**
+ * 起跑点一行：说清当前状态与清除动作。语义同 Windows 端的起点——它决定整条计划从哪开始、
+ * 跑满里程后从哪返途；不设时回落第一个打卡点。
+ */
 @Composable
-private fun PointsCard(
-    count: Int,
+private fun StartPointCard(
+    hasPoint: Boolean,
     busy: Boolean,
-    canUndo: Boolean,
-    onUndo: () -> Unit,
     onClear: () -> Unit,
 ) {
     Card(
@@ -362,25 +335,20 @@ private fun PointsCard(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = if (count == 0) "路线由打卡点与校内路网决定" else "参考点 $count 个",
+                    text = if (hasPoint) "起跑点已设定" else "起跑点未设定",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    text = "参考点只用于对照地图，不改变模拟路线",
+                    text = "点地图设定；跑满里程后从这里返途，不设则从第一个打卡点返途",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             TextButton(
-                onClick = onUndo,
-                enabled = canUndo && !busy,
-                modifier = Modifier.testTag("record_undo"),
-            ) { Text("撤销一点") }
-            TextButton(
                 onClick = onClear,
-                enabled = canUndo && !busy,
-                modifier = Modifier.testTag("record_clear"),
-            ) { Text("清空") }
+                enabled = hasPoint && !busy,
+                modifier = Modifier.testTag("record_clear_start"),
+            ) { Text("清除") }
         }
     }
 }
@@ -398,10 +366,11 @@ private fun ActionButtons(
     state: RecordGenUiState,
     onGenerate: () -> Unit,
     onUpload: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val qualified = state.qualification == null || state.qualification!!.qualified
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP),
     ) {
         Button(
@@ -434,6 +403,8 @@ private fun ActionButtons(
                     state.phase == RecordGenPhase.SAVING -> "上传中…"
                     state.qualification?.outsideValidTime == true -> "不在有效时段，不可上传"
                     state.preview != null && !qualified -> "不达标，不可上传"
+                    state.preview != null && state.qualification?.creditedMeters == 0 ->
+                        "计入为 0，不可上传"
                     else -> "上传"
                 },
                 style = MaterialTheme.typography.titleMedium,
@@ -443,59 +414,93 @@ private fun ActionButtons(
 }
 
 /**
- * What 生成 drew, in the runner's words — the line that makes the preview checkable at a glance,
- * with the two model-produced numbers beside it.
+ * The preview numbers, always on the page (zeros before the first 生成): 横三纵二 six cells.
  *
- * It reports the simulated length rather than the form's figure (they differ by design: the sim
- * plans inside the rules' bounds and ends mid-walk-home), plus the estimated duration, the
- * effective pace and the mean moving cadence. A number outside the rule's band turns red — that
- * is the same fact the upload button greys out on, shown where the runner is looking.
+ * 实跑/配速/步频/用时 are the sim's own numbers; 计入 is the credited mileage after the rule's
+ * lower bound and daily cap (a failing pace, cadence or start time reads red 0 — the server gives
+ * such a record no mileage); 始时 is the wall-clock start the submission chain back-dated the run
+ * to. A cell whose fact disqualifies the record turns red on its own — the same facts the upload
+ * button greys out on, shown where the runner is looking.
  */
 @Composable
-private fun PreviewLine(preview: RecordPreview?, qualification: RecordQualification?) {
-    if (preview == null) return
+private fun PreviewCard(preview: RecordPreview?, qualification: RecordQualification?) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    val errorInk = MaterialTheme.colorScheme.error
     val paceColor = when {
-        qualification?.paceTooSlow == true || qualification?.paceTooFast == true ->
-            MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        qualification?.paceTooSlow == true || qualification?.paceTooFast == true -> errorInk
+        else -> ink
     }
     val cadenceColor = when {
-        qualification?.cadenceTooLow == true || qualification?.cadenceTooHigh == true ->
-            MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        qualification?.cadenceTooLow == true || qualification?.cadenceTooHigh == true -> errorInk
+        else -> ink
     }
-    val timeColor = when {
-        qualification?.outsideValidTime == true -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    // 计入随三项判定走：任一不合规就是红色的 0；判定不出（没有规则带）按如实截断显示。
+    val creditedColor = when {
+        preview != null && qualification != null && qualification.creditedMeters == 0 &&
+            (qualification.paceTooSlow || qualification.paceTooFast ||
+                qualification.cadenceTooLow || qualification.cadenceTooHigh ||
+                qualification.outsideValidTime) -> errorInk
+        else -> ink
     }
-    val timeLine = qualification?.insideValidTime?.let { inside ->
-        if (inside) "在有效时段内" else "不在有效时段内（服务端会退回 11016）"
-    }
-    Column(modifier = Modifier.testTag("record_preview")) {
-        Text(
-            text = "预览 ${formatMeters(preview.distanceMeters)} · " +
-                "预计用时 ${formatDuration(preview.durationSeconds)} · " +
-                "${preview.track.size} 点",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = "配速 ${formatPace(preview.paceSecondsPerKm)}",
-            style = MaterialTheme.typography.bodySmall,
-            color = paceColor,
-        )
-        Text(
-            text = "步频 ${preview.cadenceSpm} 步/分",
-            style = MaterialTheme.typography.bodySmall,
-            color = cadenceColor,
-        )
-        if (timeLine != null) {
-            Text(
-                text = timeLine,
-                style = MaterialTheme.typography.bodySmall,
-                color = timeColor,
+    val startText = preview?.startEpochMillis?.let { millis ->
+        java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
+    } ?: "0"
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("record_preview"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ),
+    ) {
+        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
+            PreviewMetric(
+                "实跑",
+                preview?.let { formatMeters(it.distanceMeters) } ?: "0",
+                ink,
+                Modifier.weight(1f),
+            )
+            PreviewMetric("配速", preview?.let { formatPace(it.paceSecondsPerKm) } ?: "0", paceColor, Modifier.weight(1f))
+            PreviewMetric(
+                "步频",
+                preview?.let { "${it.cadenceSpm} 步/分" } ?: "0",
+                cadenceColor,
+                Modifier.weight(1f),
             )
         }
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            PreviewMetric(
+                "计入",
+                preview?.let { formatMeters(qualification!!.creditedMeters) } ?: "0",
+                creditedColor,
+                Modifier.weight(1f),
+            )
+            PreviewMetric(
+                "用时",
+                preview?.let { formatDuration(it.durationSeconds) } ?: "0",
+                ink,
+                Modifier.weight(1f),
+            )
+            PreviewMetric("始时", startText, ink, Modifier.weight(1f))
+        }
+    }
+}
+
+/** One equal cell of the preview grid: value above, label below, both centred. */
+@Composable
+private fun PreviewMetric(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = valueColor,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -512,43 +517,45 @@ private fun formatDistance(km: Float): String = String.format("%.1f km", km)
 
 /** The one place the page reports: a refused tap, a build that failed, or a record that landed. */
 @Composable
-private fun Outcome(state: RecordGenUiState) {
-    if (state.isBusy) {
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-    }
-    val error = when (state.phase) {
-        RecordGenPhase.FAILED -> state.message
-        else -> state.loadError ?: state.modError
-    }
-    if (error != null) {
-        Text(
-            text = error,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.testTag("record_error"),
-        )
-    }
-    // Everything the page has to say that is not a failure: the saved outcome, and the tap the
-    // fence refused while the plan is still being edited.
-    val notice = when (state.phase) {
-        RecordGenPhase.FAILED -> null
-        else -> state.message
-    }
-    if (notice != null) {
-        Text(
-            text = notice,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("record_notice"),
-        )
-    }
-    if (state.phase == RecordGenPhase.SAVED) {
-        uploadLine(state)?.let {
+private fun Outcome(state: RecordGenUiState, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        if (state.isBusy) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        val error = when (state.phase) {
+            RecordGenPhase.FAILED -> state.message
+            else -> state.loadError ?: state.modError
+        }
+        if (error != null) {
             Text(
-                text = it,
+                text = error,
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.testTag("record_upload"),
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("record_error"),
             )
+        }
+        // Everything the page has to say that is not a failure: the saved outcome, and the tap the
+        // fence refused while the plan is still being edited.
+        val notice = when (state.phase) {
+            RecordGenPhase.FAILED -> null
+            else -> state.message
+        }
+        if (notice != null) {
+            Text(
+                text = notice,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("record_notice"),
+            )
+        }
+        if (state.phase == RecordGenPhase.SAVED) {
+            uploadLine(state)?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("record_upload"),
+                )
+            }
         }
     }
 }

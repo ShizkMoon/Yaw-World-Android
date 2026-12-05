@@ -87,6 +87,11 @@ class RunHistoryViewModel(
          * （[SchoolModState.isInvalidRun]）。mod 未加载时只有 `complete` 可读。
          */
         val invalidIds: Set<String> = emptySet(),
+        /**
+         * 每条记录的计入里程（米），key 是记录 id：实跑里程按规则上下限截断（低于起计记 0、
+         * 超出日目标封顶），无效记录（[invalidIds] 里的）记 0。规则值缺失时如实计。
+         */
+        val creditedMeters: Map<String, Int> = emptyMap(),
     )
 
     /** The detail screen's state. */
@@ -115,11 +120,14 @@ class RunHistoryViewModel(
     // 发射在构造过程中同步跑到，前面还有没初始化的属性就是空指针。
     init {
         // mod 的 validTime 到得晚（缓存读取或下载）也要重算：先到的记录先按「无窗口」显示，
-        // 窗口一到立即补上无效标记。
+        // 窗口一到立即补上无效标记；计入里程同批重算（minDistance/dayGoal 随 mod 到位）。
         modState?.let { state ->
             viewModelScope.launch {
                 state.state.collect {
-                    _list.update { list -> list.copy(invalidIds = invalidIdsOf(list.records)) }
+                    _list.update { list ->
+                        val invalid = invalidIdsOf(list.records)
+                        list.copy(invalidIds = invalid, creditedMeters = creditedOf(list.records, invalid))
+                    }
                     _detail.update { current ->
                         current.copy(invalid = current.detail?.let { isInvalid(it) } ?: false)
                     }
@@ -137,6 +145,7 @@ class RunHistoryViewModel(
             val spans = runCatching { semesterSpans() }.getOrElse { emptyList() }
             repository.loadAll().fold(
                 onSuccess = { records ->
+                    val invalid = invalidIdsOf(records)
                     _list.update {
                         it.copy(
                             loading = false,
@@ -151,7 +160,8 @@ class RunHistoryViewModel(
                             expandedSemesters = spans.maxByOrNull(SemesterSpan::startMillis)
                                 ?.let { setOf(it.sid) }
                                 ?: emptySet(),
-                            invalidIds = invalidIdsOf(records),
+                            invalidIds = invalid,
+                            creditedMeters = creditedOf(records, invalid),
                         )
                     }
                 },
@@ -173,6 +183,32 @@ class RunHistoryViewModel(
     private fun invalidIdsOf(records: List<RunRecord>): Set<String> =
         records.filter { isInvalid(it) }.map(RunRecord::id).toSet()
 
+    /** 计入里程表：实跑里程按规则截断，无效记录记 0；mod 未带规则时如实计。 */
+    private fun creditedOf(records: List<RunRecord>, invalidIds: Set<String>): Map<String, Int> =
+        records.associate { record ->
+            record.id to creditedMetersOf(record, record.id in invalidIds)
+        }
+
+    /** 单条计入：无效记 0；有效按规则上下限截断（规则值缺失时那级截断不存在）。 */
+    private fun creditedMetersOf(record: RunRecord, invalid: Boolean): Int {
+        if (invalid) return 0
+        // minDistance / dayGoal 是校区级配置（两侧同值），从 mod 原文读 male 侧；mod 没加载
+        // 或字段缺失时如实计——无从截断不做截断。
+        val bounds = runCatching {
+            val rules = com.google.gson.JsonParser.parseString(modState?.state?.value?.text.orEmpty())
+                .asJsonObject.getAsJsonObject("rules")?.getAsJsonObject("male")
+            Pair(
+                rules?.get("minDistance")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+                rules?.get("dayGoal")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
+            )
+        }.getOrNull() ?: (0 to 0.0)
+        val (minMeters, capMeters) = bounds
+        var credited = record.distanceMeters
+        if (minMeters > 0 && credited < minMeters) return 0
+        if (capMeters > 0.0) credited = credited.coerceAtMost(capMeters.toInt())
+        return credited
+    }
+
     /** 开跑时刻交给 mod 的 validTime 判定（拟真链的开始时间就是倒推出的那一刻）。 */
     private fun isInvalid(record: RunRecord): Boolean =
         modState?.isInvalidRun(record.complete, record.startedAt.toEpochMillisHere()) ?: false
@@ -190,12 +226,14 @@ class RunHistoryViewModel(
                 onSuccess = { page ->
                     _list.update { current ->
                         val records = (current.records + page.records).distinctBy(RunRecord::id)
+                        val invalid = invalidIdsOf(records)
                         current.copy(
                             loadingMore = false,
                             records = records,
                             hasMore = page.hasMore,
                             nextPage = current.nextPage + 1,
-                            invalidIds = invalidIdsOf(records),
+                            invalidIds = invalid,
+                            creditedMeters = creditedOf(records, invalid),
                         )
                     }
                 },
