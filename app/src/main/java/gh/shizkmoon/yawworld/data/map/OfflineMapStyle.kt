@@ -35,7 +35,7 @@ object OfflineMapStyle {
     const val WAYPOINT_NODE = "run-waypoint-node"
 
     /**
-     * The school's own road network (`campus-nav` GeoJSON), drawn over the background.
+     * The school's own road network (the school mod's `roads` segment), drawn over the background.
      *
      * Three layers, because the document distinguishes three things a runner needs to tell apart:
      * normal centerlines, the one-way/ring stretches (the running track and the roundabout), and

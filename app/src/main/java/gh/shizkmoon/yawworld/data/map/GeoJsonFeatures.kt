@@ -195,7 +195,7 @@ internal object GeoJsonFeatures {
 }
 
 /**
- * One `campus-nav` way as a line, tagged with what it is.
+ * One school-mod way as a line, tagged with what it is.
  *
  * [kind] is `road`, `ring` or `gate` — the gate roads are the ones the server marks
  * `random_exclude` and never picks, which is why they are a layer of their own rather than being
