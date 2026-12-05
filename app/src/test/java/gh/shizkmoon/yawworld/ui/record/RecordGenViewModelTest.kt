@@ -367,12 +367,50 @@ class RecordGenViewModelTest {
             val viewModel = viewModel()
             advanceUntilIdle()
 
+            // The mod's band (1.5..8) has arrived: anything below the floor clamps to it, not to
+            // the page's own 0.5 km fall-back.
             viewModel.setDistanceKm(0.01f)
             val state = viewModel.uiState.value
 
-            assertEquals(RecordGenViewModel.MIN_DISTANCE_KM, state.distanceKm, 1e-6f)
-            // 0.5 km, above the queue's 30 s / 100 m gate.
-            assertTrue(state.distanceMeters >= 100)
+            assertEquals(state.distanceBandKm.start, state.distanceKm, 1e-6f)
+            assertEquals(1.5f, state.distanceKm, 1e-4f)
+        }
+
+    @Test
+    fun theSliderRidesTheModSRuleBandOnceItLoads() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            // MOD_JSON's male side: minDistance 1500, dayGoal 8000 — the band the sim enforces.
+            val band = viewModel.uiState.value.distanceBandKm
+            assertEquals(1.5f, band.start, 1e-4f)
+            assertEquals(8f, band.endInclusive, 1e-4f)
+        }
+
+    @Test
+    fun theDefaultTargetSitsAtTheBandSTop() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            // 2026-12-05 用户口径：目标里程默认值拉满——mod 的 dayGoal（这里是 8 km）。
+            assertEquals(viewModel.uiState.value.distanceBandKm.endInclusive, viewModel.uiState.value.distanceKm, 1e-4f)
+            assertEquals(8f, viewModel.uiState.value.distanceKm, 1e-4f)
+        }
+
+    @Test
+    fun aTargetOutsideTheNewBandIsClampedIntoIt() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            // Default 8 km already sits at the band's top; push the target down to the floor,
+            // then back up past the band — the clamp must keep it inside.
+            viewModel.setDistanceKm(1.5f)
+            viewModel.setDistanceKm(12f)
+
+            assertEquals(8f, viewModel.uiState.value.distanceKm, 1e-4f)
         }
 
     @Test

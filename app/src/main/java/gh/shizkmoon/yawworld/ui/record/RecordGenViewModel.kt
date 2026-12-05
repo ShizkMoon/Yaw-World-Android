@@ -197,7 +197,16 @@ data class RecordGenUiState(
      */
     val startPoint: GeoPoint? = null,
     /** Requested distance, kilometres — the sim's mileage target. */
-    val distanceKm: Float = RecordGenViewModel.DEFAULT_DISTANCE_KM,
+    val distanceKm: Float = RecordGenViewModel.MAX_DISTANCE_KM,
+    /**
+     * The slider's bounds, kilometres. The mod's own rule band (`minDistance` 起计 / `dayGoal`
+     * 日上限) once the account's gender resolves — the same bounds the sim fast-fails on, so the
+     * slider cannot offer a value the sim would refuse (2026-12-05 TODO：滑杆边界随规则收缩)。
+     * Until then the page's own floor/ceiling applies, and the default rides that band's top
+     * (2026-12-05 用户口径：目标里程默认值拉满).
+     */
+    val distanceBandKm: ClosedFloatingPointRange<Float> =
+        RecordGenViewModel.MIN_DISTANCE_KM..RecordGenViewModel.MAX_DISTANCE_KM,
     val phase: RecordGenPhase = RecordGenPhase.IDLE,
     /** The simulated record the last 生成 built: on the map, in nobody's store. */
     val preview: RecordPreview? = null,
@@ -391,11 +400,28 @@ class RecordGenViewModel(
     /**
      * Mirrors the session's mod state into this page's UI state. The state is shared with 我的;
      * a ref switch there re-renders the record page's readiness with no further wiring.
+     *
+     * Each arrival also re-reads the slider's distance band out of the mod's rule band: the
+     * gender resolves once per collection tick (cheap), and a band the mod carries replaces the
+     * page's own floor/ceiling — the same bounds the sim fast-fails on, so the slider stops
+     * offering values 生成 would refuse. The current target rides the band: a value outside the
+     * new band is clamped into it, so the form never carries a plan the sim would reject.
      */
     private fun observeModState() {
         val state = modState ?: return
         viewModelScope.launch {
             state.state.collect { mod ->
+                if (mod.doc != null && !mod.loading) {
+                    val band = distanceBandOf(mod.text)
+                    if (band != null) {
+                        _uiState.update {
+                            it.copy(
+                                distanceBandKm = band,
+                                distanceKm = it.distanceKm.coerceIn(band.start, band.endInclusive),
+                            )
+                        }
+                    }
+                }
                 _uiState.update {
                     it.copy(
                         modLoading = mod.loading,
@@ -405,6 +431,20 @@ class RecordGenViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * The distance band the account's own rule side carries, kilometres: `minDistance`（起计）to
+     * `dayGoal`（日上限）. Null when the profile has no gender or the mod carries no such band —
+     * the page's own bounds then stand in.
+     */
+    private suspend fun distanceBandOf(modJson: String): ClosedFloatingPointRange<Float>? {
+        val gender = genderOf() ?: return null
+        val rule = modRules(modJson, gender) ?: return null
+        val minKm = rule.minDistanceMeters.takeIf { it > 0 }?.let { it / 1000f } ?: return null
+        val maxKm = rule.dayGoalMeters.takeIf { it > 0.0 }?.let { (it / 1000.0).toFloat() } ?: return null
+        if (minKm > maxKm) return null
+        return minKm..maxKm
     }
 
     // ---- run area ---------------------------------------------------------
@@ -494,20 +534,27 @@ class RecordGenViewModel(
      *
      * [force] is the 「重新加载」 tap: it spends one of the three point requests the server allows
      * per five minutes, so nothing else may set it.
+     *
+     * The simulator ignores location (2026-12-05 用户口径：模拟页面的地图组件应该忽视定位的):
+     * the cache entry is picked by the account's campus digest alone, not by whether the GNSS fix
+     * sits inside the fence — the runner may be picking a plan from anywhere, and a fix that is
+     * missing or 500 m off (the emulator's datum gap) must not turn a good cache into a server
+     * round-trip. The server request itself still passes the anchor, whose null leads the chain
+     * to the fence's centroid — the same fall-back the chain has always had.
      */
     fun loadZone(force: Boolean = false) {
         if (zoneJob?.isActive == true) return
         zoneRequested = true
         zoneJob = viewModelScope.launch {
             _uiState.update { it.copy(loading = true, loadError = null) }
-            // The run console's filter, verbatim (`RunViewModel.loadZoneFromCacheThenMaybeRefresh`):
-            // a stored answer the anchor sits outside of is not this campus's points.
-            val anchor = locationAnchor()
             // 条目自证归属（写入时落的校名 digest）：digest 不匹配的条目不属于当前校区，
-            // 不能因为几何恰好覆盖就当成这个校区的点位。无 digest 的旧条目按几何兜底。
+            // 不能因为几何恰好覆盖就当成这个校区的点位。无 digest 的旧条目按几何兜底——
+            // 这里读不到定位，几何兜底即放行（covers(null) 恒真）。
             val digest = school()?.takeIf(String::isNotBlank)?.let(SchoolKey::digestOf).orEmpty()
+            val anchor = locationAnchor()
             val cached = zoneCache?.read()?.firstOrNull {
-                it.usable && it.belongsTo(digest) && it.covers(anchor) && !it.isStale(nowMillis())
+                it.usable && it.belongsTo(digest) &&
+                    (digest.isNotBlank() || it.covers(anchor)) && !it.isStale(nowMillis())
             }
             if (cached != null) {
                 applyZone(cached.zone)
@@ -595,8 +642,9 @@ class RecordGenViewModel(
 
     fun setDistanceKm(value: Float) {
         dropStalePreview()
-        _uiState.update {
-            it.copy(distanceKm = value.coerceIn(MIN_DISTANCE_KM, MAX_DISTANCE_KM))
+        _uiState.update { state ->
+            val band = state.distanceBandKm
+            state.copy(distanceKm = value.coerceIn(band.start, band.endInclusive))
         }
     }
 
@@ -1078,11 +1126,11 @@ class RecordGenViewModel(
     companion object {
         const val TAG = "RecordGen"
 
-        const val DEFAULT_DISTANCE_KM = 8f
-
         // The floors are the upload gate's, with room to spare: the shortest plan this page can
         // express is 0.5 km, above `save/record`'s 30 s and 100 m gate. The ceiling is the sim's
-        // own sanity bound; the mod's rules (`dayGoal`) are what the sim checks the target against.
+        // own sanity bound. Both are the fall-back band only — once the mod's rule band arrives
+        // (`minDistance`/`dayGoal`) the slider rides it, and the default target is that band's
+        // top (2026-12-05 用户口径：目标里程默认值拉满).
         const val MIN_DISTANCE_KM = 0.5f
         const val MAX_DISTANCE_KM = 21f
 

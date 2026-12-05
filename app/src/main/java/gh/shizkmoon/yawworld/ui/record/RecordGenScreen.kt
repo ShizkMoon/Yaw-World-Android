@@ -268,9 +268,11 @@ private fun ControlsCard(
                 Slider(
                     value = state.distanceKm,
                     onValueChange = onDistanceChange,
-                    valueRange = RecordGenViewModel.MIN_DISTANCE_KM..RecordGenViewModel.MAX_DISTANCE_KM,
-                    // 0.5 km stops: 41 positions, which is what a runner reads as "half k".
-                    steps = DISTANCE_STEPS,
+                    // The band is the mod's own rule band (minDistance..dayGoal) once it loads —
+                    // the sim refuses targets outside it, so the slider never offers one.
+                    valueRange = state.distanceBandKm,
+                    // 0.5 km stops, which is what a runner reads as "half k".
+                    steps = distanceSteps(state.distanceBandKm),
                     modifier = Modifier.testTag("record_distance"),
                 )
             }
@@ -586,4 +588,6 @@ private val MAP_OVERLAY_INSET = 8.dp
 private val BUTTON_HEIGHT = 52.dp
 private val BUTTON_GAP = 12.dp
 
-private const val DISTANCE_STEPS = 40
+/** The slider's discrete stops for [band]: half-kilometre marks between its edges. */
+private fun distanceSteps(band: ClosedFloatingPointRange<Float>): Int =
+    (((band.endInclusive - band.start) / 0.5f) - 1).toInt().coerceAtLeast(0)

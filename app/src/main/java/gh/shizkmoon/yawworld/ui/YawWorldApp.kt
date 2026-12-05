@@ -225,7 +225,10 @@ private fun SignedInApp(
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = Routes.RUN,
+            // The simulator is the shell's landing page (2026-12-05 用户口径：启动默认页改「模拟」):
+            // the run console is one tab away, and the simulator's first composition loads the run
+            // area and the mod either way.
+            startDestination = Routes.RECORD,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
