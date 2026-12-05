@@ -184,11 +184,15 @@ private fun TrackMap(
 private fun OverviewGrid(state: RunHistoryViewModel.DetailState) {
     val detail = state.detail ?: return
     Column {
-        Text(
-            text = if (detail.complete) "成绩达标" else "未达标",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
+        // 与列表卡片同一判定（ViewModel 算好放进 state）；有效时不打印达标文字。
+        if (state.invalid) {
+            Text(
+                text = "无效",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Metric("时长", formatTimer(detail.durationSeconds * 1000))
