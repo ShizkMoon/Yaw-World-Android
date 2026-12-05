@@ -52,7 +52,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 /**
- * 跑步记录列表（campus-nav 时代历史页的重建，数据从本机记录换成服务端 records 分页）。
+ * 跑步记录列表（数据从服务端 records 分页取，学期分组与无效标记见 RunHistoryViewModel）。
  *
  * 展示口径：官方列表页的学期摘要行不用（`semesterCount` 恒 0，见
  * `.agents/knowledge/api-endpoint-contracts.md` §5.1），时间轴装饰点不要，徽章与三个数字留下；
@@ -126,6 +126,7 @@ fun HistoryScreen(
                         itemsIndexed(records, key = { _, run -> run.id }) { _, run ->
                             HistoryCard(
                                 run = run,
+                                invalid = run.id in state.invalidIds,
                                 onClick = {
                                     onOpenRecord(
                                         run.id.takeUnless { it.startsWith("remote-") },
@@ -249,7 +250,12 @@ private fun HistoryError(message: String, onRetry: () -> Unit) {
 
 /** One server row, drawn as the official card minus its decorations: type tag, badge, three numbers. */
 @Composable
-private fun HistoryCard(run: RunRecord, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun HistoryCard(
+    run: RunRecord,
+    invalid: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Card(
         modifier = modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
@@ -262,16 +268,18 @@ private fun HistoryCard(run: RunRecord, onClick: () -> Unit, modifier: Modifier 
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Spacer(Modifier.width(8.dp))
-                if (run.complete) {
+                // 无效记录才标注：complete=false，或两端不在 mod 的有效时段内（服务端收了
+                // 记录却不计里程）。
+                if (invalid) {
+                    Spacer(Modifier.width(8.dp))
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
+                        color = MaterialTheme.colorScheme.errorContainer,
                     ) {
                         Text(
-                            text = "达标",
+                            text = "无效",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }

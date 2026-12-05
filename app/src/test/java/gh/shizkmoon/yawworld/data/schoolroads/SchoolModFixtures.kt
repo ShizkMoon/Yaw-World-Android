@@ -1,0 +1,60 @@
+package gh.shizkmoon.yawworld.data.schoolroads
+
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState.RuleBand
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState.SchoolModDoc
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState.ValidTimeSpan
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+
+/**
+ * JVM 测试里的 mod 状态：没有 native library，解析函数直接交回预制的属性快照。
+ * [gate] 不为 null 时读取先挂起，等测试放行——用来演「validTime 晚到」。
+ */
+internal class FakeSchoolMods(
+    private val doc: SchoolModDoc?,
+    private val gate: CompletableDeferred<Unit>? = null,
+) : SchoolModRepository {
+    override suspend fun load(school: String, force: Boolean, atRef: String?): Result<SchoolModPick> {
+        gate?.await()
+        return Result.success(SchoolModPick("mod", "testref"))
+    }
+}
+
+/** 一个进程级 mod 状态，挂在 [dispatcher] 上；读取由测试自己触发（`load`）。 */
+internal fun schoolModStateOf(
+    doc: SchoolModDoc?,
+    dispatcher: CoroutineDispatcher,
+    gate: CompletableDeferred<Unit>? = null,
+): SchoolModState = SchoolModState(
+    repository = FakeSchoolMods(doc, gate),
+    scope = CoroutineScope(SupervisorJob() + dispatcher),
+    parse = { doc },
+)
+
+/** 规则带占位：validTime 判定不读规则带。 */
+private val ANY_BAND = RuleBand(
+    speedTop = 0.0,
+    speedBottom = 0.0,
+    stepTop = 0,
+    stepBottom = 0.0,
+    minRunTimeSeconds = 0,
+    dayGoalMeters = 0.0,
+)
+
+/** 一份只带 `validTime` 窗口的 mod 属性快照。 */
+internal fun docWithWindows(vararg windows: Pair<String, String>) = SchoolModDoc(
+    school = "Demo University",
+    maleRules = ANY_BAND,
+    femaleRules = ANY_BAND,
+    validTime = windows.map { ValidTimeSpan(it.first, it.second) },
+    fencePoints = emptyList(),
+)
+
+/** 2026-03-10 [time]（设备时区）开跑、跑 [runSeconds] 的两端时刻（毫秒）。 */
+internal fun runStartingAt(time: String, runSeconds: Long): Pair<Long, Long> {
+    val start = java.time.LocalDateTime.parse("2026-03-10T$time")
+        .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    return start to start + runSeconds * 1000
+}

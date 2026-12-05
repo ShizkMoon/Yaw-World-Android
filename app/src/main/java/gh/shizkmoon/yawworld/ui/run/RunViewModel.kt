@@ -121,7 +121,7 @@ data class RunUiState(
      */
     val teacherBinding: TeacherBindingStatus = TeacherBindingStatus.NONE,
     /**
-     * The account's school road network (`campus-nav`), drawn as the campus road layer.
+     * The account's school road network, drawn as the campus road layer.
      *
      * Null while loading, and null forever for a school with no published network.
      */
@@ -575,7 +575,7 @@ class RunViewModel(
     }
 
     /**
-     * The account's `campus-nav` network, drawn as the campus road layer.
+     * The account's school road network, drawn as the campus road layer.
      *
      * Latched: a tab switch, a rotation or a zone refresh must not re-fetch. Failure is not an
      * error state — the map simply has no road layer.

@@ -5,17 +5,30 @@ import gh.shizkmoon.yawworld.data.api.ApiReply
 import gh.shizkmoon.yawworld.data.api.FakeGateway
 import gh.shizkmoon.yawworld.data.api.replyOf
 import gh.shizkmoon.yawworld.data.run.history.RunHistoryRepository
+import gh.shizkmoon.yawworld.data.schoolroads.docWithWindows
+import gh.shizkmoon.yawworld.data.schoolroads.schoolModStateOf
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.MainCoroutineDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /**
  * 学期分组的数据状态：学期区间进 ListState（页面据此两级分组），读失败时列表照常、
  * 区间为空（页面回退按日分组）——分组是展示增强，不是数据门槛。
+ *
+ * 记录的无效标记同一层测：`complete == false` 先标，mod 的 validTime 晚到后窗外的达标记录补标。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RunHistoryViewModelTest {
@@ -31,6 +44,35 @@ class RunHistoryViewModelTest {
                 """{"rrid":12,"uuid":"u-12","sportType":1,"totalTime":650,"totalDis":1800.0,""" +
                 """"startTime":1770000000,"stopTime":1770409600,"complete":false}]}""",
         )
+    }
+
+    /**
+     * 三条记录：凌晨的达标记录（窗外）、白天的达标记录（窗内）、一条未达标记录。时刻相对
+     * 设备时区写出，机器在哪个时区都成立；详情接口按请求里的 rrid 交回同一条。
+     */
+    private class ThreeRunGateway : FakeGateway() {
+        private fun epochSecond(time: String): Long =
+            LocalDateTime.parse("2026-03-10T$time").atZone(ZoneId.systemDefault()).toEpochSecond()
+
+        private fun row(rrid: Int, uuid: String, start: String, seconds: Int, complete: Boolean) =
+            """{"rrid":$rrid,"uuid":"$uuid","sportType":1,"totalTime":$seconds,"totalDis":2100.0,""" +
+                """"startTime":${epochSecond(start)},"stopTime":${epochSecond(start) + seconds},""" +
+                """"complete":$complete}"""
+
+        private val rows = listOf(
+            row(21, "u-21", "03:30:00", 1200, true),
+            row(22, "u-22", "08:00:00", 1800, true),
+            row(23, "u-23", "08:00:00", 1800, false),
+        )
+
+        override suspend fun runHistory(body: String): ApiReply =
+            replyOf("""{"error":10000,"message":"成功","data":[${rows.joinToString(",")}]}""")
+
+        override suspend fun runRecord(body: String): ApiReply {
+            val rrid = Regex(""""rrid":(\d+)""").find(body)!!.groupValues[1].toInt()
+            val row = rows.first { it.startsWith("""{"rrid":$rrid,""") }
+            return replyOf("""{"error":10000,"message":"成功","data":$row}""")
+        }
     }
 
     @Test
@@ -89,4 +131,93 @@ class RunHistoryViewModelTest {
             viewModel.toggleSemester(9617)
             assertEquals("两个学期可同时展开", setOf(9500, 9617), viewModel.list.value.expandedSemesters)
         }
+
+    /** 未达标的记录先标出来；mod 的窗口晚到后，窗外的达标记录补上标记，窗内的始终不标。 */
+    @Test
+    fun theInvalidMarkFollowsCompleteFirstAndTheWindowOnceTheModArrives() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val gate = CompletableDeferred<Unit>()
+            val modState = schoolModStateOf(
+                doc = docWithWindows("06:00:00" to "21:00:00"),
+                dispatcher = mainDispatcherRule.dispatcher,
+                gate = gate,
+            )
+            modState.load("Demo University")
+            val viewModel = RunHistoryViewModel(
+                repository = RunHistoryRepository(ThreeRunGateway()),
+                modState = modState,
+            )
+            viewModel.refresh()
+            advanceUntilIdle()
+            assertEquals("窗口未到时只有 complete=false 算无效", setOf("u-23"), viewModel.list.value.invalidIds)
+
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("窗口到了以后凌晨那条补标，白天那条不标", setOf("u-21", "u-23"), viewModel.list.value.invalidIds)
+        }
+
+    /** 详情页与列表同一口径：凌晨那条无效，白天那条不无效。 */
+    @Test
+    fun theDetailCarriesTheSameVerdictAsTheList() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val modState = schoolModStateOf(
+                doc = docWithWindows("06:00:00" to "21:00:00"),
+                dispatcher = mainDispatcherRule.dispatcher,
+            )
+            modState.load("Demo University")
+            advanceUntilIdle()
+            val viewModel = RunHistoryViewModel(
+                repository = RunHistoryRepository(ThreeRunGateway()),
+                modState = modState,
+            )
+
+            viewModel.open("u-21", 21)
+            advanceUntilIdle()
+            assertEquals("u-21", viewModel.detail.value.detail?.uuid)
+            assertTrue("凌晨的达标记录不计里程", viewModel.detail.value.invalid)
+
+            viewModel.open("u-22", 22)
+            advanceUntilIdle()
+            assertEquals("u-22", viewModel.detail.value.detail?.uuid)
+            assertFalse("白天窗口内的记录有效", viewModel.detail.value.invalid)
+        }
+
+    /**
+     * 真机上 viewModelScope 的调度器立即执行：构造过程中订阅的第一次发射同步跑到，订阅块
+     * 排在状态流之前就会在这里空指针。这个用例用同样不排队的调度器构造，把时序搬进 JVM 测试。
+     * 协程体里抛出的异常只交给线程的未捕获处理器、不会从构造函数冒出来，所以截下来断言。
+     */
+    @Test
+    fun constructingOnAnImmediateDispatcherReachesOnlyInitializedState() {
+        val uncaught = mutableListOf<Throwable>()
+        val thread = Thread.currentThread()
+        val previousHandler = thread.uncaughtExceptionHandler
+        thread.uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { _, error -> uncaught += error }
+        Dispatchers.setMain(ImmediateMain)
+        try {
+            val modState = schoolModStateOf(docWithWindows("06:00:00" to "21:00:00"), ImmediateMain)
+            val viewModel = RunHistoryViewModel(
+                repository = RunHistoryRepository(ThreeRunGateway()),
+                modState = modState,
+            )
+            assertEquals(emptySet<String>(), viewModel.list.value.invalidIds)
+            assertFalse(viewModel.detail.value.invalid)
+        } finally {
+            Dispatchers.resetMain()
+            thread.uncaughtExceptionHandler = previousHandler
+        }
+        assertTrue("构造期间的订阅抛出了异常：$uncaught", uncaught.isEmpty())
+    }
+
+    companion object {
+        /**
+         * 与真机 `Dispatchers.Main.immediate` 同样的行为：已在调用线程上就不排队，直接执行。
+         * 测试库的 `UnconfinedTestDispatcher` 照样走事件队列，构造期间的同步启动只有这里能演出来。
+         */
+        private object ImmediateMain : MainCoroutineDispatcher() {
+            override val immediate: MainCoroutineDispatcher get() = this
+            override fun isDispatchNeeded(context: CoroutineContext): Boolean = false
+            override fun dispatch(context: CoroutineContext, block: Runnable) { block.run() }
+        }
+    }
 }

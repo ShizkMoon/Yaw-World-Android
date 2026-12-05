@@ -760,7 +760,7 @@ class RecordGenViewModel(
         // The record just ended, so its clock is `now − total .. now` (the same rule buildRecord
         // stamped); the validTime window is read on that day, in the device's own zone — the
         // zone the run describes.
-        val inside = insideValidTime(
+        val inside = modState?.state?.value?.doc?.coversRun(
             startMillis = record.samples.firstOrNull()?.timestampMillis ?: nowMillis(),
             stopMillis = record.samples.lastOrNull()?.timestampMillis ?: nowMillis(),
         )
@@ -800,32 +800,6 @@ class RecordGenViewModel(
                 "samples=${record.samples.size} qualified=${qualification.qualified} " +
                 "insideValidTime=$inside",
         )
-    }
-
-    /**
-     * The mod's `validTime` windows (`{"start":"06:00:00","end":"21:00:00"}`, both on the day
-     * the record's clock falls in) — does every one of the record's two ends sit inside at
-     * least one span? The mod carries no window when the rule omits the key: null then, which
-     * reads as "no threshold to fail on", not as "always inside".
-     */
-    private fun insideValidTime(startMillis: Long, stopMillis: Long): Boolean? {
-        val spans = modState?.state?.value?.doc?.validTime.orEmpty()
-        if (spans.isEmpty()) return null
-        val zone = ZoneId.systemDefault()
-        fun millisAt(dayBase: Long, hms: String): Long? {
-            val parts = hms.split(":").map { it.trim().toIntOrNull() ?: return null }
-            if (parts.size != 3) return null
-            val (h, m, s) = parts
-            val day = Instant.ofEpochMilli(dayBase).atZone(zone).toLocalDate()
-            return day.atTime(h, m, s).atZone(zone).toInstant().toEpochMilli()
-        }
-        // Both ends resolve on the stop's day (a run ending at 21:05 opened on the same day);
-        // the window list is the rule's, evaluated per span with edges inclusive.
-        return spans.any { span ->
-            val begin = millisAt(stopMillis, span.start) ?: return@any false
-            val end = millisAt(stopMillis, span.end) ?: return@any false
-            startMillis >= begin && stopMillis <= end
-        }
     }
 
     /** The sim call. Pure apart from the injected call; off the main thread. */

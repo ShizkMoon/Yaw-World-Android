@@ -5,6 +5,9 @@ import gh.shizkmoon.yawworld.data.api.coreAnswer
 import gh.shizkmoon.yawworld.data.api.coreRequest
 import gh.shizkmoon.yawworld.data.api.textAt
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,7 +57,25 @@ class SchoolModState(
         val femaleRules: RuleBand,
         val validTime: List<ValidTimeSpan>,
         val fencePoints: List<Pair<Double, Double>>,
-    )
+    ) {
+        /**
+         * Does the run `[startMillis, stopMillis]` sit wholly inside one `validTime` window?
+         *
+         * Each window is a clock range (`{"start":"06:00:00","end":"21:00:00"}`) resolved on the
+         * day the run ends, in [zone], both edges inclusive; both ends must land in the **same**
+         * window, so a run straddling two windows is outside. Null when the rule carries no
+         * window: that reads as "no threshold to fail on", not as "always inside".
+         */
+        fun coversRun(startMillis: Long, stopMillis: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean? {
+            if (validTime.isEmpty()) return null
+            val day = Instant.ofEpochMilli(stopMillis).atZone(zone).toLocalDate()
+            fun edge(clock: String): Long =
+                day.atTime(LocalTime.parse(clock)).atZone(zone).toInstant().toEpochMilli()
+            return validTime.any { span ->
+                startMillis >= edge(span.start) && stopMillis <= edge(span.end)
+            }
+        }
+    }
 
     data class UiState(
         val loading: Boolean = false,
@@ -114,6 +135,18 @@ class SchoolModState(
                     _state.update { it.copy(loading = false, error = message) }
                 }
         }
+    }
+
+    /**
+     * Whether the server keeps this run out of the mileage.
+     *
+     * `complete == false` is the server's own verdict on the run. A `complete` run outside the
+     * mod's `validTime` windows is the other case: the record is in the list, the mileage is not.
+     * Without a loaded mod there is no window to judge against, so only `complete` is read.
+     */
+    fun isInvalidRun(complete: Boolean, startMillis: Long, stopMillis: Long): Boolean {
+        if (!complete) return true
+        return _state.value.doc?.coversRun(startMillis, stopMillis) == false
     }
 
     private companion object {

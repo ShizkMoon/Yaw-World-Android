@@ -25,7 +25,7 @@ class SchoolOverlayStyleTest {
     /**
      * 四层各自的样本：两条普通路、一条 gate 路、一条环、一个广场。
      *
-     * 从 `campus-nav` 的 GeoJSON 解析出这个形状是 core 的事（`data::school_roads`，由
+     * 从学校的 GeoJSON 解析出这个形状是 core 的事（`data::school_roads`，由
      * `cargo test` 钉住），这里直接构造，测的是「这个形状画出来是不是四层」。
      */
     private val school: SchoolRoads = SchoolRoads(
