@@ -14,6 +14,7 @@ import gh.shizkmoon.yawworld.data.schoolroads.RemoteSchoolModRepository
 import gh.shizkmoon.yawworld.data.schoolroads.RemoteSchoolRoadsRepository
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolKey
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModRepository
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsDebug
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import android.Manifest
@@ -344,6 +345,16 @@ class AppContainer(context: Context) {
      */
     val schoolModRepository: SchoolModRepository = RemoteSchoolModRepository(
         cacheDirectory = java.io.File(appContext.filesDir, "school-mods"),
+    )
+
+    /**
+     * The session's school-mod attributes ([SchoolModState]): the parsed rules/validTime/ref the
+     * 我的 page's mod row and the record page's generation chain both read, loaded cache-first
+     * through [schoolModRepository]. One process-lifetime holder, like the session itself.
+     */
+    val schoolModState: SchoolModState = SchoolModState(
+        repository = schoolModRepository,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     )
 
     /**

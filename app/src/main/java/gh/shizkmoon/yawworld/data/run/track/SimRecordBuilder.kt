@@ -118,7 +118,11 @@ object SimRecordBuilder {
         )
     }
 
-    /** The `simRun` request document. Coordinates GCJ-02; `start` is `[lng, lat]`. */
+    /**
+     * The `simRun` request document. Coordinates GCJ-02; `start` is `[lng, lat]`.
+     * [params] is the physiological override document (`params.<key>`), or null for the model
+     * defaults.
+     */
     fun requestJson(
         modJson: String,
         start: GeoPoint,
@@ -126,6 +130,7 @@ object SimRecordBuilder {
         gender: String,
         targetMeters: Double,
         seed: Long,
+        params: JsonObject? = null,
     ): String = JsonObject().apply {
         add("mod", JsonParser.parseString(modJson).asJsonObject)
         add("start", lngLatOf(start))
@@ -148,6 +153,7 @@ object SimRecordBuilder {
         addProperty("gender", gender)
         addProperty("targetM", targetMeters)
         addProperty("seed", seed)
+        if (params != null) add("params", params)
     }.toString()
 
     /** GCJ-02 `[lng, lat]` — the sim's own pair order. */

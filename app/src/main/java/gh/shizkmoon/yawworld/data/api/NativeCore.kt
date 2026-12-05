@@ -9,18 +9,50 @@ object NativeCore {
     /**
      * 模拟一条可上传的评分跑记录（记录页的生成器）。`requestJson` 为
      * `{"mod":<school mod 原文 JSON>,"start":[lng,lat],"points":[<打卡点>…],
-     * "gender":"male"|"female","targetM":<米>,"seed":<u64>}`：坐标 GCJ-02，`start` 是
-     * `[lng, lat]` 顺序，`points` 是服务器打卡点答案解析出的数组（GCJ-02 `[lng, lat]`、恰一个
-     * `isFixed`），`targetM` 传 0 表示不定目标（打卡点一圈就结束）。
+     * "gender":"male"|"female","targetM":<米>,"seed":<u64>,"params"?={<生理参数>}}`：坐标
+     * GCJ-02，`start` 是 `[lng, lat]` 顺序，`points` 是服务器打卡点答案解析出的数组（GCJ-02
+     * `[lng, lat]`、恰一个 `isFixed`），`targetM` 传 0 表示不定目标（打卡点一圈就结束）。
+     *
+     * `params` 可省（用模型默认值），键与 sim 的 `SimParams` 一一对应：
+     * `runSpeedMps`（巡航跑速 m/s）、`walkSpeedMps`（步行速度）、`staminaM`（耐力池，米）、
+     * `trackBonus`（跑道加成倍数）、`restSec`（一次休息时长，秒）、`staminaDecay`（每次休息后
+     * 耐力保留比例）、`checkpointLoiter`（打卡点驻足时长带 `[lo, hi]` 秒）。任一越界返回
+     * `{"error":"params: <键>=<值> outside [lo, hi]"}`，界值与模型常量表一致。
      *
      * 返回 sim 的 `RunRecord` 序列化（`totalM`/`totalSec`/`fixes[t,lng,lat,alt,steps]`/
      * `paceSeries`/`cadenceSeries`/`staminaSeries`/`pointsLl`/…），`fixes[].t` 是**相对秒**，
      * 盖绝对钟由调用方负责；`fixes[].steps` 是累计步数。计划不合法（目标出界、打卡点不足两个、
      * `isFixed` 不恰一个、起点离路网太远）时返回 `{"error":..}`，调用方必须先查 `error`。
-     * 实现在姊妹 crate `yaw-world-running-simulator`（2026-12-05 TODO 批注：ywa 直接依赖 sim
-     * crate，protocol 不收编），本入口只做 JSON 门面。
+     * 实现在姊妹 crate `yaw-world-running-simulator`，本入口只做 JSON 门面。
      */
     external fun simRun(requestJson: String): String
+
+    /**
+     * 检查 mod 清单：一所学校在 `yaw-world-school-modules` manifest 里的 ref 列表（文档序，
+     * 旧在前**新在后**）。`requestJson` 是 `{"school":"..","timeoutMillis"?}`，返回
+     * `{"ok":true,"hash":"<7 位>","refs":[..]}`、`{"ok":false,"notPublished":true,"failure":..}`
+     * （清单里没有这所学校）或 `{"ok":false,"failure":..}`（清单没取到）。
+     *
+     * 客户端用 refs 展示切换列表并自己决定要不要下载（有现成缓存就只调 [schoolModParse]）。
+     */
+    external fun schoolModManifest(requestJson: String): String
+
+    /**
+     * 下载 mod 文件并**自动读取**：清单查最新 ref（或按 `"ref"` 指定，供切换），下载后解析，
+     * 两个结果一起回。`requestJson` 是 `{"school":"..","ref"?:"..","timeoutMillis"?}`，返回
+     * `{"ok":true,"hash","ref","text":"<文档原文>","doc":{school,maleRules,femaleRules,
+     * validTime,fencePoints,roads,updatedAt}}`——调用方缓存 `text`，属性直接读 `doc`；
+     * `{"ok":false,"notPublished":true}`、`{"ok":false,"parseFailed":true,"failure":<缺哪段>}`
+     * 或 `{"ok":false,"failure":..}`。
+     */
+    external fun schoolModDownload(requestJson: String): String
+
+    /**
+     * 读取缓存的 mod 文本（**无网络**）：解析为与 [schoolModDownload] 的 `doc` 相同的属性。
+     * `requestJson` 是 `{"text":"<mod 原文>"}`；文档缺段时返回 `{"error":"mod 缺少 <段>"}`。
+     * 同一份文本永远解析出同一份属性，客户端有可用缓存时只走这里。
+     */
+    external fun schoolModParse(requestJson: String): String
 
     /**
      * 生成一次跑步的上传包体，`requestJson` 是 `{"rrid":..,"salt5":..,"input":<ReportInput>}`，
@@ -190,10 +222,10 @@ object NativeCore {
     external fun sourceNominatim(requestJson: String): String
 
     /**
-     * 一所学校的 GeoJSON，原样取回文本。`requestJson` 是 `{"url","timeoutMillis"?}`，返回
-     * `{"ok":true,"geojson":"<文档>"}` 或 `{"ok":false,"failure":".."}`。
-     *
-     * 只下载不解析：解析是 [schoolRoads]，分开之后调用方可以缓存原文而不必解析两次。
+     * 一份第三方文档（URL 由调用方持有），原样取回文本。`requestJson` 是
+     * `{"url","timeoutMillis"?}`，返回 `{"ok":true,"geojson":"<文档>"}` 或
+     * `{"ok":false,"failure":".."}`。school mod 有自己的下载入口（[schoolModDownload]，带
+     * 解析）；本入口留给 debug 覆盖文档这类调用方自己持 URL 的抓取。
      */
     external fun sourceGeojson(requestJson: String): String
 
@@ -232,7 +264,7 @@ object NativeCore {
      * 「APK 里的 core 是哪份源码编出来的」只能靠这个常量钉住：只重编 `.so` 而不改这里，或者改了
      * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
      */
-    const val expectedCoreVersion = "0.1.0+6bb5c8a62f82"
+    const val expectedCoreVersion = "0.1.0+e7459d19046f"
 
     /**
      * 断言当前加载的 core 就是本仓库编出来的那一份。

@@ -116,7 +116,7 @@ class RemoteSchoolRoadsRepository(
             try {
                 // The mod repository owns the fetch, its own cache and the "not published" verdict;
                 // its failure message is exactly what the overlay wants to say, so it passes through.
-                val mod = mods.load(school, force).getOrThrow()
+                val mod = mods.load(school, force).getOrThrow().text
                 val parsed = parseMod(mod, digest)
                     ?: return@withContext Result.failure(IllegalStateException("校内路网文件无法解析"))
                 cache.write(digest, mod)

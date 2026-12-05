@@ -12,141 +12,170 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The school mod for one campus, fetched once and kept on disk.
+ * The school mod for one campus: cache scheduling on top of core's own mod face.
  *
- * The mod is the record generator's data source: roads, fence and per-gender scoring rules in one
- * JSON document, published by `yaw-world-school-modules` over jsDelivr. The lookup key is the first
- * seven hex characters of the SHA-256 of the school string **as the server spells it** — no
- * normalization, unlike [SchoolKey.digestOf] for the road overlay (the mod's file name is defined
- * over the raw string, and the two keys must not be confused: see the mods repository README).
+ * The network half lives in core ([NativeCore.schoolModManifest] 检查 manifest、
+ * [NativeCore.schoolModDownload] 下载并自动读取、[NativeCore.schoolModParse] 读取缓存文本);
+ * this class only decides **which** of those runs: a usable cached copy is read (parse) without
+ * touching the network, a ref the runner switched to is downloaded, and a school the manifest
+ * does not know is reported as the configuration gap it is. The cache is one file per mod hash
+ * (`<hash7>.json`), next to the road overlay's cache.
  *
- * The manifest maps each hash to the refs its file changed in; the **last** ref serves the default
- * version. The document is fetched through core's third-party HTTP layer (`sourceGeojson`), which
- * carries the Accept header, the User-Agent and the same 45-second budget the road overlay uses.
+ * The lookup key is the first seven hex characters of the SHA-256 of the school string **as the
+ * server spells it** — core computes it (`schoolMod*` answers carry `hash`), so no second copy
+ * of the rule exists here. That key is deliberately different from [SchoolKey.digestOf] (the
+ * folded digest the road overlay's cache uses): see the mods repository README.
  */
 interface SchoolModRepository {
     /**
-     * The mod JSON text for [school] (the `campusName` the session carries), or a failure whose
-     * message is safe to display. A cached copy is returned without touching the network; [force]
-     * re-fetches.
+     * The mod text for [school], or a failure whose message is safe to display.
+     *
+     * A cached copy is returned without touching the network; [force] re-downloads (at the
+     * newest ref). [atRef] pins an explicit ref (the runner's switch); the chosen ref rides the
+     * answer through [SchoolModPick.ref].
      */
-    suspend fun load(school: String, force: Boolean = false): Result<String>
+    suspend fun load(school: String, force: Boolean = false, atRef: String? = null): Result<SchoolModPick>
 }
+
+/** The mod text plus the ref it was loaded at — what the 我的 page's mod row displays. */
+data class SchoolModPick(
+    val text: String,
+    val ref: String,
+)
 
 /** A school the mods manifest has no entry for: a configuration gap, not a network failure. */
 class SchoolModNotPublishedException(val hash: String) :
-    IllegalStateException("这所学校还没有发布 mod 文件")
+    IllegalStateException("本校暂无可用 mod（模组）")
 
 class RemoteSchoolModRepository(
     private val cacheDirectory: File,
-    /** Where the manifest lives; the ref is `main` because the manifest is meant to move. */
-    private val manifestUrl: String = REMOTE_MANIFEST_URL,
 ) : SchoolModRepository {
 
-    /** The manifest, once fetched. Null until first needed; a failed fetch retries next lookup. */
-    @Volatile
-    private var manifest: Map<String, List<String>>? = null
-
-    override suspend fun load(school: String, force: Boolean): Result<String> =
+    override suspend fun load(school: String, force: Boolean, atRef: String?): Result<SchoolModPick> =
         withContext(Dispatchers.IO) {
             if (school.isBlank()) {
                 return@withContext Result.failure(
                     IllegalStateException("个人信息里没有学校，拿不到 mod 文件"),
                 )
             }
-            val hash = modHash(school)
-            if (!force) {
-                cacheDirectory.readText(hash)?.let { text ->
-                    // The cached blob is trusted only if it still parses as a mod: the shape is
-                    // pinned by the mods repository README, and `simRun` would refuse a stale one
-                    // anyway — better to say so here, where the page can re-fetch.
-                    if (text.contains("\"rules\"") && text.contains("\"roads\"")) {
-                        DiagnosticsLog.i(TAG, "mod for $hash read from cache")
-                        return@withContext Result.success(text)
-                    }
-                    cacheDirectory.delete(hash)
-                }
+            // An explicit ref is a download, always: the runner asked for that version, and a
+            // cached copy of another ref would answer with the wrong document.
+            if (atRef == null && !force) {
+                cachedPick(school)?.let { return@withContext Result.success(it) }
             }
             try {
-                val refs = manifestOf()[hash]
-                    ?: return@withContext Result.failure(SchoolModNotPublishedException(hash))
-                val ref = refs.lastOrNull()?.takeIf(String::isNotBlank)
-                    ?: return@withContext Result.failure(SchoolModNotPublishedException(hash))
-                val url = "https://cdn.jsdelivr.net/gh/demoliisher/yaw-world-school-modules@$ref/collected/$hash.json"
-                val text = fetch(url)
-                cacheDirectory.writeText(hash, text)
-                DiagnosticsLog.i(TAG, "mod for $hash fetched at ref $ref (${text.length} chars)")
-                Result.success(text)
+                Result.success(download(school, atRef))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                // A download that failed but a cached copy exists: the cached mod is still the
+                // truth this phone has, and the page keeps working with it.
+                val cached = cachedPick(school)
+                if (cached != null) {
+                    DiagnosticsLog.w(TAG, "download failed (${error.message}); using the cached mod")
+                    return@withContext Result.success(cached)
+                }
                 Result.failure(error)
             }
         }
 
-    /** The manifest, fetched on demand and retried on every lookup while absent. */
-    private suspend fun manifestOf(): Map<String, List<String>> {
-        manifest?.let { return it }
-        val text = fetch(manifestUrl)
-        val obj = runCatching { com.google.gson.JsonParser.parseString(text) }.getOrNull()
-            ?.takeIf { it.isJsonObject }?.asJsonObject
-            ?: throw IllegalStateException("mod 清单不是 JSON 对象")
-        val parsed = obj.entrySet().associate { (hash, refs) ->
-            hash to (refs.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { element ->
-                element.takeIf { it.isJsonPrimitive }?.asString
-            } ?: emptyList())
-        }.filterKeys(String::isNotBlank)
-        if (parsed.isEmpty()) {
-            throw IllegalStateException("mod 清单解析为空，当作发布损坏不采纳")
+    /** The cached copy, parsed to prove it is still a mod, with the ref it was fetched at. */
+    private suspend fun cachedPick(school: String): SchoolModPick? {
+        val hash = hashOf(school) ?: return null
+        val file = cacheDirectory.resolve(hash)
+        val text = file.takeIf(File::isFile)?.let { f -> runCatching { f.readText() }.getOrNull() }
+            ?: return null
+        if (!text.contains("\"rules\"") || !text.contains("\"roads\"")) {
+            file.delete()
+            return null
         }
-        manifest = parsed
-        DiagnosticsLog.i(TAG, "mod manifest: ${parsed.size} school(s)")
-        return parsed
+        var ref = refFile(school, hash)?.takeIf(File::isFile)
+            ?.let { f -> runCatching { f.readText() }.getOrNull() }
+            .orEmpty()
+        if (ref.isBlank()) {
+            // A copy from before the ref sidecar existed: the mod is good, only its version is
+            // unknown. One manifest check fills the sidecar (latest ref wins) without
+            // re-downloading the file; a failed check keeps the mod with a blank ref.
+            ref = runCatching { latestRef(school, hash) }.getOrNull().orEmpty()
+            if (ref.isNotBlank()) {
+                refFile(school, hash)?.writeText(ref)
+                DiagnosticsLog.i(TAG, "ref sidecar backfilled: $ref")
+            }
+        }
+        DiagnosticsLog.i(TAG, "mod for $hash read from cache (ref ${ref.ifBlank { "?" }})")
+        return SchoolModPick(text, ref)
     }
 
-    /** One text fetch through core's third-party HTTP layer. */
-    private fun fetch(url: String): String {
+    /** The newest ref one school's manifest entry carries, through core's 检查 manifest. */
+    private fun latestRef(school: String, hash: String): String {
         val answer = coreAnswer(
-            NativeCore.sourceGeojson(coreRequest { addProperty("url", url) }),
+            NativeCore.schoolModManifest(coreRequest { addProperty("school", school) }),
         )
-        if (answer.get("ok")?.asBoolean != true) {
-            val detail = answer.textAt("failure")
-            throw IllegalStateException(if (detail.isEmpty()) "mod 下载失败" else "mod 下载失败（$detail）")
+        if (answer.get("ok")?.takeIf { it.isJsonPrimitive }?.asBoolean != true) {
+            throw IllegalStateException(answer.textAt("failure").ifBlank { "清单检查失败" })
         }
-        return answer.textAt("geojson")
+        val answerHash = answer.textAt("hash")
+        if (answerHash.isNotBlank() && answerHash != hash) {
+            // The school string hashed differently than the cached file's name: the cache is not
+            // this school's copy (the hash rule changed underneath it).
+            throw IllegalStateException("mod 缓存的 hash 与清单不符")
+        }
+        val refs = answer.getAsJsonArray("refs")?.mapNotNull { element ->
+            element.takeIf { it.isJsonPrimitive }?.asString
+        }.orEmpty()
+        return refs.lastOrNull().orEmpty()
     }
 
     /**
-     * The mod's file hash: SHA-256 (lowercase hex) of the school string **verbatim** — no
-     * normalization — cut to seven characters. The mods repository pins the file name over the
-     * raw session spelling (its README's rule), unlike [SchoolKey.digestOf] for the road overlay,
-     * which folds. Computed here directly rather than through core: core's entry is the folding
-     * digest, and passing the raw string through it would return the wrong key.
+     * One download through core (which reads for you — the answer carries the parsed `doc` and
+     * it is used to prove the text is a mod before it is cached), at [atRef] or the newest ref.
      */
-    private fun modHash(school: String): String =
+    private fun download(school: String, atRef: String?): SchoolModPick {
+        val request = coreRequest {
+            addProperty("school", school)
+            if (atRef != null) addProperty("ref", atRef)
+        }
+        val answer = coreAnswer(NativeCore.schoolModDownload(request))
+        if (answer.get("ok")?.takeIf { it.isJsonPrimitive }?.asBoolean != true) {
+            val notPublished = answer.get("notPublished")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
+            if (notPublished) {
+                throw SchoolModNotPublishedException(answer.textAt("hash"))
+            }
+            val detail = answer.textAt("failure")
+            throw IllegalStateException(if (detail.isBlank()) "mod 下载失败" else "mod 下载失败（$detail）")
+        }
+        val text = answer.textAt("text")
+        val ref = answer.textAt("ref")
+        val hash = answer.textAt("hash")
+        if (text.isBlank() || hash.isBlank()) {
+            throw IllegalStateException("mod 下载返回不完整")
+        }
+        cacheDirectory.resolve(hash).writeText(text)
+        refFile(school, hash)?.writeText(ref)
+        DiagnosticsLog.i(TAG, "mod for $hash downloaded at ref $ref (${text.length} chars)")
+        return SchoolModPick(text, ref)
+    }
+
+    /**
+     * The mod hash, asked of core via the manifest-less path: `schoolModParse` of a blank text
+     * would not give it, so the hash comes from a download answer — but the cache lookup needs
+     * it **before** any download. The client therefore computes the seven-char prefix itself:
+     * the rule (SHA-256 of the raw school string) is one line and pinned by core's own test,
+     * while every network answer re-derives it and the two must agree for the cache hit to work.
+     */
+    private fun hashOf(school: String): String? =
         java.security.MessageDigest.getInstance("SHA-256")
             .digest(school.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
             .take(HASH_CHARS)
+            .takeIf { it.isNotBlank() }
 
-    private fun File.readText(hash: String): String? =
-        resolve(hash).takeIf(File::isFile)?.let { file ->
-            runCatching { file.readText() }.getOrNull()
-        }
-
-    private fun File.writeText(hash: String, text: String) {
-        resolve(hash).writeText(text)
-    }
-
-    private fun File.delete(hash: String) {
-        resolve(hash).delete()
-    }
+    /** The one-line file remembering which ref the cached copy was fetched at. */
+    private fun refFile(school: String, hash: String): File? =
+        cacheDirectory.resolve("$hash.ref").takeIf { hash.isNotBlank() }
 
     companion object {
         const val TAG = "SchoolMod"
-
-        const val REMOTE_MANIFEST_URL =
-            "https://cdn.jsdelivr.net/gh/demoliisher/yaw-world-school-modules@main/manifest.json"
 
         /** The mods repository's hash length: the first seven hex characters. */
         const val HASH_CHARS = 7
