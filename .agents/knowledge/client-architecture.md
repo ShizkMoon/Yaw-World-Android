@@ -19,7 +19,7 @@ updated: 2026-12-01
 | `data/geo/` | 纯几何：`GeoPoint`/`CoordinateSystem`、`GeoMath`、`GeoFrame`、`CoordinateTransforms`。无 Android 类型，无网络 |
 | `data/location/` | 设备定位源：`AndroidLocationSource`、`LocationProvider`、`LocationFix` |
 | `data/runarea/` | 官方跑区链（policy → fence → points）：`CampusZone`、`CheckpointRepository`、`RunFence`、`RunGeoFences`、`RunZoneCache`。缓存文件键是校名 digest（与路网同键），同校多账号共用一份 |
-| `data/schoolroads/` | campus-nav 清单：`SchoolRoads`、`SchoolRoadsRepository`（缓存键 `SchoolKey.digestOf`） |
+| `data/schoolroads/` | 校 mod 数据源：`SchoolModSource`（mod 清单与文件，键=原文 SHA-256 前 7 位）、`SchoolRoads`、`SchoolRoadsRepository`（overlay 缓存键 `SchoolKey.digestOf`，文档本体走 mod） |
 | `data/geocode/` | 第三方逆地理与键控缓存：`ReverseGeocoder`、`KeyedFileCache` |
 
 其余域不变：`api/`（网关与信封薄壳）、`auth/`、`teacher/`、`profile/`（仓库）、`run/`（政策、历史、传感器、会话、轨迹、上传）、`map/`（地图样式）、`model/`（客户端模型 + 官方实体）、`session/`、`diagnostics/`。六个页面的 ViewModel 一律在 `ui/<页面>/`。`ui/run/components/` 三件套：`RunFormat.kt`（数字与状态文案格式化）、`RunStatus.kt`（状态条 UI + 状态条模型 + 状态 sheet）、`RunUploadPresentation.kt`（FINISHED 区的上传状态呈现）。
@@ -31,12 +31,12 @@ updated: 2026-12-01
 | 图层 | 画什么 | 来源 |
 | --- | --- | --- |
 | `run-fence`（**有效运动范围**） | 跑区边界圈 | 实时 `POST api/v1/getGeoFenceForRun` |
-| 校内路网 | 能寻路的细道路网 | jsDelivr 上的 `campus-nav` 清单 |
+| 校内路网 | 能寻路的细道路网 | jsDelivr 上的 `yaw-world-school-modules` mod 文件（roads 段） |
 | 轨迹 / 预览 | 上传过的 / 将要上传的轨迹 | `TrackStore` / 生成的轨迹 |
 
 **「有效运动范围」的链路**：跑步页和记录页走同一个仓库，只有一处代码（`CheckpointRepository.load`）：`runModePolicy`（body 五字段 `{runMode, ruleUpdateTime, geoFenceUpdateTime, selectUnid, operateType}`）→ `getGeoFenceForRun` → `pickFence(anchor)` → `v560/get/1/distance/{d}`。`policy=2`（定点跑）就停止并显示服务端 message——防御分支，线上当前只下发 0/1；`minDistance` 拿不到不发请求（否则 `distance/0`）。围栏顶点双写 `glat/glon`（GCJ-02）与 `lat/lng`（BD-09）。Live 模式下取不到就是报错、**没有圈**——没有内置兜底，假点位会让没出门的跑步看起来像跑过了。
 
-**围栏还管两件事**：轨迹生成范围（`RecordGenViewModel` 把围栏内缩 8 m 交给 `genRunTrack`，core 保证每个点不出圈）；「同一校区」判定（围栏缓存与 `SchoolRoads` 的 frame 比对）。
+**围栏还管两件事**：轨迹生成范围（生成链用服务端打卡点与 mod 路网计划路线，sim 保证每点在路网内）；「同一校区」判定（围栏缓存与 `SchoolRoads` 的 frame 比对）。
 
 ## UI 已收敛到 MD3 Expressive，无 OEM 皮肤层
 
