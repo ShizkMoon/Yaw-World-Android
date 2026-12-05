@@ -257,9 +257,9 @@ data class RecordQualification(
     val cadenceBottomSpm: Int?,
     val cadenceTopSpm: Int?,
     /**
-     * 有效时段判定：模拟记录的开跑与结束是否都落在 mod 规则的 `validTime` 窗口内。mod 没带
-     * 窗口时是 null（无从判定，不拦）；窗外是 false——服务端会回 11016，这样的记录不该离开
-     * 手机，按钮灰掉而不是靠服务端退回。
+     * 有效时段判定：模拟记录的开跑时刻是否落在 mod 规则的 `validTime` 窗口内（只审开跑，
+     * 结束时刻不审）。mod 没带窗口时是 null（无从判定，不拦）；窗外是 false——服务端会回
+     * 11016，这样的记录不该离开手机，按钮灰掉而不是靠服务端退回。
      */
     val insideValidTime: Boolean?,
 ) {
@@ -757,12 +757,10 @@ class RecordGenViewModel(
         // not from the server's live `runModePolicy` — an out-of-window policy read would compare
         // the record against rules it never ran under.
         val rule = modRules(request.modJson, request.gender)
-        // The record just ended, so its clock is `now − total .. now` (the same rule buildRecord
-        // stamped); the validTime window is read on that day, in the device's own zone — the
-        // zone the run describes.
-        val inside = modState?.state?.value?.doc?.coversRun(
+        // 只审开跑时刻（2026-12-05 用户口径：拟真链的开始时间 = 当前时刻 − 总用时，开跑在
+        // 窗内即有效；服务端 11016 同口径）。
+        val inside = modState?.state?.value?.doc?.coversStart(
             startMillis = record.samples.firstOrNull()?.timestampMillis ?: nowMillis(),
-            stopMillis = record.samples.lastOrNull()?.timestampMillis ?: nowMillis(),
         )
         val qualification = RecordQualification(
             paceSecondsPerKm = record.paceSecondsPerKm,

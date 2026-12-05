@@ -58,3 +58,6 @@ internal fun runStartingAt(time: String, runSeconds: Long): Pair<Long, Long> {
         .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
     return start to start + runSeconds * 1000
 }
+
+/** 2026-03-10 [time]（设备时区）开跑的时刻（毫秒）。 */
+internal fun runStartAt(time: String): Long = runStartingAt(time, 1800).first

@@ -289,6 +289,11 @@ class RemoteProfileRepository(
     private val runPolicyRepository: RunPolicyRepository? = null,
     /** `selectUnid` of the policy request: the account's campus id (`session.unid`). */
     private val selectUnid: () -> Int = { -1 },
+    /**
+     * The session's school mod: its `validTime` window decides which complete runs the server
+     * actually credits, so the 有效次数 derivation reads it. Null (tests) = complete-only.
+     */
+    private val modState: gh.shizkmoon.yawworld.data.schoolroads.SchoolModState? = null,
 ) : ProfileRepository {
     override suspend fun load(): Result<ProfileSnapshot> = runCatching {
         val userResult = fetchUser()
@@ -441,8 +446,10 @@ class RemoteProfileRepository(
      * 本学期的次数，从 `records` 自己数（`{"sid":<current>}`）。
      *
      * `semesterCount/semesterValidCount` 是服务端死字段恒 0（[[api-endpoint-contracts]] §3.2 实测），
-     * 「跑了几次」只能按列表条数与 `complete` 旗标推导。读满所有页（短页即止，与历史页同一
-     * 规则）；次数读不出来时返回 null，卡片里程照常、次数回落到服务端字段（仍是 0 则显示 —）。
+     * 「跑了几次」只能按列表条数与 `complete` 旗标推导。有效次数另减开跑时刻在 mod `validTime`
+     * 窗口外的记录——`complete` 只审跑本身，窗外开跑的记录服务端收了却不计里程（11016 语义，
+     * 2026-12-05 凌晨那条记录的实证）；mod 未加载时只有 `complete` 可读。读满所有页（短页即止，
+     * 与历史页同一规则）；次数读不出来时返回 null，卡片里程照常、次数回落到服务端字段。
      */
     private suspend fun fetchSemesterCounts(sid: Int, label: String): SemesterCounts? {
         var runCount = 0
@@ -466,13 +473,25 @@ class RemoteProfileRepository(
             val rows = envelope.data?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
             runCount += rows.size()
             rows.forEach { row ->
-                val complete = row.asJsonObject.get("complete")?.takeIf { it.isJsonPrimitive }?.asBoolean
-                if (complete == true) validCount += 1
+                val obj = row.asJsonObject
+                val complete = obj.get("complete")?.takeIf { it.isJsonPrimitive }?.asBoolean
+                val valid = complete == true && startedOutsideWindow(obj) != true
+                if (valid) validCount += 1
             }
             if (rows.size() < COUNT_PAGE_SIZE) break
             page += 1
         }
         return SemesterCounts(runCount, validCount)
+    }
+
+    /** 一条 records 行的开跑时刻（epoch 毫秒）；缺失时返回 null（无从判定，不减）。 */
+    private fun startedOutsideWindow(row: JsonObject): Boolean? {
+        val raw = row.get("startTime")?.takeIf { it.isJsonPrimitive }?.asLong ?: return null
+        if (raw <= 0L) return null
+        val startMillis = if (raw > 100_000_000_000L) raw else raw * 1000L
+        val doc = modState?.state?.value?.doc ?: return null
+        // window 判定 absent（规则没带 validTime）与「在窗内」都不减；只有明确判 false 才减。
+        return doc.coversStart(startMillis) == false
     }
 
     /** The two counts the tab quotes, derived from the records list itself. */

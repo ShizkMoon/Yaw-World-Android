@@ -5,11 +5,18 @@ import gh.shizkmoon.yawworld.data.api.ApiReply
 import gh.shizkmoon.yawworld.data.api.FakeGateway
 import gh.shizkmoon.yawworld.data.api.SportsWorldApi
 import gh.shizkmoon.yawworld.data.api.replyOf
+import gh.shizkmoon.yawworld.data.schoolroads.docWithWindows
+import gh.shizkmoon.yawworld.data.schoolroads.schoolModStateOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -25,6 +32,9 @@ import org.junit.Test
  *    and a failed one says so instead of printing "0 位".
  */
 class ProfileDegradationTest {
+    @get:Rule
+    val mainDispatcherRule = gh.shizkmoon.yawworld.MainDispatcherRule()
+
     private val fallback = ProfileSnapshot(
         user = ProfileUser(displayName = "登录名", school = "登录校区", studentNo = ""),
     )
@@ -32,11 +42,13 @@ class ProfileDegradationTest {
     private fun repository(
         api: SportsWorldApi,
         teacherCount: (suspend () -> Result<TeacherCount>)? = null,
+        modState: gh.shizkmoon.yawworld.data.schoolroads.SchoolModState? = null,
     ) = RemoteProfileRepository(
         api = api,
         uid = { "14865409" },
         fallback = fallback,
         teacherCount = teacherCount,
+        modState = modState,
     )
 
     @Test
@@ -219,6 +231,48 @@ class ProfileDegradationTest {
         assertEquals(3, semester.runCount)
         assertEquals(3, semester.validCount)
     }
+
+    /**
+     * 窗外开跑的 complete 记录不计入有效次数（2026-12-05 凌晨那条：complete=true 但服务端
+     * 不计里程）。mod 未加载或没带窗口时不减——无从判定不是判定。
+     */
+    @Test
+    fun aCompleteRunOutsideTheValidTimeWindowIsNotCountedAsValid() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // modState 挂在同一个调度器上：它的加载协程排在上面，advanceUntilIdle 推进得到。
+            val dispatcher = mainDispatcherRule.dispatcher
+            Dispatchers.setMain(dispatcher)
+            try {
+                val window = docWithWindows("06:00:00" to "21:00:00")
+                val modState = schoolModStateOf(
+                    doc = window,
+                    dispatcher = dispatcher,
+                )
+                modState.load("Demo University")
+                advanceUntilIdle()
+
+                // 一条白天（窗内）、一条凌晨（窗外），都是 complete。
+                val day = java.time.LocalDateTime.parse("2026-03-10T08:00:00")
+                    .atZone(java.time.ZoneId.systemDefault()).toEpochSecond()
+                val night = java.time.LocalDateTime.parse("2026-03-10T03:30:00")
+                    .atZone(java.time.ZoneId.systemDefault()).toEpochSecond()
+                val api = ScriptedApi(
+                    records = envelope(
+                        """
+                        [{"rrid":21,"complete":true,"startTime":$day},
+                         {"rrid":22,"complete":true,"startTime":$night}]
+                        """.trimIndent(),
+                    ),
+                )
+
+                val semester = repository(api, modState = modState).load().getOrThrow().semester!!
+
+                assertEquals("两次都计入跑步次数", 2, semester.runCount)
+                assertEquals("凌晨那次不计有效次数", 1, semester.validCount)
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
 
     /** The wire, scripted with live-shaped bodies (2026-10-30 probe outputs, identities masked). */
     private class ScriptedApi(

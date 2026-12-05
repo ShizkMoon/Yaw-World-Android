@@ -13,8 +13,9 @@ import org.junit.Test
 import java.time.ZoneId
 
 /**
- * `validTime` 判定的口径：窗口两端含、记录两端须落在同一窗口、按结束日解析、没有窗口时为 null；
- * 与 `complete` 合成后就是历史页「无效」标签的判据。
+ * `validTime` 判定的口径：只审开跑时刻（拟真链的开始时间 = 当前时刻 − 总用时，倒推出的那一刻
+ * 落在窗内即有效；服务端 11016 同口径）、窗口两端含、按开跑那天解析、没有窗口时为 null；
+ * 与 `complete` 合成后就是历史页「无效」标记与我的页有效次数的判据。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SchoolModDocTest {
@@ -25,52 +26,36 @@ class SchoolModDocTest {
 
     private val dayWindow = docWithWindows("06:00:00" to "21:00:00")
 
+    /** 2026-03-10 [time] 开跑的时刻（毫秒）；结束时刻不参与判定，只配对返回便于阅读。 */
+    private fun startAt(time: String): Long = runStartingAt(time, 1800).first
+
     @Test
-    fun aRunInsideTheWindowIsCovered() {
-        val (start, stop) = runStartingAt("08:00:00", 1800)
-        assertEquals(true, dayWindow.coversRun(start, stop, zone))
+    fun aStartInsideTheWindowIsCovered() {
+        assertEquals(true, dayWindow.coversStart(startAt("08:00:00"), zone))
     }
 
     @Test
     fun bothEdgesAreInclusive() {
-        val (start, stop) = runStartingAt("06:00:00", 15 * 3600L)
-        assertEquals(true, dayWindow.coversRun(start, stop, zone))
+        assertEquals(true, dayWindow.coversStart(startAt("06:00:00"), zone))
+        assertEquals(true, dayWindow.coversStart(startAt("21:00:00"), zone))
     }
 
     @Test
-    fun aRunCrossingEitherEdgeIsOutside() {
-        val (lateStart, lateStop) = runStartingAt("20:50:00", 1800)
-        assertEquals(false, dayWindow.coversRun(lateStart, lateStop, zone))
-        val (earlyStart, earlyStop) = runStartingAt("05:50:00", 1800)
-        assertEquals(false, dayWindow.coversRun(earlyStart, earlyStop, zone))
+    fun aStartOutsideIsOutside() {
+        assertEquals(false, dayWindow.coversStart(startAt("05:50:00"), zone))
+        assertEquals(false, dayWindow.coversStart(startAt("21:00:01"), zone))
+        assertEquals(false, dayWindow.coversStart(startAt("03:30:00"), zone))
     }
 
+    /** 结束时刻不审：20:50 开跑、21:05 结束的记录仍算窗内（服务端只看开始）。 */
     @Test
-    fun aRunWhollyOutsideIsOutside() {
-        val (start, stop) = runStartingAt("03:30:00", 1200)
-        assertEquals(false, dayWindow.coversRun(start, stop, zone))
-    }
-
-    /** 窗口按记录结束那一天解析：跨午夜的记录，开跑时刻落在结束日窗口开始之前。 */
-    @Test
-    fun windowsResolveOnTheDayTheRunEnds() {
-        val (start, stop) = runStartingAt("23:50:00", 1200)
-        assertEquals(false, dayWindow.coversRun(start, stop, zone))
-    }
-
-    /** 两端各在一个窗口里、中间隔着窗外时间：没有哪一个窗口装下整条记录。 */
-    @Test
-    fun aRunStraddlingTwoWindowsIsOutside() {
-        val twoWindows = docWithWindows("06:00:00" to "08:00:00", "17:00:00" to "19:00:00")
-        val (morningStart, morningStop) = runStartingAt("07:00:00", 1800)
-        assertEquals(true, twoWindows.coversRun(morningStart, morningStop, zone))
-        val (straddleStart, straddleStop) = runStartingAt("07:50:00", 9 * 3600L + 30 * 60L)
-        assertEquals(false, twoWindows.coversRun(straddleStart, straddleStop, zone))
+    fun theStopTimeIsNotJudged() {
+        assertEquals(true, dayWindow.coversStart(startAt("20:50:00"), zone))
     }
 
     @Test
     fun noWindowMeansNoThreshold() {
-        assertNull(docWithWindows().coversRun(0L, 1L, zone))
+        assertNull(docWithWindows().coversStart(0L, zone))
     }
 
     /** `complete == false` 不等 mod：窗口还没到就已经是无效；complete 的记录此时无从判定。 */
@@ -79,11 +64,11 @@ class SchoolModDocTest {
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val state = schoolModStateOf(dayWindow, mainDispatcherRule.dispatcher)
 
-            assertTrue(state.isInvalidRun(complete = false, startMillis = 0L, stopMillis = 1L))
-            assertFalse(state.isInvalidRun(complete = true, startMillis = 0L, stopMillis = 1L))
+            assertTrue(state.isInvalidRun(complete = false, startMillis = 0L))
+            assertFalse(state.isInvalidRun(complete = true, startMillis = 0L))
         }
 
-    /** mod 到了以后，complete 记录由窗口判定：凌晨的无效，白天的不无效。 */
+    /** mod 到了以后，complete 记录由开跑时刻判定：凌晨的无效，白天的不无效。 */
     @Test
     fun theLoadedWindowDecidesCompleteRuns() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
@@ -91,9 +76,7 @@ class SchoolModDocTest {
             state.load("Demo University")
             advanceUntilIdle()
 
-            val (nightStart, nightStop) = runStartingAt("03:30:00", 1200)
-            val (dayStart, dayStop) = runStartingAt("08:00:00", 1800)
-            assertTrue(state.isInvalidRun(complete = true, startMillis = nightStart, stopMillis = nightStop))
-            assertFalse(state.isInvalidRun(complete = true, startMillis = dayStart, stopMillis = dayStop))
+            assertTrue(state.isInvalidRun(complete = true, startMillis = startAt("03:30:00")))
+            assertFalse(state.isInvalidRun(complete = true, startMillis = startAt("08:00:00")))
         }
 }

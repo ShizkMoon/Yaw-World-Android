@@ -443,6 +443,8 @@ class AppContainer(context: Context) {
             runPolicyRepository = runPolicyRepository,
             // The campus id (`session.unid`), the same `selectUnid` the run chain sends.
             selectUnid = selectedUnid,
+            // The session's mod window judges which complete runs the server credits (有效次数).
+            modState = schoolModState,
         )
     }
 
