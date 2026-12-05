@@ -43,8 +43,8 @@ class SchoolModState(
         val speedBottom: Double,
         val stepTop: Int,
         val stepBottom: Double,
-        val minRunTimeSeconds: Int,
-        val dayGoalMeters: Double,
+        val minRunTime: Int,
+        val dayGoal: Double,
     )
 
     /** One `validTime` span, verbatim `{"start","end"}` of the rule. */
@@ -53,8 +53,8 @@ class SchoolModState(
     /** The parsed mod attributes the two pages read. */
     data class SchoolModDoc(
         val school: String,
-        val maleRules: RuleBand,
-        val femaleRules: RuleBand,
+        /** Both sexes' bands, indexed by the server's `sex` value: 0 female, 1 male. */
+        val rules: List<RuleBand>,
         val validTime: List<ValidTimeSpan>,
         val fencePoints: List<Pair<Double, Double>>,
     ) {
@@ -167,15 +167,16 @@ class SchoolModState(
                 return null
             }
             val doc = answer.getAsJsonObject("doc") ?: return null
-            fun band(gender: String): RuleBand {
-                val obj = doc.getAsJsonObject("${gender}Rules") ?: return RuleBand(0.0, 0.0, 0, 0.0, 0, 0.0)
+            fun band(sex: Int): RuleBand {
+                val obj = doc.getAsJsonArray("rules")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
+                    ?: return RuleBand(0.0, 0.0, 0, 0.0, 0, 0.0)
                 return RuleBand(
                     speedTop = obj.textAt("speedTop").toDoubleOrNull() ?: 0.0,
                     speedBottom = obj.textAt("speedBottom").toDoubleOrNull() ?: 0.0,
                     stepTop = obj.textAt("stepTop").toIntOrNull() ?: 0,
                     stepBottom = obj.textAt("stepBottom").toDoubleOrNull() ?: 0.0,
-                    minRunTimeSeconds = obj.textAt("minRunTimeSeconds").toIntOrNull() ?: 0,
-                    dayGoalMeters = obj.textAt("dayGoalMeters").toDoubleOrNull() ?: 0.0,
+                    minRunTime = obj.textAt("minRunTime").toIntOrNull() ?: 0,
+                    dayGoal = obj.textAt("dayGoal").toDoubleOrNull() ?: 0.0,
                 )
             }
             val validTime = doc.getAsJsonArray("validTime")?.mapNotNull { span ->
@@ -189,8 +190,7 @@ class SchoolModState(
             }.orEmpty()
             return SchoolModDoc(
                 school = doc.textAt("school"),
-                maleRules = band("male"),
-                femaleRules = band("female"),
+                rules = listOf(band(0), band(1)),
                 validTime = validTime,
                 fencePoints = fence,
             )

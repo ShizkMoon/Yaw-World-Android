@@ -355,9 +355,9 @@ class RecordGenViewModelTest {
             viewModel.generate()
             advanceUntilIdle()
 
-            // The sim's request carries the loaded mod document and the gender the profile said.
+            // The sim's request carries the loaded mod document and the sex the profile said.
             assertTrue(seenMod.contains("\"school\":\"Demo University\""))
-            assertTrue(seenMod.contains("\"gender\":\"male\""))
+            assertTrue(seenMod.contains("\"sex\":1"))
             assertEquals(RecordGenPhase.PREVIEWED, viewModel.uiState.value.phase)
         }
 
@@ -437,13 +437,13 @@ class RecordGenViewModelTest {
         }
 
     @Test
-    fun theGenderComesFromTheProfile() =
+    fun theSexComesFromTheProfile() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val genders = mutableListOf<String>()
+            val sexes = mutableListOf<Int>()
             val viewModel = viewModel(
                 profile = FakeProfile(sex = 0),
                 simulate = { request ->
-                    genders += Regex("\"gender\":\"(\\w+)\"").find(request)!!.groupValues[1]
+                    sexes += Regex("\"sex\":(\\d+)").find(request)!!.groupValues[1].toInt()
                     SIM_ANSWER
                 },
             )
@@ -452,7 +452,7 @@ class RecordGenViewModelTest {
             viewModel.generate()
             advanceUntilIdle()
 
-            assertEquals(listOf("female"), genders)
+            assertEquals(listOf(0), sexes)
         }
 
     // ---- uploading the preview --------------------------------------------
@@ -495,7 +495,7 @@ class RecordGenViewModelTest {
             assertEquals(2, run.checkpointsPassed)
             assertEquals(2, run.checkpointsTotal)
             assertEquals(listOf(0, 1), run.fivePoints.map { it.position })
-            assertTrue(run.fivePoints.all { it.passed })
+            assertTrue(run.fivePoints.all { it.isPass })
             assertEquals(listOf(11, 12), run.fivePoints.map { it.id })
             // One 10-second row per window of the 1348 s record (the window arithmetic itself is
             // `RecordGenJsonTest`'s subject; here it only has to be non-empty and summed).
@@ -698,18 +698,18 @@ class RecordGenViewModelTest {
     /** The parser core would run, in Gson form — enough for the fixture the tests use. */
     private fun parseModForTest(text: String): SchoolModState.SchoolModDoc? = runCatching {
         val root = com.google.gson.JsonParser.parseString(text).asJsonObject
-        fun band(gender: String): SchoolModState.RuleBand {
-            val rules = root.getAsJsonObject("rules")?.getAsJsonObject(gender)
+        fun band(sex: Int): SchoolModState.RuleBand {
+            val rules = root.getAsJsonArray("rules")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
             return SchoolModState.RuleBand(
                 speedTop = rules?.get("speedTop")?.asDouble ?: 0.0,
                 speedBottom = rules?.get("speedBottom")?.asDouble ?: 0.0,
                 stepTop = rules?.get("stepTop")?.asInt ?: 0,
                 stepBottom = rules?.get("stepBottom")?.asDouble ?: 0.0,
-                minRunTimeSeconds = rules?.get("minRunTime")?.asInt ?: 0,
-                dayGoalMeters = rules?.get("dayGoal")?.asDouble ?: 0.0,
+                minRunTime = rules?.get("minRunTime")?.asInt ?: 0,
+                dayGoal = rules?.get("dayGoal")?.asDouble ?: 0.0,
             )
         }
-        val validTime = root.getAsJsonObject("rules")?.getAsJsonObject("male")
+        val validTime = root.getAsJsonArray("rules")?.get(1)?.takeIf { it.isJsonObject }?.asJsonObject
             ?.getAsJsonArray("validTime")?.mapNotNull { span ->
                 val obj = span.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
                 SchoolModState.ValidTimeSpan(
@@ -718,9 +718,8 @@ class RecordGenViewModelTest {
                 )
             }.orEmpty()
         SchoolModState.SchoolModDoc(
-            school = root.get("school")?.asString ?: "",
-            maleRules = band("male"),
-            femaleRules = band("female"),
+            school = root.getAsJsonObject("meta")?.get("school")?.asString ?: "",
+            rules = listOf(band(0), band(1)),
             validTime = validTime,
             fencePoints = emptyList(),
         )
@@ -738,9 +737,9 @@ class RecordGenViewModelTest {
         policy = RunPolicy(
             policy = RunMode.SEQUENCE.policyValue,
             mode = RunMode.SEQUENCE,
-            minDistanceMeters = 2_000,
-            minRunTimeSeconds = 600,
-            timeIntervalSeconds = 10,
+            minDistance = 2_000,
+            minRunTime = 600,
+            timeInterval = 10,
             areas = emptyList(),
         ),
     )
@@ -903,13 +902,13 @@ class RecordGenViewModelTest {
 
         /** The mod the fake repository hands the page; its rules are the rule band the verdict reads. */
         val MOD_JSON = """
-            {"school": "Demo University",
-             "rules": {
-               "male": {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
-                        "dayGoal": 8000.0, "minDistance": 1500},
-               "female": {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
-                          "dayGoal": 5000.0, "minDistance": 1000}
-             },
+            {"meta": {"school": "Demo University"},
+             "rules": [
+               {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
+                "dayGoal": 5000.0, "minDistance": 1000},
+               {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
+                "dayGoal": 8000.0, "minDistance": 1500}
+             ],
              "fence": {"points": [[30.0, 120.0], [30.1, 120.0], [30.1, 120.1]]},
              "roads": {"features": []}}
         """.trimIndent()

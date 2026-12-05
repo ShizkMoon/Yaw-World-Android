@@ -21,16 +21,17 @@ import com.google.gson.JsonParser
  * official chain, the same as when this source is absent entirely.
  */
 fun interface ModRunZoneSource {
-    /** The (fence, policy) pair the mod describes for [gender], or null when it cannot. */
-    fun load(modJson: String, gender: String): Pair<RunFence, RunPolicy>?
+    /** The (fence, policy) pair the mod describes for [sex] (the server's 0/1), or null when it cannot. */
+    fun load(modJson: String, sex: Int): Pair<RunFence, RunPolicy>?
 }
 
 /** The [ModRunZoneSource] over the mod's own JSON, reading with Gson like every other reader. */
 object ModRunZoneParser {
 
-    fun parse(modJson: String, gender: String): Pair<RunFence, RunPolicy>? = runCatching {
+    fun parse(modJson: String, sex: Int): Pair<RunFence, RunPolicy>? = runCatching {
         val root = JsonParser.parseString(modJson).asJsonObject
-        val rules = root.getAsJsonObject("rules")?.getAsJsonObject(gender) ?: return null
+        val rules = root.getAsJsonArray("rules")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
+            ?: return null
         val minDistance = rules.intOf("minDistance")
         if (minDistance <= 0) return null
         val fencePoints = root.getAsJsonObject("fence")?.getAsJsonArray("points")
@@ -52,13 +53,13 @@ object ModRunZoneParser {
         val policy = RunPolicy(
             policy = policyValue,
             mode = RunMode.fromPolicy(policyValue),
-            minDistanceMeters = minDistance,
+            minDistance = minDistance,
             // The mod carries no runAreaModels — there is no server-side area list — so the
             // point request rides runAreaId = -1 (proven acceptable, see the class KDoc).
             areas = emptyList(),
-            minRunTimeSeconds = rules.intOf("minRunTime"),
-            dayGoalMeters = rules.doubleOf("dayGoal"),
-            timeIntervalSeconds = rules.intOf("timeInterval"),
+            minRunTime = rules.intOf("minRunTime"),
+            dayGoal = rules.doubleOf("dayGoal"),
+            timeInterval = rules.intOf("timeInterval"),
             unqualifiedRate = rules.intOf("unqualifiedRate"),
             stepBottom = rules.doubleOf("stepBottom"),
             intervalStepModel = rules.intOf("intervalStepModel"),

@@ -292,7 +292,7 @@ class RunViewModelUploadTest {
                     policy = RunPolicy(
                         policy = RunMode.SEQUENCE.policyValue,
                         mode = RunMode.SEQUENCE,
-                        minDistanceMeters = 2_000,
+                        minDistance = 2_000,
                         areas = emptyList(),
                     ),
                 ),

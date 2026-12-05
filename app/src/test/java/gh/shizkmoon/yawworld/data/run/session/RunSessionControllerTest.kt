@@ -363,7 +363,7 @@ class RunSessionControllerTest {
     }
 
     /**
-     * `RunLaunch.timeIntervalSeconds`（规则里的 `RunRuleModel.timeInterval`）必须进入采样器：
+     * `RunLaunch.timeInterval`（规则里的 `RunRuleModel.timeInterval`）必须进入采样器：
      * 30 秒一段时，前三个 10 秒行同号 0、0、0；10 秒一段时逐行 1、2、3。
      *
      * 断链的症状是「服务端下发 30 秒，上传行却按 10 秒换号」——这里一行断言就能抓到。
@@ -372,7 +372,7 @@ class RunSessionControllerTest {
     fun theLaunchTimeIntervalDecidesTheRowsQueueNum() = runTest {
         val wall0 = wall
         val env = environment(testScheduler, sensor = FakeStepRecorder())
-        env.controller.start(launch(timeIntervalSeconds = 30))
+        env.controller.start(launch(timeInterval = 30))
         runCurrent()
         env.source.emit(fixAt(30.0000, 120.0100))
         runCurrent()
@@ -389,7 +389,7 @@ class RunSessionControllerTest {
         assertEquals(3, rows.size)
         assertEquals(listOf(0, 0, 1), rows.map { it.queueNum })
         assertEquals(rows.map { it.queueNum }, env.controller.state.value.speedPerTenSec.map { it.queueNum })
-        assertEquals(30, env.controller.state.value.launch.timeIntervalSeconds)
+        assertEquals(30, env.controller.state.value.launch.timeInterval)
         env.scope.cancel()
     }
 
@@ -530,8 +530,8 @@ class RunSessionControllerTest {
         assertEquals(180_000L, run.durationMillis)
         assertTrue("站在终点 25 m 内结束且距离达标 → status 1", run.complete)
         assertEquals(0, run.unCompleteReason)
-        assertEquals("终点（index 0）必须已通过", true, run.fivePoints[0].passed)
-        assertEquals("其余点不受影响", false, run.fivePoints[1].passed)
+        assertEquals("终点（index 0）必须已通过", true, run.fivePoints[0].isPass)
+        assertEquals("其余点不受影响", false, run.fivePoints[1].isPass)
         env.scope.cancel()
     }
 
@@ -554,7 +554,7 @@ class RunSessionControllerTest {
         val run = requireNotNull(env.controller.finish().run)
         assertFalse("离终点太远 → complete=false", run.complete)
         assertEquals(2, run.unCompleteReason)
-        assertEquals("没完赛就不许补终点", false, run.fivePoints[0].passed)
+        assertEquals("没完赛就不许补终点", false, run.fivePoints[0].isPass)
         env.scope.cancel()
     }
 
@@ -602,7 +602,7 @@ class RunSessionControllerTest {
         assertEquals(
             "只有第 0 个点因收尾判定通过；跑动中站过的第 1 个点必须回落为 false",
             listOf(true, false),
-            run.fivePoints.map { it.passed },
+            run.fivePoints.map { it.isPass },
         )
         assertEquals("落盘计数与五点集合同源", 1, run.checkpointsPassed)
         assertEquals(
@@ -652,7 +652,7 @@ class RunSessionControllerTest {
         assertEquals(
             "没在终点收尾，跑动中站过的点也不许留 true",
             listOf(false, false),
-            run.fivePoints.map { it.passed },
+            run.fivePoints.map { it.isPass },
         )
         assertEquals(0, run.checkpointsPassed)
         env.scope.cancel()
@@ -682,7 +682,7 @@ class RunSessionControllerTest {
         assertEquals(
             "落盘记录照抄跑动中积累的 passed 集合",
             listOf(true, false),
-            run.fivePoints.map { it.passed },
+            run.fivePoints.map { it.isPass },
         )
         assertEquals(1, run.checkpointsPassed)
         env.scope.cancel()
@@ -886,7 +886,7 @@ class RunSessionControllerTest {
 
     private fun launch(
         checkpoints: List<RunCheckpoint> = defaultCheckpoints(),
-        timeIntervalSeconds: Int = 0,
+        timeInterval: Int = 0,
         policy: Int = 1,
         sequential: Boolean = true,
         selDistance: Int = 2_000,
@@ -895,7 +895,7 @@ class RunSessionControllerTest {
         teacherName = "林知夏",
         selDistance = selDistance,
         policy = policy,
-        timeIntervalSeconds = timeIntervalSeconds,
+        timeInterval = timeInterval,
         checkpoints = checkpoints,
         sequential = sequential,
     )

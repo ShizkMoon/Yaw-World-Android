@@ -75,7 +75,7 @@ internal object UploadPacketSummary {
     fun identityOf(input: RunReportInput, report: RunReport): String = buildString {
         append("obs=").append(report.objectKey.substringBeforeLast('/'))
         append(" area=").append(input.runAreaId).append(" unid=").append(input.unid)
-        append(" point=").append(input.fivePoints.count { it.passed }).append('/').append(input.fivePoints.size)
+        append(" point=").append(input.fivePoints.count { it.isPass }).append('/').append(input.fivePoints.size)
         append(" start=").append(CLOCK.format(Instant.ofEpochMilli(input.startMillis)))
         append(" stop=").append(CLOCK.format(Instant.ofEpochMilli(input.stopMillis)))
         appendRules(input, report)

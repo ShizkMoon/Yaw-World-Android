@@ -65,7 +65,7 @@ git push --force-with-lease=main:<远端当前SHA> origin main
 - 清单里只留**摘要**：`SchoolKey.digestOf()` 是 SHA-256，单向不可逆，写下来不泄露校名。
 - 测试用**合成校名**（如 `Demo University Main Campus`）固定归一化规则，不用真实校名。
 - fixture 文件名也不要用拼音，用中性名。
-- **地图只剩跑圈与校内路网两个数据源**（2026-11-25 底图整体删除）：`assets/campus-roads.json`、Overpass 远程底图与 OSM 测试语料均已不存在，不要在它们的位置上再加底图。
+- **地图只剩跑圈与校内路网两个数据源**：`assets/campus-roads.json`、Overpass 远程底图与 OSM 测试语料均已不存在，不要在它们的位置上再加底图。
 - **本文件自身也不能写真实校名**，所以自查命令不把校名抄成模式，而是列出相关文件人工确认：
 
   ```bash
@@ -128,6 +128,14 @@ app/   Android 客户端（Kotlin + Compose + MapLibre），仓库根即 Gradle 
 
 同一账号取点位 **5 分钟内最多 3 次**，第 4 次回 `10603`。联调时别连点。
 
+### 2.5 模型属性名与官方键同名
+
+客户端与 protocol 的数据模型属性名，**与运动世界官方 JSON 键保持同名**，不自造同义词。官方返回 `minDistance`，属性就叫 `minDistance`；返回 `isPass`，属性就叫 `isPass`。官方没有的值（单位换算、派生字段）才允许另起名，且名字要说明派生关系。
+
+- **wire 契约键永远不动**：上传/请求包体里的键（31 签名键、`fivePointJson` 行键、`geoFencesJson` blob 键）是服务端契约，序列化层用 `@SerializedName`（Gson）或 `#[serde(rename)]`（Rust）钉住它们，属性名怎么改都不影响。
+- **磁盘 schema 键（本地缓存 JSON）改动会让旧缓存失效**，改之前先想清楚要不要做版本迁移。
+- 禁止新增「同义不同名」的映射（官方 `sex` 塞进属性 `male`、官方 `campusName` 塞进属性 `school` 这类）；发现旧的就地归一。
+
 ---
 
 ## 3. 构建与验证
@@ -168,7 +176,7 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
 
 - **首次**拉依赖需要代理：`-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897`（https 同理）。依赖进缓存后 `--offline` 可用。
 - 服务域名内置为 Kotlin 常量（`AppContainer.kt` 的 `SERVER_BASE_URL`），构建不需要域名参数。
-- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。2026-12-05 基线（demoliisher）：**728 项 / 81 个类，0 失败，2 跳过**——基线成立的前提是环境变量 `YAW_WORLD_PROTOCOL_HOME` 指向 yaw-world-protocol 的 checkout（JVM 测试打真 core），没设时涉及真 core 的 upload 用例会失败，这是有意设计（见 [[client-build-constraints]]）。
+- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。基线（demoliisher 的机器）目前约 **734 项 / 81 个类**，0 失败，2 跳过——基线成立的前提是环境变量 `YAW_WORLD_PROTOCOL_HOME` 指向 yaw-world-protocol 的 checkout（JVM 测试打真 protocol），没设时涉及真 protocol 的 upload 用例会失败，这是有意设计（见 [[client-build-constraints]]）。
 
 ### 3.3 重编 core 的 `.so`（跨仓库操作）
 
@@ -205,7 +213,7 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
 
 Kotlin daemon 不归 `--stop` 管，按 PID 杀（进程名都是 java，认命令行里含 `KotlinCompileDaemon` 的那几个）。
 
-VS Code 的 Java 扩展包（`vscjava.vscode-java-pack` 及其依赖）已于 2026-11-24 卸载：它做项目导入时会再拉起自己的一整套 Gradle daemon。**不要装回来。**
+VS Code 的 Java 扩展包（`vscjava.vscode-java-pack` 及其依赖）已卸载：它做项目导入时会再拉起自己的一整套 Gradle daemon。**不要装回来。**
 
 ---
 
@@ -222,7 +230,7 @@ app/src/main/jniLibs/*/libnetseckit-4.2.4.so          # release 已摘掉
 eviltransform-0.1.1.tar.gz
 ```
 
-2026-11-23 起这些已写进 `.gitignore`，但**仍要看 `git status`**：规则是防「顺手 add」，不是防「有意 add」。正确做法是**按路径 add**。
+这些已写进 `.gitignore`，但**仍要看 `git status`**：规则是防「顺手 add」，不是防「有意 add」。正确做法是**按路径 add**。
 
 ### 4.2 `core.autocrlf = true`
 
@@ -234,7 +242,7 @@ eviltransform-0.1.1.tar.gz
 
 ### 4.4 已删除但文档里还提到的东西
 
-`CampusMap`（手绘 Canvas 地图）在 `0d936e1` 被 MapLibre 取代，支撑它的 `MapProjection.kt` 等已删除。**`CampusRoads` 本体与整条底图链（`assets/campus-roads.json`、`CampusBasemap*`、`RemoteCampusBasemapRepository`、`RunRoadsCoordinator`）已于 2026-11-25 删除**；campus frame 现在是独立的 `GeoFrame`（`data/location/GeoFrame.kt`）。看到旧文档提到它们，那是历史记录，不要照着恢复。
+`CampusMap`（手绘 Canvas 地图）已被 MapLibre 取代，支撑它的 `MapProjection.kt` 等已删除。**`CampusRoads` 本体与整条底图链（`assets/campus-roads.json`、`CampusBasemap*`、`RemoteCampusBasemapRepository`、`RunRoadsCoordinator`）已删除**；campus frame 现在是独立的 `GeoFrame`（`data/location/GeoFrame.kt`）。看到旧文档提到它们，那是历史记录，不要照着恢复。
 
 ---
 

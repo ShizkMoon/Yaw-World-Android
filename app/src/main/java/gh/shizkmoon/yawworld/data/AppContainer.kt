@@ -204,7 +204,7 @@ class AppContainer(context: Context) {
             // dex's 67/54 kg, never to an invented weight.
             profileFor = {
                 runProfile.user()?.let { user ->
-                    RunnerProfile(weightKg = user.weightKg, male = user.male)
+                    RunnerProfile(weightKg = user.weight, male = user.sex == ProfileUser.SEX_MALE)
                 }
             },
             // 官方在定位回调里逆地理一次、存进 `SportRecord.address`；这里在入队时算一次，
@@ -230,7 +230,7 @@ class AppContainer(context: Context) {
                     selDistance = snapshot.selDistance,
                     policy = snapshot.policy,
                     selMinRunTimeSeconds = snapshot.selRunTime,
-                    timeIntervalSeconds = snapshot.timeIntervalSeconds,
+                    timeInterval = snapshot.timeInterval,
                     unqualifiedRate = snapshot.unqualifiedRate,
                     stepBottom = snapshot.stepBottom,
                     intervalStepModel = snapshot.intervalStepModel,
@@ -342,16 +342,12 @@ class AppContainer(context: Context) {
         fenceRepository = runFenceRepository,
         selectedUnid = selectedUnid,
         modZone = modZone@{
-            val text = schoolModState.state.value.text.takeIf(String::isNotBlank)
+            if (schoolModState.state.value.text.isBlank()) return@modZone null
             val sex = runnerProfileRepository.user()?.sex ?: return@modZone null
-            if (text == null) return@modZone null
-            text to when (sex) {
-                1 -> "male"
-                0 -> "female"
-                else -> return@modZone null
-            }
+            if (sex != 0 && sex != 1) return@modZone null
+            schoolModState.state.value.text to sex
         },
-        modZoneSource = ModRunZoneSource { text, gender -> ModRunZoneParser.parse(text, gender) },
+        modZoneSource = ModRunZoneSource { text, sex -> ModRunZoneParser.parse(text, sex) },
     )
 
     /**
@@ -437,8 +433,8 @@ class AppContainer(context: Context) {
         val fallback = ProfileSnapshot(
             user = ProfileUser(
                 displayName = fallbackDisplayName,
-                school = fallbackSchool,
-                studentNo = fallbackStudentNo,
+                campusName = fallbackSchool,
+                username = fallbackStudentNo,
             ),
         )
         return RemoteProfileRepository(

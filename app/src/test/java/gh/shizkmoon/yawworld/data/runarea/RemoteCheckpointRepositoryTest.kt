@@ -165,7 +165,7 @@ class RemoteCheckpointRepositoryTest {
 
         // Policy + fence + points all made it through to the model.
         assertEquals(3, data.checkpoints.size)
-        assertEquals(1500, data.policy.minDistanceMeters)
+        assertEquals(1500, data.policy.minDistance)
         assertEquals(77, data.zone?.id)
         assertEquals("东区操场", data.zone?.name)
         assertNotNull(data.fence)
@@ -208,11 +208,12 @@ class RemoteCheckpointRepositoryTest {
 
     /** The mod document the prefix reads: official wire field names, one fence, male rules. */
     private val modJson = """
-        {"school": "示例大学",
-         "rules": {"male": {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
-                            "minRunTime": 360, "timeInterval": 30, "unqualifiedRate": 30,
-                            "intervalStepModel": 0, "speedStandard": 900, "sequenceRule": 1,
-                            "freedomElectronicFence": 0, "dayGoal": 8000.0, "minDistance": 1500}},
+        {"meta": {"school": "示例大学"},
+         "rules": [{"dayGoal": 5000.0, "minDistance": 1000},
+                   {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
+                    "minRunTime": 360, "timeInterval": 30, "unqualifiedRate": 30,
+                    "intervalStepModel": 0, "speedStandard": 900, "sequenceRule": 1,
+                    "freedomElectronicFence": 0, "dayGoal": 8000.0, "minDistance": 1500}],
          "fence": {"id": 1421, "points": [[22.47, 113.41], [22.47, 113.43], [22.49, 113.43], [22.49, 113.41]]},
          "roads": {"features": []}}
     """.trimIndent()
@@ -221,7 +222,7 @@ class RemoteCheckpointRepositoryTest {
     fun theModPrefixSkipsPolicyAndFenceAndAsksPointsAlone() = runTest {
         val api = FakeApi(pointBody = POINTS_BODY)
 
-        val data = repository(api, modJson = modJson, gender = "male").load(anchor).getOrThrow()
+        val data = repository(api, modJson = modJson, sex = 1).load(anchor).getOrThrow()
 
         // No policy, no geofence round-trip: the mod delivered both.
         assertEquals(0, api.policyCalls)
@@ -233,25 +234,30 @@ class RemoteCheckpointRepositoryTest {
         // The mod's fence and rules are the ones the answer carries.
         assertEquals(1421, data.fence?.id)
         assertEquals(4, data.fence?.boundary?.size)
-        assertEquals(1500, data.policy.minDistanceMeters)
-        assertEquals(360, data.policy.minRunTimeSeconds)
-        assertEquals(30, data.policy.timeIntervalSeconds)
-        assertEquals(8000.0, data.policy.dayGoalMeters, 1e-9)
+        assertEquals(1500, data.policy.minDistance)
+        assertEquals(360, data.policy.minRunTime)
+        assertEquals(30, data.policy.timeInterval)
+        assertEquals(8000.0, data.policy.dayGoal, 1e-9)
         assertEquals(1, data.policy.policy)
         assertEquals(3, data.checkpoints.size)
     }
 
     @Test
     fun aModWithoutTheGenderSideFallsBackToTheOfficialChain() = runTest {
+        // The mod's sex-0 slot carries no `minDistance` — the parser refuses it, and the
+        // official chain answers everything.
+        val femaleLess = modJson.replace(
+            """"rules": [{"dayGoal": 5000.0, "minDistance": 1000},""",
+            """"rules": [{"dayGoal": 5000.0},""",
+        )
         val api = FakeApi(policyBody = policyOne, pointBody = POINTS_BODY)
 
-        val data = repository(api, modJson = modJson, gender = "female").load(anchor).getOrThrow()
+        val data = repository(api, modJson = femaleLess, sex = 0).load(anchor).getOrThrow()
 
-        // The mod has no female rules; the official chain answered everything.
         assertEquals(1, api.policyCalls)
         assertEquals(1, api.geoFenceCalls)
         assertEquals(77, api.bodyAsInt("runAreaId"))
-        assertEquals(1500, data.policy.minDistanceMeters)
+        assertEquals(1500, data.policy.minDistance)
     }
 
     @Test
@@ -264,7 +270,7 @@ class RemoteCheckpointRepositoryTest {
             failFirstPointCall = true,
         )
 
-        val data = repository(api, modJson = modJson, gender = "male").load(anchor).getOrThrow()
+        val data = repository(api, modJson = modJson, sex = 1).load(anchor).getOrThrow()
 
         assertEquals(2, api.pointCalls)
         assertEquals(1, api.policyCalls)
@@ -275,13 +281,13 @@ class RemoteCheckpointRepositoryTest {
     private fun repository(
         api: FakeApi,
         modJson: String? = null,
-        gender: String? = null,
+        sex: Int? = null,
     ): RemoteCheckpointRepository = RemoteCheckpointRepository(
         api = api,
         policyRepository = FakePolicyRepository(api),
         fenceRepository = FakeFenceRepository(api),
         selectedUnid = { 18401 },
-        modZone = modJson?.let { text -> { text to gender!! } },
+        modZone = modJson?.let { text -> { text to sex!! } },
         modZoneSource = ModRunZoneSource { text, g -> ModRunZoneParser.parse(text, g) },
     )
 

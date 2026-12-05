@@ -407,10 +407,10 @@ class RunCompletionTest {
 
     private fun point(id: Int, isFixed: Boolean, passed: Boolean, position: Int) = RunFivePoint(
         id = id,
-        name = "p$id",
+        pointName = "p$id",
         gcj02 = GeoPoint(30.5, 114.4, CoordinateSystem.GCJ02),
         isFixed = isFixed,
-        passed = passed,
+        isPass = passed,
         position = position,
     )
 

@@ -163,8 +163,8 @@ object RunCompletion {
         // `mPointSize = position + 1`; `mSequenceFinish` is that point's `isPass`.
         val last = checkpoints.filter { it.position != SENTINEL_POSITION }.maxByOrNull { it.position }
         return when {
-            distanceEnough && last?.passed == true && timeEnough -> RunOutcome(complete = true, unCompleteReason = 0)
-            last?.passed != true -> RunOutcome(false, REASON_SEQUENCE)
+            distanceEnough && last?.isPass == true && timeEnough -> RunOutcome(complete = true, unCompleteReason = 0)
+            last?.isPass != true -> RunOutcome(false, REASON_SEQUENCE)
             !timeEnough -> RunOutcome(false, REASON_TIME)
             else -> RunOutcome(false, REASON_DISTANCE)
         }
@@ -184,8 +184,8 @@ object RunCompletion {
         if (durationSeconds <= MIN_UPLOAD_TIME_SECONDS) return RunOutcome(false, REASON_SHORT)
         val distanceEnough = distanceEnough(distanceMeters, selDistanceMeters)
         val timeEnough = durationSeconds >= selRunTimeSeconds
-        val assessPass = checkpoints.any { it.passed && it.isFixed }
-        val passEnough = checkpoints.count { it.passed && !it.isFixed } >= 2
+        val assessPass = checkpoints.any { it.isPass && it.isFixed }
+        val passEnough = checkpoints.count { it.isPass && !it.isFixed } >= 2
         return when {
             distanceEnough && passEnough && assessPass && timeEnough ->
                 RunOutcome(complete = true, unCompleteReason = 0)

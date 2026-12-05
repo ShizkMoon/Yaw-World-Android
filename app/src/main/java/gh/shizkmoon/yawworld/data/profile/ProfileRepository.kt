@@ -42,26 +42,26 @@ data class ProfileSnapshot(
 
 /** The per-day scored-run window of one account, in metres, as `runModePolicy` issued it. */
 data class DailyBounds(
-    val minDistanceMeters: Int,
-    val dayGoalMeters: Double,
+    val minDistance: Int,
+    val dayGoal: Double,
 )
 
 /**
  * The identity the 我的 tab renders.
  *
- * [displayName] is the nickname (`UserInfo.nickname` → `nick` → `name`); [realName] is
+ * [displayName] is the nickname (`UserInfo.nickname` → `nick` → `name`); [name] is
  * `UserInfo.name` and is listed separately because the live acceptance (§4) found the real name
  * nowhere on the page once a nickname existed. [uid] is the account id, string on the wire; the
  * UI masks it and it never reaches a log line.
  */
 data class ProfileUser(
     val displayName: String,
-    val school: String,
-    val studentNo: String,
+    val campusName: String,
+    val username: String,
     val department: String? = null,
     val campus: String? = null,
     val enrollmentYear: String? = null,
-    val realName: String? = null,
+    val name: String? = null,
     val uid: String? = null,
     /**
      * `UserInfo.weight` in kg; null when the profile has none. Drives the packet's `calorie`.
@@ -69,9 +69,7 @@ data class ProfileUser(
      * so the packet keeps signing with it (as the official client does) but the page does not
      * present it as a fact (2026-11-26).
      */
-    val weightKg: Double? = null,
-    /** `UserInfo.sex == 1`. Picks 67 kg vs 54 kg when [weightKg] is null, as `o0000O0O` does. */
-    val male: Boolean = false,
+    val weight: Double? = null,
     /**
      * `UserInfo.sex` as the wire sent it: 1 male, 0 female, -1 unset. The tab's identity line
      * renders 男/女 only for the two known values and nothing for -1 — an unknown sex must not
@@ -108,22 +106,22 @@ data class SemesterSummary(
     val distanceKm: Double,
     /** Target kilometres, null when the server did not send a goal. */
     val goalKm: Double?,
-    val runCount: Int?,
-    val validCount: Int?,
+    val semesterCount: Int?,
+    val semesterValidCount: Int?,
     /** Percent 0–100, computed locally when a goal exists. */
     val progressPercent: Int?,
     /** Same value as [distanceKm] when mapped from `semesterValidDis`; null when the caller has none. */
     val validKm: Double? = null,
     /** The semester's name as the server sends it (`SingleSemesterRunInfo.sname` / `SemesterInfo.sname`). */
-    val semesterName: String? = null,
+    val sname: String? = null,
 ) {
     companion object {
-        fun of(distanceKm: Double, goalKm: Double?, runCount: Int?, validCount: Int?): SemesterSummary =
+        fun of(distanceKm: Double, goalKm: Double?, semesterCount: Int?, semesterValidCount: Int?): SemesterSummary =
             SemesterSummary(
                 distanceKm = distanceKm,
                 goalKm = goalKm,
-                runCount = runCount,
-                validCount = validCount,
+                semesterCount = semesterCount,
+                semesterValidCount = semesterValidCount,
                 progressPercent = goalKm
                     ?.takeIf { it > 0.0 }
                     ?.let { goal -> ((distanceKm / goal) * 100).toInt().coerceIn(0, 100) },
@@ -151,31 +149,29 @@ object ProfileMapping {
     fun fromUserInfo(user: UserInfo, fallback: ProfileUser): ProfileUser = ProfileUser(
         displayName = firstNonBlank(user.nickname, user.nick, user.name)
             ?: fallback.displayName,
-        school = user.campusName?.takeIf(String::isNotBlank) ?: fallback.school,
-        studentNo = user.username?.takeIf(String::isNotBlank) ?: fallback.studentNo,
+        campusName = user.campusName?.takeIf(String::isNotBlank) ?: fallback.campusName,
+        username = user.username?.takeIf(String::isNotBlank) ?: fallback.username,
         department = user.depart?.takeIf(String::isNotBlank),
         campus = user.campusName?.takeIf(String::isNotBlank),
         enrollmentYear = user.enrollmentYear.takeIf { it > 0 }?.toString(),
-        realName = user.name?.takeIf(String::isNotBlank),
+        name = user.name?.takeIf(String::isNotBlank),
         uid = user.uid?.takeIf(String::isNotBlank) ?: fallback.uid,
-        weightKg = user.weight.toDouble().takeIf { it > 0.0 } ?: fallback.weightKg,
-        male = user.sex == MALE_SEX,
+        weight = user.weight.toDouble().takeIf { it > 0.0 } ?: fallback.weight,
         sex = user.sex.takeIf { it != ProfileUser.SEX_UNSET } ?: fallback.sex,
     )
 
     fun fromBaseUserInfo(entity: BaseUserInfoEntity, fallback: ProfileUser): ProfileUser = ProfileUser(
         displayName = entity.name?.takeIf(String::isNotBlank) ?: fallback.displayName,
-        school = entity.campusName?.takeIf(String::isNotBlank) ?: fallback.school,
+        campusName = entity.campusName?.takeIf(String::isNotBlank) ?: fallback.campusName,
         // The base model has no student number; keep the one from this launch's session.
-        studentNo = fallback.studentNo,
+        username = fallback.username,
         department = entity.departmentName?.takeIf(String::isNotBlank),
         campus = entity.campusName?.takeIf(String::isNotBlank),
         enrollmentYear = entity.enrollmentYear.takeIf { it > 0 }?.toString(),
-        realName = entity.name?.takeIf(String::isNotBlank),
+        name = entity.name?.takeIf(String::isNotBlank),
         uid = entity.uid?.takeIf(String::isNotBlank) ?: fallback.uid,
         // The base model carries neither body metrics nor sex, so the launch's values survive.
-        weightKg = fallback.weightKg,
-        male = fallback.male,
+        weight = fallback.weight,
         sex = fallback.sex,
     )
 
@@ -201,13 +197,13 @@ object ProfileMapping {
     ): SemesterSummary = SemesterSummary(
         distanceKm = info.semesterValidDis / 1000.0,
         goalKm = goalKm,
-        runCount = info.semesterCount,
-        validCount = info.semesterValidCount,
+        semesterCount = info.semesterCount,
+        semesterValidCount = info.semesterValidCount,
         progressPercent = goalKm
             ?.takeIf { it > 0.0 }
             ?.let { goal -> ((info.semesterValidDis / 1000.0 / goal) * 100).toInt().coerceIn(0, 100) },
         validKm = info.semesterValidDis / 1000.0,
-        semesterName = info.sname?.takeIf(String::isNotBlank)
+        sname = info.sname?.takeIf(String::isNotBlank)
             ?: semesterName?.takeIf(String::isNotBlank),
     )
 
@@ -407,17 +403,17 @@ class RemoteProfileRepository(
     private suspend fun fetchDailyBounds(): DailyBounds? {
         val policyRepository = runPolicyRepository ?: return null
         val policy = policyRepository.fetch(selectUnid = selectUnid()).getOrNull() ?: return null
-        if (policy.minDistanceMeters <= 0 || policy.dayGoalMeters <= 0.0) return null
-        return DailyBounds(policy.minDistanceMeters, policy.dayGoalMeters)
+        if (policy.minDistance <= 0 || policy.dayGoal <= 0.0) return null
+        return DailyBounds(policy.minDistance, policy.dayGoal)
     }
 
     /** The current semester as `home/page` (or, failing that, `v41`) reports it. */
     internal data class SemesterContext(
         val sid: Int,
         val goalKm: Double?,
-        val semesterName: String?,
+        val sname: String?,
     ) {
-        val label: String get() = semesterName?.takeIf(String::isNotBlank) ?: "sid=$sid"
+        val label: String get() = sname?.takeIf(String::isNotBlank) ?: "sid=$sid"
     }
 
     private suspend fun fetchSemester(): Result<SemesterSummary> = try {
@@ -428,10 +424,10 @@ class RemoteProfileRepository(
         // 从 records 自己数。推导失败不挡里程显示——次数是补充，不是门槛。
         val counts = fetchSemesterCounts(context.sid, context.label)
         Result.success(
-            ProfileMapping.semester(info, context.goalKm, context.semesterName)
+            ProfileMapping.semester(info, context.goalKm, context.sname)
                 .copy(
-                    runCount = counts?.runCount ?: info.semesterCount.takeIf { it > 0 },
-                    validCount = counts?.validCount ?: info.semesterValidCount.takeIf { it > 0 },
+                    semesterCount = counts?.semesterCount ?: info.semesterCount.takeIf { it > 0 },
+                    semesterValidCount = counts?.semesterValidCount ?: info.semesterValidCount.takeIf { it > 0 },
                 ),
         )
     } catch (cancelled: CancellationException) {
@@ -495,7 +491,7 @@ class RemoteProfileRepository(
     }
 
     /** The two counts the tab quotes, derived from the records list itself. */
-    private data class SemesterCounts(val runCount: Int, val validCount: Int)
+    private data class SemesterCounts(val semesterCount: Int, val semesterValidCount: Int)
 
     /**
      * `POST api/v55/runnings/recordssummary/semester {"sid":<current>}`.
@@ -548,7 +544,7 @@ class RemoteProfileRepository(
             return SemesterContext(
                 sid = fromPersonal.sid,
                 goalKm = fromHomePage?.goalKm,
-                semesterName = fromHomePage?.semesterName ?: fromPersonal.semesterName,
+                sname = fromHomePage?.sname ?: fromPersonal.sname,
             )
         }
         throw ApiException(
@@ -585,7 +581,7 @@ class RemoteProfileRepository(
                 SemesterContext(
                     sid = model.sid,
                     goalKm = goalMetres?.let { it / 1000.0 },
-                    semesterName = model.sname?.takeIf(String::isNotBlank),
+                    sname = model.sname?.takeIf(String::isNotBlank),
                 )
             }
         }
@@ -618,7 +614,7 @@ class RemoteProfileRepository(
                     sid = sid,
                     // `semesterGoal` here is 0 on the live account; not read on purpose.
                     goalKm = null,
-                    semesterName = obj.get("sname")
+                    sname = obj.get("sname")
                         ?.takeIf { it.isJsonPrimitive }
                         ?.asString
                         ?.takeIf(String::isNotBlank),
@@ -670,11 +666,10 @@ class RunProfileRepository(private val api: SportsWorldApi) {
             displayName = listOfNotNull(info.nickname, info.nick, info.name)
                 .firstOrNull(String::isNotBlank)
                 .orEmpty(),
-            school = info.campusName.orEmpty(),
-            studentNo = info.username.orEmpty(),
+            campusName = info.campusName.orEmpty(),
+            username = info.username.orEmpty(),
             uid = info.uid,
-            weightKg = info.weight.toDouble().takeIf { it > 0.0 },
-            male = info.sex == ProfileMapping.MALE_SEX,
+            weight = info.weight.toDouble().takeIf { it > 0.0 },
             sex = info.sex,
         )
         cached = user

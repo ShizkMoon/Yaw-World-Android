@@ -76,7 +76,7 @@ class QueueRunUploadSink(
                 selMinRunTimeSeconds = launch.selMinRunTimeSeconds,
                 // The segment length the rows' `queueNum` is computed from; persisted with the run
                 // so an upload after a process restart still signs the same numbers.
-                timeIntervalSeconds = launch.timeIntervalSeconds,
+                timeInterval = launch.timeInterval,
                 // 分析分段规则随快照落盘，重试时才能用「跑步当时」的门限算出同一个
                 // `useMobilityTools`。
                 unqualifiedRate = launch.unqualifiedRate,

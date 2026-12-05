@@ -110,8 +110,8 @@ fun ProfileScreen(
     val snapshot = state.snapshot
     val profileUser = snapshot?.user ?: ProfileUser(
         displayName = user.displayName,
-        school = user.school,
-        studentNo = user.studentNo,
+        campusName = user.school,
+        username = user.studentNo,
     )
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -277,7 +277,7 @@ private fun IdentityPanel(
                         overflow = TextOverflow.Ellipsis,
                     )
                     ProfileIdentity.identityLine(
-                        realName = user.realName,
+                        realName = user.name,
                         displayName = user.displayName,
                         genderLabel = user.genderLabel,
                     )?.let { identity ->
@@ -743,7 +743,7 @@ private fun SemesterCard(semester: SemesterSummary?,
                 )
 
                 else -> {
-                    semester.semesterName?.let { name ->
+                    semester.sname?.let { name ->
                         Text(
                             text = name,
                             style = MaterialTheme.typography.labelMedium,
@@ -792,11 +792,11 @@ private fun SemesterCard(semester: SemesterSummary?,
                     HorizontalDivider()
                     Spacer(Modifier.height(11.dp))
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        CountMetric("跑步次数", semester.runCount?.toString() ?: "—")
-                        CountMetric("有效次数", semester.validCount?.toString() ?: "—")
+                        CountMetric("跑步次数", semester.semesterCount?.toString() ?: "—")
+                        CountMetric("有效次数", semester.semesterValidCount?.toString() ?: "—")
                         // 每有效一次的平均计入里程：分子是计入成绩里程，所以分母用有效次数。
                         // 没有有效次数时占住第三格，三格等宽的版面不塌。
-                        val average = semester.validCount?.takeIf { it > 0 }
+                        val average = semester.semesterValidCount?.takeIf { it > 0 }
                             ?.let { String.format(Locale.ROOT, "%.2f km", semester.distanceKm / it) }
                             ?: "—"
                         CountMetric("平均", average)
@@ -841,15 +841,15 @@ private fun formatGoal(km: Double): String =
 
 /** `1.5 km 起计，每日计分上限 8 km` — the server-issued window, quoted verbatim. */
 private fun DailyBounds.line(): String {
-    val lower = if (minDistanceMeters % 1000 == 0) {
-        "${minDistanceMeters / 1000} km"
+    val lower = if (minDistance % 1000 == 0) {
+        "${minDistance / 1000} km"
     } else {
-        String.format(Locale.ROOT, "%.1f km", minDistanceMeters / 1000.0)
+        String.format(Locale.ROOT, "%.1f km", minDistance / 1000.0)
     }
-    val upper = if (dayGoalMeters % 1000.0 == 0.0) {
-        "${(dayGoalMeters / 1000.0).toInt()} km"
+    val upper = if (dayGoal % 1000.0 == 0.0) {
+        "${(dayGoal / 1000.0).toInt()} km"
     } else {
-        String.format(Locale.ROOT, "%.1f km", dayGoalMeters / 1000.0)
+        String.format(Locale.ROOT, "%.1f km", dayGoal / 1000.0)
     }
     return "$lower 起计，每日计分上限 $upper"
 }

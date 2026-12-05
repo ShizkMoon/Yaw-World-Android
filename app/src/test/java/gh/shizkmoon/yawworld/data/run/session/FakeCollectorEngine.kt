@@ -49,7 +49,7 @@ class FakeCollectorEngine : RunCollectorEngine {
 
     private var startedAtWall = 0L
     private var runningSince = 0L
-    private var timeIntervalSeconds = 0
+    private var timeInterval = 0
     private var previous: GeoPoint? = null
     private var resumedSinceLastFix = false
     private var lastSteps = 0L
@@ -70,7 +70,7 @@ class FakeCollectorEngine : RunCollectorEngine {
         rowState = 1
         startedAtWall = json.long("nowWallMillis")
         runningSince = json.long("nowElapsedMillis")
-        timeIntervalSeconds = json.int("timeIntervalSeconds")
+        timeInterval = json.int("timeIntervalSeconds")
         previous = null
         resumedSinceLastFix = false
         lastSteps = 0L
@@ -89,7 +89,7 @@ class FakeCollectorEngine : RunCollectorEngine {
         val savedAt = json.long("savedAtElapsedMillis")
         startedAtWall = json.long("startedAtEpochMillis")
         distanceMeters = json.double("distanceMeters")
-        timeIntervalSeconds = json.int("timeIntervalSeconds")
+        timeInterval = json.int("timeIntervalSeconds")
         // 落盘那一刻之后的时间不算跑步时间：进程死着的那几分钟不能进 duration。恢复后累计值就是
         // 重建出来的跑步钟，RUNNING 从 `now` 重新起算（与引擎 `Collector::restore` 同形）。
         val survived = if (status == RunSessionStatus.RUNNING) {
@@ -182,7 +182,7 @@ class FakeCollectorEngine : RunCollectorEngine {
         val beginWall = windowStartWall
         val steps = (stepsSoFar - lastSteps).coerceAtLeast(0L).toInt()
         val distance = distanceMeters - lastDistance
-        val queueNum = analysisQueueNum(elapsedMillis / 1_000L, timeIntervalSeconds)
+        val queueNum = analysisQueueNum(elapsedMillis / 1_000L, timeInterval)
         answer.addProperty("wroteWindow", true)
         answer.add(
             "row",

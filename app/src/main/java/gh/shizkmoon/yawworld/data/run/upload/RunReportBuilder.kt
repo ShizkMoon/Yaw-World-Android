@@ -9,10 +9,10 @@ import java.security.MessageDigest
 /** One checkpoint as the server sent it (GCJ-02) plus whether this run reached it. */
 data class RunFivePoint(
     val id: Int,
-    val name: String,
+    val pointName: String,
     val gcj02: GeoPoint,
     val isFixed: Boolean,
-    val passed: Boolean,
+    val isPass: Boolean,
     /** Index in the server's `pointsResModels[]`; `FivePoint.compareTo` orders the run by it. */
     val position: Int,
 )
@@ -73,7 +73,7 @@ data class RunReportInput(
      * 10-second arrays by `queue_num_at`). 0 means the server sent none, which the official
      * client treats exactly like `< 10`: no segmentation, `queueNum` stays 0. Never a guessed 10.
      */
-    val timeIntervalSeconds: Int = 0,
+    val timeInterval: Int = 0,
     /**
      * `SportRecord.complete`, from `CreditRunPIml.getSportRecord`: true only when the run's status
      * machine reached `mStatus == 1`. The server reads this to know whether the run met the rule.
@@ -118,7 +118,7 @@ data class RunReportInput(
     /**
      * `SportRecord.isOpenTimeInterval()` = `timeInterval >= 10`（`SportRecord.java:263-265`）。
      *
-     * 与 [timeIntervalSeconds] 同源，但不直接复用它：线上规则可能把 `timeInterval` 调成 0 而
+     * 与 [timeInterval] 同源，但不直接复用它：线上规则可能把 `timeInterval` 调成 0 而
      * 记录里仍留着建记录那一刻的值，两个字段在官方也是分开存的。false ⇒ `useMobilityTools`
      * 恒 0（`UploadFormatEntity.java:488` 的 `z` 项）。
      */

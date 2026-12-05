@@ -79,7 +79,7 @@ class CoreRunPacketParityTest {
 
     /**
      * A run the phone could have produced: GCJ-02 fixes at the 5 s cadence, six complete 10-second
-     * windows, one segment switch (`timeIntervalSeconds = 30`), a checkpoint and a fence. Small
+     * windows, one segment switch (`timeInterval = 30`), a checkpoint and a fence. Small
      * enough to read, complete enough that every branch of the packet builder runs (rows, laps,
      * segments, five points).
      */
@@ -130,10 +130,10 @@ class CoreRunPacketParityTest {
             fivePoints = listOf(
                 RunFivePoint(
                     id = 66_001,
-                    name = "体育馆东门",
+                    pointName = "体育馆东门",
                     gcj02 = GeoPoint(30.5002, 114.4002, CoordinateSystem.GCJ02),
                     isFixed = true,
-                    passed = true,
+                    isPass = true,
                     position = 0,
                 ),
             ),
@@ -142,7 +142,7 @@ class CoreRunPacketParityTest {
             selDistance = 1_500,
             policy = 1,
             selRunTime = 600,
-            timeIntervalSeconds = 30,
+            timeInterval = 30,
             stepsPerTenSec = windows.map { it.first },
             speedPerTenSec = windows.map { it.second },
             unqualifiedRate = 30,

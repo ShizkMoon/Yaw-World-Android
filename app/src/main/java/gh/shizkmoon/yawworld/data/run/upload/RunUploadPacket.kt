@@ -24,10 +24,10 @@ data class UploadContext(
      * `RunRuleModel.timeInterval` in seconds; persisted on the run's snapshot and used for every
      * row's `queueNum`. 0 = the rule had none (segmentation off), never a guessed 10.
      */
-    val timeIntervalSeconds: Int = 0,
+    val timeInterval: Int = 0,
     /**
      * `RunRuleModel.unqualifiedRate` — the `useMobilityTools` threshold. Persisted on the run's
-     * snapshot for the same reason as [timeIntervalSeconds]: a retry must quote the rule the run
+     * snapshot for the same reason as [timeInterval]: a retry must quote the rule the run
      * ran under, not today's. 0 = the rule carried none.
      */
     val unqualifiedRate: Int = 0,
@@ -105,7 +105,7 @@ object RunUploadPacket {
             selDistance = context.selDistance,
             policy = context.policy,
             selRunTime = context.selMinRunTimeSeconds,
-            timeIntervalSeconds = context.timeIntervalSeconds,
+            timeInterval = context.timeInterval,
             unqualifiedRate = context.unqualifiedRate,
             stepBottom = context.stepBottom,
             intervalStepModel = context.intervalStepModel,
@@ -232,12 +232,12 @@ object RunUploadPacket {
             // `RunRuleModel.timeInterval` in force at run time, from the run's own upload snapshot
             // (it is persisted there so a process restart cannot lose it). 0 = the rule had none;
             // the row `queueNum`s then stay 0, which is what the official client does below 10.
-            timeIntervalSeconds = snapshot.timeIntervalSeconds,
+            timeInterval = snapshot.timeInterval,
             // 分析分段的四个规则值，同样从这份签名用的快照里取：回填的是「跑步当时」的规则，
             // 不是今天重新拉到的规则。`openTimeInterval` 按官方口径由 `timeInterval >= 10` 直接
             // 判定（`SportRecord.java:263-265` 的 `isOpenTimeInterval`），规则没给就是 0 ⇒ false。
             unqualifiedRate = snapshot.unqualifiedRate,
-            openTimeInterval = snapshot.timeIntervalSeconds >= MIN_TIME_INTERVAL_SECONDS,
+            openTimeInterval = snapshot.timeInterval >= MIN_TIME_INTERVAL_SECONDS,
             stepBottom = snapshot.stepBottom,
             intervalStepModel = snapshot.intervalStepModel,
             speedStandard = snapshot.speedStandard,

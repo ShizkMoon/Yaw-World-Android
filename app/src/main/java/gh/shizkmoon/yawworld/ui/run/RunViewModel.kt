@@ -713,11 +713,11 @@ class RunViewModel(
             zoneName = zone.zone?.name ?: "未识别校园区",
             teacherName = selectedTeacher.value?.name ?: "未绑定",
             unid = -1,
-            selDistance = zone.policy.minDistanceMeters,
-            selMinRunTimeSeconds = zone.policy.minRunTimeSeconds,
+            selDistance = zone.policy.minDistance,
+            selMinRunTimeSeconds = zone.policy.minRunTime,
             // `RunRuleModel.timeInterval`：决定上传各行 `queueNum` 的分段长度，随起跑进入会话。
             // 服务端没给就是 0（官方同样不启用分段），不猜 10。
-            timeIntervalSeconds = zone.policy.timeIntervalSeconds,
+            timeInterval = zone.policy.timeInterval,
             // 分析分段（上传信封 `segment_json` 与 `useMobilityTools`）要用的另外四个规则值，
             // 与 `timeInterval` 同一次 `runModePolicy` 响应、同一个 `runRuleModel`。
             unqualifiedRate = zone.policy.unqualifiedRate,
@@ -889,7 +889,7 @@ class RunViewModel(
                 fenceRing = ring,
                 startEpochMillis = startEpochMillis,
                 stepFrequency = DEBUG_STEP_FREQUENCY,
-                timeIntervalSeconds = launch.timeIntervalSeconds,
+                timeInterval = launch.timeInterval,
                 random = Random(startEpochMillis),
             ),
         ).getOrElse { failure ->
@@ -910,10 +910,10 @@ class RunViewModel(
         val fivePoints = launch.checkpoints.mapIndexed { index, checkpoint ->
             RunFivePoint(
                 id = checkpoint.id,
-                name = checkpoint.name,
+                pointName = checkpoint.name,
                 gcj02 = checkpoint.gcj02,
                 isFixed = checkpoint.isFixed,
-                passed = tracked.getOrNull(index)?.passed == true,
+                isPass = tracked.getOrNull(index)?.passed == true,
                 position = index,
             )
         }
@@ -931,7 +931,7 @@ class RunViewModel(
             stoppedAtEpochMillis = stopEpochMillis,
             durationMillis = totalDurationMillis,
             distanceMeters = totalDistanceMeters.toInt(),
-            checkpointsPassed = fivePoints.count { it.passed },
+            checkpointsPassed = fivePoints.count { it.isPass },
             checkpointsTotal = fivePoints.size,
             coachName = launch.teacherName,
             zoneName = launch.zoneName,
@@ -961,7 +961,7 @@ class RunViewModel(
                     selDistance = launch.selDistance,
                     policy = launch.policy,
                     selMinRunTimeSeconds = launch.selMinRunTimeSeconds,
-                    timeIntervalSeconds = launch.timeIntervalSeconds,
+                    timeInterval = launch.timeInterval,
                     unqualifiedRate = launch.unqualifiedRate,
                     stepBottom = launch.stepBottom,
                     intervalStepModel = launch.intervalStepModel,
@@ -1040,7 +1040,7 @@ class RunViewModel(
                 selDistance = snapshot.selDistance,
                 policy = snapshot.policy,
                 selMinRunTimeSeconds = snapshot.selRunTime,
-                timeIntervalSeconds = snapshot.timeIntervalSeconds,
+                timeInterval = snapshot.timeInterval,
                 unqualifiedRate = snapshot.unqualifiedRate,
                 stepBottom = snapshot.stepBottom,
                 intervalStepModel = snapshot.intervalStepModel,

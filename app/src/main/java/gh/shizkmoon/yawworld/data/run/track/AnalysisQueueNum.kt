@@ -27,18 +27,18 @@ internal const val MIN_ANALYSIS_SEGMENT_SECONDS = 10
  * 不了这个相位差。
  *
  * 本函数取 [runningSeconds]（**跑步秒**，暂停不推进；与 `SportRecord.totalTime` 同口径）除以
- * [timeIntervalSeconds] 的整数商：
+ * [timeInterval] 的整数商：
  *
  * - **段数一致**：第 k 段的判定边界 `k * timeInterval` 与官方的锚点推进同尺度；
  * - **换号处可能差一行**：只在某个 10 秒行/逐点行恰好跨过边界、而官方那次推进落在相邻 GPS 点
  *   的那一刻不同，误差 ±1 行；
- * - [timeIntervalSeconds] 小于 [MIN_ANALYSIS_SEGMENT_SECONDS] 时恒 0（官方不启用分段）。
+ * - [timeInterval] 小于 [MIN_ANALYSIS_SEGMENT_SECONDS] 时恒 0（官方不启用分段）。
  *
  * 这是**已证明最接近**的口径（方案 A/B 见 `.agents/knowledge/collect-engine.md`），不是伪造：两个 10 秒数组与 `run_data`
  * 三处都调用这一个函数，物理上不可能分叉。
  */
-internal fun analysisQueueNum(runningSeconds: Long, timeIntervalSeconds: Int): Int {
-    if (timeIntervalSeconds < MIN_ANALYSIS_SEGMENT_SECONDS) return 0
+internal fun analysisQueueNum(runningSeconds: Long, timeInterval: Int): Int {
+    if (timeInterval < MIN_ANALYSIS_SEGMENT_SECONDS) return 0
     if (runningSeconds <= 0L) return 0
-    return (runningSeconds / timeIntervalSeconds).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    return (runningSeconds / timeInterval).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 }

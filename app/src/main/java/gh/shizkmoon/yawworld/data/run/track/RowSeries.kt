@@ -99,8 +99,8 @@ object RowSeries {
  * 一个定位点之后才建）只能用最后一行自己的号加「它是否换号」，判定与 [SegmentClock] 同形：
  * 跑步秒距上一个锚点 ≥ 间隔，锚点 = 最后一次换号那一行的跑步秒。
  */
-fun queueNumAt(points: List<RowPoint>, wallMillis: Long, timeIntervalSeconds: Int): Int {
-    if (timeIntervalSeconds < MIN_ANALYSIS_SEGMENT_SECONDS) return 0
+fun queueNumAt(points: List<RowPoint>, wallMillis: Long, timeInterval: Int): Int {
+    if (timeInterval < MIN_ANALYSIS_SEGMENT_SECONDS) return 0
     if (points.isEmpty()) return 0
     val next = points.indexOfFirst { it.timestampMillis > wallMillis }
     if (next >= 0) return points[next].queueNum
@@ -109,5 +109,5 @@ fun queueNumAt(points: List<RowPoint>, wallMillis: Long, timeIntervalSeconds: In
         if (points[index + 1].queueNum != points[index].queueNum) anchor = points[index].totalTime
     }
     val last = points.last()
-    return last.queueNum + if (last.totalTime - anchor >= timeIntervalSeconds) 1 else 0
+    return last.queueNum + if (last.totalTime - anchor >= timeInterval) 1 else 0
 }

@@ -1214,7 +1214,7 @@ class RunViewModelTest {
             policy = gh.shizkmoon.yawworld.data.run.RunPolicy(
                 policy = gh.shizkmoon.yawworld.data.run.RunMode.SEQUENCE.policyValue,
                 mode = gh.shizkmoon.yawworld.data.run.RunMode.SEQUENCE,
-                minDistanceMeters = 2_000,
+                minDistance = 2_000,
                 areas = emptyList(),
             ),
         ),
@@ -1647,7 +1647,7 @@ class RunViewModelTest {
                         policy = gh.shizkmoon.yawworld.data.run.RunPolicy(
                             policy = policyMode.policyValue,
                             mode = policyMode,
-                            minDistanceMeters = 2_000,
+                            minDistance = 2_000,
                             areas = emptyList(),
                         ),
                     ),
