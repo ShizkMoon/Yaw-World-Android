@@ -656,6 +656,7 @@ class RunProfileRepository(private val api: SportsWorldApi) {
             uid = info.uid,
             weightKg = info.weight.toDouble().takeIf { it > 0.0 },
             male = info.sex == ProfileMapping.MALE_SEX,
+            sex = info.sex,
         )
         cached = user
         return user
