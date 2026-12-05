@@ -3,7 +3,7 @@ package gh.shizkmoon.yawworld.data.api
 /** JNI bridge to the Rust yaw-world-protocol library. */
 object NativeCore {
     init {
-        System.loadLibrary("yaw_world_protocol")
+        System.loadLibrary("protocol")
     }
 
     /**
@@ -256,15 +256,15 @@ object NativeCore {
     external fun version(): String
 
     /**
-     * 入库的 `libyaw_world_protocol.so` 应当报告的 core 版本，形如 `0.1.0+4feb42bd9aec`：crate 包版本
-     * 拼上核心源文件集的 sha256 前 12 位，由 `yaw-world-protocol/build.rs` 在编译期注入（`yaw-world-protocol/src/ffi.rs` 的
+     * 入库的 `libprotocol.so` 应当报告的 core 版本，形如 `0.1.0+4feb42bd9aec`：crate 包版本
+     * 拼上核心源文件集的 sha256 前 12 位，由 core 仓库（crate 名 `protocol`，仓库 yaw-world-protocol）的 `build.rs` 在编译期注入（其 `src/ffi.rs` 的
      * `CORE_VERSION`，JNI 的 `version()` 读的就是这个常量）。
      *
      * 为什么需要这个常量：`.so` 是**入库产物**，Gradle 里没有任何 task 会重新编译它，所以
      * 「APK 里的 core 是哪份源码编出来的」只能靠这个常量钉住：只重编 `.so` 而不改这里，或者改了
      * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
      */
-    const val expectedCoreVersion = "0.1.0+cb802ba8104d"
+    const val expectedCoreVersion = "0.1.0+4cb739e03491"
 
     /**
      * 断言当前加载的 core 就是本仓库编出来的那一份。

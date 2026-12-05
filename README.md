@@ -37,7 +37,7 @@
 - Rust 1.88（crate 名 `yaw-world-protocol`）
 - rustls + 内置根证书 — TLS
 - C ABI 导出 + JNI 桥接（`--features jni-bridge`）
-- arm64-v8a 一份预编译 `libyaw_world_protocol.so` 随本仓库分发
+- arm64-v8a 一份预编译 `libprotocol.so` 随本仓库分发（core crate 名 `protocol`）
 
 </details>
 
@@ -105,7 +105,7 @@ cargo ndk -t arm64-v8a \
 ## 仓库结构
 
 ```text
-app/        安卓客户端工程（Kotlin + Compose + MapLibre），含预编译 libyaw_world_protocol.so
+app/        安卓客户端工程（Kotlin + Compose + MapLibre），含预编译 libprotocol.so
 .agents/    协作工作区：knowledge/（技术知识库）
 ```
 

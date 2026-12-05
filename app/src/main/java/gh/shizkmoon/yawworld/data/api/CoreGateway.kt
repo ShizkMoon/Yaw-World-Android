@@ -31,7 +31,7 @@ data class LoginSession(val uid: Int, val token: String, val unid: Int)
 data class LoginReply(val reply: ApiReply, val session: LoginSession?, val sessionError: String)
 
 /**
- * The whole network layer, over `yaw_world_protocol`.
+ * The whole network layer, over `protocol` (the Rust core library).
  *
  * Every call is one `NativeCore.apiCall` with a row name that `yaw-world-protocol/src/api/endpoints.rs`
  * defines: the method, path, query, the 24 headers, the header signature, the body envelope and

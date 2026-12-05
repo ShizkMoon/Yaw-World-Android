@@ -101,7 +101,7 @@ git push --force-with-lease=main:<远端当前SHA> origin main
 ```
 yaw-world-protocol（独立仓库，github.com/demoliisher/yaw-world-protocol）
    Rust crate yaw-world-protocol：信封、解密、KDF、轨迹、判定引擎、包体生成
-   ↓ C ABI + JNI（预编译 libyaw_world_protocol.so 入库在 app/src/main/jniLibs/）
+   ↓ C ABI + JNI（预编译 libprotocol.so 入库在 app/src/main/jniLibs/）
 app/   Android 客户端（Kotlin + Compose + MapLibre），仓库根即 Gradle 工程根
 ```
 
@@ -188,7 +188,7 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a \
   -o <yaw-world-android>/app/src/main/jniLibs build --release --features jni-bridge
 ```
 
-**`--features jni-bridge` 不能漏**：不是默认 feature，漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号都没有，装上去启动就 `UnsatisfiedLinkError`。编完用 `strings libyaw_world_protocol.so | grep -c Java_gh_shizkmoon` 数一下符号（当前 34 个），比装上去试快。
+**`--features jni-bridge` 不能漏**：不是默认 feature，漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号都没有，装上去启动就 `UnsatisfiedLinkError`。编完用 `strings libprotocol.so | grep -c Java_gh_shizkmoon` 数一下符号（当前 34 个），比装上去试快。
 
 重编 `.so` 之后必须同步 `NativeCore.expectedCoreVersion`：`assertCoreVersion()` 在启动时比对，漏改直接报错。**`expectedCoreVersion` 的哈希只由 core `src/` 的内容决定，与编译器、行尾无关**（`build.rs` 算之前把 CRLF 归一成 LF）。完整契约见 [[core-artifact-contract]]。
 

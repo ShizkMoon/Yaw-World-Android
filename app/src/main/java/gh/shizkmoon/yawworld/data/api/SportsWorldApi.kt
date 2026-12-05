@@ -8,7 +8,7 @@ package gh.shizkmoon.yawworld.data.api
  * caller built, or "" for a call with no body; a value inside the path or query is a parameter,
  * not a template.
  *
- * Implemented by [CoreGateway] over `yaw_world_protocol`.
+ * Implemented by [CoreGateway] over `protocol` (the Rust core library).
  */
 interface SportsWorldApi {
     suspend fun checkGeeUse(body: String): ApiReply

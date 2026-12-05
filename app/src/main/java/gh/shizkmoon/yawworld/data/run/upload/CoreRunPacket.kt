@@ -16,7 +16,7 @@ import com.google.gson.JsonParser
  * camelCase），调 `NativeCore.buildRunPacket`，再把返回的 body / envelope / 签名读回
  * [RunReport]。core 不可用（库加载失败）或输入无法表达成 core 的形状时返回 `null`——
  * **没有 Kotlin 回落**：`buildInKotlin` 已在 B-5 删除，调用方（[RunUploadRepository]）把
- * `null` 变成 `UploadResult.Failed`。JVM 单测靠 `yaw-world-protocol/target/debug/yaw_world_protocol.dll`
+ * `null` 变成 `UploadResult.Failed`。JVM 单测靠 `yaw-world-protocol/target/debug/protocol.dll`
  * （`app/build.gradle.kts` 把它放进测试 JVM 的 `java.library.path`）走同一个真 core。
  *
  * 序列化只写 core 需要的键，键名与 core 的 `ReportInput` serde 形状同名同大小写；这里显式写出
