@@ -59,20 +59,20 @@ class SchoolModState(
         val fencePoints: List<Pair<Double, Double>>,
     ) {
         /**
-         * Does the run `[startMillis, stopMillis]` sit wholly inside one `validTime` window?
+         * Does the run's **start** fall inside one `validTime` window?
          *
-         * Each window is a clock range (`{"start":"06:00:00","end":"21:00:00"}`) resolved on the
-         * day the run ends, in [zone], both edges inclusive; both ends must land in the **same**
-         * window, so a run straddling two windows is outside. Null when the rule carries no
-         * window: that reads as "no threshold to fail on", not as "always inside".
+         * 只看开跑时刻（2026-12-05 用户口径：拟真链的开始时间本来就是 当前时刻−总用时 倒推
+         * 出来的，开跑在窗内即有效；服务端 11016 也只审开始时刻）。Each window is a clock
+         * range (`{"start":"06:00:00","end":"21:00:00"}`) resolved on the day the run starts, in
+         * [zone], both edges inclusive. Null when the rule carries no window: that reads as "no
+         * threshold to fail on", not as "always inside".
          */
-        fun coversRun(startMillis: Long, stopMillis: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean? {
+        fun coversStart(startMillis: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean? {
             if (validTime.isEmpty()) return null
-            val day = Instant.ofEpochMilli(stopMillis).atZone(zone).toLocalDate()
-            fun edge(clock: String): Long =
-                day.atTime(LocalTime.parse(clock)).atZone(zone).toInstant().toEpochMilli()
+            val day = Instant.ofEpochMilli(startMillis).atZone(zone).toLocalDate()
+            val start = Instant.ofEpochMilli(startMillis).atZone(zone).toLocalTime()
             return validTime.any { span ->
-                startMillis >= edge(span.start) && stopMillis <= edge(span.end)
+                !start.isBefore(LocalTime.parse(span.start)) && !start.isAfter(LocalTime.parse(span.end))
             }
         }
     }
@@ -140,13 +140,14 @@ class SchoolModState(
     /**
      * Whether the server keeps this run out of the mileage.
      *
-     * `complete == false` is the server's own verdict on the run. A `complete` run outside the
-     * mod's `validTime` windows is the other case: the record is in the list, the mileage is not.
-     * Without a loaded mod there is no window to judge against, so only `complete` is read.
+     * `complete == false` is the server's own verdict on the run. A `complete` run whose **start**
+     * sits outside the mod's `validTime` windows is the other case: the record is in the list,
+     * the mileage is not. Without a loaded mod there is no window to judge against, so only
+     * `complete` is read.
      */
-    fun isInvalidRun(complete: Boolean, startMillis: Long, stopMillis: Long): Boolean {
+    fun isInvalidRun(complete: Boolean, startMillis: Long): Boolean {
         if (!complete) return true
-        return _state.value.doc?.coversRun(startMillis, stopMillis) == false
+        return _state.value.doc?.coversStart(startMillis) == false
     }
 
     private companion object {

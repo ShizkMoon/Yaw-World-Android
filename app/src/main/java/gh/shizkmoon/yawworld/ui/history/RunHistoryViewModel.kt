@@ -83,7 +83,7 @@ class RunHistoryViewModel(
         /** 学期组当前展开的 sid 集合；不在集合里的学期组收起。 */
         val expandedSemesters: Set<Int> = emptySet(),
         /**
-         * 服务端不计里程的记录 id：`complete == false`，或两端不在 mod 的有效时段内
+         * 服务端不计里程的记录 id：`complete == false`，或开跑时刻不在 mod 的有效时段内
          * （[SchoolModState.isInvalidRun]）。mod 未加载时只有 `complete` 可读。
          */
         val invalidIds: Set<String> = emptySet(),
@@ -173,16 +173,12 @@ class RunHistoryViewModel(
     private fun invalidIdsOf(records: List<RunRecord>): Set<String> =
         records.filter { isInvalid(it) }.map(RunRecord::id).toSet()
 
-    /** 结束 = 开跑 + 用时；两端交给 mod 的 validTime 判定。 */
-    private fun isInvalid(record: RunRecord): Boolean {
-        val start = record.startedAt.toEpochMillisHere()
-        return modState?.isInvalidRun(record.complete, start, start + record.durationMillis) ?: false
-    }
+    /** 开跑时刻交给 mod 的 validTime 判定（拟真链的开始时间就是倒推出的那一刻）。 */
+    private fun isInvalid(record: RunRecord): Boolean =
+        modState?.isInvalidRun(record.complete, record.startedAt.toEpochMillisHere()) ?: false
 
-    private fun isInvalid(detail: RunRecordDetail): Boolean {
-        val start = detail.startedAt.toEpochMillisHere()
-        return modState?.isInvalidRun(detail.complete, start, start + detail.durationSeconds * 1000L) ?: false
-    }
+    private fun isInvalid(detail: RunRecordDetail): Boolean =
+        modState?.isInvalidRun(detail.complete, detail.startedAt.toEpochMillisHere()) ?: false
 
     /** Scroll-past-the-end load: one more page, appended. */
     fun loadMore() {
