@@ -64,13 +64,13 @@
 - 「生成」把一条完整轨迹画在地图上预览，不影响任何存储；同表单每次点击生成都会换到新路线。
 - 「上传」把当前预览的那条轨迹按官方链路落盘上传；输入一变预览即失效，防止生成与上传不一致。
 - 预览轨迹标注生成来源，这条线是谁画的一直可见。
-- 按账号所属校区自动叠加校内路网（数据来自 campus-nav 项目清单，取一次后离线缓存）。
+- 按账号所属校区自动叠加校内路网（数据来自该校区在学校模组仓库发布的 mod 文件，取一次后离线缓存）。
 
 ### 我的（标签）
 
 - 个人信息读取与展示。
 - 老师绑定与解绑（二级页）：决定成绩归属到哪个班。
-- 历史成绩（二级页）：列表分页、按日期分组、达标徽章，点整张卡片进入详情；详情含轨迹地图、六格总览、每公里分段表与配速、步频、海拔三条曲线。
+- 历史成绩（二级页）：列表分页、按学期分组、无效记录标红，点整张卡片进入详情；详情含轨迹地图、六格总览、每公里分段表与配速、步频、海拔三条曲线。
 
 ## 构建与运行
 
@@ -125,5 +125,5 @@ app/        安卓客户端工程（Kotlin + Compose + MapLibre），含预编�
 ## 致谢
 
 - [MapLibre](https://maplibre.org/) — 地图引擎
-- [campus-nav](https://github.com/demoliisher/campus-nav) — 校内路网清单数据源（已退役，由 [yaw-world-school-modules](https://github.com/demoliisher/yaw-world-school-modules) 接管）
+- [yaw-world-school-modules](https://github.com/demoliisher/yaw-world-school-modules) — 学校模组数据源（校内路网、规则带与有效时段）
 - [awesome-readme-template](https://github.com/Louis3797/awesome-readme-template) — 本 README 的排版模板
