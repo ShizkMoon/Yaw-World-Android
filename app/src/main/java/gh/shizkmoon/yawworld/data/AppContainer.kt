@@ -10,8 +10,10 @@ import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsStore
 import gh.shizkmoon.yawworld.data.model.entity.HomePageInfo
 import gh.shizkmoon.yawworld.data.runarea.FileRunZoneCache
 import gh.shizkmoon.yawworld.data.schoolroads.FileSchoolRoadsCache
+import gh.shizkmoon.yawworld.data.schoolroads.RemoteSchoolModRepository
 import gh.shizkmoon.yawworld.data.schoolroads.RemoteSchoolRoadsRepository
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolKey
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModRepository
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsDebug
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import android.Manifest
@@ -336,16 +338,28 @@ class AppContainer(context: Context) {
     )
 
     /**
+     * The school mod for the record generator: roads, fence and per-gender rules in one document,
+     * published by `yaw-world-school-modules` (one hash-named file per campus, manifest-indexed).
+     * Cached one file per mod hash, next to the road overlay's cache.
+     */
+    val schoolModRepository: SchoolModRepository = RemoteSchoolModRepository(
+        cacheDirectory = java.io.File(appContext.filesDir, "school-mods"),
+    )
+
+    /**
      * The school's own routing network, one file per school.
      *
-     * The manifest is published by `campus-nav` (`assets/school-roads.json`, served over jsDelivr)
-     * and is the **only** copy — the app bundles neither the manifest nor any geometry, so a school
-     * is added by a pull request there and nothing here goes stale. The manifest is fetched on the
-     * first lookup and each network is cached per school. A school the manifest does not know
-     * reports that plainly and the page keeps working on the basemap alone.
+     * The source is the school **mod** (`yaw-world-school-modules`, served over jsDelivr): its
+     * `roads` segment is the overlay's FeatureCollection, so the map layer and the record
+     * generator read the same document — a school is added by a pull request there and nothing
+     * here goes stale. The mod itself is fetched on the first lookup (and cached by
+     * [schoolModRepository]); the parsed network is cached per school digest on top. A school the
+     * mods manifest does not know reports that plainly and the page keeps working on the basemap
+     * alone.
      */
     val schoolRoadsRepository: RemoteSchoolRoadsRepository = RemoteSchoolRoadsRepository(
         cache = FileSchoolRoadsCache(java.io.File(appContext.filesDir, "school-roads")),
+        mods = schoolModRepository,
         debugDocument = {
             if (BuildConfig.DEBUG) {
                 appContext.getExternalFilesDir(null)?.resolve(SchoolRoadsDebug.FILE_NAME)
@@ -354,6 +368,13 @@ class AppContainer(context: Context) {
             }
         },
     )
+
+    /**
+     * The signed-in runner's profile facts for the record generator: the sim picks the gender side
+     * of the mod's rules from `UserInfo.sex`. Same cache semantics the upload queue's profile read
+     * has — one process-lifetime `RunProfileRepository`, so the two callers share one request.
+     */
+    val runnerProfileRepository: RunProfileRepository = RunProfileRepository(api)
 
     /**
      * Last run-chain answer per school, on disk.

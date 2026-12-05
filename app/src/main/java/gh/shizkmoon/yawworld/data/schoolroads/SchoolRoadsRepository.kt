@@ -3,13 +3,8 @@ package gh.shizkmoon.yawworld.data.schoolroads
 import gh.shizkmoon.yawworld.data.geocode.KeyedFileCache
 import gh.shizkmoon.yawworld.data.geocode.KeyPolicy
 
-import gh.shizkmoon.yawworld.data.api.ErrorMessages
-import gh.shizkmoon.yawworld.data.api.NativeCore
-import gh.shizkmoon.yawworld.data.api.coreAnswer
-import gh.shizkmoon.yawworld.data.api.coreRequest
-import gh.shizkmoon.yawworld.data.api.textAt
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
-import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -18,10 +13,12 @@ import kotlinx.coroutines.withContext
 /**
  * The road network for one school, fetched once and kept on disk.
  *
- * The record page draws the school's `campus-nav` network over the basemap. It is **not** bundled:
- * the manifest ([SchoolRoadsCatalog]) points at jsDelivr, and this class is the other half — fetch
- * the pinned document, parse it, cache it per school, and read the cache first on every later
- * launch. A school with no manifest entry is "not published yet", not an error to retry forever.
+ * The record page draws the school's road network over the basemap. The source is the school **mod**
+ * ([SchoolModRepository]): its `roads` segment is the overlay's FeatureCollection, published by
+ * `yaw-world-school-modules` — the very document the record generator simulates against, so the
+ * map layer and the generated route can never disagree about which campus draws what. This class
+ * caches the mod's own text per school and hands core the `roads` segment to parse; a school with
+ * no published mod is "not published yet", not an error to retry forever.
  */
 interface SchoolRoadsRepository {
     /**
@@ -37,10 +34,6 @@ interface SchoolRoadsRepository {
     fun digestOf(school: String): String = SchoolKey.digestOf(school)
 }
 
-/** A school the manifest has no entry for: a configuration gap, not a network failure. */
-class SchoolNotPublishedException(val digest: String) :
-    IllegalStateException("这所学校还没有发布校内路网")
-
 /** Where a fetched network lives between launches. One file per school digest. */
 interface SchoolRoadsCache {
     fun read(digest: String): String?
@@ -48,7 +41,7 @@ interface SchoolRoadsCache {
     fun delete(digest: String)
 
     companion object {
-        /** A `campus-nav` extract is ~12 KB; anything near this bound is not that document. */
+        /** A mod document is ~45 KB; anything near this bound is not that document. */
         const val MAX_BYTES = 512 * 1024
     }
 }
@@ -75,89 +68,20 @@ class FileSchoolRoadsCache(directory: File) : SchoolRoadsCache {
 }
 
 /**
- * jsDelivr → parse → cache. The same shape as [RemoteCampusBasemapRepository], for the same
- * reasons: work off the main thread, never cache a document that parsed into nothing, and report a
- * failure with a sentence instead of a status line.
+ * mod 文档 → 解析 → 缓存。取文与限速都在 [SchoolModRepository]（它自带一层 mod 缓存）；这里只负责
+ * 把 roads 段交给 core、按校区 digest 落盘，以及把失败翻译成一句话。
  */
 class RemoteSchoolRoadsRepository(
     private val cache: SchoolRoadsCache,
+    /** The mod document the overlay rides; see [SchoolRoadsRepository] for why it is the source. */
+    private val mods: SchoolModRepository,
     /**
-     * Where the manifest lives. `campus-nav` publishes it; there is no bundled copy, so this URL is
-     * the only way to learn which schools exist. Null disables the feature outright (tests use it
-     * to prove that a school with no published network costs no request).
-     */
-    private val catalogUrl: String? = SchoolRoadsCatalog.REMOTE_URL,
-    /**
-     * Debug escape hatch: a document on the device that wins over the manifest and the network, so
-     * a real polygon can be inspected without a rebuild (the same idea as `zones.json` for the run
-     * area). Null in release builds.
+     * Debug escape hatch: a document on the device that wins over the mod and the cache, so a real
+     * polygon can be inspected without a rebuild (the same idea as `zones.json` for the run area).
+     * Null in release builds.
      */
     private val debugDocument: () -> java.io.File? = { null },
 ) : SchoolRoadsRepository {
-
-    /**
-     * The manifest, once fetched.
-     *
-     * Null until the first lookup needs it: the manifest is a network document with no local copy,
-     * so it is fetched on demand rather than at launch, and a process that never opens a map never
-     * pays for it. A failed fetch leaves it null so the next lookup tries again — the alternative,
-     * latching the failure, would make one bad launch hide the school for the whole process.
-     */
-    @Volatile
-    private var catalog: SchoolRoadsCatalog.Catalog? = null
-
-    /**
-     * Reads the manifest and adopts it when it parses into at least one school.
-     *
-     * Called from [load] when the catalog is not in memory yet. A manifest that parses into no
-     * schools is treated as unreachable — a broken publish must not be read as "every school was
-     * removed" — so it is not adopted and the next lookup retries.
-     */
-    suspend fun refreshCatalog(force: Boolean = false) = withContext(Dispatchers.IO) {
-        if (catalog != null && !force) return@withContext
-        val url = catalogUrl ?: return@withContext
-        // core keeps "the publish is broken" (empty) apart from "this launch could not reach it"
-        // (unreachable). Both leave the catalog null so the next lookup retries; only the log
-        // line differs, and the difference is what tells a reader which one happened.
-        val answer = coreAnswer(
-            NativeCore.sourceCatalog(coreRequest { addProperty("url", url) }),
-        )
-        if (answer.get("ok")?.asBoolean != true) {
-            val reason = answer.textAt("reason")
-            DiagnosticsLog.w(
-                TAG,
-                if (reason == "empty") {
-                    "manifest parsed into no schools; ignoring it"
-                } else {
-                    "manifest unreachable: $url (${answer.textAt("failure")})"
-                },
-            )
-            return@withContext
-        }
-        // core already parsed and validated the manifest, so the answer *is* the catalog.
-        // Feeding it back through `SchoolRoadsCatalog.parse` would hand `catalog` a document
-        // whose entries live under `entries`, not `schools` — it would answer "no schools"
-        // for a perfectly good publish, which is exactly the bug this line used to have.
-        val entries = answer.get("entries")?.takeIf { it.isJsonArray }?.asJsonArray
-            ?: return@withContext
-        val parsed = SchoolRoadsCatalog.Catalog(
-            entries.mapNotNull { element ->
-                val entry = element.takeIf { it.isJsonObject }?.asJsonObject
-                    ?: return@mapNotNull null
-                SchoolRoadsSource(
-                    digest = entry.textAt("digest"),
-                    label = entry.textAt("label"),
-                    url = entry.textAt("url"),
-                )
-            },
-        )
-        if (parsed.isEmpty) {
-            DiagnosticsLog.w(TAG, "manifest parsed into no schools; ignoring it")
-            return@withContext
-        }
-        catalog = parsed
-        DiagnosticsLog.i(TAG, "manifest: ${parsed.entries.size} school(s)")
-    }
 
     override suspend fun load(school: String, force: Boolean): Result<SchoolRoads> =
         withContext(Dispatchers.IO) {
@@ -179,80 +103,79 @@ class RemoteSchoolRoadsRepository(
                     IllegalStateException("个人信息里没有学校，拿不到校内路网"),
                 )
             }
-            // The manifest is the only index there is, so a lookup has to have it. Fetching it here
-            // (rather than at app start) keeps it off the critical path of a cold launch, and a
-            // blank school above never pays for it.
-            refreshCatalog()
-            loadBlocking(digest, school, force)
-        }
-
-    private fun loadBlocking(digest: String, school: String, force: Boolean): Result<SchoolRoads> {
-        // With no bundled copy, "no catalog" and "no entry for this school" are different facts and
-        // must not be reported as one: the first is the manifest being unreachable, the second is
-        // the school genuinely not being published.
-        val known = catalog
-            ?: return Result.failure(IllegalStateException("校内路网清单下载失败，稍后重试"))
-        val source = known.sourceForDigest(digest)
-            ?: return Result.failure(SchoolNotPublishedException(digest))
-
-        if (!force) {
-            cache.read(digest)?.let { text ->
-                SchoolRoadsParser.parse(text, digest, source.label, source.url)?.let { cached ->
-                    DiagnosticsLog.i(TAG, "road network for ${source.label} read from cache")
-                    return Result.success(cached)
+            if (!force) {
+                cache.read(digest)?.let { text ->
+                    parseCached(text, digest)?.let { cached ->
+                        DiagnosticsLog.i(TAG, "road network for ${cached.label.ifBlank { digest }} read from cache")
+                        return@withContext Result.success(cached)
+                    }
+                    // A blob that no longer parses is not drawn and not kept.
+                    cache.delete(digest)
                 }
-                // A blob that no longer parses is not drawn and not kept.
-                cache.delete(digest)
+            }
+            try {
+                // The mod repository owns the fetch, its own cache and the "not published" verdict;
+                // its failure message is exactly what the overlay wants to say, so it passes through.
+                val mod = mods.load(school, force).getOrThrow()
+                val parsed = parseMod(mod, digest)
+                    ?: return@withContext Result.failure(IllegalStateException("校内路网文件无法解析"))
+                cache.write(digest, mod)
+                DiagnosticsLog.i(
+                    TAG,
+                    "road network for ${parsed.label}: ${parsed.roads.size} roads, " +
+                        "${parsed.rings.size} rings, ${parsed.areas.size} areas",
+                )
+                Result.success(parsed)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                DiagnosticsLog.w(TAG, "school road network load failed: ${error.message}")
+                Result.failure(error)
             }
         }
 
-        return try {
-            val body = fetch(source.url)
-            val parsed = SchoolRoadsParser.parse(body, digest, source.label, source.url)
-                ?: return Result.failure(IllegalStateException("校内路网文件无法解析"))
-            cache.write(digest, body)
-            DiagnosticsLog.i(
-                TAG,
-                "road network for ${source.label}: ${parsed.roads.size} roads, " +
-                    "${parsed.rings.size} rings, ${parsed.areas.size} areas",
-            )
-            Result.success(parsed)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            DiagnosticsLog.w(TAG, "road network fetch failed: ${error.message}")
-            Result.failure(
-                IllegalStateException(ErrorMessages.forDisplay(error, "校内路网下载失败"), error),
-            )
-        }
+    /**
+     * The mod document → the network: the label is the mod's `school` field and the body is its
+     * `roads` segment, which is already the FeatureCollection core's parser eats. Null when the
+     * document carries no drawable roads — reported, not half-drawn.
+     */
+    private fun parseMod(mod: String, digest: String): SchoolRoads? {
+        val root = runCatching { JsonParser.parseString(mod).asJsonObject }.getOrNull()
+            ?: return null
+        val label = root.get("school")?.takeIf { it.isJsonPrimitive }?.asString ?: ""
+        val body = root.get("roads")?.takeIf { it.isJsonObject }?.toString()
+            ?: return null
+        return SchoolRoadsParser.parse(body, digest, label)
     }
 
     /**
-     * One GET, sent by core.
-     *
-     * The Accept header, the User-Agent and the 45-second budget are in `source::cdn`. The URL is
-     * used exactly as the manifest gave it: absolute and complete, nothing appended.
+     * A cached document → the network. The current cache holds the **mod's own text** (label and
+     * roads both recoverable); the pre-mod cache held the bare FeatureCollection, which still
+     * parses — only its label comes back empty, and an unparsable blob is a miss.
      */
-    private fun fetch(url: String, failure: String = "校内路网下载失败"): String {
-        val answer = coreAnswer(
-            NativeCore.sourceGeojson(coreRequest { addProperty("url", url) }),
-        )
-        if (answer.get("ok")?.asBoolean != true) {
-            val detail = answer.textAt("failure")
-            throw IllegalStateException(if (detail.isEmpty()) failure else "$failure（$detail）")
+    private fun parseCached(text: String, digest: String): SchoolRoads? {
+        val root = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
+            ?: return null
+        if (root.get("roads")?.isJsonObject == true) {
+            val label = root.get("school")?.takeIf { it.isJsonPrimitive }?.asString ?: ""
+            return SchoolRoadsParser.parse(root.getAsJsonObject("roads").toString(), digest, label)
         }
-        return answer.textAt("geojson")
+        // The legacy blob is the FeatureCollection itself.
+        if (root.has("features")) {
+            return SchoolRoadsParser.parse(text, digest, "")
+        }
+        return null
     }
 
-    companion object {
-        private const val TAG = "SchoolRoads"
+    private companion object {
+        const val TAG = "SchoolRoads"
     }
 }
 
 /**
- * Debug builds can drop a document on the device and have it win over the manifest:
+ * Debug builds can drop a document on the device and have it win over the mod:
  * `Android/data/<pkg>/files/school-roads.geojson`. This wrapper supplies that path; release builds
- * pass no override at all, so the manifest and the cache are the only sources.
+ * pass no override at all, so the mod and the cache are the only sources.
  */
 object SchoolRoadsDebug {
     const val FILE_NAME = "school-roads.geojson"
