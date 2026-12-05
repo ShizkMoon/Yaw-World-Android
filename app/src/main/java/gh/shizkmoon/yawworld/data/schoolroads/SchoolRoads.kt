@@ -22,7 +22,7 @@ import com.google.gson.JsonObject
  *
  * Normalization is deliberately boring and stable: NFKC (full-width → half-width), drop
  * whitespace and the punctuation that campuses vary on (dots, dashes, brackets, commas), then
- * lowercase. Changing it would orphan every digest in [SchoolRoadsCatalog], so the rule lives in
+ * lowercase. Changing it would orphan every cached road-network entry, so the rule lives in
  * one place — `yaw-world-protocol/src/data/school_key.rs`, pinned there by a test against known spellings — and
  * this object only asks core for the answer.
  *
@@ -39,98 +39,7 @@ object SchoolKey {
 }
 
 /**
- * One school's road network: where it lives and what to call it.
- *
- * [url] is the only thing fetched, and it is absolute and complete — the entry may live in this
- * project's repository or in anyone else's, which is why there is no shared base or ref. A URL
- * that pins a commit (rather than a branch) is preferred by the publishers, since it keeps a
- * cached document and the code that reads it from drifting apart.
- */
-data class SchoolRoadsSource(
-    /** [SchoolKey.digestOf] of the school name this entry answers. */
-    val digest: String,
-    /** Short label for logs and diagnostics. Not shown on the map. */
-    val label: String,
-    /** Absolute https URL of the GeoJSON. */
-    val url: String,
-)
-
-/**
- * The school → road-network manifest, published by `campus-nav`.
- *
- * There is exactly **one** copy: `campus-nav`'s `assets/school-roads.json`, served over jsDelivr
- * ([REMOTE_URL]). The app does not bundle it, for the same reason it does not bundle geometry — a
- * bundled copy is a second source of truth that goes stale the moment someone adds a school, which
- * is the one thing the manifest exists to avoid. A copy in the APK would also buy nothing: its
- * entries point at jsDelivr too, so it is only reachable where the real manifest already is.
- *
- * Keys are digests, so the full school name never appears in the app; the label is the short form
- * the project uses everywhere. The document is parsed by core (`data::school_roads::Catalog`),
- * which recomputes every digest rule once for both sides, so a typo in a digest fails there
- * instead of silently mapping a school to nothing. Parse failures degrade to "no school
- * published" — never to a crash and never to a half-loaded entry: an entry without a digest,
- * label or file is dropped.
- */
-object SchoolRoadsCatalog {
-
-    /** Where the manifest is served. The ref is `main`: the manifest is meant to move. */
-    const val REMOTE_URL =
-        "https://cdn.jsdelivr.net/gh/demoliisher/campus-nav@main/assets/school-roads.json"
-
-    /**
-     * The manifest: a list of schools, each with its own absolute URL.
-     *
-     * There is deliberately no shared base or ref. The campus-nav repository publishes one campus
-     * — its own — and a campus contributed by someone else lives in their own repository, so the
-     * manifest is a list of links rather than a directory of files under one prefix.
-     */
-    data class Catalog(
-        val entries: List<SchoolRoadsSource>,
-    ) {
-        val isEmpty: Boolean get() = entries.isEmpty()
-
-        /** Same lookup by an already-computed digest (a debug override supplies one directly). */
-        fun sourceForDigest(digest: String): SchoolRoadsSource? =
-            entries.firstOrNull { it.digest == digest }
-    }
-
-    /** Parse a manifest document. Never throws; a broken document is an empty catalog. */
-    fun load(text: String?): Catalog = parse(text)
-
-    /**
-     * `{"schools": [{"digest", "label", "url"}]}` → [Catalog].
-     *
-     * Each entry carries its **own** absolute URL. That is the honest shape: campus-nav
-     * publishes one campus (its own), and a campus contributed by someone else lives in
-     * their repository — the manifest is a list of links, not a directory of files that must all
-     * sit under one base.
-     *
-     * Drop rules (64-char lowercase hex digest, a label, an absolute https URL) and duplicate
-     * collapsing are core's, in `data::school_roads::Catalog::parse`: this only re-shapes the
-     * answer into [SchoolRoadsSource].
-     */
-    fun parse(text: String?): Catalog {
-        val answer = coreAnswer(
-            NativeCore.schoolCatalog(coreRequest { addProperty("manifest", text) }),
-        )
-        val array = answer.get("entries")?.takeIf { it.isJsonArray }?.asJsonArray
-            ?: return Catalog(emptyList())
-        return Catalog(
-            array.mapNotNull { element ->
-                val entry = element.takeIf { it.isJsonObject }?.asJsonObject
-                    ?: return@mapNotNull null
-                SchoolRoadsSource(
-                    digest = entry.textAt("digest"),
-                    label = entry.textAt("label"),
-                    url = entry.textAt("url"),
-                )
-            },
-        )
-    }
-}
-
-/**
- * A school's road network, as `campus-nav` publishes it (GCJ-02, the datum of the fence).
+ * A school's road network, as the school mod publishes it (GCJ-02, the datum of the fence).
  *
  * The document is a routing graph, not a basemap: its LineStrings are road **centerlines** and its
  * Polygons are either `traverse: "ring"` (a ring road / the running track, boundary only) or
@@ -172,7 +81,7 @@ data class SchoolRoads(
 }
 
 /**
- * `campus-nav` GeoJSON → [SchoolRoads].
+ * 校内路网 GeoJSON（mod 的 `roads` 段）→ [SchoolRoads]。
  *
  * The parse itself is core's (`yaw-world-protocol/src/data/school_roads.rs`), which is also the one place the
  * GeoJSON `[lon, lat]` order is swapped into latitude-first [GeoPoint]s — swapping it in two
