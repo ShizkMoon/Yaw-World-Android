@@ -209,7 +209,7 @@ class RemoteCheckpointRepositoryTest {
     /** The mod document the prefix reads: official wire field names, one fence, male rules. */
     private val modJson = """
         {"meta": {"school": "示例大学"},
-         "rules": [{"dayGoal": 5000.0, "minDistance": 1000},
+         "policy": [{"dayGoal": 5000.0, "minDistance": 1000},
                    {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
                     "minRunTime": 360, "timeInterval": 30, "unqualifiedRate": 30,
                     "intervalStepModel": 0, "speedStandard": 900, "sequenceRule": 1,
@@ -247,8 +247,8 @@ class RemoteCheckpointRepositoryTest {
         // The mod's sex-0 slot carries no `minDistance` — the parser refuses it, and the
         // official chain answers everything.
         val femaleLess = modJson.replace(
-            """"rules": [{"dayGoal": 5000.0, "minDistance": 1000},""",
-            """"rules": [{"dayGoal": 5000.0},""",
+            """"policy": [{"dayGoal": 5000.0, "minDistance": 1000},""",
+            """"policy": [{"dayGoal": 5000.0},""",
         )
         val api = FakeApi(policyBody = policyOne, pointBody = POINTS_BODY)
 

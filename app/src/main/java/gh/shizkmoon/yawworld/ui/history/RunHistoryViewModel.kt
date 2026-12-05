@@ -195,11 +195,11 @@ class RunHistoryViewModel(
         // minDistance / dayGoal 是校区级配置（两侧同值），从 mod 原文读 male 侧；mod 没加载
         // 或字段缺失时如实计——无从截断不做截断。
         val bounds = runCatching {
-            val rules = com.google.gson.JsonParser.parseString(modState?.state?.value?.text.orEmpty())
-                .asJsonObject.getAsJsonArray("rules")?.get(1)?.takeIf { it.isJsonObject }?.asJsonObject
+            val policy = com.google.gson.JsonParser.parseString(modState?.state?.value?.text.orEmpty())
+                .asJsonObject.getAsJsonArray("policy")?.get(1)?.takeIf { it.isJsonObject }?.asJsonObject
             Pair(
-                rules?.get("minDistance")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
-                rules?.get("dayGoal")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
+                policy?.get("minDistance")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+                policy?.get("dayGoal")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
             )
         }.getOrNull() ?: (0 to 0.0)
         val (minMeters, capMeters) = bounds
