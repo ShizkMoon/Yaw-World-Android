@@ -30,7 +30,7 @@ object ModRunZoneParser {
 
     fun parse(modJson: String, sex: Int): Pair<RunFence, RunPolicy>? = runCatching {
         val root = JsonParser.parseString(modJson).asJsonObject
-        val rules = root.getAsJsonArray("rules")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
+        val rules = root.getAsJsonArray("policy")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
             ?: return null
         val minDistance = rules.intOf("minDistance")
         if (minDistance <= 0) return null

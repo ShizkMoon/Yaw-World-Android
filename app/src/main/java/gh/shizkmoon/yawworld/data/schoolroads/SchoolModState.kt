@@ -54,7 +54,7 @@ class SchoolModState(
     data class SchoolModDoc(
         val school: String,
         /** Both sexes' bands, indexed by the server's `sex` value: 0 female, 1 male. */
-        val rules: List<RuleBand>,
+        val policy: List<RuleBand>,
         val validTime: List<ValidTimeSpan>,
         val fencePoints: List<Pair<Double, Double>>,
     ) {
@@ -168,7 +168,7 @@ class SchoolModState(
             }
             val doc = answer.getAsJsonObject("doc") ?: return null
             fun band(sex: Int): RuleBand {
-                val obj = doc.getAsJsonArray("rules")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
+                val obj = doc.getAsJsonArray("policy")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
                     ?: return RuleBand(0.0, 0.0, 0, 0.0, 0, 0.0)
                 return RuleBand(
                     speedTop = obj.textAt("speedTop").toDoubleOrNull() ?: 0.0,
@@ -190,7 +190,7 @@ class SchoolModState(
             }.orEmpty()
             return SchoolModDoc(
                 school = doc.textAt("school"),
-                rules = listOf(band(0), band(1)),
+                policy = listOf(band(0), band(1)),
                 validTime = validTime,
                 fencePoints = fence,
             )

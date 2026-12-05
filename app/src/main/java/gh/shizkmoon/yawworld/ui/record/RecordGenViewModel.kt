@@ -799,16 +799,16 @@ class RecordGenViewModel(
      * mod does not carry the gender's rules — the verdict then has no thresholds to fail on.
      */
     private fun modRules(modJson: String, sex: Int): ModRuleBand? = runCatching {
-        val rules = com.google.gson.JsonParser.parseString(modJson).asJsonObject
-            .getAsJsonArray("rules")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
+        val policy = com.google.gson.JsonParser.parseString(modJson).asJsonObject
+            .getAsJsonArray("policy")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
             ?: return null
         ModRuleBand(
-            speedTop = rules.get("speedTop")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
-            speedBottom = rules.get("speedBottom")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
-            stepTop = rules.get("stepTop")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
-            stepBottom = rules.get("stepBottom")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
-            minDistance = rules.get("minDistance")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
-            dayGoal = rules.get("dayGoal")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
+            speedTop = policy.get("speedTop")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
+            speedBottom = policy.get("speedBottom")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
+            stepTop = policy.get("stepTop")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+            stepBottom = policy.get("stepBottom")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
+            minDistance = policy.get("minDistance")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+            dayGoal = policy.get("dayGoal")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
         )
     }.getOrNull()
 

@@ -27,7 +27,7 @@ class RecordGenJsonTest {
     fun theRequestCarriesEveryKeyTheSimReads() {
         val json = JsonParser.parseString(
             SimRecordBuilder.requestJson(
-                modJson = """{"meta":{"school":"Demo"},"rules":[{},{}]}""",
+                modJson = """{"meta":{"school":"Demo"},"policy":[{},{}]}""",
                 start = eastGate,
                 checkpoints = listOf(
                     SimPoint(1, "东门", eastGate, isFixed = false),
@@ -61,7 +61,7 @@ class RecordGenJsonTest {
     fun aFixedPointIsExactlyOneAndCarriedThrough() {
         val json = JsonParser.parseString(
             SimRecordBuilder.requestJson(
-                modJson = """{"meta":{"school":"Demo"},"rules":[{},{}]}""",
+                modJson = """{"meta":{"school":"Demo"},"policy":[{},{}]}""",
                 start = eastGate,
                 checkpoints = listOf(
                     SimPoint(1, "东门", eastGate, isFixed = false),

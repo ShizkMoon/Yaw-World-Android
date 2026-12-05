@@ -697,7 +697,7 @@ class RecordGenViewModelTest {
     private fun parseModForTest(text: String): SchoolModState.SchoolModDoc? = runCatching {
         val root = com.google.gson.JsonParser.parseString(text).asJsonObject
         fun band(sex: Int): SchoolModState.RuleBand {
-            val rules = root.getAsJsonArray("rules")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
+            val rules = root.getAsJsonArray("policy")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
             return SchoolModState.RuleBand(
                 speedTop = rules?.get("speedTop")?.asDouble ?: 0.0,
                 speedBottom = rules?.get("speedBottom")?.asDouble ?: 0.0,
@@ -707,7 +707,7 @@ class RecordGenViewModelTest {
                 dayGoal = rules?.get("dayGoal")?.asDouble ?: 0.0,
             )
         }
-        val validTime = root.getAsJsonArray("rules")?.get(1)?.takeIf { it.isJsonObject }?.asJsonObject
+        val validTime = root.getAsJsonArray("policy")?.get(1)?.takeIf { it.isJsonObject }?.asJsonObject
             ?.getAsJsonArray("validTime")?.mapNotNull { span ->
                 val obj = span.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
                 SchoolModState.ValidTimeSpan(
@@ -717,7 +717,7 @@ class RecordGenViewModelTest {
             }.orEmpty()
         SchoolModState.SchoolModDoc(
             school = root.getAsJsonObject("meta")?.get("school")?.asString ?: "",
-            rules = listOf(band(0), band(1)),
+            policy = listOf(band(0), band(1)),
             validTime = validTime,
             fencePoints = emptyList(),
         )
@@ -901,7 +901,7 @@ class RecordGenViewModelTest {
         /** The mod the fake repository hands the page; its rules are the rule band the verdict reads. */
         val MOD_JSON = """
             {"meta": {"school": "Demo University"},
-             "rules": [
+             "policy": [
                {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
                 "dayGoal": 5000.0, "minDistance": 1000},
                {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,

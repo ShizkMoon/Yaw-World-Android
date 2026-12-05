@@ -46,7 +46,7 @@ private val ANY_BAND = RuleBand(
 /** 一份只带 `validTime` 窗口的 mod 属性快照。 */
 internal fun docWithWindows(vararg windows: Pair<String, String>) = SchoolModDoc(
     school = "Demo University",
-    rules = listOf(ANY_BAND, ANY_BAND),
+    policy = listOf(ANY_BAND, ANY_BAND),
     validTime = windows.map { ValidTimeSpan(it.first, it.second) },
     fencePoints = emptyList(),
 )
