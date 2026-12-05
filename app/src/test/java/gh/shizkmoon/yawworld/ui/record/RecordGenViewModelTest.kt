@@ -63,15 +63,16 @@ class RecordGenViewModelTest {
     // ---- run area ---------------------------------------------------------
 
     @Test
-    fun aStoredRunAreaIsPaintedWithoutAskingTheServer() =
+    fun aStoredRunAreaPaintsTheFenceAndStillAsksForPoints() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // 打卡点不缓存（2026-12-06 用户口径）：缓存命中也照样现取点位，缓存的围栏先画。
             val points = FakePoints(Result.success(zoneData()))
             val cache = FakeZoneCache(listOf(CachedRunZone(savedAtMillis = now, zone = zoneData())))
             val viewModel = viewModel(points = points, cache = cache)
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
-            assertEquals(0, points.loads)
+            assertEquals(1, points.loads)
             assertEquals(TestGeo.zone.name, state.zoneName)
             assertEquals(2, state.checkpoints.size)
             assertEquals(listOf(1, 2), state.checkpoints.map { it.order })
@@ -93,20 +94,17 @@ class RecordGenViewModelTest {
         }
 
     @Test
-    fun aFailedLoadKeepsWhatTheCacheAlreadyShowed() =
+    fun aFailedLoadKeepsTheCachedFenceAndItsErrorSentence() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            // The repository is only asked when 重新加载 forces it, and then it fails.
+            // 打卡点不缓存：缓存命中也现取点位；这次现取失败，缓存的围栏留在屏上，错误句显示。
             val points = FakePoints(Result.failure(IllegalStateException("校园区接口超时")))
             val cache = FakeZoneCache(listOf(CachedRunZone(savedAtMillis = now, zone = zoneData())))
             val viewModel = viewModel(points = points, cache = cache)
             advanceUntilIdle()
 
-            viewModel.loadZone(force = true)
-            advanceUntilIdle()
-
             assertEquals(1, points.loads)
             assertEquals("校园区接口超时", viewModel.uiState.value.loadError)
-            assertEquals(2, viewModel.uiState.value.checkpoints.size)
+            assertTrue(viewModel.uiState.value.fences.single().size >= 3)
         }
 
     @Test

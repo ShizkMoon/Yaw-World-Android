@@ -342,17 +342,18 @@ class RunViewModel(
     }
 
     /**
-     * The cold-start path: paint the stored answer, then decide whether to ask.
+     * The cold-start path: paint the stored fence/policy, then always ask for a fresh point set.
      *
-     * Rules, in order:
-     * 1. a usable answer younger than [CachedRunZone.MAX_AGE_MILLIS] (one term), and either the
-     *    anchor is inside its fence or there is no anchor yet, is shown as-is — no request;
-     * 2. a stale answer, or one whose fence the anchor is clearly outside of, is still painted
-     *    first (the map must never be empty while a request is in flight) and then refreshed once;
-     * 3. with no answer at all, the request is made as it always was.
+     * The cache holds the campus's standing configuration — fence, policy, run-mode. The
+     * checkpoint points are the server's per-request answer and are never cached (2026-12-06
+     * 用户口径：打卡点不应该被缓存), so every entry into the page requests them: the cached
+     * answer paints first (the map must never be empty while a request is in flight), then the
+     * chain replaces the points when it lands. A refusal (a scoring window, a throttle) keeps
+     * the cached fence on screen instead of a blank map.
      *
-     * The 30-second outside-fence rule from [startOutsideWatcher] extends a fresh answer: a single
-     * bad cell-tower fix must not swap the campus, so only a *sustained* absence triggers a refresh.
+     * The 30-second outside-fence rule from [startOutsideWatcher] still guards the stored fence:
+     * a single bad cell-tower fix must not swap the campus, so only a *sustained* absence offers
+     * the swap.
      */
     private fun loadZoneFromCacheThenMaybeRefresh() {
         val cache = zoneCache
@@ -369,15 +370,8 @@ class RunViewModel(
             val local = entries.filter { it.belongsTo(digest) }
             val fresh = local.firstOrNull { it.usable && it.covers(anchor) && !it.isStale(wallClock()) }
             shownZone = fresh ?: local.firstOrNull()?.takeIf { it.usable }
-        shownZone?.let { applyZone(it.zone, fromCache = true) }
-        when {
-            fresh != null -> {
-                ensureSchoolRoads()
-                startOutsideWatcher()
-            }
-            // Stale or off-campus answer: show it now, then replace it.
-            else -> refreshZone(userInitiated = false)
-        }
+            shownZone?.let { applyZone(it.zone, fromCache = true) }
+            refreshZone(userInitiated = false)
         }
     }
 
@@ -512,10 +506,9 @@ class RunViewModel(
     }
 
     /**
-     * Puts a stored answer on screen exactly like a live one, minus the request.
-     *
-     * [fromCache] is reported in the sheet (「跑区来源：本机缓存」), because a runner who sees
-     * different points after tapping 刷新 needs to know why they moved.
+     * Puts the stored fence/policy on screen while the point request is in flight. The stored
+     * entry carries no points (they are never cached), so this only frames the map; the live
+     * answer replaces it the moment the chain lands.
      */
     private fun applyZone(data: RunZoneData, fromCache: Boolean) {
         checkpointTracker = CheckpointTracker(
