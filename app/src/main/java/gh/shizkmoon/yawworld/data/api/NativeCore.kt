@@ -7,20 +7,20 @@ object NativeCore {
     }
 
     /**
-     * 生成一条跑步轨迹。`inputJson` 为 `{"distanceMeters":8000,"durationSeconds":3360,
-     * "startMillis":<epoch ms>,"checkpoints":[[lat,lng],...],"polygon":[[lat,lng],...],
-     * "pathWaypoints":[[lat,lng],...]}`，坐标全部 GCJ-02；`polygon` 是围栏内缩环，
-     * `pathWaypoints` 可为空数组（空则按必经点闭环自由走线）。
+     * 模拟一条可上传的评分跑记录（记录页的生成器）。`requestJson` 为
+     * `{"mod":<school mod 原文 JSON>,"start":[lng,lat],"points":[<打卡点>…],
+     * "gender":"male"|"female","targetM":<米>,"seed":<u64>}`：坐标 GCJ-02，`start` 是
+     * `[lng, lat]` 顺序，`points` 是服务器打卡点答案解析出的数组（GCJ-02 `[lng, lat]`、恰一个
+     * `isFixed`），`targetM` 传 0 表示不定目标（打卡点一圈就结束）。
      *
-     * 返回 `{"samples":[{"lat","lng","alt","acc","speed","sats","type","t","bdG",
-     * "locType","rowState","stepDistance"}]}`：GCJ-02 坐标、海拔米、精度米、m/s、卫星数、行类型
-     * （5 起跑 / 0 正常 / 6 收尾）、epoch millis，外加报文行要的四列（`bdG` / `locType` /
-     * `rowState` / `stepDistance`，见 `yaw-world-protocol/src/api/track.rs`）。十二列是**生成器**的行，不是
-     * `buildRunPacket` 的入参：那里的一份采样是十一键，`bdG` 与 `speed` 由 packet 层自己派生。
-     * 计划不合法（里程 < 100 m、时长 < 30 s、围栏不足三个顶点）时返回 `{"error":..}`，
-     * 调用方必须先查 `error` 再读 `samples`。
+     * 返回 sim 的 `RunRecord` 序列化（`totalM`/`totalSec`/`fixes[t,lng,lat,alt,steps]`/
+     * `paceSeries`/`cadenceSeries`/`staminaSeries`/`pointsLl`/…），`fixes[].t` 是**相对秒**，
+     * 盖绝对钟由调用方负责；`fixes[].steps` 是累计步数。计划不合法（目标出界、打卡点不足两个、
+     * `isFixed` 不恰一个、起点离路网太远）时返回 `{"error":..}`，调用方必须先查 `error`。
+     * 实现在姊妹 crate `yaw-world-running-simulator`（2026-12-05 TODO 批注：ywa 直接依赖 sim
+     * crate，protocol 不收编），本入口只做 JSON 门面。
      */
-    external fun genRunTrack(inputJson: String): String
+    external fun simRun(requestJson: String): String
 
     /**
      * 生成一次跑步的上传包体，`requestJson` 是 `{"rrid":..,"salt5":..,"input":<ReportInput>}`，
@@ -94,8 +94,8 @@ object NativeCore {
     // 出口的每一行是报文里的十一键（`lat`/`lng`/`timestampMillis`/`accuracyMeters?`/
     // `altitudeMeters?`/`satellites`/`rowType`/`startsNewSegment`/`locType`/`rowState`/
     // `stepDistance`），**没有** `bdG` 与 `speed`：那两列是报文层从 `locType` + `satellites`
-    // 和几何自己派生的（`yaw-world-protocol/src/api/report/rows.rs`）。不要把这里的十一键和 [genRunTrack]
-    // 的十二列混为一谈。文档不成形时返回 `{"error":..}`。
+    // 和几何自己派生的（`yaw-world-protocol/src/api/report/rows.rs`）。文档不成形时返回
+    // `{"error":..}`。
 
     /** 起跑：`{"nowElapsedMillis","nowWallMillis","timeIntervalSeconds"?,"fence"?}` 进，快照出。 */
     external fun collectorBegin(requestJson: String): String
@@ -129,15 +129,9 @@ object NativeCore {
 
     /**
      * 校名 → digest。`requestJson` 是 `{"name":..}`，返回 `{"normalized","digest"}`：
-     * 归一化（NFKC → 去空白与标点 → 小写）是清单的键契约，改它等于让已发布的条目全部失效。
+     * 归一化（NFKC → 去空白与标点 → 小写）是缓存键的契约，改它等于让已缓存的条目全部失效。
      */
     external fun schoolKey(requestJson: String): String
-
-    /**
-     * `campus-nav` 发布的校名 → 路网清单。`requestJson` 是 `{"manifest":<文档>|null}`，
-     * 返回 `{"entries":[{"digest","label","url"}]}`；坏文档是空清单，不是异常。
-     */
-    external fun schoolCatalog(requestJson: String): String
 
     /**
      * 单校 GeoJSON → 路网。`requestJson` 是 `{"geojson","digest","label","url"}`，返回
@@ -196,16 +190,6 @@ object NativeCore {
     external fun sourceNominatim(requestJson: String): String
 
     /**
-     * `campus-nav` 的校内路网清单。`requestJson` 是 `{"url"?,"timeoutMillis"?}`，返回
-     * `{"ok":true,"entries":[{"digest","label","url"}]}`，或
-     * `{"ok":false,"reason":"empty"|"unreachable","failure"?}`。
-     *
-     * `empty` 与 `unreachable` 分开是有意的：前者是发布坏了（不能当成「所有学校都下线了」），
-     * 后者只是这一次没连上。两者都让调用方下次重试，但界面上说的话不同。
-     */
-    external fun sourceCatalog(requestJson: String): String
-
-    /**
      * 一所学校的 GeoJSON，原样取回文本。`requestJson` 是 `{"url","timeoutMillis"?}`，返回
      * `{"ok":true,"geojson":"<文档>"}` 或 `{"ok":false,"failure":".."}`。
      *
@@ -248,7 +232,7 @@ object NativeCore {
      * 「APK 里的 core 是哪份源码编出来的」只能靠这个常量钉住：只重编 `.so` 而不改这里，或者改了
      * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
      */
-    const val expectedCoreVersion = "0.1.0+d489a05309f5"
+    const val expectedCoreVersion = "0.1.0+6bb5c8a62f82"
 
     /**
      * 断言当前加载的 core 就是本仓库编出来的那一份。
