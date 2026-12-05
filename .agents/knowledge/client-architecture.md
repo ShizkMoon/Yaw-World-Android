@@ -8,7 +8,7 @@ updated: 2026-12-05
 
 ## 历史记录页（2026-11-27 回归）
 
-`ui/history/` 两页：列表（`HistoryScreen`，records 分页、学期两级分组、无效记录红标「无效」、整卡片点击进详情）与详情（`HistoryDetailScreen`，轨迹地图复用 `RunMapView`、六格总览、每公里五列表、配速/步频/海拔三条 Canvas 曲线）。数据在 `data/run/history/RunHistoryRepository`：records 分页（pageSize 20、短页即止、sid=0 全部学期）、`recordDetail` 摘要、OBS 轨迹（`NativeCore.obsRunRead`，core 下载并解码 11 列；legacy `jsonFromObs=0` 直接读详情内联 `allLocJson`）。无效判定 = `complete == false`，或两端不在 mod 的 `validTime` 窗口内（服务端收了记录却不计里程，11016 语义）；窗口判定在 `SchoolModState.isInvalidRun`，mod 未加载时只有 `complete` 可读。
+`ui/history/` 两页：列表（`HistoryScreen`，records 分页、学期两级分组、无效记录红标「无效」、整卡片点击进详情）与详情（`HistoryDetailScreen`，轨迹地图复用 `RunMapView`、六格总览、每公里五列表、配速/步频/海拔三条 Canvas 曲线）。数据在 `data/run/history/RunHistoryRepository`：records 分页（pageSize 20、短页即止、sid=0 全部学期）、`recordDetail` 摘要、OBS 轨迹（`NativeCore.obsRunRead`，core 下载并解码 11 列；legacy `jsonFromObs=0` 直接读详情内联 `allLocJson`）。无效判定 = `complete == false`，或开跑时刻不在 mod 的 `validTime` 窗口内（只审开跑——拟真链 start=now−总用时倒推，服务端 11016 同口径；2026-12-05 用户批注）；窗口判定在 `SchoolModState.isInvalidRun`，mod 未加载时只有 `complete` 可读。
 
 ## data 层按域分包（2026-11-29）
 
