@@ -81,10 +81,11 @@ data class CachedRunZone(
 
     companion object {
         /**
-         * 12 hours. Long enough that a runner who opens the app twice in a day never touches the
-         * point quota, short enough that yesterday's points are not run today.
+         * 一学期（约 4 个月，2026-12-05 用户口径：fence/rules 准常量，打卡点本来就是随机
+         * 生成的——缓存里没有一样东西会因为「过了一夜」而失效）。12 h 的旧值是「服务端每天
+         * 换点位」时代的遗留，那条理由随打卡点改由 sim 自造而不成立。
          */
-        const val MAX_AGE_MILLIS = 12L * 60L * 60L * 1000L
+        const val MAX_AGE_MILLIS = 120L * 24L * 60L * 60L * 1000L
     }
 }
 

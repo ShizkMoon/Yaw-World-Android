@@ -34,6 +34,8 @@ import gh.shizkmoon.yawworld.data.auth.RemoteAuthRepository
 import gh.shizkmoon.yawworld.data.location.AndroidLocationSource
 import gh.shizkmoon.yawworld.data.runarea.CampusZoneRepository
 import gh.shizkmoon.yawworld.data.runarea.CheckpointRepository
+import gh.shizkmoon.yawworld.data.runarea.ModRunZoneParser
+import gh.shizkmoon.yawworld.data.runarea.ModRunZoneSource
 import gh.shizkmoon.yawworld.data.location.DefaultLocationProvider
 import gh.shizkmoon.yawworld.data.runarea.RemoteCampusZoneRepository
 import gh.shizkmoon.yawworld.data.runarea.RemoteCheckpointRepository
@@ -327,15 +329,29 @@ class AppContainer(context: Context) {
     val campusZoneRepository: CampusZoneRepository = RemoteCampusZoneRepository(runFenceRepository)
 
     /**
-     * Checkpoints for the run area. Live mode walks the real chain: policy → fence → points.
-     * There is no bundled fallback: a failed chain is an error the screen states, because fake
-     * points made a run look recorded when it never left the device.
+     * Checkpoints for the run area. The mod goes first (2026-12-05 用户口径：无缓存先 mod 后
+     * 官方): fence and rules out of the school mod, points still the official route. A mod that
+     * is missing or refuses falls through to the official chain (policy → fence → points), which
+     * also owns every error sentence. There is no bundled fallback: a failed chain is an error
+     * the screen states, because fake points made a run look recorded when it never left the
+     * device.
      */
     val checkpointRepository: CheckpointRepository = RemoteCheckpointRepository(
         api = api,
         policyRepository = runPolicyRepository,
         fenceRepository = runFenceRepository,
         selectedUnid = selectedUnid,
+        modZone = modZone@{
+            val text = schoolModState.state.value.text.takeIf(String::isNotBlank)
+            val sex = runnerProfileRepository.user()?.sex ?: return@modZone null
+            if (text == null) return@modZone null
+            text to when (sex) {
+                1 -> "male"
+                0 -> "female"
+                else -> return@modZone null
+            }
+        },
+        modZoneSource = ModRunZoneSource { text, gender -> ModRunZoneParser.parse(text, gender) },
     )
 
     /**
