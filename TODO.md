@@ -8,6 +8,7 @@ APP 产品待办（本仓库，入库）。跨仓库待办（core 开发、历�
 
 ## 计划中
 
+- [ ] 官方「变量名同义但不同名」归一（2026-12-05 子代理调查，仅列主要项）：a 类纯属性重命名——`RunPolicy` 的 `minDistanceMeters/minRunTimeSeconds/dayGoalMeters/timeIntervalSeconds`（官方键 `minDistance/minRunTime/dayGoal/timeInterval`，mod 与官方 `runRuleModel` 同名）、`RunFivePoint.passed/name`（官方 `isPass/pointName`）、`ProfileUser.school/studentNo/realName/weightKg/male`（官方 `campusName/username/name/weight/sex` 派生）、`SemesterSummary` 五字段（官方 `semesterValidDis/semesterGoal/semesterCount/semesterValidCount/sname`）、protocol `RuleBand.min_run_time_seconds/day_goal_meters`；b 类磁盘 schema——`RunZoneCache` 的 `StoredFence.bare/StoredCheckpoint.radius/StoredPoint.lat/lng`（改键需 schema 版本决策，旧缓存失效）；c 类 wire 契约不能动只作对照——31 签名键、`fivePointJson` 行键、`geoFencesJson` blob 键（注意官方围栏接口用 `glon`、geoFencesJson 用 `glng`，两拼法各有其据不要强行统一）；mod 读取端（`ModRunZoneSource`）已按官方键直读，唯一语义转译 `sequenceRule→RunPolicy.policy` 保持现状留注释。完整 34 条清单（含行号与影响面）见本轮会话调查产物
 - [ ] 准常量 mod 化（跨项目，先可行性后动）：上下限 + 跑圈 + 校道合并为按校区缓存的一个文件，缓存有效期一个月，查询顺序 缓存 → mod（yaw-world-school-modules 发布） → 官方。第一步先做纯客户端侧的上下限缓存（时段外显示上次拿到值）
 - [ ] 轨迹拟真改造：步频与海拔（联动 yaw-world-school-modules 路网数据；拟真参数的数据准备见工作区根 TODO 的「历史数据分析落地方案」节）
 - [ ] 校内路网寻路：沿路网的路径规划（AGENTS.md §1.4 禁止的是「顺手加」，本条是正式立项）
