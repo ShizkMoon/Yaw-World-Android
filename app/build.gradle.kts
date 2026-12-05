@@ -116,10 +116,10 @@ android {
     }
 }
 
-// Unit tests run on the desktop JVM, which has no Android `.so` — but yaw-world-protocol
-// (https://github.com/demoliisher/yaw-world-protocol, its own repository now) builds the same core as a
+// Unit tests run on the desktop JVM, which has no Android `.so` — but the protocol core
+// (https://github.com/demoliisher/yaw-world-protocol, crate name `protocol`) builds the same core as a
 // Windows DLL (`cargo build`, GNU toolchain, `target/debug/`). Point the test JVM's
-// `java.library.path` at it and `System.loadLibrary("yaw_world_protocol")` succeeds, so `CoreRunPacket`
+// `java.library.path` at it and `System.loadLibrary("protocol")` succeeds, so `CoreRunPacket`
 // (and the packet tests through it) exercise the *real* Rust core instead of a Kotlin oracle. No
 // `YAW_WORLD_PROTOCOL_HOME` or no DLL simply leaves the path unchanged and the core falls back to
 // answering nothing — tests that require it fail there, which is the honest reading.

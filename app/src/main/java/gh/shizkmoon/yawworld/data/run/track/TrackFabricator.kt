@@ -15,7 +15,7 @@ import kotlin.math.sin
  * Two callers need a record the phone never ran:
  *  - `RunViewModel.debugInjectAndFinish`, when 结束并保存 is tapped on an empty track and the live
  *    upload chain still has to be exercised end to end;
- *  - `ui/record`, when the bundled `libyaw_world_protocol` has no `genRunTrack` symbol (an APK built
+ *  - `ui/record`, when the bundled `libprotocol` has no `genRunTrack` symbol (an APK built
  *    from a core that predates it) or the core rejects the plan.
  *
  * The shape is the one [gh.shizkmoon.yawworld.data.run.session.RunSessionController] produces for a
