@@ -54,7 +54,7 @@ data class RunArea(
 /**
  * `RandomConfigBean` as far as the run chain needs it.
  *
- * [minDistanceMeters] is the `{d}` of `v560/get/1/distance/{d}` and must not be guessed: the
+ * [minDistance] is the `{d}` of `v560/get/1/distance/{d}` and must not be guessed: the
  * client's own `mDistance` starts at 0, so a point request made before this response asks for
  * `distance/0` (`.agents/knowledge/client-architecture.md` §3.1). When the server sends no rule, the value stays 0 and the caller
  * refuses to build a request rather than sending one.
@@ -63,23 +63,23 @@ data class RunPolicy(
     /** Raw `policy` from the server, kept for display and diagnostics. */
     val policy: Int,
     val mode: RunMode,
-    val minDistanceMeters: Int,
+    val minDistance: Int,
     /**
      * `RunRuleModel.minRunTime`, in seconds. The official client copies it onto the run
      * (`SportRecord.setSelMinRunTime`) and posts it back as `save/record`'s `selRunTime`, and it is
      * what makes `mStatus == 1` (a complete record). A rule without it leaves 0, which is the value
      * `helper/OooO0O0.OooO00o` falls back to when `runRuleModel` is absent — never a guess.
      */
-    val minRunTimeSeconds: Int = 0,
+    val minRunTime: Int = 0,
     /**
      * `RunRuleModel.dayGoal`, in metres: the school's daily scored-run goal, which students know
      * as the per-day cap (a run beyond it stops adding to the day's score). The server computes it
      * per account — a live capture from a male account at one school returned 8000; the female
      * figure is reported as 5000 but has not been captured yet — so it must be read, never derived
-     * from [minDistanceMeters]. 0.0 is "the server sent none", the same value the official entity
+     * from [minDistance]. 0.0 is "the server sent none", the same value the official entity
      * defaults to.
      */
-    val dayGoalMeters: Double = 0.0,
+    val dayGoal: Double = 0.0,
     /**
      * `RunRuleModel.timeInterval`, in seconds: the length of one official analysis segment, which
      * decides every uploaded row's `queueNum`. The official client stores it on the record
@@ -87,7 +87,7 @@ data class RunPolicy(
      * the same value `SportRecord` defaults to — and below 10 the official client does not run the
      * segmentation plugin at all (`RunRuleModel.timeInterval_minValue = 10`). Never a guessed 10.
      */
-    val timeIntervalSeconds: Int = 0,
+    val timeInterval: Int = 0,
     /**
      * `RunRuleModel.unqualifiedRate`（百分数）：分析分段里「未达标」段占比的阈值，
      * `UploadFormatEntity.java:488` 用它决定 `useMobilityTools`。0 同时是「服务端没给」的
@@ -149,10 +149,10 @@ data class RunPolicy(
      * Sequential/random runs need a positive `minDistance`. Without one the point route would be
      * requested with 0, which is not a value the server ever sends.
      */
-    val distanceChainReady: Boolean get() = mode.usesDistanceChain && minDistanceMeters > 0
+    val distanceChainReady: Boolean get() = mode.usesDistanceChain && minDistance > 0
 
     companion object {
-        val EMPTY = RunPolicy(policy = -1, mode = RunMode.UNKNOWN, minDistanceMeters = 0, areas = emptyList())
+        val EMPTY = RunPolicy(policy = -1, mode = RunMode.UNKNOWN, minDistance = 0, areas = emptyList())
     }
 }
 
@@ -190,8 +190,8 @@ class RemoteRunPolicyRepository(
         // upper); one line here is what a field session needs to quote them without a body dump.
         DiagnosticsLog.i(
             "RunPolicy",
-            "policy=${policy.policy} minDistance=${policy.minDistanceMeters}" +
-                " minRunTime=${policy.minRunTimeSeconds} dayGoal=${policy.dayGoalMeters}",
+            "policy=${policy.policy} minDistance=${policy.minDistance}" +
+                " minRunTime=${policy.minRunTime} dayGoal=${policy.dayGoal}",
         )
         Result.success(policy)
     } catch (cancelled: CancellationException) {
@@ -241,12 +241,12 @@ object RunPolicyParser {
         return RunPolicy(
             policy = policy,
             mode = RunMode.fromPolicy(policy),
-            minDistanceMeters = rules?.intOrNull("minDistance") ?: 0,
-            dayGoalMeters = rules?.doubleOrNull("dayGoal") ?: 0.0,
-            minRunTimeSeconds = rules?.intOrNull("minRunTime") ?: 0,
+            minDistance = rules?.intOrNull("minDistance") ?: 0,
+            dayGoal = rules?.doubleOrNull("dayGoal") ?: 0.0,
+            minRunTime = rules?.intOrNull("minRunTime") ?: 0,
             // `RunRuleModel.timeInterval`: same object the two rule fields above come from. A rule
             // without the key reads as 0, which the official record also carries when it has none.
-            timeIntervalSeconds = rules?.intOrNull("timeInterval") ?: 0,
+            timeInterval = rules?.intOrNull("timeInterval") ?: 0,
             // 分析分段行需要的四个规则值（`entity/RunRuleModel.java` 的 getter 顺序：
             // `OooOOo`=unqualifiedRate、`OooOOOO`=stepBottom、`OooO0Oo`=intervalStepModel、
             // `OooOOO0`=speedStandard）。缺失一律 0，不猜。

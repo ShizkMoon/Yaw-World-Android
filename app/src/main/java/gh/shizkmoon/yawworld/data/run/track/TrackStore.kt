@@ -178,7 +178,7 @@ data class RunUploadSnapshot(
      * — the same value the official record carries when the rule had no interval (segmentation
      * off, `queueNum` 0 for every row).
      */
-    val timeIntervalSeconds: Int = 0,
+    val timeInterval: Int = 0,
     /**
      * `RunRuleModel.unqualifiedRate` at run time. It decides `useMobilityTools` at packet-build
      * time (`UploadFormatEntity.java:488`), so it must come from the run's own rule snapshot, not
@@ -608,10 +608,10 @@ internal object TrackCodec {
                     fivePoints.orEmpty().map { point ->
                         RunFivePoint(
                             id = point.id,
-                            name = point.name,
+                            pointName = point.name,
                             gcj02 = GeoPoint(point.lat, point.lng, CoordinateSystem.GCJ02),
                             isFixed = point.isFixed,
-                            passed = point.passed,
+                            isPass = point.passed,
                             position = point.position,
                         )
                     },
@@ -697,11 +697,11 @@ internal object TrackCodec {
                 fivePoints = run.fivePoints.map { point ->
                     StoredFivePoint(
                         id = point.id,
-                        name = point.name,
+                        name = point.pointName,
                         lat = point.gcj02.latitude,
                         lng = point.gcj02.longitude,
                         isFixed = point.isFixed,
-                        passed = point.passed,
+                        passed = point.isPass,
                         position = point.position,
                     )
                 },
@@ -720,7 +720,7 @@ internal object TrackCodec {
                         selDistance = snapshot.selDistance,
                         policy = snapshot.policy,
                         selRunTime = snapshot.selRunTime,
-                        timeInterval = snapshot.timeIntervalSeconds,
+                        timeInterval = snapshot.timeInterval,
                         unqualifiedRate = snapshot.unqualifiedRate,
                         stepBottom = snapshot.stepBottom,
                         intervalStepModel = snapshot.intervalStepModel,
@@ -747,7 +747,7 @@ internal object TrackCodec {
         selDistance = selDistance,
         policy = policy,
         selRunTime = selRunTime ?: 0,
-        timeIntervalSeconds = timeInterval ?: 0,
+        timeInterval = timeInterval ?: 0,
         unqualifiedRate = unqualifiedRate ?: 0,
         stepBottom = stepBottom ?: 0.0,
         intervalStepModel = intervalStepModel ?: 0,

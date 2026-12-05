@@ -27,7 +27,7 @@ import org.junit.Test
  */
 class ProfileSemesterRepositoryTest {
     private val fallback = ProfileSnapshot(
-        user = ProfileUser(displayName = "登录名", school = "登录校区", studentNo = ""),
+        user = ProfileUser(displayName = "登录名", campusName = "登录校区", username = ""),
     )
 
     private fun repository(
@@ -59,8 +59,8 @@ class ProfileSemesterRepositoryTest {
         // The live capture has semesterDis == semesterValidDis == 6168, so this pins the value;
         // mileageCountsOnlyTheGradedDistance below separates the two fields.
         assertEquals(6.168, summary.distanceKm, 1e-9)
-        assertEquals(3, summary.runCount)
-        assertEquals("2026-2027-1", summary.semesterName)
+        assertEquals(3, summary.semesterCount)
+        assertEquals("2026-2027-1", summary.sname)
     }
 
     @Test
@@ -75,8 +75,8 @@ class ProfileSemesterRepositoryTest {
         // 8.2 km run, 6.168 km graded: the card shows the graded number and its percentage.
         assertEquals(6.168, summary.distanceKm, 1e-9)
         assertEquals(6.168, summary.validKm!!, 1e-9)
-        assertEquals(5, summary.runCount)
-        assertEquals(4, summary.validCount)
+        assertEquals(5, summary.semesterCount)
+        assertEquals(4, summary.semesterValidCount)
         assertEquals(6, summary.progressPercent)
     }
 
@@ -105,7 +105,7 @@ class ProfileSemesterRepositoryTest {
         assertNull(summary.goalKm)
         assertNull(summary.progressPercent)
         // v41's semester name is the sibling label; the mileage payload's `sname` wins.
-        assertEquals("2026-2027-1", summary.semesterName)
+        assertEquals("2026-2027-1", summary.sname)
     }
 
     @Test
@@ -163,7 +163,7 @@ class ProfileSemesterRepositoryTest {
         val snapshot = repository(api).load().getOrThrow()
 
         assertEquals("阿七", snapshot.user.displayName)
-        assertEquals("20231234", snapshot.user.studentNo)
+        assertEquals("20231234", snapshot.user.username)
         assertNotNull(snapshot.semester)
     }
 

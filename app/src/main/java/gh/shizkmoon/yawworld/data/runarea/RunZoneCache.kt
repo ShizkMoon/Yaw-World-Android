@@ -69,7 +69,7 @@ data class CachedRunZone(
 
     /** Whether this answer can start a run: points, a policy and a run area. */
     val usable: Boolean
-        get() = zone.checkpoints.isNotEmpty() && zone.policy.minDistanceMeters > 0
+        get() = zone.checkpoints.isNotEmpty() && zone.policy.minDistance > 0
 
     /**
      * Whether this entry belongs to [digest]. Entries without a stored digest (pre-field files)
@@ -270,7 +270,7 @@ internal object RunZoneCodec {
                     policy = RunPolicy(
                         policy = storedPolicy.policy,
                         mode = RunMode.fromPolicy(storedPolicy.policy),
-                        minDistanceMeters = storedPolicy.minDistance,
+                        minDistance = storedPolicy.minDistance,
                         areas = storedPolicy.areas.orEmpty().map { area ->
                             RunArea(
                                 id = area.id,
@@ -320,7 +320,7 @@ internal object RunZoneCodec {
                     },
                     policy = StoredPolicy(
                         policy = data.policy.policy,
-                        minDistance = data.policy.minDistanceMeters,
+                        minDistance = data.policy.minDistance,
                         areas = data.policy.areas.map { area ->
                             StoredArea(area.id, area.name, area.valid, area.select, area.fenceIds)
                         },

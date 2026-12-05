@@ -38,10 +38,10 @@ class UploadPacketSummaryTest {
         fivePoints = listOf(
             RunFivePoint(
                 id = 11,
-                name = "起点",
+                pointName = "起点",
                 gcj02 = GeoPoint(30.5, 114.4, CoordinateSystem.GCJ02),
                 isFixed = true,
-                passed = false,
+                isPass = false,
                 position = 0,
             ),
         ),

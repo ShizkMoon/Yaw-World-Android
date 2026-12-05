@@ -22,8 +22,8 @@ class ProfileMappingTest {
 
     private val sessionFallback = ProfileUser(
         displayName = "登录名",
-        school = "登录时的校区",
-        studentNo = "登录时的学号",
+        campusName = "登录时的校区",
+        username = "登录时的学号",
     )
 
     private fun userInfo(json: String): UserInfo = gson.fromJson(json, UserInfo::class.java)
@@ -48,10 +48,10 @@ class ProfileMappingTest {
         val profile = ProfileMapping.fromUserInfo(user, sessionFallback)
 
         assertEquals("李四同学", profile.displayName)
-        assertEquals("东湖校区", profile.school)
+        assertEquals("东湖校区", profile.campusName)
         assertEquals("体育学院", profile.department)
         assertEquals("东湖校区", profile.campus)
-        assertEquals("20230001", profile.studentNo)
+        assertEquals("20230001", profile.username)
         assertEquals("2023", profile.enrollmentYear)
     }
 
@@ -83,8 +83,8 @@ class ProfileMappingTest {
             sessionFallback,
         )
 
-        assertEquals("登录时的学号", profile.studentNo)
-        assertEquals("登录时的校区", profile.school)
+        assertEquals("登录时的学号", profile.username)
+        assertEquals("登录时的校区", profile.campusName)
         assertNull(profile.department)
         assertNull(profile.enrollmentYear)
     }
@@ -101,7 +101,7 @@ class ProfileMappingTest {
         )
 
         assertEquals("阿七", profile.displayName)
-        assertEquals("李四", profile.realName)
+        assertEquals("李四", profile.name)
         assertEquals("14865409", profile.uid)
     }
 
@@ -115,7 +115,7 @@ class ProfileMappingTest {
         val profile = ProfileMapping.fromBaseUserInfo(base, sessionFallback)
 
         assertEquals("李四", profile.displayName)
-        assertEquals("李四", profile.realName)
+        assertEquals("李四", profile.name)
         assertEquals("14865409", profile.uid)
         assertEquals("2025", profile.enrollmentYear)
     }
@@ -128,7 +128,7 @@ class ProfileMappingTest {
         )
 
         assertEquals("98765432", profile.uid)
-        assertNull(profile.realName)
+        assertNull(profile.name)
     }
 
     @Test
@@ -159,10 +159,10 @@ class ProfileMappingTest {
         val profile = ProfileMapping.fromBaseUserInfo(base, sessionFallback)
 
         assertEquals("李四", profile.displayName)
-        assertEquals("东湖校区", profile.school)
+        assertEquals("东湖校区", profile.campusName)
         assertEquals("体育学院", profile.department)
         // BaseUserInfoEntity has no student number at all.
-        assertEquals("登录时的学号", profile.studentNo)
+        assertEquals("登录时的学号", profile.username)
         assertEquals("2023", profile.enrollmentYear)
     }
 
@@ -179,11 +179,11 @@ class ProfileMappingTest {
         assertEquals(38.6, summary.distanceKm, 1e-9)
         assertEquals(38.6, summary.validKm!!, 1e-9)
         assertEquals(60.0, summary.goalKm!!, 1e-9)
-        assertEquals(18, summary.runCount)
-        assertEquals(15, summary.validCount)
+        assertEquals(18, summary.semesterCount)
+        assertEquals(15, summary.semesterValidCount)
         // 38.6 / 60 = 64.3% -> 64
         assertEquals(64, summary.progressPercent)
-        assertEquals("2026-2027 学年第一学期", summary.semesterName)
+        assertEquals("2026-2027 学年第一学期", summary.sname)
     }
 
     @Test
@@ -195,8 +195,8 @@ class ProfileMappingTest {
         assertEquals(1.0, summary.distanceKm, 1e-9)
         assertNull(summary.goalKm)
         assertNull(summary.progressPercent)
-        assertEquals(0, summary.runCount)
-        assertNull(summary.semesterName)
+        assertEquals(0, summary.semesterCount)
+        assertNull(summary.sname)
     }
 
     /**

@@ -102,7 +102,7 @@ class RunZoneCacheTest {
                     policy = RunPolicy(
                         policy = 0,
                         mode = RunMode.UNKNOWN,
-                        minDistanceMeters = 1000,
+                        minDistance = 1000,
                         areas = emptyList(),
                     ),
                     fence = RunFence(id = 1, name = "fence", boundary = ring),

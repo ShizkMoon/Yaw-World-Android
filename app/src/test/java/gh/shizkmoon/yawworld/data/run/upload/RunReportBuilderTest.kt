@@ -100,10 +100,10 @@ class RunReportBuilderTest {
         fivePoints = listOf(
             RunFivePoint(
                 id = 11,
-                name = "起点",
+                pointName = "起点",
                 gcj02 = GeoPoint(30.5, 114.4, CoordinateSystem.GCJ02),
                 isFixed = true,
-                passed = true,
+                isPass = true,
                 position = 0,
             ),
         ),
@@ -1128,14 +1128,14 @@ class RunReportBuilderTest {
     private fun segmentInput(
         stepsPerTenSec: List<StepsPerTenSec>,
         speedPerTenSec: List<SpeedPerTenSec>,
-        timeIntervalSeconds: Int = 30,
+        timeInterval: Int = 30,
     ) = input(
         stepsPerTenSec = stepsPerTenSec,
         speedPerTenSec = speedPerTenSec,
     ).copy(
-        timeIntervalSeconds = timeIntervalSeconds,
+        timeInterval = timeInterval,
         // `SportRecord.isOpenTimeInterval()`（`SportRecord.java:263-265`）= `timeInterval >= 10`。
-        openTimeInterval = timeIntervalSeconds >= 10,
+        openTimeInterval = timeInterval >= 10,
         unqualifiedRate = 50,
         stepBottom = 60.0,
         intervalStepModel = 0,
@@ -1231,7 +1231,7 @@ class RunReportBuilderTest {
     @Test
     fun aRunWithoutTimeIntervalNeverTurnsUseMobilityToolsOn() {
         val report = RunReportBuilder.build(
-            segmentInput(stepRows, speedRows, timeIntervalSeconds = 0).copy(unqualifiedRate = 0),
+            segmentInput(stepRows, speedRows, timeInterval = 0).copy(unqualifiedRate = 0),
             rrid = "0",
         )!!
         assertEquals("0", report.signFields["useMobilityTools"])
@@ -1253,7 +1253,7 @@ class RunReportBuilderTest {
     @Test
     fun statusTurnsOneWhenUseMobilityToolsTurnsOne() {
         val report = RunReportBuilder.build(
-            segmentInput(stepRows, speedRows, timeIntervalSeconds = 300)
+            segmentInput(stepRows, speedRows, timeInterval = 300)
                 .copy(speedTop = 30.0, samples = samples.take(2)),
             rrid = "0",
         )!!
@@ -1287,12 +1287,12 @@ class RunReportBuilderTest {
     @Test
     fun disqualifiedSegmentsMarkTheSpeedRowsButNeverTheStepRows() {
         val disqualified = RunReportBuilder.build(
-            segmentInput(stepRows, speedRows, timeIntervalSeconds = 300)
+            segmentInput(stepRows, speedRows, timeInterval = 300)
                 .copy(speedTop = 30.0, samples = samples.take(2)),
             rrid = "0",
         )!!
         val qualified = RunReportBuilder.build(
-            segmentInput(stepRows, speedRows, timeIntervalSeconds = 300).copy(samples = samples.take(2)),
+            segmentInput(stepRows, speedRows, timeInterval = 300).copy(samples = samples.take(2)),
             rrid = "0",
         )!!
 

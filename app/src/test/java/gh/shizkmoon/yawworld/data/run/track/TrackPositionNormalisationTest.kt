@@ -16,10 +16,10 @@ import org.junit.Test
 class TrackPositionNormalisationTest {
     private fun point(id: Int, position: Int) = RunFivePoint(
         id = id,
-        name = "point-$id",
+        pointName = "point-$id",
         gcj02 = GeoPoint(30.0 + id * 0.001, 120.0, CoordinateSystem.GCJ02),
         isFixed = id == 0,
-        passed = id % 2 == 0,
+        isPass = id % 2 == 0,
         position = position,
     )
 
@@ -87,7 +87,7 @@ class TrackPositionNormalisationTest {
         assertEquals(original.map { it.id }, normalised.map { it.id })
         assertEquals(original.map { it.gcj02 }, normalised.map { it.gcj02 })
         assertEquals(original.map { it.isFixed }, normalised.map { it.isFixed })
-        assertEquals(original.map { it.passed }, normalised.map { it.passed })
+        assertEquals(original.map { it.isPass }, normalised.map { it.isPass })
     }
 
     /**

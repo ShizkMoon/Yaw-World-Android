@@ -36,7 +36,7 @@ class ProfileDegradationTest {
     val mainDispatcherRule = gh.shizkmoon.yawworld.MainDispatcherRule()
 
     private val fallback = ProfileSnapshot(
-        user = ProfileUser(displayName = "登录名", school = "登录校区", studentNo = ""),
+        user = ProfileUser(displayName = "登录名", campusName = "登录校区", username = ""),
     )
 
     private fun repository(
@@ -68,7 +68,7 @@ class ProfileDegradationTest {
         assertTrue("the card says what to do next", message.contains("刷新"))
         // The user card is unaffected by a semester-chain failure.
         assertEquals("阿七", snapshot.user.displayName)
-        assertEquals("20231234", snapshot.user.studentNo)
+        assertEquals("20231234", snapshot.user.username)
         assertNull(snapshot.userError)
         // And no mileage was invented.
         assertNull(snapshot.semester)
@@ -214,8 +214,8 @@ class ProfileDegradationTest {
 
         val semester = repository(api).load().getOrThrow().semester!!
 
-        assertEquals("three rows = three runs", 3, semester.runCount)
-        assertEquals("two complete rows = two valid runs", 2, semester.validCount)
+        assertEquals("three rows = three runs", 3, semester.semesterCount)
+        assertEquals("two complete rows = two valid runs", 2, semester.semesterValidCount)
     }
 
     /** 次数读取失败不挡学期卡：里程与学期名照常，次数回落到 summary 自带字段。 */
@@ -228,8 +228,8 @@ class ProfileDegradationTest {
         // 里程仍来自 summary；次数回落到 summary 的自带字段（线上恒 0 → UI 显示 —，
         // 语料里给 3 是为了钉「回落链存在」）。
         assertEquals(6.168, semester.distanceKm, 1e-9)
-        assertEquals(3, semester.runCount)
-        assertEquals(3, semester.validCount)
+        assertEquals(3, semester.semesterCount)
+        assertEquals(3, semester.semesterValidCount)
     }
 
     /**
@@ -267,8 +267,8 @@ class ProfileDegradationTest {
 
                 val semester = repository(api, modState = modState).load().getOrThrow().semester!!
 
-                assertEquals("两次都计入跑步次数", 2, semester.runCount)
-                assertEquals("凌晨那次不计有效次数", 1, semester.validCount)
+                assertEquals("两次都计入跑步次数", 2, semester.semesterCount)
+                assertEquals("凌晨那次不计有效次数", 1, semester.semesterValidCount)
             } finally {
                 Dispatchers.resetMain()
             }

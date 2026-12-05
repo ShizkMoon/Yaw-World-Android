@@ -39,7 +39,7 @@ class RunDataQueueNumTest {
         )
     }
 
-    private fun input(timeIntervalSeconds: Int, runDurationMillis: Long = 40_000L) = RunReportInput(
+    private fun input(timeInterval: Int, runDurationMillis: Long = 40_000L) = RunReportInput(
         uuid = "0b7c1f7e-8a2b-4c1d-9e3f-2a5b6c7d8e9f",
         uid = 123456,
         unid = 3001,
@@ -51,9 +51,9 @@ class RunDataQueueNumTest {
         totalSteps = 60,
         selDistance = 1_500,
         policy = 1,
-        timeIntervalSeconds = timeIntervalSeconds,
-        stepsPerTenSec = tenSecondRows(timeIntervalSeconds).steps,
-        speedPerTenSec = tenSecondRows(timeIntervalSeconds).speeds,
+        timeInterval = timeInterval,
+        stepsPerTenSec = tenSecondRows(timeInterval).steps,
+        speedPerTenSec = tenSecondRows(timeInterval).speeds,
     )
 
     /**
@@ -62,7 +62,7 @@ class RunDataQueueNumTest {
      * 窗口怎么切、行结束时按哪个跑步秒打号都在判定引擎里（`yaw-world-protocol/src/collect/sampler.rs`），
      * 这里按引擎的出口形状直接摆出行，测的是上传层怎么读它们。
      */
-    private fun tenSecondRows(timeIntervalSeconds: Int): TenSecondRows {
+    private fun tenSecondRows(timeInterval: Int): TenSecondRows {
         fun windowEnd(index: Int): Long = index * 10_000L
         return TenSecondRows(
             steps = (1..4).map { index ->
@@ -71,7 +71,7 @@ class RunDataQueueNumTest {
                     endTime = startWall + windowEnd(index),
                     flag = startWall,
                     id = index,
-                    queueNum = analysisQueueNum(windowEnd(index) / 1_000, timeIntervalSeconds),
+                    queueNum = analysisQueueNum(windowEnd(index) / 1_000, timeInterval),
                     stepsNum = 10,
                 )
             },
@@ -82,17 +82,17 @@ class RunDataQueueNumTest {
                     endTime = startWall + windowEnd(index),
                     flag = startWall,
                     id = index,
-                    queueNum = analysisQueueNum(windowEnd(index) / 1_000, timeIntervalSeconds),
+                    queueNum = analysisQueueNum(windowEnd(index) / 1_000, timeInterval),
                 )
             },
         )
     }
 
     private fun runDataQueueNums(
-        timeIntervalSeconds: Int,
+        timeInterval: Int,
         runDurationMillis: Long = 40_000L,
     ): List<Int> {
-        val report = RunReportBuilder.build(input(timeIntervalSeconds, runDurationMillis), rrid = "0")!!
+        val report = RunReportBuilder.build(input(timeInterval, runDurationMillis), rrid = "0")!!
         return JsonParser.parseString(report.locJson)
             .asJsonObject.get("allLocJson").asString
             .let { JsonParser.parseString(it).asJsonArray }
@@ -101,13 +101,13 @@ class RunDataQueueNumTest {
 
     @Test
     fun theRowThatCrossesASegmentBoundaryKeepsTheOldNumber() {
-        assertEquals(listOf(0, 0, 1, 2, 3), runDataQueueNums(timeIntervalSeconds = 10))
+        assertEquals(listOf(0, 0, 1, 2, 3), runDataQueueNums(timeInterval = 10))
     }
 
     @Test
     fun aTimeIntervalBelowTenSecondsLeavesEveryRowAtZero() {
-        assertEquals(List(5) { 0 }, runDataQueueNums(timeIntervalSeconds = 0))
-        assertEquals(List(5) { 0 }, runDataQueueNums(timeIntervalSeconds = 5))
+        assertEquals(List(5) { 0 }, runDataQueueNums(timeInterval = 0))
+        assertEquals(List(5) { 0 }, runDataQueueNums(timeInterval = 5))
     }
 
     /**
@@ -116,7 +116,7 @@ class RunDataQueueNumTest {
      */
     @Test
     fun aPausedRowUsesTheRunClockNotTheWallClock() {
-        val paused = runDataQueueNums(timeIntervalSeconds = 10, runDurationMillis = 20_000L)
+        val paused = runDataQueueNums(timeInterval = 10, runDurationMillis = 20_000L)
 
         assertEquals(listOf(0, 0, 0, 1, 1), paused)
         assertEquals("没有任何一行按墙钟 40 秒换号", 1, paused.max())
@@ -124,13 +124,13 @@ class RunDataQueueNumTest {
 
     @Test
     fun bothTenSecondSeriesAndRunDataAgreeForTheSameRunningSeconds() {
-        val rows = tenSecondRows(timeIntervalSeconds = 10)
+        val rows = tenSecondRows(timeInterval = 10)
         // run_data 的换号行（跑步秒 10）仍是 0，随后 `Oooo0++`；10 秒数组的第一行结束于同一秒，
         // 建行时读到的已是 1。两者恒差这一行，正是官方两处建行时机的差。
         assertEquals(
             "10 秒数组第一行比同秒的 run_data 行大一号",
             rows.steps.map { it.queueNum },
-            runDataQueueNums(timeIntervalSeconds = 10).drop(1).map { it + 1 },
+            runDataQueueNums(timeInterval = 10).drop(1).map { it + 1 },
         )
     }
 
@@ -179,7 +179,7 @@ class RunDataQueueNumTest {
             totalSteps = 80,
             selDistance = 1_500,
             policy = 1,
-            timeIntervalSeconds = 10,
+            timeInterval = 10,
             stepsPerTenSec = (1..4).map { window ->
                 StepsPerTenSec(
                     stepsNum = 20,

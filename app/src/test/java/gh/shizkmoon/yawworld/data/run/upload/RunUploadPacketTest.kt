@@ -61,10 +61,10 @@ class RunUploadPacketTest {
         fivePoints = listOf(
             RunFivePoint(
                 id = 7,
-                name = "图书馆",
+                pointName = "图书馆",
                 gcj02 = GeoPoint(30.5005, 114.4005, CoordinateSystem.GCJ02),
                 isFixed = true,
-                passed = true,
+                isPass = true,
                 position = 1,
             ),
         ),
@@ -270,7 +270,7 @@ class RunUploadPacketTest {
         assertEquals(3001, input.unid)
         assertEquals(88, input.runAreaId)
         assertEquals(true, input.freedomElectronicFence)
-        assertEquals(listOf("图书馆"), input.fivePoints.map { it.name })
+        assertEquals(listOf("图书馆"), input.fivePoints.map { it.pointName })
         // The paused-excluded run clock travels with the packet (900 s of run time in a 930 s
         // wall-clock span; see [theStopTimeIsTheFinishWallClockEvenAfterAPause] for a real pause).
         assertEquals(930_000L, input.runDurationMillis)
@@ -392,15 +392,15 @@ class RunUploadPacketTest {
     fun theRuleTimeIntervalReachesThePacketThroughTheSnapshot() {
         val snapshot = RunUploadPacket.snapshotOf(
             run(),
-            context.copy(timeIntervalSeconds = 30),
+            context.copy(timeInterval = 30),
             uuid = { uuid },
             now = stop,
         )!!
 
         val input = RunUploadPacket.inputOf(run(upload = snapshot), snapshot, uid = context.uid)
 
-        assertEquals(30, snapshot.timeIntervalSeconds)
-        assertEquals(30, input.timeIntervalSeconds)
+        assertEquals(30, snapshot.timeInterval)
+        assertEquals(30, input.timeInterval)
     }
 
     /**

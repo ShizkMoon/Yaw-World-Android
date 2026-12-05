@@ -155,7 +155,7 @@ class RunSessionController(
                 CollectorJson.begin(
                     nowElapsedMillis = startElapsed,
                     nowWallMillis = requestedStartWall,
-                    timeIntervalSeconds = resolved.timeIntervalSeconds,
+                    timeInterval = resolved.timeInterval,
                     fence = CollectorJson.fenceRing(resolved.geoFencesJson),
                 ),
             )
@@ -578,7 +578,7 @@ class RunSessionController(
                     nowElapsedMillis = nowElapsedMillis,
                     nowWallMillis = wallClockNow(),
                     stepsSoFar = sensorRecorder.currentSteps,
-                    timeIntervalSeconds = run.launch.timeIntervalSeconds,
+                    timeInterval = run.launch.timeInterval,
                 ),
             )
         }.onFailure { noteEngineFailure(it) }.getOrNull()
@@ -742,10 +742,10 @@ class RunSessionController(
             checkpoints = final.launch.checkpoints.mapIndexed { index, checkpoint ->
                 RunFivePoint(
                     id = checkpoint.id,
-                    name = checkpoint.name,
+                    pointName = checkpoint.name,
                     gcj02 = checkpoint.gcj02,
                     isFixed = checkpoint.isFixed,
-                    passed = false,
+                    isPass = false,
                     position = index,
                 )
             },
@@ -785,10 +785,10 @@ class RunSessionController(
         val fivePoints = final.launch.checkpoints.mapIndexed { index, checkpoint ->
             RunFivePoint(
                 id = checkpoint.id,
-                name = checkpoint.name,
+                pointName = checkpoint.name,
                 gcj02 = checkpoint.gcj02,
                 isFixed = checkpoint.isFixed,
-                passed = final.checkpoints.getOrNull(index)?.passed == true,
+                isPass = final.checkpoints.getOrNull(index)?.passed == true,
                 // The official `FivePoint.position` is the index into its own `List<FivePoint>`,
                 // not a 1-based ordinal. `RunSequencePImpl.passFivePoint(fivePoint.getPosition())`
                 // is called with the entity's own field (RunSequencePImpl.java:206, caller :201-206)
@@ -823,7 +823,7 @@ class RunSessionController(
             selDistanceMeters = final.launch.selDistance,
             selRunTimeSeconds = final.launch.selMinRunTimeSeconds,
             checkpoints = if (final.launch.policy == RunCompletion.POLICY_DESTINATION) {
-                fivePoints.map { it.copy(passed = false) }
+                fivePoints.map { it.copy(isPass = false) }
             } else {
                 fivePoints
             },
@@ -844,7 +844,7 @@ class RunSessionController(
         // `destinationDistanceMeters`（与 `RunCompletion` 用同一个常量）。
         val reportedFivePoints = if (final.launch.policy == RunCompletion.POLICY_DESTINATION) {
             val finishPassed = policyVerdict.complete
-            fivePoints.mapIndexed { index, point -> point.copy(passed = finishPassed && index == 0) }
+            fivePoints.mapIndexed { index, point -> point.copy(isPass = finishPassed && index == 0) }
         } else {
             fivePoints
         }
@@ -866,7 +866,7 @@ class RunSessionController(
             checkpointsPassed = if (final.launch.policy == RunCompletion.POLICY_DESTINATION) {
                 // 终点跑：跑动中不给点打勾（见 `reportedFivePoints`），计数直接取落盘集合，
                 // 不能再从 `final.checkpoints` 数 tracker 的记录；否则 `fivePoints` 全 false、计数却是 1。
-                reportedFivePoints.count { it.passed }
+                reportedFivePoints.count { it.isPass }
             } else {
                 final.checkpointsPassed
             },

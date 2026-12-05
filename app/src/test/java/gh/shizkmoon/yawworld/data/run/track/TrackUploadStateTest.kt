@@ -59,7 +59,7 @@ class TrackUploadStateTest {
             selDistance = 1_500,
             policy = 1,
             selRunTime = 600,
-            timeIntervalSeconds = 30,
+            timeInterval = 30,
             teacherName = "王红娟",
         )
 
@@ -75,7 +75,7 @@ class TrackUploadStateTest {
         assertTrue(restored.freedomElectronicFence)
         assertEquals("""{"updateTime":1}""", restored.geoFencesJson)
         assertEquals(600, restored.upload?.selRunTime)
-        assertEquals("timeInterval 必须跟着记录过磁盘，否则重启后上传的行会换号", 30, restored.upload?.timeIntervalSeconds)
+        assertEquals("timeInterval 必须跟着记录过磁盘，否则重启后上传的行会换号", 30, restored.upload?.timeInterval)
     }
 
     /**
@@ -99,10 +99,10 @@ class TrackUploadStateTest {
         val points = listOf(
             RunFivePoint(
                 id = 7,
-                name = "图书馆",
+                pointName = "图书馆",
                 gcj02 = GeoPoint(30.5123, 114.4123, CoordinateSystem.GCJ02),
                 isFixed = true,
-                passed = true,
+                isPass = true,
                 // What the current build writes (0-based). The legacy 1-based shape is covered by
                 // [TrackPositionNormalisationTest]; the codec now normalises it on read.
                 position = 0,
@@ -158,7 +158,7 @@ class TrackUploadStateTest {
         assertEquals(0, restored.unCompleteReason)
         assertEquals(0, restored.upload?.selRunTime)
         // 旧 blob 没有 `timeInterval`：读 0（服务端没给 / 分段不启用），不是猜 10。
-        assertEquals(0, restored.upload?.timeIntervalSeconds)
+        assertEquals(0, restored.upload?.timeInterval)
     }
 
     @Test

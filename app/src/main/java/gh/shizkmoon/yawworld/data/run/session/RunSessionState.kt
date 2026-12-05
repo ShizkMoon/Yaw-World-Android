@@ -139,7 +139,7 @@ data class RunLaunch(
      * packet's rows quote it; 0 means the rule carried none (or was stored before it was read),
      * which is exactly "segmentation not enabled" — never a guessed 10.
      */
-    val timeIntervalSeconds: Int = 0,
+    val timeInterval: Int = 0,
     /**
      * `RunRuleModel.unqualifiedRate`：分析分段「未达标」占比的门限，上传时决定
      * `useMobilityTools`。0 = 服务端没给（与 `SportRecord` 的落库默认同值）。

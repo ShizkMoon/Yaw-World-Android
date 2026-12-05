@@ -22,7 +22,7 @@ class RunPolicyParserTest {
         assertEquals(0, policy.policy)
         assertEquals(RunMode.RANDOM, policy.mode)
         assertTrue(policy.usesDistanceChain)
-        assertEquals(2_000, policy.minDistanceMeters)
+        assertEquals(2_000, policy.minDistance)
     }
 
     @Test
@@ -31,7 +31,7 @@ class RunPolicyParserTest {
 
         assertEquals(1, policy.policy)
         assertEquals(RunMode.SEQUENCE, policy.mode)
-        assertEquals(1_500, policy.minDistanceMeters)
+        assertEquals(1_500, policy.minDistance)
 
         val area = policy.selectedArea
         assertEquals(77, area?.id)
@@ -73,15 +73,15 @@ class RunPolicyParserTest {
         // can be derived from the other, so both have to survive parsing as the server sent them.
         val policy = RunPolicyParser.parseEnvelope(ENVELOPE_DAILY_BOUNDS)
 
-        assertEquals(1_500, policy.minDistanceMeters)
-        assertEquals(8_000.0, policy.dayGoalMeters, 0.0)
+        assertEquals(1_500, policy.minDistance)
+        assertEquals(8_000.0, policy.dayGoal, 0.0)
     }
 
     @Test
     fun aRuleWithoutDayGoalReadsAsZeroInsteadOfAGuess() {
         val policy = RunPolicyParser.parseEnvelope(ENVELOPE_POLICY_1)
 
-        assertEquals(0.0, policy.dayGoalMeters, 0.0)
+        assertEquals(0.0, policy.dayGoal, 0.0)
     }
 
     @Test
@@ -122,7 +122,7 @@ class RunPolicyParserTest {
         val policy = RunPolicyParser.parseEnvelope(ENVELOPE_POLICY_0)
 
         // `RunRuleModel.timeInterval`: 分析分段长度，决定上传各行的 queueNum。
-        assertEquals(30, policy.timeIntervalSeconds)
+        assertEquals(30, policy.timeInterval)
     }
 
     @Test
@@ -132,7 +132,7 @@ class RunPolicyParserTest {
         assertEquals(
             "缺字段 = 服务端没给 = 0；10 是 RunRuleModel 的下限而不是默认值，不能猜",
             0,
-            policy.timeIntervalSeconds,
+            policy.timeInterval,
         )
     }
 
@@ -154,7 +154,7 @@ class RunPolicyParserTest {
             """{"error":10000,"data":{"policy":1,"runAreaModels":[{"id":5,"valid":true,"select":true,"name":"x"}]}}""",
         )
 
-        assertEquals(0, policy.minDistanceMeters)
+        assertEquals(0, policy.minDistance)
         assertFalse(policy.distanceChainReady)
     }
 

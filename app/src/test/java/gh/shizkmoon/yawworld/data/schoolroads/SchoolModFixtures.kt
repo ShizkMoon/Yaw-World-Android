@@ -39,15 +39,14 @@ private val ANY_BAND = RuleBand(
     speedBottom = 0.0,
     stepTop = 0,
     stepBottom = 0.0,
-    minRunTimeSeconds = 0,
-    dayGoalMeters = 0.0,
+    minRunTime = 0,
+    dayGoal = 0.0,
 )
 
 /** 一份只带 `validTime` 窗口的 mod 属性快照。 */
 internal fun docWithWindows(vararg windows: Pair<String, String>) = SchoolModDoc(
     school = "Demo University",
-    maleRules = ANY_BAND,
-    femaleRules = ANY_BAND,
+    rules = listOf(ANY_BAND, ANY_BAND),
     validTime = windows.map { ValidTimeSpan(it.first, it.second) },
     fencePoints = emptyList(),
 )

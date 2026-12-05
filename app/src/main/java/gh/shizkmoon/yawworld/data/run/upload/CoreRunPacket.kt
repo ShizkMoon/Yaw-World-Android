@@ -113,7 +113,7 @@ internal object CoreRunPacket {
         addProperty("selDistance", input.selDistance)
         addProperty("policy", input.policy)
         addProperty("selRunTime", input.selRunTime)
-        addProperty("timeIntervalSeconds", input.timeIntervalSeconds)
+        addProperty("timeIntervalSeconds", input.timeInterval)
         addProperty("complete", input.complete)
         addProperty("unCompleteReason", input.unCompleteReason)
         addProperty("unauthorized", input.unauthorized)
@@ -160,11 +160,11 @@ internal object CoreRunPacket {
 
     private fun fivePointJson(point: RunFivePoint): JsonObject = JsonObject().apply {
         addProperty("id", point.id)
-        addProperty("name", point.name)
+        addProperty("name", point.pointName)
         addProperty("gcj02Lat", point.gcj02.latitude)
         addProperty("gcj02Lng", point.gcj02.longitude)
         addProperty("isFixed", point.isFixed)
-        addProperty("passed", point.passed)
+        addProperty("passed", point.isPass)
         addProperty("position", point.position)
     }
 

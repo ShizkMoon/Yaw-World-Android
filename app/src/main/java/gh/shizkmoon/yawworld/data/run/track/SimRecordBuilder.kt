@@ -127,7 +127,7 @@ object SimRecordBuilder {
         modJson: String,
         start: GeoPoint,
         checkpoints: List<RunCheckpointLite>,
-        gender: String,
+        sex: Int,
         targetMeters: Double,
         seed: Long,
         params: JsonObject? = null,
@@ -150,7 +150,7 @@ object SimRecordBuilder {
                 }
             },
         )
-        addProperty("gender", gender)
+        addProperty("sex", sex)
         addProperty("targetM", targetMeters)
         addProperty("seed", seed)
         if (params != null) add("params", params)
@@ -216,8 +216,8 @@ object SimRecordBuilder {
         // reads its `queueNum` the way the official writer does. `timeInterval` is 0 for a
         // generated record (the rule snapshot rides the upload context, not the samples), which
         // is also the value the fabricator's rows carried for records without a rule.
-        val timeIntervalSeconds = 0
-        val clock = SegmentClock(timeIntervalSeconds)
+        val timeInterval = 0
+        val clock = SegmentClock(timeInterval)
         val pointRows = samples.mapIndexed { index, sample ->
             val runningSeconds = (sample.sample.timestampMillis - startEpochMillis) / 1_000L
             RowPoint(
@@ -238,7 +238,7 @@ object SimRecordBuilder {
             val windowEnd = windowStart + TEN_SECOND_INTERVAL_MILLIS
             val stepsNum = increments[window]
             totalSteps += stepsNum
-            val queueNum = queueNumAt(pointRows, startEpochMillis + windowEnd, timeIntervalSeconds)
+            val queueNum = queueNumAt(pointRows, startEpochMillis + windowEnd, timeInterval)
             stepRows.add(
                 StepsPerTenSec(
                     beginTime = startEpochMillis + windowStart,

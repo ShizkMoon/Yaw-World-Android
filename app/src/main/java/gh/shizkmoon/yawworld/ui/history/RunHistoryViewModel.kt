@@ -196,7 +196,7 @@ class RunHistoryViewModel(
         // 或字段缺失时如实计——无从截断不做截断。
         val bounds = runCatching {
             val rules = com.google.gson.JsonParser.parseString(modState?.state?.value?.text.orEmpty())
-                .asJsonObject.getAsJsonObject("rules")?.getAsJsonObject("male")
+                .asJsonObject.getAsJsonArray("rules")?.get(1)?.takeIf { it.isJsonObject }?.asJsonObject
             Pair(
                 rules?.get("minDistance")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
                 rules?.get("dayGoal")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,

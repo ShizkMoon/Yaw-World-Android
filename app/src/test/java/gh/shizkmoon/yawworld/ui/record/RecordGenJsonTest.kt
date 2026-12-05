@@ -27,19 +27,19 @@ class RecordGenJsonTest {
     fun theRequestCarriesEveryKeyTheSimReads() {
         val json = JsonParser.parseString(
             SimRecordBuilder.requestJson(
-                modJson = """{"school":"Demo","rules":{}}""",
+                modJson = """{"meta":{"school":"Demo"},"rules":[{},{}]}""",
                 start = eastGate,
                 checkpoints = listOf(
                     SimPoint(1, "东门", eastGate, isFixed = false),
                     SimPoint(2, "南田", southField, isFixed = true),
                 ),
-                gender = "male",
+                sex = 1,
                 targetMeters = 8_000.0,
                 seed = 42,
             ),
         ).asJsonObject
 
-        assertEquals("male", json["gender"].asString)
+        assertEquals(1, json["sex"].asInt)
         assertEquals(8_000.0, json["targetM"].asDouble, 1e-9)
         assertEquals(42L, json["seed"].asLong)
         // [lng, lat], the sim's own order: pair[0] is longitude.
@@ -61,14 +61,14 @@ class RecordGenJsonTest {
     fun aFixedPointIsExactlyOneAndCarriedThrough() {
         val json = JsonParser.parseString(
             SimRecordBuilder.requestJson(
-                modJson = """{"school":"Demo","rules":{}}""",
+                modJson = """{"meta":{"school":"Demo"},"rules":[{},{}]}""",
                 start = eastGate,
                 checkpoints = listOf(
                     SimPoint(1, "东门", eastGate, isFixed = false),
                     SimPoint(2, "南田", southField, isFixed = false),
                     SimPoint(3, "西门", eastGate, isFixed = true),
                 ),
-                gender = "female",
+                sex = 0,
                 targetMeters = 0.0,
                 seed = 0,
             ),

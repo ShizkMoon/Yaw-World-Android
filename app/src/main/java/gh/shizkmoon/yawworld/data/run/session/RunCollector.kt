@@ -111,12 +111,12 @@ object CollectorJson {
     fun begin(
         nowElapsedMillis: Long,
         nowWallMillis: Long,
-        timeIntervalSeconds: Int,
+        timeInterval: Int,
         fence: List<GeoPoint>?,
     ): String = JsonObject().apply {
         addProperty("nowElapsedMillis", nowElapsedMillis)
         addProperty("nowWallMillis", nowWallMillis)
-        addProperty("timeIntervalSeconds", timeIntervalSeconds)
+        addProperty("timeIntervalSeconds", timeInterval)
         add("fence", fence?.let { ring -> JsonArray().apply { ring.forEach { add(vertex(it)) } } } ?: JsonNull.INSTANCE)
     }.toString()
 
@@ -136,7 +136,7 @@ object CollectorJson {
             addProperty("startedAtEpochMillis", state.startedAtEpochMillis)
             addProperty("distanceMeters", state.distanceMeters)
             addProperty("stepsSoFar", 0L)
-            addProperty("timeIntervalSeconds", state.launch.timeIntervalSeconds)
+            addProperty("timeIntervalSeconds", state.launch.timeInterval)
             addProperty("rowState", state.rowState)
             add("fence", fenceRing(state.launch.geoFencesJson)?.let { ring ->
                 JsonArray().apply { ring.forEach { add(vertex(it)) } }
@@ -167,12 +167,12 @@ object CollectorJson {
         nowElapsedMillis: Long,
         nowWallMillis: Long,
         stepsSoFar: Long,
-        timeIntervalSeconds: Int,
+        timeInterval: Int,
     ): String = JsonObject().apply {
         addProperty("nowElapsedMillis", nowElapsedMillis)
         addProperty("nowWallMillis", nowWallMillis)
         addProperty("stepsSoFar", stepsSoFar)
-        addProperty("timeIntervalSeconds", timeIntervalSeconds)
+        addProperty("timeIntervalSeconds", timeInterval)
     }.toString()
 
     fun screen(off: Boolean, nowWallMillis: Long): String = JsonObject().apply {

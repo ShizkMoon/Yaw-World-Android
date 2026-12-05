@@ -176,7 +176,7 @@ object TrackFabricator {
         /** Steps per minute; `0` draws one in [MIN_AUTO_STEP_FREQUENCY]..[MAX_AUTO_STEP_FREQUENCY]. */
         val stepFrequency: Int = 0,
         /** `RunRuleModel.timeInterval`: the segmentation length every row's `queueNum` uses. */
-        val timeIntervalSeconds: Int = 0,
+        val timeInterval: Int = 0,
         /**
          * Seeded by the caller, never by the clock: the same plan must produce the same record, or
          * a test cannot pin the shape and a retry would upload a different track than it saved.
@@ -313,7 +313,7 @@ object TrackFabricator {
         val rows = rowsFor(
             samples = samples,
             stepFrequency = plan.stepFrequency,
-            timeIntervalSeconds = plan.timeIntervalSeconds,
+            timeInterval = plan.timeInterval,
             random = random,
         )
         return Result.success(
@@ -380,7 +380,7 @@ object TrackFabricator {
     fun rowsFor(
         samples: List<TrackSample>,
         stepFrequency: Int,
-        timeIntervalSeconds: Int,
+        timeInterval: Int,
         random: Random,
     ): TenSecondTotals {
         if (samples.size < 2) return TenSecondTotals(TenSecondRows(), 0)
@@ -406,7 +406,7 @@ object TrackFabricator {
         // The row series the upload builder derives from these same samples, so a 10-second row can
         // read its `queueNum` the way the official writer does: the counter at the moment the row is
         // written, which is the number the *next* location row carries (`queueNumAt`).
-        val clock = SegmentClock(timeIntervalSeconds)
+        val clock = SegmentClock(timeInterval)
         val pointRows = samples.mapIndexed { index, sample ->
             val runningSeconds = (sample.timestampMillis - startEpochMillis) / 1_000L
             RowPoint(
@@ -447,7 +447,7 @@ object TrackFabricator {
                     .coerceIn(MIN_WINDOW_STEPS, MAX_WINDOW_STEPS)
             }
             totalSteps += stepsNum
-            val queueNum = queueNumAt(pointRows, startEpochMillis + windowEnd, timeIntervalSeconds)
+            val queueNum = queueNumAt(pointRows, startEpochMillis + windowEnd, timeInterval)
             // 三值列走常量（官方真机 0/0/1000），不再从窗口步数反推间隔。
             stepRows.add(
                 StepsPerTenSec(

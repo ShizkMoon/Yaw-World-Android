@@ -20,11 +20,11 @@ class SemesterSummaryTest {
 
     @Test
     fun countsAreKeptAsSentIncludingNulls() {
-        val summary = SemesterSummary.of(12.5, 60.0, runCount = 7, validCount = null)
+        val summary = SemesterSummary.of(12.5, 60.0, semesterCount = 7, semesterValidCount = null)
 
         assertEquals(12.5, summary.distanceKm, 0.0)
         assertEquals(60.0, summary.goalKm!!, 0.0)
-        assertEquals(7, summary.runCount)
-        assertNull(summary.validCount)
+        assertEquals(7, summary.semesterCount)
+        assertNull(summary.semesterValidCount)
     }
 }

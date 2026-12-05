@@ -56,7 +56,7 @@ class TrackFabricatorTest {
         val rows = TrackFabricator.rowsFor(
             samples = samples,
             stepFrequency = 180,
-            timeIntervalSeconds = 10,
+            timeInterval = 10,
             random = Random(7),
         )
 
@@ -97,7 +97,7 @@ class TrackFabricatorTest {
         val rows = TrackFabricator.rowsFor(
             samples = rampSamples(count = 1, startMillis = startMillis),
             stepFrequency = 180,
-            timeIntervalSeconds = 10,
+            timeInterval = 10,
             random = Random(7),
         )
 
@@ -143,7 +143,7 @@ class TrackFabricatorTest {
         fenceRing = square,
         startEpochMillis = 1_760_000_000_000L,
         stepFrequency = 180,
-        timeIntervalSeconds = 10,
+        timeInterval = 10,
         random = Random(seed),
     )
 

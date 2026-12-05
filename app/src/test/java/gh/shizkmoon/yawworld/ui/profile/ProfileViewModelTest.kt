@@ -32,13 +32,13 @@ class ProfileViewModelTest {
         advanceUntilIdle()
 
         assertEquals(1, repository.loads)
-        assertEquals(0, viewModel.uiState.value.snapshot?.semester?.runCount)
+        assertEquals(0, viewModel.uiState.value.snapshot?.semester?.semesterCount)
 
         signal.value = 1
         advanceUntilIdle()
 
         assertEquals(2, repository.loads)
-        assertEquals(1, viewModel.uiState.value.snapshot?.semester?.runCount)
+        assertEquals(1, viewModel.uiState.value.snapshot?.semester?.semesterCount)
         assertEquals(0.058, viewModel.uiState.value.snapshot?.semester?.distanceKm ?: -1.0, 1e-9)
     }
 
@@ -54,7 +54,7 @@ class ProfileViewModelTest {
         advanceUntilIdle()
 
         assertEquals(1, repository.loads)
-        assertEquals(0, viewModel.uiState.value.snapshot?.semester?.runCount)
+        assertEquals(0, viewModel.uiState.value.snapshot?.semester?.semesterCount)
     }
 
     @Test
@@ -101,8 +101,8 @@ class ProfileViewModelTest {
                     semester = SemesterSummary.of(
                         distanceKm = count * 0.058,
                         goalKm = 60.0,
-                        runCount = count,
-                        validCount = null,
+                        semesterCount = count,
+                        semesterValidCount = null,
                     ),
                 ),
             )

@@ -439,10 +439,10 @@ class RecordGenViewModel(
      * the page's own bounds then stand in.
      */
     private suspend fun distanceBandOf(modJson: String): ClosedFloatingPointRange<Float>? {
-        val gender = genderOf() ?: return null
-        val rule = modRules(modJson, gender) ?: return null
-        val minKm = rule.minDistanceMeters.takeIf { it > 0 }?.let { it / 1000f } ?: return null
-        val maxKm = rule.dayGoalMeters.takeIf { it > 0.0 }?.let { (it / 1000.0).toFloat() } ?: return null
+        val sex = sexOf() ?: return null
+        val rule = modRules(modJson, sex) ?: return null
+        val minKm = rule.minDistance.takeIf { it > 0 }?.let { it / 1000f } ?: return null
+        val maxKm = rule.dayGoal.takeIf { it > 0.0 }?.let { (it / 1000.0).toFloat() } ?: return null
         if (minKm > maxKm) return null
         return minKm..maxKm
     }
@@ -721,8 +721,8 @@ class RecordGenViewModel(
             return
         }
         generateJob = viewModelScope.launch {
-            val gender = genderOf()
-            if (gender == null) {
+            val sex = sexOf()
+            if (sex == null) {
                 _uiState.update {
                     it.copy(phase = RecordGenPhase.FAILED, message = "拿不到账号性别，模拟不了规则侧")
                 }
@@ -730,7 +730,7 @@ class RecordGenViewModel(
             }
             val request = SimRequest(
                 modJson = mod,
-                gender = gender,
+                sex = sex,
                 startPoint = state.startPoint,
                 targetMeters = state.distanceMeters,
                 seed = (nowMillis() / 1000 + reroll * REROLL_STEP_SECONDS) and 0x7FFFFFFF,
@@ -769,17 +769,17 @@ class RecordGenViewModel(
      * `speedBottom` are min/km floats; `stepTop` / `stepBottom` are steps per minute. Null when the
      * mod does not carry the gender's rules — the verdict then has no thresholds to fail on.
      */
-    private fun modRules(modJson: String, gender: String): ModRuleBand? = runCatching {
+    private fun modRules(modJson: String, sex: Int): ModRuleBand? = runCatching {
         val rules = com.google.gson.JsonParser.parseString(modJson).asJsonObject
-            .getAsJsonObject("rules")?.getAsJsonObject(gender)
+            .getAsJsonArray("rules")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
             ?: return null
         ModRuleBand(
             speedTop = rules.get("speedTop")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
             speedBottom = rules.get("speedBottom")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
             stepTop = rules.get("stepTop")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
             stepBottom = rules.get("stepBottom")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
-            minDistanceMeters = rules.get("minDistance")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
-            dayGoalMeters = rules.get("dayGoal")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
+            minDistance = rules.get("minDistance")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+            dayGoal = rules.get("dayGoal")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
         )
     }.getOrNull()
 
@@ -790,9 +790,9 @@ class RecordGenViewModel(
         val stepTop: Int,
         val stepBottom: Double,
         /** 起计里程（米）：低于它服务端不给里程；0 表示规则没给。 */
-        val minDistanceMeters: Int,
+        val minDistance: Int,
         /** 每日计分上限（米）：超出部分不计；0 表示规则没给。 */
-        val dayGoalMeters: Double,
+        val dayGoal: Double,
     )
 
     /**
@@ -826,12 +826,11 @@ class RecordGenViewModel(
         suspend fun sex(): Int?
     }
 
-    /** The sim's gender key from the profile: `male` / `female`; null when the profile has none. */
-    private suspend fun genderOf(): String? {
+    /** The account's sex as the server sends it (1 male, 0 female); null when unknown. */
+    private suspend fun sexOf(): Int? {
         val sex = profileRepository?.sex() ?: return null
         return when (sex) {
-            PROFILE_SEX_MALE -> "male"
-            PROFILE_SEX_FEMALE -> "female"
+            PROFILE_SEX_MALE, PROFILE_SEX_FEMALE -> sex
             else -> null
         }
     }
@@ -842,7 +841,7 @@ class RecordGenViewModel(
         // The rule band comes from the mod's own rules (the same document the sim paced against),
         // not from the server's live `runModePolicy` — an out-of-window policy read would compare
         // the record against rules it never ran under.
-        val rule = modRules(request.modJson, request.gender)
+        val rule = modRules(request.modJson, request.sex)
         // 判定先算（计入依赖它们的结论），再一起交给 RecordQualification。
         val paceBottomSecondsPerKm = rule?.speedBottom?.takeIf { it > 0.0 }?.let { (it * 60.0).toInt() }
         val paceTopSecondsPerKm = rule?.speedTop?.takeIf { it > 0.0 }?.let { (it * 60.0).toInt() }
@@ -873,8 +872,8 @@ class RecordGenViewModel(
             insideValidTime = inside,
             creditedMeters = creditedMeters(
                 distanceMeters = record.distanceMeters,
-                minMeters = rule?.minDistanceMeters?.takeIf { it > 0 } ?: 0,
-                capMeters = rule?.dayGoalMeters?.takeIf { it > 0.0 }?.toInt() ?: 0,
+                minMeters = rule?.minDistance?.takeIf { it > 0 } ?: 0,
+                capMeters = rule?.dayGoal?.takeIf { it > 0.0 }?.toInt() ?: 0,
                 paceTooSlow = paceTooSlow,
                 paceTooFast = paceTooFast,
                 cadenceTooLow = cadenceTooLow,
@@ -922,7 +921,7 @@ class RecordGenViewModel(
                     modJson = request.modJson,
                     start = start,
                     checkpoints = serverPoints,
-                    gender = request.gender,
+                    sex = request.sex,
                     targetMeters = request.targetMeters,
                     seed = request.seed,
                     params = request.params,
@@ -979,10 +978,10 @@ class RecordGenViewModel(
         val fivePoints = serverCheckpoints().mapIndexed { index, checkpoint ->
             RunFivePoint(
                 id = checkpoint.id,
-                name = checkpoint.name,
+                pointName = checkpoint.name,
                 gcj02 = checkpoint.gcj02,
                 isFixed = checkpoint.isFixed,
-                passed = true,
+                isPass = true,
                 position = index,
             )
         }
@@ -1040,10 +1039,10 @@ class RecordGenViewModel(
                 UploadContext(
                     uid = session.uid,
                     unid = unid,
-                    selDistance = zone.policy.minDistanceMeters,
+                    selDistance = zone.policy.minDistance,
                     policy = zone.policy.policy,
-                    selMinRunTimeSeconds = zone.policy.minRunTimeSeconds,
-                    timeIntervalSeconds = zone.policy.timeIntervalSeconds,
+                    selMinRunTimeSeconds = zone.policy.minRunTime,
+                    timeInterval = zone.policy.timeInterval,
                     unqualifiedRate = zone.policy.unqualifiedRate,
                     stepBottom = zone.policy.stepBottom,
                     intervalStepModel = zone.policy.intervalStepModel,
@@ -1100,7 +1099,7 @@ class RecordGenViewModel(
     /** The plan one 生成 tap commits to; captured so the build cannot read a moving form. */
     private data class SimRequest(
         val modJson: String,
-        val gender: String,
+        val sex: Int,
         /** The picked start point, GCJ-02; null plans from the server's first checkpoint. */
         val startPoint: GeoPoint?,
         /** The mileage target, metres; the sim checks it against the mod's rules bounds. */
