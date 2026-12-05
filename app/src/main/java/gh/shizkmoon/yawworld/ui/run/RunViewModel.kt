@@ -345,8 +345,8 @@ class RunViewModel(
      * The cold-start path: paint the stored answer, then decide whether to ask.
      *
      * Rules, in order:
-     * 1. a usable answer younger than 12 h, and either the anchor is inside its fence or there is
-     *    no anchor yet, is shown as-is — no request;
+     * 1. a usable answer younger than [CachedRunZone.MAX_AGE_MILLIS] (one term), and either the
+     *    anchor is inside its fence or there is no anchor yet, is shown as-is — no request;
      * 2. a stale answer, or one whose fence the anchor is clearly outside of, is still painted
      *    first (the map must never be empty while a request is in flight) and then refreshed once;
      * 3. with no answer at all, the request is made as it always was.

@@ -204,11 +204,85 @@ class RemoteCheckpointRepositoryTest {
         assertEquals(4, data.zone!!.boundary.size)
     }
 
-    private fun repository(api: FakeApi): RemoteCheckpointRepository = RemoteCheckpointRepository(
+    // ---- the mod prefix (2026-12-05: 无缓存先 mod 后官方) -------------------
+
+    /** The mod document the prefix reads: official wire field names, one fence, male rules. */
+    private val modJson = """
+        {"school": "示例大学",
+         "rules": {"male": {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
+                            "minRunTime": 360, "timeInterval": 30, "unqualifiedRate": 30,
+                            "intervalStepModel": 0, "speedStandard": 900, "sequenceRule": 1,
+                            "freedomElectronicFence": 0, "dayGoal": 8000.0, "minDistance": 1500}},
+         "fence": {"id": 1421, "points": [[22.47, 113.41], [22.47, 113.43], [22.49, 113.43], [22.49, 113.41]]},
+         "roads": {"features": []}}
+    """.trimIndent()
+
+    @Test
+    fun theModPrefixSkipsPolicyAndFenceAndAsksPointsAlone() = runTest {
+        val api = FakeApi(pointBody = POINTS_BODY)
+
+        val data = repository(api, modJson = modJson, gender = "male").load(anchor).getOrThrow()
+
+        // No policy, no geofence round-trip: the mod delivered both.
+        assertEquals(0, api.policyCalls)
+        assertEquals(0, api.geoFenceCalls)
+        assertEquals(1, api.pointCalls)
+        assertEquals(1500, api.requestedDistance)
+        // runAreaId -1: the mod carries no area list, and the capture proves the server takes it.
+        assertEquals(-1, api.bodyAsInt("runAreaId"))
+        // The mod's fence and rules are the ones the answer carries.
+        assertEquals(1421, data.fence?.id)
+        assertEquals(4, data.fence?.boundary?.size)
+        assertEquals(1500, data.policy.minDistanceMeters)
+        assertEquals(360, data.policy.minRunTimeSeconds)
+        assertEquals(30, data.policy.timeIntervalSeconds)
+        assertEquals(8000.0, data.policy.dayGoalMeters, 1e-9)
+        assertEquals(1, data.policy.policy)
+        assertEquals(3, data.checkpoints.size)
+    }
+
+    @Test
+    fun aModWithoutTheGenderSideFallsBackToTheOfficialChain() = runTest {
+        val api = FakeApi(policyBody = policyOne, pointBody = POINTS_BODY)
+
+        val data = repository(api, modJson = modJson, gender = "female").load(anchor).getOrThrow()
+
+        // The mod has no female rules; the official chain answered everything.
+        assertEquals(1, api.policyCalls)
+        assertEquals(1, api.geoFenceCalls)
+        assertEquals(77, api.bodyAsInt("runAreaId"))
+        assertEquals(1500, data.policy.minDistanceMeters)
+    }
+
+    @Test
+    fun aModPointFailureFallsBackToTheOfficialChain() = runTest {
+        // The mod path's point request dies; the official chain (whose own point request
+        // succeeds) still answers.
+        val api = FakeApi(
+            policyBody = policyOne,
+            pointBody = POINTS_BODY,
+            failFirstPointCall = true,
+        )
+
+        val data = repository(api, modJson = modJson, gender = "male").load(anchor).getOrThrow()
+
+        assertEquals(2, api.pointCalls)
+        assertEquals(1, api.policyCalls)
+        assertEquals(77, api.bodyAsInt("runAreaId"))
+        assertEquals(3, data.checkpoints.size)
+    }
+
+    private fun repository(
+        api: FakeApi,
+        modJson: String? = null,
+        gender: String? = null,
+    ): RemoteCheckpointRepository = RemoteCheckpointRepository(
         api = api,
         policyRepository = FakePolicyRepository(api),
         fenceRepository = FakeFenceRepository(api),
         selectedUnid = { 18401 },
+        modZone = modJson?.let { text -> { text to gender!! } },
+        modZoneSource = ModRunZoneSource { text, g -> ModRunZoneParser.parse(text, g) },
     )
 
     private val anchor = GeoPoint(22.4800, 113.4200, CoordinateSystem.GCJ02)
@@ -244,9 +318,11 @@ class RemoteCheckpointRepositoryTest {
         private val pointResponse: ApiReply? = null,
         private val pointBody: String = """{"error":10000,"data":{"pointList":[]}}""",
         private val policyError: Exception? = null,
+        private val failFirstPointCall: Boolean = false,
     ) : FakeGateway() {
         var geoFenceCalls = 0
         var pointCalls = 0
+        var policyCalls = 0
         var requestedDistance: Int? = null
         var signedPath: String? = null
         var body: Map<String, Any?> = emptyMap()
@@ -257,6 +333,7 @@ class RemoteCheckpointRepositoryTest {
         }
 
         override suspend fun runModePolicy(body: String): ApiReply {
+            policyCalls += 1
             policyError?.let { throw it }
             return policyResponse ?: replyOf(
                 policyBody ?: """{"error":10000,"data":{"policy":1,"runRuleModel":{"minDistance":1500}}}""",
@@ -269,7 +346,8 @@ class RemoteCheckpointRepositoryTest {
         }
 
         override suspend fun runDistancePoints(distance: Int, body: String): ApiReply {
-            pointCalls += 1
+            val call = ++pointCalls
+            if (failFirstPointCall && call == 1) throw java.io.IOException("模拟器断网")
             requestedDistance = distance
             this.body = JsonParser.parseString(body).asJsonObject.entrySet()
                 .associate { (key, value) -> key to value.asString }
