@@ -27,7 +27,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -76,11 +78,7 @@ fun RecordGenScreen(viewModel: RecordGenViewModel) {
     ) {
         RecordTopBar(
             busy = state.isBusy,
-            onReload = { viewModel.loadZone(force = true) },
-            onReloadRoads = { viewModel.loadSchoolRoads(force = true) },
-            onReloadMod = { viewModel.loadSchoolMod(force = true) },
-            roadsLoading = state.schoolRoadsLoading,
-            modLoading = state.modLoading,
+            onReloadPoints = { viewModel.loadZone(force = true) },
         )
         Column(
             modifier = Modifier
@@ -97,6 +95,11 @@ fun RecordGenScreen(viewModel: RecordGenViewModel) {
             ParameterCard(
                 state = state,
                 onDistanceChange = viewModel::setDistanceKm,
+            )
+            PhysioCard(
+                params = state.physio,
+                onChanged = viewModel::setPhysio,
+                onReset = viewModel::resetPhysio,
             )
             PointsCard(
                 count = state.waypoints.size,
@@ -124,25 +127,15 @@ private val RecordGenUiState.isBusy: Boolean
 @Composable
 private fun RecordTopBar(
     busy: Boolean,
-    onReload: () -> Unit,
-    onReloadRoads: () -> Unit,
-    onReloadMod: () -> Unit,
-    roadsLoading: Boolean,
-    modLoading: Boolean,
+    onReloadPoints: () -> Unit,
 ) {
     TopAppBar(
         title = { Text("记录", style = MaterialTheme.typography.titleLarge) },
         actions = {
-            // Three sources, three actions: the run area comes from the server, the network and
-            // the mod from the school's published documents. One failing must not make the others
-            // look stale.
-            TextButton(onClick = onReloadMod, enabled = !modLoading) {
-                Text(if (modLoading) "加载mod" else "重新加载mod")
-            }
-            TextButton(onClick = onReloadRoads, enabled = !roadsLoading) {
-                Text(if (roadsLoading) "加载路网" else "重新加载路网")
-            }
-            TextButton(onClick = onReload, enabled = !busy) { Text("重新加载跑区") }
+            // One action, because there is one server quota left: the mod and the road overlay
+            // read the session's own cached state (loaded by 我的 and refreshed there), and the
+            // run area's points are the only thing that costs a point request to refresh.
+            TextButton(onClick = onReloadPoints, enabled = !busy) { Text("刷新打卡点") }
         },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.background,
@@ -204,23 +197,6 @@ private fun MapCard(
                     .align(Alignment.TopCenter)
                     .padding(MAP_OVERLAY_INSET),
             )
-            // The network is context, not a precondition: it reports itself at the bottom of the
-            // card, so the map keeps the whole frame for geometry and the runner still learns why
-            // their school's roads are missing.
-            val roadsNote = when {
-                state.schoolRoads != null -> "校内路网 ${state.schoolRoads.label}"
-                state.schoolRoadsLoading -> "正在加载校内路网"
-                state.schoolRoadsError != null -> state.schoolRoadsError
-                else -> null
-            }
-            if (roadsNote != null) {
-                MapHint(
-                    text = roadsNote,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(MAP_OVERLAY_INSET),
-                )
-            }
         }
     }
 }
@@ -295,6 +271,71 @@ private fun Parameter(label: String, value: String, slider: @Composable () -> Un
             Text(text = value, style = MaterialTheme.typography.titleSmall)
         }
         slider()
+    }
+}
+
+/**
+ * 拟真生理参数，同 Windows 版的滑条面板：折起只占一行（当前有没有偏离默认值一目了然），
+ * 展开是七个滑条，各带模型边界与默认值。全部在默认值时生成请求不带 `params`，模型用自己的
+ * 默认表；任一移动后生成即按滑条值跑。
+ */
+@Composable
+private fun PhysioCard(
+    params: List<PhysioParam>,
+    onChanged: (String, Float) -> Unit,
+    onReset: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val modified = params.any { it.value != it.default }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "拟真参数" + if (modified) "（已调整）" else "",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "收起" else "展开")
+                }
+            }
+            if (expanded) {
+                params.forEach { param ->
+                    Parameter(
+                        label = param.label,
+                        value = param.format(param.value),
+                    ) {
+                        Slider(
+                            value = param.value,
+                            onValueChange = { onChanged(param.key, it) },
+                            valueRange = param.min..param.max,
+                            steps = param.steps,
+                        )
+                    }
+                }
+                TextButton(onClick = onReset, modifier = Modifier.testTag("physio_reset")) {
+                    Text("恢复默认")
+                }
+                Text(
+                    text = "默认值即拟真模型的实测基线；随意加大跑速会让记录更假",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -391,6 +432,7 @@ private fun ActionButtons(
             Text(
                 text = when {
                     state.phase == RecordGenPhase.SAVING -> "上传中…"
+                    state.qualification?.outsideValidTime == true -> "不在有效时段，不可上传"
                     state.preview != null && !qualified -> "不达标，不可上传"
                     else -> "上传"
                 },
@@ -422,6 +464,13 @@ private fun PreviewLine(preview: RecordPreview?, qualification: RecordQualificat
             MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val timeColor = when {
+        qualification?.outsideValidTime == true -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val timeLine = qualification?.insideValidTime?.let { inside ->
+        if (inside) "在有效时段内" else "不在有效时段内（服务端会退回 11016）"
+    }
     Column(modifier = Modifier.testTag("record_preview")) {
         Text(
             text = "预览 ${formatMeters(preview.distanceMeters)} · " +
@@ -440,6 +489,13 @@ private fun PreviewLine(preview: RecordPreview?, qualification: RecordQualificat
             style = MaterialTheme.typography.bodySmall,
             color = cadenceColor,
         )
+        if (timeLine != null) {
+            Text(
+                text = timeLine,
+                style = MaterialTheme.typography.bodySmall,
+                color = timeColor,
+            )
+        }
     }
 }
 

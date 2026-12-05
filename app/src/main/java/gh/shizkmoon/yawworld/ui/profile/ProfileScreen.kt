@@ -2,6 +2,7 @@ package gh.shizkmoon.yawworld.ui.profile
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
@@ -55,10 +57,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import gh.shizkmoon.yawworld.data.auth.GeeTestSettings
+import gh.shizkmoon.yawworld.data.api.NativeCore
+import gh.shizkmoon.yawworld.data.api.coreAnswer
+import gh.shizkmoon.yawworld.data.api.coreRequest
+import gh.shizkmoon.yawworld.data.api.textAt
 import gh.shizkmoon.yawworld.data.model.CampusUser
 import gh.shizkmoon.yawworld.data.model.Teacher
 import gh.shizkmoon.yawworld.data.profile.DailyBounds
 import gh.shizkmoon.yawworld.data.profile.ProfileUser
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState
 import gh.shizkmoon.yawworld.ui.profile.ProfileViewModel
 import gh.shizkmoon.yawworld.data.profile.SemesterSummary
 import gh.shizkmoon.yawworld.data.profile.TeacherCount
@@ -89,12 +96,14 @@ fun ProfileScreen(
     profileViewModel: ProfileViewModel,
     geeTestSettings: GeeTestSettings,
     selectedTeacher: Teacher?,
+    modState: SchoolModState,
     onChooseTeacher: () -> Unit,
     onOpenHistory: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val state by profileViewModel.uiState.collectAsStateWithLifecycle()
     var showSignOutDialog by remember { mutableStateOf(false) }
+    var showModDialog by remember { mutableStateOf(false) }
     // One profile value for the whole page. The snapshot used to be read for the user and again
     // for the semester, so a refresh that landed between the two composed a card from one response
     // and a progress bar from another. `ProfileViewModel` pairs them; this reads the pair once.
@@ -156,6 +165,9 @@ fun ProfileScreen(
                     onChooseTeacher = onChooseTeacher,
                     onSignOut = { showSignOutDialog = true },
                     geeTestSettings = geeTestSettings,
+                    modState = modState,
+                    school = user.school,
+                    onOpenModDialog = { showModDialog = true },
                 )
             }
         }
@@ -183,6 +195,14 @@ fun ProfileScreen(
                     Text("取消")
                 }
             },
+        )
+    }
+
+    if (showModDialog) {
+        SchoolModDialog(
+            modState = modState,
+            school = user.school,
+            onDismiss = { showModDialog = false },
         )
     }
 }
@@ -378,7 +398,13 @@ private fun ProfileActions(
     onChooseTeacher: () -> Unit,
     onSignOut: () -> Unit,
     geeTestSettings: GeeTestSettings,
+    modState: SchoolModState,
+    school: String,
+    onOpenModDialog: () -> Unit,
 ) {
+    val mod by modState.state.collectAsStateWithLifecycle()
+    // 进入我的页时确保 mod 已加载（缓存优先）；已加载且无错就不再触发。
+    LaunchedEffect(school) { modState.ensure(school) }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -401,6 +427,21 @@ private fun ProfileActions(
                 onClick = onChooseTeacher,
                 modifier = Modifier.testTag("profile_teacher_row"),
             )
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            ProfileActionRow(
+                icon = Icons.Rounded.Extension,
+                title = "学校模组",
+                subtitle = when {
+                    mod.loading -> "正在加载模组"
+                    mod.error != null -> mod.error
+                    mod.ref.isNotBlank() -> "已匹配并加载： ${mod.ref}"
+                    else -> "本校暂无可用模组"
+                },
+                subtitleTestTag = "school_mod_subtitle",
+                trailing = if (mod.ref.isNotBlank()) mod.ref else "未加载",
+                onClick = if (mod.ref.isNotBlank()) onOpenModDialog else null,
+                modifier = Modifier.testTag("school_mod_row"),
+            )
             if (geeTestSettings.automationAvailable) {
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 GeeTestAutomationRow(settings = geeTestSettings)
@@ -421,7 +462,7 @@ private fun ProfileActions(
 private fun ProfileActionRow(
     icon: ImageVector,
     title: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     subtitleTestTag: String? = null,
@@ -432,7 +473,7 @@ private fun ProfileActionRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
-            .clickable(onClick = onClick)
+            .clickable(enabled = onClick != null, onClick = { onClick?.invoke() })
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -494,6 +535,126 @@ private fun ProfileActionRow(
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
         )
     }
+}
+
+/**
+ * 学校模组的 ref 切换弹窗：标题是校名，纵向列出 manifest 的全部 ref（**上新下旧**），当前
+ * 加载的 ref 标出，每项带一个切换按钮——点了经 [SchoolModState.load] 下载该 ref 并自动读取。
+ * 列表来自 core 的 `schoolModManifest`（检查清单），进入弹窗时现查一次。
+ */
+@Composable
+private fun SchoolModDialog(
+    modState: SchoolModState,
+    school: String,
+    onDismiss: () -> Unit,
+) {
+    val mod by modState.state.collectAsStateWithLifecycle()
+    var refs by remember { mutableStateOf<List<String>?>(null) }
+    var manifestError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(school) {
+        val answer = coreAnswer(
+            NativeCore.schoolModManifest(coreRequest { addProperty("school", school) }),
+        )
+        if (answer.get("ok")?.takeIf { it.isJsonPrimitive }?.asBoolean == true) {
+            refs = answer.getAsJsonArray("refs")?.mapNotNull { element ->
+                element.takeIf { it.isJsonPrimitive }?.asString
+            }.orEmpty()
+        } else {
+            manifestError = answer.textAt("failure").ifBlank { "清单检查失败" }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = mod.school.ifBlank { school },
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when {
+                    mod.loading -> Text(
+                        text = "正在下载并读取…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    refs == null && manifestError == null -> Text(
+                        text = "正在检查清单…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    manifestError != null -> Text(
+                        text = manifestError!!,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+
+                    refs!!.isEmpty() -> Text(
+                        text = "本校暂无可用模组",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    else -> Column {
+                        refs!!.forEachIndexed { index, ref ->
+                            val newest = index == 0
+                            val current = ref == mod.ref
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = ref,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
+                                        )
+                                        if (newest) {
+                                            Spacer(Modifier.width(8.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                            ) {
+                                                Text(
+                                                    text = "最新",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (current) {
+                                        Text(
+                                            text = "当前加载",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                                if (!current) {
+                                    TextButton(
+                                        onClick = { modState.load(school, atRef = ref) },
+                                        modifier = Modifier.testTag("school_mod_switch_$ref"),
+                                    ) {
+                                        Text("切换")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        },
+    )
 }
 
 /**

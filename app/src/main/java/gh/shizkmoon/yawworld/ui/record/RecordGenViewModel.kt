@@ -13,7 +13,7 @@ import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
 import gh.shizkmoon.yawworld.data.runarea.RunZoneData
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolKey
-import gh.shizkmoon.yawworld.data.schoolroads.SchoolModRepository
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import gh.shizkmoon.yawworld.data.run.RunMode
@@ -30,6 +30,7 @@ import gh.shizkmoon.yawworld.data.run.upload.RunUploadTask
 import gh.shizkmoon.yawworld.data.run.upload.UploadContext
 import gh.shizkmoon.yawworld.data.session.UserSession
 import gh.shizkmoon.yawworld.data.teacher.SelectedTeacherStore
+import com.google.gson.JsonObject
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -91,6 +92,85 @@ data class RecordPreview(
 )
 
 /**
+ * One physiological parameter the runner can override, with the slider bounds the sim enforces.
+ *
+ * The defaults are the sim model's own (the values that reproduce the observed sample runs);
+ * every slider starts at them and a reset restores them. Units are the model's own (m/s, metres,
+ * seconds, a fraction) — the record page shows them as-is, the way the Windows client does.
+ */
+data class PhysioParam(
+    val key: String,
+    val label: String,
+    val min: Float,
+    val max: Float,
+    val steps: Int,
+    val default: Float,
+    /** The value as the runner sees it, formatted; the wire value is [value]. */
+    val format: (Float) -> String,
+    val value: Float = default,
+) {
+    /** The wire form for the sim request (`params.<key>`). */
+    val wire: Double get() = value.toDouble()
+
+    fun with(value: Float) = copy(value = value)
+}
+
+/** The sim's parameter set as the page's sliders hold it, with the model's bounds. */
+object PhysioParams {
+    /** The model's bounds, quoted from `yaw-world-running-simulator/src/pacing.rs`. */
+    private const val RUN_SPEED_MIN = 0.2f
+    private const val RUN_SPEED_MAX = 4.2f
+    private const val WALK_SPEED_MIN = 0.6f
+    private const val WALK_SPEED_MAX = 2.0f
+    private const val STAMINA_MIN = 100f
+    private const val STAMINA_MAX = 6000f
+    private const val TRACK_BONUS_MIN = 1.0f
+    private const val TRACK_BONUS_MAX = 1.8f
+    private const val REST_MIN = 10f
+    private const val REST_MAX = 600f
+    private const val DECAY_MIN = 0.5f
+    private const val DECAY_MAX = 0.95f
+    private const val LOITER_MAX = 30f
+
+    val DEFAULTS: List<PhysioParam> = listOf(
+        PhysioParam("runSpeedMps", "巡航跑速", RUN_SPEED_MIN, RUN_SPEED_MAX, 40, 1.8f, { "%.2f m/s".format(it) }),
+        PhysioParam("walkSpeedMps", "步行速度", WALK_SPEED_MIN, WALK_SPEED_MAX, 28, 1.7f, { "%.2f m/s".format(it) }),
+        PhysioParam("staminaM", "耐力池", STAMINA_MIN, STAMINA_MAX, 59, 800f, { "%.0f m".format(it) }),
+        PhysioParam("trackBonus", "跑道加成", TRACK_BONUS_MIN, TRACK_BONUS_MAX, 16, 1.25f, { "×%.2f".format(it) }),
+        PhysioParam("restSec", "单次休息", REST_MIN, REST_MAX, 59, 60f, { "%.0f s".format(it) }),
+        PhysioParam("staminaDecay", "休息后保留", DECAY_MIN, DECAY_MAX, 45, 0.8f, { "%.2f".format(it) }),
+        PhysioParam("checkpointLoiterMax", "打卡点驻足上限", 0f, LOITER_MAX, 30, 4f, { "%.0f s".format(it) }),
+    )
+
+    /** The `params` document a simRun request carries, or `null` when every slider is at default. */
+    fun wireOf(params: List<PhysioParam>): JsonObject? {
+        val overrides = JsonObject()
+        var changed = false
+        for (param in params) {
+            if (param.value != param.default) changed = true
+            when (param.key) {
+                "checkpointLoiterMax" -> {
+                    // The band is [lo, hi]; the page exposes only the upper end, the lower stays 1.
+                    val lo = 1.0.coerceAtMost(param.value.toDouble())
+                    overrides.addProperty(
+                        "checkpointLoiter",
+                        listOf(lo, param.value.toDouble()),
+                    )
+                }
+
+                else -> overrides.addProperty(param.key, param.wire)
+            }
+        }
+        if (!changed) return null
+        return overrides
+    }
+
+    private fun JsonObject.addProperty(key: String, pair: List<Double>) {
+        add(key, com.google.gson.JsonArray().apply { pair.forEach { add(it) } })
+    }
+}
+
+/**
  * The record page's state: the loaded run area, the reference points, the mileage target, the
  * simulated record, its qualifying verdict, and the last save's outcome.
  *
@@ -132,6 +212,10 @@ data class RecordGenUiState(
     /** The school mod behind the simulation; loading and failure each get their own sentence. */
     val modLoading: Boolean = false,
     val modError: String? = null,
+    /** The ref the loaded mod was fetched at; empty when no mod is loaded. */
+    val modRef: String = "",
+    /** The physiological parameter sliders, each at the model default until moved. */
+    val physio: List<PhysioParam> = PhysioParams.DEFAULTS,
 ) {
     /** The distance the plan will record, in metres — the sim's mileage target. */
     val distanceMeters: Double get() = distanceKm * 1000.0
@@ -172,6 +256,12 @@ data class RecordQualification(
     val paceTopSecondsPerKm: Int?,
     val cadenceBottomSpm: Int?,
     val cadenceTopSpm: Int?,
+    /**
+     * 有效时段判定：模拟记录的开跑与结束是否都落在 mod 规则的 `validTime` 窗口内。mod 没带
+     * 窗口时是 null（无从判定，不拦）；窗外是 false——服务端会回 11016，这样的记录不该离开
+     * 手机，按钮灰掉而不是靠服务端退回。
+     */
+    val insideValidTime: Boolean?,
 ) {
     val paceTooSlow: Boolean
         get() = paceBottomSecondsPerKm?.let { paceSecondsPerKm > it } == true
@@ -182,8 +272,12 @@ data class RecordQualification(
     val cadenceTooHigh: Boolean
         get() = cadenceTopSpm?.let { cadenceSpm > it } == true
 
+    /** 有效时段没判定出来（mod 没带窗口）不拦；判出来了就必须在窗内。 */
+    val outsideValidTime: Boolean
+        get() = insideValidTime == false
+
     val qualified: Boolean
-        get() = !paceTooSlow && !paceTooFast && !cadenceTooLow && !cadenceTooHigh
+        get() = !paceTooSlow && !paceTooFast && !cadenceTooLow && !cadenceTooHigh && !outsideValidTime
 }
 
 /**
@@ -223,8 +317,11 @@ class RecordGenViewModel(
     private val school: () -> String? = { null },
     /** The school → network manifest lookup. Null disables the overlay entirely (old builds). */
     private val schoolRoadsRepository: SchoolRoadsRepository? = null,
-    /** The school → mod lookup. Null disables generation (the page says so instead of guessing). */
-    private val schoolModRepository: SchoolModRepository? = null,
+    /**
+     * The session's mod state (rules / validTime / ref, shared with 我的). Null disables
+     * generation (the page says so instead of guessing).
+     */
+    private val modState: SchoolModState? = null,
     /** The account's profile fact source; sex picks the sim's gender and rules side. */
     private val profileRepository: GenderSource? = null,
     private val nowMillis: () -> Long = { System.currentTimeMillis() },
@@ -256,14 +353,10 @@ class RecordGenViewModel(
      */
     private var previewedRecord: PreviewedRecord? = null
 
-    /** The school mod text, loaded once per ViewModel and reused across re-rolls. */
-    private var loadedMod: String? = null
-
     private var zoneJob: Job? = null
     private var generateJob: Job? = null
     private var uploadJob: Job? = null
     private var schoolRoadsJob: Job? = null
-    private var modJob: Job? = null
 
     /** Whether this ViewModel has already asked for the run area; [ensureZone]'s latch. */
     private var zoneRequested = false
@@ -271,14 +364,31 @@ class RecordGenViewModel(
     /** Whether the school network has been asked for; its own latch, so both loads stay cheap. */
     private var schoolRequested = false
 
-    /** Whether the mod has been asked for; its own latch, same reason. */
-    private var modRequested = false
-
     /** What makes each 生成 tap a different record: the sim's seed moves one step per tap. */
     private var reroll = 0
 
     init {
         observeUploads()
+        observeModState()
+    }
+
+    /**
+     * Mirrors the session's mod state into this page's UI state. The state is shared with 我的;
+     * a ref switch there re-renders the record page's readiness with no further wiring.
+     */
+    private fun observeModState() {
+        val state = modState ?: return
+        viewModelScope.launch {
+            state.state.collect { mod ->
+                _uiState.update {
+                    it.copy(
+                        modLoading = mod.loading,
+                        modError = mod.error,
+                        modRef = mod.ref,
+                    )
+                }
+            }
+        }
     }
 
     // ---- run area ---------------------------------------------------------
@@ -312,15 +422,16 @@ class RecordGenViewModel(
     }
 
     /**
-     * The record page's third first-composition call: load the account's school mod once.
+     * The record page's third first-composition call: the session's school mod.
      *
-     * Generation without a mod is refused with the reason, not silently attempted: the sim's
-     * roads/fence/rules are the plan's whole substance, and a missing mod is a configuration gap
-     * the page can name.
+     * The mod state is process-wide ([gh.shizkmoon.yawworld.data.schoolroads.SchoolModState]) —
+     * the 我的 page shares it — so this is a cheap `ensure` on a holder that may already carry
+     * the mod. Generation without a mod is refused with the reason, not silently attempted: the
+     * sim's roads/fence/rules are the plan's whole substance, and a missing mod is a
+     * configuration gap the page can name.
      */
     fun ensureSchoolMod() {
-        if (modRequested) return
-        loadSchoolMod()
+        modState?.ensure(school())
     }
 
     /**
@@ -362,29 +473,6 @@ class RecordGenViewModel(
         }
     }
 
-    /** Fetches (or reads from cache) the mod for [school]. [force] re-fetches. */
-    fun loadSchoolMod(force: Boolean = false) {
-        if (modJob?.isActive == true) return
-        val repository = schoolModRepository ?: return
-        val name = school().orEmpty()
-        modRequested = true
-        modJob = viewModelScope.launch {
-            _uiState.update { it.copy(modLoading = true, modError = null) }
-            repository.load(name, force)
-                .onSuccess { mod ->
-                    DiagnosticsLog.i(TAG, "school mod loaded (${mod.length} chars)")
-                    loadedMod = mod
-                    _uiState.update { it.copy(modLoading = false, modError = null) }
-                }
-                .onFailure { error ->
-                    val message = error.message?.takeIf { it.isNotBlank() } ?: "mod 文件加载失败"
-                    DiagnosticsLog.w(TAG, "school mod load failed: $message")
-                    loadedMod = null
-                    _uiState.update { it.copy(modLoading = false, modError = message) }
-                }
-        }
-    }
-
     /**
      * Paints the stored answer first, then asks the server only when there is nothing usable.
      *
@@ -415,18 +503,15 @@ class RecordGenViewModel(
             checkpointRepository.load(anchor)
                 .onSuccess { data ->
                     applyZone(data)
-                    _uiState.update { it.copy(loading = false, loadError = null) }
+                    _uiState.update { it.copy(loading = false, loadError = null, message = null) }
                 }
                 .onFailure { error ->
                     val message = error.message ?: "拿不到跑区数据"
                     DiagnosticsLog.w(TAG, "run area load failed: ${error.message}")
-                    _uiState.update {
-                        it.copy(
-                            loading = false,
-                            loadError = message,
-                            message = if (it.checkpoints.isEmpty()) message else it.message,
-                        )
-                    }
+                    // The failure sentence lives in loadError alone. Copying it into message too
+                    // made the Outcome line render the same sentence twice (error row + notice row),
+                    // which is the duplication the runner saw.
+                    _uiState.update { it.copy(loading = false, loadError = message) }
                 }
         }
     }
@@ -505,6 +590,24 @@ class RecordGenViewModel(
         }
     }
 
+    /** One physiological slider moved; drops the preview like any other plan input. */
+    fun setPhysio(key: String, value: Float) {
+        dropStalePreview()
+        _uiState.update { state ->
+            state.copy(
+                physio = state.physio.map { param ->
+                    if (param.key == key) param.with(value.coerceIn(param.min, param.max)) else param
+                },
+            )
+        }
+    }
+
+    /** Every physiological slider back to the model's own values. */
+    fun resetPhysio() {
+        dropStalePreview()
+        _uiState.update { it.copy(physio = PhysioParams.DEFAULTS) }
+    }
+
     /** A build or a save owns the plan; taps and sliders wait for it. */
     private fun isBusy(): Boolean = when (_uiState.value.phase) {
         RecordGenPhase.GENERATING, RecordGenPhase.SAVING -> true
@@ -549,12 +652,12 @@ class RecordGenViewModel(
             }
             return
         }
-        val mod = loadedMod
+        val mod = modState?.state?.value?.text?.takeIf { it.isNotBlank() }
         if (mod == null) {
             _uiState.update {
                 it.copy(
                     phase = RecordGenPhase.FAILED,
-                    message = state.modError ?: "mod 文件还没加载出来，先点「重新加载路网」等它完成",
+                    message = state.modError ?: "mod 文件还没加载出来，等它完成或到「我的」检查学校模组",
                 )
             }
             return
@@ -572,6 +675,7 @@ class RecordGenViewModel(
                 gender = gender,
                 targetMeters = state.distanceMeters,
                 seed = (nowMillis() / 1000 + reroll * REROLL_STEP_SECONDS) and 0x7FFFFFFF,
+                params = PhysioParams.wireOf(state.physio),
             )
             reroll++
             previewedRecord = null
@@ -653,6 +757,13 @@ class RecordGenViewModel(
         // not from the server's live `runModePolicy` — an out-of-window policy read would compare
         // the record against rules it never ran under.
         val rule = modRules(request.modJson, request.gender)
+        // The record just ended, so its clock is `now − total .. now` (the same rule buildRecord
+        // stamped); the validTime window is read on that day, in the device's own zone — the
+        // zone the run describes.
+        val inside = insideValidTime(
+            startMillis = record.samples.firstOrNull()?.timestampMillis ?: nowMillis(),
+            stopMillis = record.samples.lastOrNull()?.timestampMillis ?: nowMillis(),
+        )
         val qualification = RecordQualification(
             paceSecondsPerKm = record.paceSecondsPerKm,
             cadenceSpm = record.avgCadenceSpm,
@@ -666,6 +777,7 @@ class RecordGenViewModel(
             // (`avg_step = steps*60/total_time`, `segments.rs`), so no conversion applies.
             cadenceBottomSpm = rule?.stepBottom?.takeIf { it > 0.0 }?.toInt(),
             cadenceTopSpm = rule?.stepTop?.takeIf { it > 0 },
+            insideValidTime = inside,
         )
         _uiState.update {
             it.copy(
@@ -685,8 +797,35 @@ class RecordGenViewModel(
             TAG,
             "previewed distance=${record.distanceMeters} duration=${record.durationSeconds}s " +
                 "pace=${record.paceSecondsPerKm}s/km cadence=${record.avgCadenceSpm}spm " +
-                "samples=${record.samples.size} qualified=${qualification.qualified}",
+                "samples=${record.samples.size} qualified=${qualification.qualified} " +
+                "insideValidTime=$inside",
         )
+    }
+
+    /**
+     * The mod's `validTime` windows (`{"start":"06:00:00","end":"21:00:00"}`, both on the day
+     * the record's clock falls in) — does every one of the record's two ends sit inside at
+     * least one span? The mod carries no window when the rule omits the key: null then, which
+     * reads as "no threshold to fail on", not as "always inside".
+     */
+    private fun insideValidTime(startMillis: Long, stopMillis: Long): Boolean? {
+        val spans = modState?.state?.value?.doc?.validTime.orEmpty()
+        if (spans.isEmpty()) return null
+        val zone = ZoneId.systemDefault()
+        fun millisAt(dayBase: Long, hms: String): Long? {
+            val parts = hms.split(":").map { it.trim().toIntOrNull() ?: return null }
+            if (parts.size != 3) return null
+            val (h, m, s) = parts
+            val day = Instant.ofEpochMilli(dayBase).atZone(zone).toLocalDate()
+            return day.atTime(h, m, s).atZone(zone).toInstant().toEpochMilli()
+        }
+        // Both ends resolve on the stop's day (a run ending at 21:05 opened on the same day);
+        // the window list is the rule's, evaluated per span with edges inclusive.
+        return spans.any { span ->
+            val begin = millisAt(stopMillis, span.start) ?: return@any false
+            val end = millisAt(stopMillis, span.end) ?: return@any false
+            startMillis >= begin && stopMillis <= end
+        }
     }
 
     /** The sim call. Pure apart from the injected call; off the main thread. */
@@ -705,6 +844,7 @@ class RecordGenViewModel(
                     gender = request.gender,
                     targetMeters = request.targetMeters,
                     seed = request.seed,
+                    params = request.params,
                 ),
             )
             // The record just ended: its relative seconds are stamped onto a clock that ends now.
@@ -882,6 +1022,8 @@ class RecordGenViewModel(
         val targetMeters: Double,
         /** The sim's seed; one step per tap makes each tap a different record. */
         val seed: Long,
+        /** The physiological overrides, or null when every slider sits at the model default. */
+        val params: JsonObject?,
     )
 
     /**
@@ -933,7 +1075,7 @@ class RecordGenViewModel(
                     locationAnchor = { container.locationProvider.currentFix()?.gcj02 },
                     school = { container.sessionStore.session.value?.school },
                     schoolRoadsRepository = container.schoolRoadsRepository,
-                    schoolModRepository = container.schoolModRepository,
+                    modState = container.schoolModState,
                     profileRepository = object : GenderSource {
                         override suspend fun sex(): Int? =
                             container.runnerProfileRepository.user()?.sex

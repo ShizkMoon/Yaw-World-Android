@@ -267,6 +267,7 @@ private fun SignedInApp(
                         profileViewModel = profileViewModel,
                         geeTestSettings = container.geeTestSettings,
                         selectedTeacher = selectedTeacher,
+                        modState = container.schoolModState,
                         onChooseTeacher = {
                             navController.navigate(Routes.TEACHER) {
                                 launchSingleTop = true

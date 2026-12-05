@@ -9,6 +9,8 @@ import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
 import gh.shizkmoon.yawworld.data.runarea.RunZoneData
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModRepository
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModNotPublishedException
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModPick
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import gh.shizkmoon.yawworld.data.profile.ProfileUser
@@ -294,7 +296,7 @@ class RecordGenViewModelTest {
     fun generatingWithoutTheModIsRefusedWithTheReason() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val brokenMods = object : SchoolModRepository {
-                override suspend fun load(school: String, force: Boolean): Result<String> =
+                override suspend fun load(school: String, force: Boolean, atRef: String?): Result<SchoolModPick> =
                     Result.failure(IllegalStateException("mod 清单下载失败"))
             }
             val viewModel = viewModel(
@@ -616,11 +618,52 @@ class RecordGenViewModelTest {
     private class FakeSchoolMods : SchoolModRepository {
         val requests = mutableListOf<String>()
 
-        override suspend fun load(school: String, force: Boolean): Result<String> {
+        override suspend fun load(school: String, force: Boolean, atRef: String?): Result<SchoolModPick> {
             requests += school
-            return Result.success(MOD_JSON)
+            return Result.success(SchoolModPick(MOD_JSON, "testref"))
         }
     }
+
+    /** A process-wide mod state over [repository], on the test's own dispatcher. */
+    private fun modsState(repository: SchoolModRepository): SchoolModState =
+        SchoolModState(
+            repository = repository,
+            scope = CoroutineScope(SupervisorJob() + mainDispatcherRule.dispatcher),
+            // The JVM tests have no native library: the parser is the rule band MOD_JSON pins,
+            // read with Gson instead of through core's schoolModParse.
+            parse = { text -> parseModForTest(text) },
+        )
+
+    /** The parser core would run, in Gson form — enough for the fixture the tests use. */
+    private fun parseModForTest(text: String): SchoolModState.SchoolModDoc? = runCatching {
+        val root = com.google.gson.JsonParser.parseString(text).asJsonObject
+        fun band(gender: String): SchoolModState.RuleBand {
+            val rules = root.getAsJsonObject("rules")?.getAsJsonObject(gender)
+            return SchoolModState.RuleBand(
+                speedTop = rules?.get("speedTop")?.asDouble ?: 0.0,
+                speedBottom = rules?.get("speedBottom")?.asDouble ?: 0.0,
+                stepTop = rules?.get("stepTop")?.asInt ?: 0,
+                stepBottom = rules?.get("stepBottom")?.asDouble ?: 0.0,
+                minRunTimeSeconds = rules?.get("minRunTime")?.asInt ?: 0,
+                dayGoalMeters = rules?.get("dayGoal")?.asDouble ?: 0.0,
+            )
+        }
+        val validTime = root.getAsJsonObject("rules")?.getAsJsonObject("male")
+            ?.getAsJsonArray("validTime")?.mapNotNull { span ->
+                val obj = span.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                SchoolModState.ValidTimeSpan(
+                    start = obj.get("start")?.asString ?: "",
+                    end = obj.get("end")?.asString ?: "",
+                )
+            }.orEmpty()
+        SchoolModState.SchoolModDoc(
+            school = root.get("school")?.asString ?: "",
+            maleRules = band("male"),
+            femaleRules = band("female"),
+            validTime = validTime,
+            fencePoints = emptyList(),
+        )
+    }.getOrNull()
 
     private class FakeProfile(private val sex: Int) : RecordGenViewModel.GenderSource {
         override suspend fun sex(): Int? = sex
@@ -672,7 +715,7 @@ class RecordGenViewModelTest {
         locationAnchor = { null },
         school = { school },
         schoolRoadsRepository = schoolRoads,
-        schoolModRepository = mods ?: FakeSchoolMods(),
+        modState = mods?.let { modsState(it) } ?: modsState(FakeSchoolMods()),
         profileRepository = profile ?: FakeProfile(sex = 1),
         nowMillis = { now },
         computeDispatcher = mainDispatcherRule.dispatcher,
