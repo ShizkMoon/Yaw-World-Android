@@ -9,7 +9,7 @@ import gh.shizkmoon.yawworld.data.run.track.CheckpointState
  *
  * All coordinates are GCJ-02, like the fence, the checkpoints and the device fix. [fences] are the
  * server's rings (open, first vertex not repeated). [schoolRoads] is the account's school network
- * from `campus-nav`, drawn whenever it is loaded.
+ * from the school mod, drawn whenever it is loaded.
  */
 data class RunMapState(
     val runner: GeoPoint? = null,
@@ -27,7 +27,7 @@ data class RunMapState(
      * and nothing on the run console changes.
      */
     val waypoints: List<GeoPoint> = emptyList(),
-    /** The school's `campus-nav` road network. Null until it loads. */
+    /** The school's own road network (the school mod's `roads` segment). Null until it loads. */
     val schoolRoads: SchoolRoads? = null,
     /**
      * Fit the first camera move to [track] alone, with the road network and the fences as

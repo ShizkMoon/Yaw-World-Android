@@ -9,7 +9,7 @@ import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
  *
  * It used to live on `CampusRoads` as the basemap's frame; the basemap is gone, and what remains
  * is the geometry the run chain and the school network are keyed by: the server's fence has one,
- * and `campus-nav` publishes one per school document.
+ * and the school mod publishes one per school document.
  */
 data class GeoFrame(val south: Double, val west: Double, val north: Double, val east: Double) {
     companion object {
