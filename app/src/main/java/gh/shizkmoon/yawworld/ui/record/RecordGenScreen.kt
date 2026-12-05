@@ -46,11 +46,12 @@ import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
 /**
  * 模拟: simulate a plausible scoring run over the server's checkpoints, look at it, upload it.
  *
- * The page is three things, top to bottom: the map with the fence and the simulated route; the one
- * parameter left to the runner (the mileage target); and two buttons. No hero, no wizard, no step
- * counter. The pace and cadence are the sim's physiological model's business — sliders for them
- * fought the model's whole point, and the start time belongs to the submission chain, so all three
- * are gone; what the model produces is displayed and judged instead.
+ * The page is three things, top to bottom: the map with the fence and the simulated route (a tap
+ * on it picks the start point — 生成 is gated on a pick, and the top bar's 「重选起点」 drops the
+ * pin for another); the one parameter left to the runner (the mileage target); and two buttons.
+ * No hero, no wizard, no step counter. The pace and cadence are the sim's physiological model's
+ * business — sliders for them fought the model's whole point, and the start time belongs to the
+ * submission chain, so all three are gone; what the model produces is displayed and judged instead.
  *
  * 生成 and 上传 are separate because the record is the thing being approved. 生成 draws it and
  * writes nothing; 上传 commits exactly that record, and only when it qualifies — pace or cadence
@@ -79,8 +80,9 @@ fun RecordGenScreen(viewModel: RecordGenViewModel) {
             .testTag("record_screen"),
     ) {
         RecordTopBar(
-            busy = state.isBusy,
+            state = state,
             onReloadPoints = { viewModel.loadZone(force = true) },
+            onClearStartPoint = viewModel::clearStartPoint,
         )
         Column(
             modifier = Modifier
@@ -100,11 +102,6 @@ fun RecordGenScreen(viewModel: RecordGenViewModel) {
                 onDistanceChange = viewModel::setDistanceKm,
                 onPhysioChange = viewModel::setPhysio,
                 onPhysioReset = viewModel::resetPhysio,
-            )
-            StartPointCard(
-                hasPoint = state.startPoint != null,
-                busy = state.isBusy,
-                onClear = viewModel::clearStartPoint,
             )
             Outcome(state)
         }
@@ -127,16 +124,22 @@ private val RecordGenUiState.isBusy: Boolean
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RecordTopBar(
-    busy: Boolean,
+    state: RecordGenUiState,
     onReloadPoints: () -> Unit,
+    onClearStartPoint: () -> Unit,
 ) {
     TopAppBar(
         title = { Text("模拟", style = MaterialTheme.typography.titleLarge) },
         actions = {
-            // One action, because there is one server quota left: the mod and the road overlay
-            // read the session's own cached state (loaded by 我的 and refreshed there), and the
-            // run area's points are the only thing that costs a point request to refresh.
-            TextButton(onClick = onReloadPoints, enabled = !busy) { Text("刷新打卡点") }
+            // Two actions, one server quota each: the reload spends a point request; 重选起点
+            // only drops the picked pin so the map can take another (2026-12-06 用户口径：选点
+            // 的整栏撤掉，起点去留收进顶栏). With no pin there is nothing to re-pick from.
+            TextButton(onClick = onReloadPoints, enabled = !state.isBusy) { Text("刷新打卡点") }
+            TextButton(
+                onClick = onClearStartPoint,
+                enabled = state.startPoint != null && !state.isBusy,
+                modifier = Modifier.testTag("record_clear_start"),
+            ) { Text("重选起点") }
         },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.background,
@@ -313,49 +316,6 @@ private fun ControlsCard(
 }
 
 /**
- * 起跑点一行：说清当前状态与清除动作。语义同 Windows 端的起点——它决定整条计划从哪开始、
- * 跑满里程后从哪返途；不设时回落第一个打卡点。
- */
-@Composable
-private fun StartPointCard(
-    hasPoint: Boolean,
-    busy: Boolean,
-    onClear: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = if (hasPoint) "起跑点已设定" else "起跑点未设定",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    text = "点地图设定；跑满里程后从这里返途，不设则从第一个打卡点返途",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            TextButton(
-                onClick = onClear,
-                enabled = hasPoint && !busy,
-                modifier = Modifier.testTag("record_clear_start"),
-            ) { Text("清除") }
-        }
-    }
-}
-
-/**
  * The two taps: 生成 builds and draws, 上传 commits what is drawn.
  *
  * Side by side and equal width, because neither is a step of the other — 生成 is repeatable and
@@ -386,6 +346,7 @@ private fun ActionButtons(
             Text(
                 text = when {
                     state.phase == RecordGenPhase.GENERATING -> "生成中…"
+                    state.startPoint == null -> "先选起点"
                     state.preview != null -> "重新生成"
                     else -> "生成"
                 },

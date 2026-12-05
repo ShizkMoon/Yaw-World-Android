@@ -192,9 +192,8 @@ data class RecordGenUiState(
     val checkpoints: List<CheckpointState> = emptyList(),
     /**
      * The start point picked on the map, GCJ-02 — where the simulated run begins and where the
-     * walk-home leg returns to, the same semantics the Windows client's 起点 carries. Null falls
-     * back to the server's first checkpoint, which was the page's behaviour before a pick
-     * existed.
+     * walk-home leg returns to, the same semantics the Windows client's 起点 carries. Null until
+     * the first map tap; 生成 refuses to plan without one (2026-12-06 用户口径：起点自己选).
      */
     val startPoint: GeoPoint? = null,
     /** Requested distance, kilometres — the sim's mileage target. */
@@ -238,13 +237,14 @@ data class RecordGenUiState(
     val distanceMeters: Double get() = distanceKm * 1000.0
 
     /**
-     * Whether 生成 can do anything: the run area's points are loaded and no build is running.
+     * Whether 生成 can do anything: a start point is picked on the map and no build is running.
      *
-     * The start point is deliberately not required: without a pick the sim plans from the
-     * server's first checkpoint, exactly as it always has.
+     * The pick is required (2026-12-06 用户口径：起点自己选): without one the plan's origin is
+     * implicit — the sim would fall back to the server's first checkpoint — and a record whose
+     * starting place the runner never chose is exactly the kind the page refuses to plan.
      */
     val canGenerate: Boolean
-        get() = !loading && checkpoints.isNotEmpty() &&
+        get() = startPoint != null && !loading && checkpoints.isNotEmpty() &&
             phase != RecordGenPhase.GENERATING && phase != RecordGenPhase.SAVING
 
     /**
@@ -660,6 +660,12 @@ class RecordGenViewModel(
         _uiState.update { it.copy(startPoint = point, message = null) }
     }
 
+    /**
+     * Removes the start point so a new one can be picked (the top bar's 「重选起点」).
+     *
+     * The preview drops with it: the drawn record was planned from the old origin, and a plan
+     * whose start is gone is not a plan the runner looked at.
+     */
     fun clearStartPoint() {
         if (isBusy()) return
         if (_uiState.value.startPoint == null) return
@@ -736,6 +742,12 @@ class RecordGenViewModel(
         if (zone == null || zone.checkpoints.isEmpty()) {
             _uiState.update {
                 it.copy(phase = RecordGenPhase.FAILED, message = "还没有点位，先点「重新加载跑区」")
+            }
+            return
+        }
+        if (state.startPoint == null) {
+            _uiState.update {
+                it.copy(phase = RecordGenPhase.FAILED, message = "先在地图上点一个起跑点")
             }
             return
         }
@@ -938,10 +950,9 @@ class RecordGenViewModel(
     private fun buildRecord(request: SimRequest, zone: RunZoneData): Result<SimRecordBuilder.SimRecord> {
         return runCatching {
             val serverPoints = zone.checkpoints
-            // The plan starts at the picked start point when there is one; without a pick the
-            // server's first point stands in. The start matters beyond leg one: the sim's
-            // walk-home leg returns to it, so a default of "first checkpoint" is exactly what
-            // made the return leg head for that point instead of where the runner stood.
+            // The picked start point rides the request; the UI gates 生成 on a pick (canGenerate),
+            // so the null branch here is unreachable from the page — kept as the sim facade's own
+            // guard rather than deleted, because the request type does not promise a point.
             val start = request.startPoint
                 ?: serverPoints.firstOrNull()?.gcj02
                 ?: throw IllegalStateException("没有可用的起点")
@@ -1129,7 +1140,7 @@ class RecordGenViewModel(
     private data class SimRequest(
         val modJson: String,
         val sex: Int,
-        /** The picked start point, GCJ-02; null plans from the server's first checkpoint. */
+        /** The picked start point, GCJ-02; 生成 is gated on it, so the page never sends null. */
         val startPoint: GeoPoint?,
         /** The mileage target, metres; the sim checks it against the mod's rules bounds. */
         val targetMeters: Double,

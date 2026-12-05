@@ -78,7 +78,11 @@ class RecordGenViewModelTest {
             assertEquals(listOf(1, 2), state.checkpoints.map { it.order })
             assertTrue(state.fences.single().size >= 3)
             assertFalse(state.loading)
-            assertTrue(state.canGenerate)
+            // 生成 gated on a pick (2026-12-06 用户口径：起点自己选): the run area alone is not
+            // enough to plan.
+            assertFalse(state.canGenerate)
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+            assertTrue(viewModel.uiState.value.canGenerate)
         }
 
     @Test
@@ -178,11 +182,27 @@ class RecordGenViewModelTest {
     // ---- generating (preview) ---------------------------------------------
 
     @Test
+    fun generatingWithoutAStartPointIsRefusedWithTheReason() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val viewModel = viewModel(simulate = { error("the sim must not be called") })
+            advanceUntilIdle()
+
+            viewModel.generate()
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(RecordGenPhase.FAILED, state.phase)
+            assertTrue(state.message!!.contains("起跑点"))
+            assertNull(state.preview)
+        }
+
+    @Test
     fun generatingDrawsTheTrackAndWritesNothing() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val store = FakeTrackStore()
             val viewModel = viewModel(store = store, simulate = { SIM_ANSWER })
             advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
             viewModel.generate()
             advanceUntilIdle()
@@ -218,6 +238,7 @@ class RecordGenViewModelTest {
                 },
             )
             advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
             viewModel.generate()
             advanceUntilIdle()
@@ -239,6 +260,7 @@ class RecordGenViewModelTest {
             val store = FakeTrackStore()
             val viewModel = viewModel(store = store, simulate = { SIM_ANSWER })
             advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
             viewModel.generate()
             advanceUntilIdle()
@@ -260,19 +282,47 @@ class RecordGenViewModelTest {
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val viewModel = viewModel(simulate = { SIM_ANSWER })
             advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
             viewModel.generate()
             advanceUntilIdle()
             assertTrue(viewModel.uiState.value.canUpload)
 
-            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+            // Moving the pin (a second tap on the map) drops the preview with the old origin.
+            viewModel.setStartPoint(GeoPoint(30.0060, 120.0060, CoordinateSystem.GCJ02))
 
             assertEquals(RecordGenPhase.IDLE, viewModel.uiState.value.phase)
             assertNull(viewModel.uiState.value.preview)
         }
 
     @Test
-    fun thePickedStartPointReachesTheSimRequestAndNullFallsBackToTheFirstCheckpoint() =
+    fun rePickingTheStartDropsThePreviewAndCanGenerateWaitsForANewPin() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val viewModel = viewModel(simulate = { SIM_ANSWER })
+            advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+            viewModel.generate()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.canUpload)
+
+            // 重选起点 (the top bar's button): the pin leaves, and with it the drawn plan —
+            // 生成 stays grey until another tap on the map puts a pin down.
+            viewModel.clearStartPoint()
+            val state = viewModel.uiState.value
+            assertNull(state.startPoint)
+            assertEquals(RecordGenPhase.IDLE, state.phase)
+            assertNull(state.preview)
+            assertFalse(state.canGenerate)
+            viewModel.upload()
+            advanceUntilIdle()
+
+            // Clearing with nothing set is a no-op, not an error.
+            viewModel.clearStartPoint()
+            assertNull(viewModel.uiState.value.startPoint)
+        }
+
+    @Test
+    fun thePickedStartPointReachesTheSimRequest() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val requests = mutableListOf<String>()
             val viewModel = viewModel(simulate = { request ->
@@ -281,18 +331,13 @@ class RecordGenViewModelTest {
             })
             advanceUntilIdle()
 
-            // No pick: the sim's start is the server's first checkpoint.
-            viewModel.generate()
-            advanceUntilIdle()
-            assertTrue(requests.single().contains("\"start\":"))
-
             viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
             viewModel.generate()
             advanceUntilIdle()
 
             // The pick rides the request as the sim's start (GCJ-02 [lng, lat]).
-            assertTrue(requests[1].contains("\"start\":[120.004,30.004]"))
-            assertFalse(requests[1].contains("\"start\":[120.0,30.0]"))
+            assertTrue(requests.single().contains("\"start\":[120.004,30.004]"))
+            assertFalse(requests.single().contains("\"start\":[120.0,30.0]"))
         }
 
     @Test
@@ -302,6 +347,7 @@ class RecordGenViewModelTest {
                 """{"error":"target mileage 9000 m outside the rules' bounds [1500, 8000] m"}"""
             })
             advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
             viewModel.generate()
             advanceUntilIdle()
@@ -325,6 +371,7 @@ class RecordGenViewModelTest {
                 mods = brokenMods,
             )
             advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
             viewModel.generate()
             advanceUntilIdle()
@@ -348,6 +395,7 @@ class RecordGenViewModelTest {
                 },
             )
             advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
             assertEquals(listOf("Demo University Main Campus"), mods.requests)
             viewModel.generate()
@@ -419,6 +467,7 @@ class RecordGenViewModelTest {
             val store = FakeTrackStore()
             val viewModel = viewModel(store = store, simulate = { SLOW_ANSWER })
             advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
             viewModel.generate()
             advanceUntilIdle()
@@ -446,6 +495,7 @@ class RecordGenViewModelTest {
                 },
             )
             advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
             viewModel.generate()
             advanceUntilIdle()
@@ -461,6 +511,7 @@ class RecordGenViewModelTest {
             val store = FakeTrackStore()
             val viewModel = viewModel(store = store, simulate = { SIM_ANSWER })
             advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
             viewModel.generate()
             advanceUntilIdle()
@@ -524,6 +575,7 @@ class RecordGenViewModelTest {
             val queue = queue(uploader, store)
             val viewModel = viewModel(store = store, queue = queue, simulate = { SIM_ANSWER })
             advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
             viewModel.generate()
             advanceUntilIdle()
@@ -550,6 +602,7 @@ class RecordGenViewModelTest {
                 simulate = { SIM_ANSWER },
             )
             advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
             viewModel.generate()
             advanceUntilIdle()
@@ -622,7 +675,10 @@ class RecordGenViewModelTest {
             assertTrue(state.schoolRoadsError!!.contains("mod"))
             // The run area is unaffected: one failing source must not take the other with it.
             assertFalse(state.loading)
-            assertTrue(state.canGenerate)
+            // canGenerate still wants a start point; the failed roads source is irrelevant to it.
+            assertFalse(state.canGenerate)
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+            assertTrue(viewModel.uiState.value.canGenerate)
         }
 
     @Test
