@@ -25,6 +25,7 @@ object OfflineMapStyle {
 
     const val BACKGROUND_LAYER = "background"
     const val FENCE = "run-fence"
+    const val FENCE_OUTLINE = "run-fence-outline"
     const val TRACK = "run-track"
     const val CHECKPOINT_PASSED = "run-checkpoint-passed"
     const val CHECKPOINT_PENDING = "run-checkpoint-pending"
@@ -49,8 +50,8 @@ object OfflineMapStyle {
     const val SCHOOL_GATE = "school-gate"
 
     val RUN_SOURCE_IDS: List<String> = listOf(
-        FENCE, TRACK, CHECKPOINT_PASSED, CHECKPOINT_PENDING, CHECKPOINT_NEXT, ACCURACY, RUNNER,
-        WAYPOINT_PATH, WAYPOINT_NODE,
+        FENCE, FENCE_OUTLINE, TRACK, CHECKPOINT_PASSED, CHECKPOINT_PENDING, CHECKPOINT_NEXT,
+        ACCURACY, RUNNER, WAYPOINT_PATH, WAYPOINT_NODE,
     )
 
     val SCHOOL_SOURCE_IDS: List<String> = listOf(SCHOOL_ROAD, SCHOOL_RING, SCHOOL_AREA, SCHOOL_GATE)
@@ -107,6 +108,7 @@ object OfflineMapStyle {
 
         return linkedMapOf(
             FENCE to collection(fences),
+            FENCE_OUTLINE to collection(fences),
             TRACK to collection(listOfNotNull(track)),
             CHECKPOINT_PASSED to collection(passed),
             CHECKPOINT_PENDING to collection(pending),
@@ -187,7 +189,12 @@ object OfflineMapStyle {
         }
 
     private fun layerSpecs(palette: Palette): List<JsonObject> = listOf(
-        fillLayer(FENCE, palette.fenceFill, 0.10f, palette.fenceStroke),
+        fillLayer(FENCE, palette.fenceFill, 0.10f, null),
+        // The fence's edge on its own line layer: a fill-outline shares the fill's opacity and
+        // disappeared into the background (the ring sat at 10% like the wash it borders). A
+        // full-opacity line keeps the boundary readable wherever the wash blends in — offline
+        // previews, a track that hugs the inside, any palette.
+        lineLayer(FENCE_OUTLINE, palette.fenceStroke, 1.6f, 1f),
         // The school's own network sits above the background and below the run: it is context for
         // the plan, never something the plan is confused with. Areas are a faint wash so the
         // plaza reads as a surface; rings are dashed because they are one-way boundaries; the
