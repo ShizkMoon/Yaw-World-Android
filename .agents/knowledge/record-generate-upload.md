@@ -1,12 +1,12 @@
 ---
 name: record-generate-upload
-description: 记录页生成只画不写、上传才落盘；轨迹来自 core simRun（sim crate 门面），配速步频由拟真模型给出、超 mod 规则带红标禁上传；输入一变预览失效
+description: 模拟页生成只画不写、上传才落盘；轨迹来自 core simRun（sim crate 门面），配速步频由拟真模型给出、超 mod 规则带红标禁上传；输入一变预览失效
 updated: 2026-12-05
 ---
 
-# 记录页生成与上传是两个点击
+# 模拟页生成与上传是两个点击
 
-记录页（`ui/record/`）的「生成并上传」拆成两个按钮：左「生成」（预览后变「重新生成」）、右「上传」。**生成只把轨迹画在页面地图上，不碰 `TrackStore`、不排队、不发业务请求**；`upload()` 才落盘并进 `RunUploadQueue`。
+模拟页（`ui/record/`，底栏 2026-12-05 起改名「模拟」）的「生成并上传」拆成两个按钮：左「生成」（预览后变「重新生成」）、右「上传」。**生成只把轨迹画在页面地图上，不碰 `TrackStore`、不排队、不发业务请求**；`upload()` 才落盘并进 `RunUploadQueue`。
 
 状态机六态：`IDLE / GENERATING / PREVIEWED / SAVING / SAVED / FAILED`，派生量 `canGenerate` / `canUpload`——`upload()` 自带双重守卫（`canUpload` + `qualification.qualified`），无合格预览时点上传是空操作。
 
@@ -16,16 +16,16 @@ updated: 2026-12-05
 
 1. 数据源：跑区（`RunZoneCache` 缓存优先 + 服务端 `runModePolicy → geofence → fivePoint`，打卡点 `RunCheckpoint` 含 `isFixed`）+ 校 mod（`SchoolModRepository`，roads/fence/rules）+ 账号性别（`RunProfileRepository.user().sex`，1 男 0 女 -1 未设）。
 2. 轨迹来自 `NativeCore.simRun`：输入 `{"mod":<mod 原文>,"start":[lng,lat],"points":[…],"gender":"male"|"female","targetM":米,"seed":u64}`，输出 sim 的 RunRecord（snake_case；`fixes[].t` 相对秒、`fixes[].steps` 累计步数）。`SimRecordBuilder` 转 `TrackSample`（t×1000 拼墙钟，start = now − total_sec）与 10 秒行。Kotlin 兜底 `TrackFabricator` 已整体退役。
-3. 合格判定（`RecordQualification`）：配速带 `[speedTop×60, speedBottom×60]` 秒/公里（规则值是 min/km 浮点）、步频带 `[stepBottom, stepTop]` 步/分（规则值已是 spm，**无 ×6 换算**，core `segments.rs` 的 avg_step=steps×60/total_time）、有效时段（两端须落在 mod 规则的同一个 `validTime` 窗口内，判定在 `SchoolModDoc.coversRun`，与历史页同一处）。任一不合格：数字红标、上传按钮灰禁、`upload()` 内二次 gate。
+3. 合格判定（`RecordQualification`）：配速带 `[speedTop×60, speedBottom×60]` 秒/公里（规则值是 min/km 浮点）、步频带 `[stepBottom, stepTop]` 步/分（规则值已是 spm，**无 ×6 换算**，core `segments.rs` 的 avg_step=steps×60/total_time）、有效时段（只审开跑时刻是否落在 mod 规则的 `validTime` 窗口内，判定在 `SchoolModDoc.coversStart`，与历史页、我的页计数同一处）。任一不合格：数字红标、上传按钮灰禁、`upload()` 内二次 gate。
 
 ## 三条规则
 
 1. **每次「生成」都是新路线**：种子 = `(now/1000 + reroll) and 0x7FFFFFFF`，每次点击 reroll 步进 1（`REROLL_STEP_SECONDS`）。
-2. **输入一变预览就失效**（`dropStalePreview()`）：滑杆或路径点任一变化把 `PREVIEWED` 打回 `IDLE`。`SAVED` 不动——已落盘的是既成事实。
+2. **输入一变预览就失效**（`dropStalePreview()`）：滑杆或起跑点任一变化把 `PREVIEWED` 打回 `IDLE`。`SAVED` 不动——已落盘的是既成事实。
 3. **上传只提交画着的那条**：`upload()` 存的是生成时捕获的 `PreviewedRecord`（含请求），不是表单当前值。落盘失败退回 `PREVIEWED` 并保留预览；保存成功后清空预览，防止同一条写两遍。
 
 ## 预览的约定
 
 - 画在跑步页同一个 `run-track` 图层上，不另配色：预览就是「一条如果上传了就会存在的轨迹」。
 - 预览行显示：距离（轨迹自身长度）· 预计用时 · 点数；配速、步频单独成行，不合格红标。预览、`SavedRun.distanceMeters`、上传包体 `totalDis` 三处必须是同一个数。
-- sim 的计划起点 = 服务端第一个打卡点（`serverCheckpoints().first().gcj02`）；地图点击只加「参考点」（对照用，不进请求——`addWaypoint` 的文案已写明）。
+- sim 的计划起点 = 地图选定的起跑点（`RecordGenUiState.startPoint`，同 Windows 端的起点语义：决定开跑位置与返途终点）；未选时回落服务端第一个打卡点。地图点击设/移这**一个**起跑点，围栏外拒绝。
