@@ -10,7 +10,7 @@ updated: 2026-12-05
 
 ## JNI 面
 
-33 个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号（2026-12-05 加 `simRun`），Kotlin 声明 33 个 `external fun`，一一对应。JNI 符号名把 Kotlin 包名钉进 ABI：改包名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
+34 个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号（2026-12-05 加 `simRun` 与 mod 三方法 `schoolModManifest`/`schoolModDownload`/`schoolModParse`，删 `schoolCatalog`/`sourceCatalog`），Kotlin 声明 34 个 `external fun`，一一对应。JNI 符号名把 Kotlin 包名钉进 ABI：改包名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
 
 ## 客户端是 core 唯一的消费者
 
