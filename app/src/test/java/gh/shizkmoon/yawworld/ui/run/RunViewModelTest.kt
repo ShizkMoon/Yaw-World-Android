@@ -1221,8 +1221,9 @@ class RunViewModelTest {
     )
 
     @Test
-    fun aFreshCachedZonePaintsWithoutRequestingPoints() =
+    fun aFreshCachedZonePaintsTheFenceAndStillRequestsPoints() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // 打卡点不缓存（2026-12-06 用户口径）：缓存命中也照样现取点位，缓存的围栏先画。
             val cache = FakeRunZoneCache(listOf(cachedZone(savedAt = 0L)))
             val harness = newHarness(
                 now = { 0L },
@@ -1233,10 +1234,9 @@ class RunViewModelTest {
             advanceUntilIdle()
 
             val state = harness.viewModel.uiState.value
-            assertEquals("a usable cache must not be re-requested", 0, harness.repository.loadCalls)
+            assertEquals("the points are fetched fresh despite the cache", 1, harness.repository.loadCalls)
             assertEquals(2, state.checkpointsTotal)
-            assertTrue(state.zoneFromCache)
-            assertEquals("nothing new to store", 0, cache.writes)
+            assertEquals("the live answer refreshes the stored fence/policy", 1, cache.writes)
         }
 
     @Test
@@ -1260,10 +1260,10 @@ class RunViewModelTest {
         }
 
     @Test
-    fun anAnchorInsideTheCachedFenceDoesNotRequestPoints() =
+    fun anAnchorInsideTheCachedFenceStillRequestsFreshPoints() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            // Fresher than MAX_AGE but older than FRESH_ANSWER_MILLIS: still no request, because
-            // the anchor is inside the ring and nothing about the campus changed.
+            // The fence is cached but the points never are: the request goes out even with the
+            // anchor inside the stored ring and the entry younger than MAX_AGE.
             val hours = 6L * 60L * 60L * 1000L
             val cache = FakeRunZoneCache(listOf(cachedZone(savedAt = 0L)))
             val harness = newHarness(
@@ -1274,8 +1274,8 @@ class RunViewModelTest {
             )
             advanceUntilIdle()
 
-            assertEquals(0, harness.repository.loadCalls)
-            assertTrue(harness.viewModel.uiState.value.zoneFromCache)
+            assertEquals(1, harness.repository.loadCalls)
+            assertFalse(harness.viewModel.uiState.value.zoneFromCache)
         }
 
     @Test
@@ -1293,7 +1293,8 @@ class RunViewModelTest {
             harness.viewModel.onPermissionResult(LocationPermission.GRANTED)
             harness.viewModel.ensureLocationUpdates()
             runCurrent()
-            assertEquals(0, harness.repository.loadCalls)
+            // The cache paints the fence but the point request still goes out (打卡点不缓存).
+            assertEquals(1, harness.repository.loadCalls)
 
             // Far outside the ring, and old enough that the watcher is looking (the cached answer
             // is 3 h old, past FRESH_ANSWER_MILLIS).
@@ -1304,7 +1305,7 @@ class RunViewModelTest {
                 "a single off-campus fix must not offer a swap",
                 harness.viewModel.uiState.value.outsideRunArea,
             )
-            assertEquals("and must not request points either", 0, harness.repository.loadCalls)
+            assertEquals("a moving fix does not re-request on its own", 1, harness.repository.loadCalls)
 
             now += RunViewModel.OUTSIDE_GRACE_MILLIS / 2
             source.emit(fixAt(GeoPoint(31.0000, 121.0000, CoordinateSystem.GCJ02), atMillis = now))
@@ -1322,11 +1323,11 @@ class RunViewModelTest {
                 harness.viewModel.uiState.value.outsideRunArea,
             )
             assertEquals(StripAction.SWITCH_AREA, statusStripModel(harness.viewModel.uiState.value).action)
-            assertEquals("the swap is offered, never taken", 0, harness.repository.loadCalls)
+            assertEquals("the swap is offered, never taken by the fix alone", 1, harness.repository.loadCalls)
 
             harness.viewModel.switchRunArea()
             advanceUntilIdle()
-            assertEquals(1, harness.repository.loadCalls)
+            assertEquals(2, harness.repository.loadCalls)
             assertFalse(harness.viewModel.uiState.value.outsideRunArea)
         }
 

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import gh.shizkmoon.yawworld.data.AppContainer
 import gh.shizkmoon.yawworld.data.api.NativeCore
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
+import gh.shizkmoon.yawworld.data.runarea.CachedRunZone
 import gh.shizkmoon.yawworld.data.runarea.CheckpointRepository
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
@@ -542,13 +543,32 @@ class RecordGenViewModel(
      * round-trip. The server request itself still passes the anchor, whose null leads the chain
      * to the fence's centroid — the same fall-back the chain has always had.
      */
+    /**
+     * Paints the stored fence/policy first, then always asks the point route for a fresh set.
+     *
+     * The cache holds the campus's standing configuration only — the fence and the policy. The
+     * checkpoint points are the server's per-request answer and are never cached (2026-12-06
+     * 用户口径：打卡点不应该被缓存), so a cache hit still falls through to the chain for them;
+     * when the chain refuses (a scoring window, a throttled answer), the cached fence stays on
+     * the map instead of the page going blank.
+     *
+     * [force] is the 「重新加载」 tap: it spends one of the three point requests the server allows
+     * per five minutes, so nothing else may set it.
+     *
+     * The simulator ignores location (2026-12-05 用户口径：模拟页面的地图组件应该忽视定位的):
+     * the cache entry is picked by the account's campus digest alone, not by whether the GNSS fix
+     * sits inside the fence — the runner may be picking a plan from anywhere, and a fix that is
+     * missing or 500 m off (the emulator's datum gap) must not turn a good cache into a server
+     * round-trip. The server request itself still passes the anchor, whose null leads the chain
+     * to the fence's centroid — the same fall-back the chain has always had.
+     */
     fun loadZone(force: Boolean = false) {
         if (zoneJob?.isActive == true) return
         zoneRequested = true
         zoneJob = viewModelScope.launch {
             _uiState.update { it.copy(loading = true, loadError = null) }
             // 条目自证归属（写入时落的校名 digest）：digest 不匹配的条目不属于当前校区，
-            // 不能因为几何恰好覆盖就当成这个校区的点位。无 digest 的旧条目按几何兜底——
+            // 不能因为几何恰好覆盖就当成这个校区的围栏。无 digest 的旧条目按几何兜底——
             // 这里读不到定位，几何兜底即放行（covers(null) 恒真）。
             val digest = school()?.takeIf(String::isNotBlank)?.let(SchoolKey::digestOf).orEmpty()
             val anchor = locationAnchor()
@@ -557,23 +577,32 @@ class RecordGenViewModel(
                     (digest.isNotBlank() || it.covers(anchor)) && !it.isStale(nowMillis())
             }
             if (cached != null) {
+                // Fence and policy only: the points are empty in a stored entry, and painting
+                // them first keeps the map from going blank while the point request runs.
                 applyZone(cached.zone)
-                if (!force) {
-                    _uiState.update { it.copy(loading = false) }
-                    return@launch
-                }
             }
             checkpointRepository.load(anchor)
                 .onSuccess { data ->
                     applyZone(data)
                     _uiState.update { it.copy(loading = false, loadError = null, message = null) }
+                    // Refresh the stored fence/policy with what the live chain answered.
+                    if (cached == null || force) {
+                        zoneCache?.write(
+                            CachedRunZone(
+                                savedAtMillis = nowMillis(),
+                                zone = data,
+                                schoolDigest = digest,
+                            ),
+                        )
+                    }
                 }
                 .onFailure { error ->
                     val message = error.message ?: "拿不到跑区数据"
                     DiagnosticsLog.w(TAG, "run area load failed: ${error.message}")
                     // The failure sentence lives in loadError alone. Copying it into message too
                     // made the Outcome line render the same sentence twice (error row + notice row),
-                    // which is the duplication the runner saw.
+                    // which is the duplication the runner saw. A cache hit keeps the fence drawn;
+                    // without one the page shows the refusal alone.
                     _uiState.update { it.copy(loading = false, loadError = message) }
                 }
         }

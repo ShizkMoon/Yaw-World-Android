@@ -16,14 +16,14 @@ import kotlinx.coroutines.withContext
 /**
  * The last successful run-chain answer for one school's campus, kept between launches.
  *
- * The server rate-limits the point route (`5 分钟内 3 次`), and its answer for an identical request
- * changes every time. Re-asking on every cold start, tab switch and resume therefore burned the
- * quota and handed the runner a different point set — that is what emptied the map on device.
- * The cache is the fix: the app paints what it already knows first and only asks when the answer
- * is missing, stale, or the runner explicitly tapped 刷新.
+ * What is cached is the campus's standing configuration — the fence, the policy, the run-mode
+ * decision — the things that do not change overnight. The checkpoint points are NOT cached
+ * (2026-12-06 用户口径：打卡点不应该被缓存): the server generates a fresh set for every request,
+ * and a stored set would show yesterday's points as today's. Every reader paints the cached
+ * fence/policy first and then asks the point route for a new set.
  *
  * Entries are per school *and* per campus: the file key is the school-name digest (the same
- * digest the school-road cache uses), because every field in an answer — fence, points, policy —
+ * digest the school-road cache uses), because every field in an answer — fence, policy —
  * describes the campus and nothing about the account, so any account of that school reuses the
  * file. [fence] is the ring the chain returned, so a campus the runner moved away from is still
  * there, without ever being drawn under another one.
@@ -48,7 +48,7 @@ data class CachedRunZone(
      * The anchor is inside this campus.
      *
      * No fence means the answer never got past the points request, so it cannot claim *or* deny a
-     * location — [covers] treats it as covering anything, which is what keeps a cached point set on
+     * location — [covers] treats it as covering anything, which is what keeps the cached fence on
      * screen instead of triggering a new request on every launch.
      */
     fun covers(point: GeoPoint?): Boolean {
@@ -67,9 +67,13 @@ data class CachedRunZone(
     fun isStale(nowMillis: Long, maxAgeMillis: Long = MAX_AGE_MILLIS): Boolean =
         nowMillis - savedAtMillis >= maxAgeMillis
 
-    /** Whether this answer can start a run: points, a policy and a run area. */
+    /**
+     * Whether this entry can stand in for the campus: a policy with a distance to route on.
+     * The checkpoint points take no part — they are fetched fresh on every entry into a page
+     * that needs them, never from this store.
+     */
     val usable: Boolean
-        get() = zone.checkpoints.isNotEmpty() && zone.policy.minDistance > 0
+        get() = zone.policy.minDistance > 0
 
     /**
      * Whether this entry belongs to [digest]. Entries without a stored digest (pre-field files)
@@ -215,15 +219,6 @@ internal object RunZoneCodec {
         val bare: List<StoredPoint>? = null,
     )
 
-    private data class StoredCheckpoint(
-        val id: Int,
-        val name: String,
-        val lat: Double,
-        val lng: Double,
-        val radius: Double,
-        val isFixed: Boolean = false,
-    )
-
     private data class StoredEntry(
         val savedAt: Long,
         /**
@@ -235,25 +230,13 @@ internal object RunZoneCodec {
         val zone: StoredZone? = null,
         val fence: StoredFence? = null,
         val policy: StoredPolicy? = null,
-        val checkpoints: List<StoredCheckpoint>? = null,
+        // `checkpoints` 故意不在了：打卡点不缓存（2026-12-06 用户口径）。存量文件里的这个键
+        // Gson 直接忽略，读出的条目点位为空，读者向服务端现取。
         /** 同 [schoolDigest]：必须可空，Gson 对缺键的 non-null String 会塞 null。 */
         val geoFencesJson: String? = null,
     ) {
         fun toModel(): CachedRunZone? {
             val storedPolicy = policy ?: return null
-            val points = checkpoints.orEmpty().mapNotNull { point ->
-                GeoPoint(point.lat, point.lng, CoordinateSystem.GCJ02)
-                    .takeIf { it.isValid }
-                    ?.let {
-                        RunCheckpoint(
-                            id = point.id,
-                            name = point.name,
-                            gcj02 = it,
-                            radiusMeters = point.radius,
-                            isFixed = point.isFixed,
-                        )
-                    }
-            }
             val ring = zone?.points.orEmpty().mapNotNull(::toGcj)
             val fenceRing = fence?.points.orEmpty().mapNotNull(::toGcj)
             val bare = fence?.bare.orEmpty().mapNotNull { point ->
@@ -264,9 +247,12 @@ internal object RunZoneCodec {
                 schoolDigest = schoolDigest.orEmpty(),
                 zone = RunZoneData(
                     zone = zone?.let {
-                        CampusZone(id = it.id, name = it.name, boundary = ring, checkpoints = points)
+                        CampusZone(id = it.id, name = it.name, boundary = ring)
                     },
-                    checkpoints = points,
+                    // Points are deliberately absent: the cache stores the campus's standing
+                    // configuration only, and every reader fetches a fresh point set from the
+                    // server. An old file's `checkpoints` key is ignored on read.
+                    checkpoints = emptyList(),
                     policy = RunPolicy(
                         policy = storedPolicy.policy,
                         mode = RunMode.fromPolicy(storedPolicy.policy),
@@ -328,16 +314,6 @@ internal object RunZoneCodec {
                         freedomElectronicFence = data.policy.freedomElectronicFence,
                         message = data.policy.message,
                     ),
-                    checkpoints = data.checkpoints.map { point ->
-                        StoredCheckpoint(
-                            id = point.id,
-                            name = point.name,
-                            lat = point.gcj02.latitude,
-                            lng = point.gcj02.longitude,
-                            radius = point.radiusMeters,
-                            isFixed = point.isFixed,
-                        )
-                    },
                     geoFencesJson = data.geoFencesJson,
                 )
             }
