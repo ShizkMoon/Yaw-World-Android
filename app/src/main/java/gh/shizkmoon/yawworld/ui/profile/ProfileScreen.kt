@@ -6,6 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
@@ -791,29 +791,15 @@ private fun SemesterCard(semester: SemesterSummary?,
                     Spacer(Modifier.height(12.dp))
                     HorizontalDivider()
                     Spacer(Modifier.height(11.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth()) {
                         CountMetric("跑步次数", semester.runCount?.toString() ?: "—")
                         CountMetric("有效次数", semester.validCount?.toString() ?: "—")
                         // 每有效一次的平均计入里程：分子是计入成绩里程，所以分母用有效次数。
-                        semester.validCount?.takeIf { it > 0 }?.let { validCount ->
-                            CountMetric(
-                                "平均",
-                                String.format(
-                                    Locale.ROOT,
-                                    "%.2f km",
-                                    semester.distanceKm / validCount,
-                                ),
-                            )
-                        }
-                        // The whole card opens the run-history page; the corner icon marks the
-                        // affordance instead of a chevron.
-                        Spacer(Modifier.weight(1f))
-                        Icon(
-                            imageVector = Icons.Rounded.History,
-                            contentDescription = "查看跑步记录",
-                            modifier = Modifier.size(22.dp).testTag("semester_history_icon"),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        )
+                        // 没有有效次数时占住第三格，三格等宽的版面不塌。
+                        val average = semester.validCount?.takeIf { it > 0 }
+                            ?.let { String.format(Locale.ROOT, "%.2f km", semester.distanceKm / it) }
+                            ?: "—"
+                        CountMetric("平均", average)
                     }
                     if (error != null) {
                         Spacer(Modifier.height(9.dp))
@@ -830,8 +816,12 @@ private fun SemesterCard(semester: SemesterSummary?,
 }
 
 @Composable
-private fun CountMetric(label: String, value: String) {
-    Column {
+private fun RowScope.CountMetric(label: String, value: String) {
+    // 三格等宽：一行三项各占三分之一，名与值都在格内居中。
+    Column(
+        modifier = Modifier.weight(1f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium,

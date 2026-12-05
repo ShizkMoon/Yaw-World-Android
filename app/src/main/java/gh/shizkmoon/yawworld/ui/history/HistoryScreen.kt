@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -127,6 +128,7 @@ fun HistoryScreen(
                             HistoryCard(
                                 run = run,
                                 invalid = run.id in state.invalidIds,
+                                creditedMeters = state.creditedMeters[run.id] ?: run.distanceMeters,
                                 onClick = {
                                     onOpenRecord(
                                         run.id.takeUnless { it.startsWith("remote-") },
@@ -253,6 +255,7 @@ private fun HistoryError(message: String, onRetry: () -> Unit) {
 private fun HistoryCard(
     run: RunRecord,
     invalid: Boolean,
+    creditedMeters: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -293,7 +296,15 @@ private fun HistoryCard(
             }
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
-                Metric(label = "已跑公里", value = formatDistance(run.distanceMeters))
+                // 计入在实跑与时长之间：规则上下限截断后的那部分里程（无效记录为 0），红色
+                // 标出——卡片上唯一需要显眼的错。
+                Metric(
+                    label = "计入",
+                    value = formatDistance(creditedMeters),
+                    valueColor = if (creditedMeters == 0) MaterialTheme.colorScheme.error else null,
+                )
+                Spacer(Modifier.width(24.dp))
+                Metric(label = "实跑里程", value = formatDistance(run.distanceMeters))
                 Spacer(Modifier.width(24.dp))
                 Metric(label = "跑步时长", value = formatTimer(run.durationMillis))
             }
@@ -302,7 +313,7 @@ private fun HistoryCard(
 }
 
 @Composable
-private fun Metric(label: String, value: String) {
+private fun Metric(label: String, value: String, valueColor: Color? = null) {
     Column {
         Text(
             text = label,
@@ -313,6 +324,7 @@ private fun Metric(label: String, value: String) {
             text = value,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
+            color = valueColor ?: Color.Unspecified,
         )
     }
 }

@@ -117,7 +117,7 @@ class RecordGenViewModelTest {
             advanceUntilIdle()
             assertEquals(1, points.loads)
 
-            // A second entry into 记录, a rotation, a recomposition: all of them call ensureZone.
+            // A second entry into 模拟, a rotation, a recomposition: all of them call ensureZone.
             viewModel.ensureZone()
             viewModel.ensureZone()
             advanceUntilIdle()
@@ -141,25 +141,24 @@ class RecordGenViewModelTest {
             assertEquals(1, points.loads)
         }
 
-    // ---- picking ----------------------------------------------------------
+    // ---- start point -------------------------------------------------------
 
     @Test
-    fun tapsAccumulateAndUndoRemovesOnlyTheLastOne() =
+    fun aTapSetsAndMovesTheSingleStartPointAndClearEmptiesIt() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val viewModel = viewModel()
             advanceUntilIdle()
 
-            viewModel.addWaypoint(GeoPoint(30.0040, 120.0040))
-            viewModel.addWaypoint(GeoPoint(30.0060, 120.0060))
-            viewModel.addWaypoint(GeoPoint(30.0020, 120.0080))
-            assertEquals(3, viewModel.uiState.value.waypoints.size)
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040))
+            viewModel.setStartPoint(GeoPoint(30.0060, 120.0060))
+            assertEquals(30.0060, viewModel.uiState.value.startPoint!!.latitude, 1e-9)
 
-            viewModel.undoWaypoint()
-            assertEquals(2, viewModel.uiState.value.waypoints.size)
-            assertEquals(30.0060, viewModel.uiState.value.waypoints.last().latitude, 1e-9)
+            viewModel.clearStartPoint()
+            assertNull(viewModel.uiState.value.startPoint)
 
-            viewModel.clearWaypoints()
-            assertTrue(viewModel.uiState.value.waypoints.isEmpty())
+            // Clearing with nothing set is a no-op, not an error.
+            viewModel.clearStartPoint()
+            assertNull(viewModel.uiState.value.startPoint)
         }
 
     @Test
@@ -169,12 +168,12 @@ class RecordGenViewModelTest {
             advanceUntilIdle()
 
             // 30.05 / 120.05 is a kilometre off the demo square's corner.
-            viewModel.addWaypoint(GeoPoint(30.0500, 120.0500, CoordinateSystem.GCJ02))
-            assertTrue(viewModel.uiState.value.waypoints.isEmpty())
+            viewModel.setStartPoint(GeoPoint(30.0500, 120.0500, CoordinateSystem.GCJ02))
+            assertNull(viewModel.uiState.value.startPoint)
             assertEquals(RecordGenViewModel.OUTSIDE_FENCE, viewModel.uiState.value.message)
 
-            viewModel.addWaypoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
-            assertEquals(1, viewModel.uiState.value.waypoints.size)
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+            assertEquals(30.0040, viewModel.uiState.value.startPoint!!.latitude, 1e-9)
             assertNull(viewModel.uiState.value.message)
         }
 
@@ -259,7 +258,7 @@ class RecordGenViewModelTest {
         }
 
     @Test
-    fun aPickedPointAlsoInvalidatesThePreview() =
+    fun aPickedStartPointAlsoInvalidatesThePreview() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val viewModel = viewModel(simulate = { SIM_ANSWER })
             advanceUntilIdle()
@@ -268,10 +267,34 @@ class RecordGenViewModelTest {
             advanceUntilIdle()
             assertTrue(viewModel.uiState.value.canUpload)
 
-            viewModel.addWaypoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
             assertEquals(RecordGenPhase.IDLE, viewModel.uiState.value.phase)
             assertNull(viewModel.uiState.value.preview)
+        }
+
+    @Test
+    fun thePickedStartPointReachesTheSimRequestAndNullFallsBackToTheFirstCheckpoint() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val requests = mutableListOf<String>()
+            val viewModel = viewModel(simulate = { request ->
+                requests += request
+                SIM_ANSWER
+            })
+            advanceUntilIdle()
+
+            // No pick: the sim's start is the server's first checkpoint.
+            viewModel.generate()
+            advanceUntilIdle()
+            assertTrue(requests.single().contains("\"start\":"))
+
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+            viewModel.generate()
+            advanceUntilIdle()
+
+            // The pick rides the request as the sim's start (GCJ-02 [lng, lat]).
+            assertTrue(requests[1].contains("\"start\":[120.004,30.004]"))
+            assertFalse(requests[1].contains("\"start\":[120.0,30.0]"))
         }
 
     @Test

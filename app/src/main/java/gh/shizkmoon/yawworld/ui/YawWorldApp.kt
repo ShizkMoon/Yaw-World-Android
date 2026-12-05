@@ -149,7 +149,7 @@ private fun SignedInApp(
             studentNo = user.studentNo,
         ),
     )
-    // Held by the shell rather than by the destination: the record page's picked waypoints and
+    // Held by the shell rather than by the destination: the 模拟 page's start point and
     // parameters are a plan the runner is still editing, and it must survive a look at 跑步.
     val recordViewModel: RecordGenViewModel = viewModel(
         factory = RecordGenViewModel.factory(container),
@@ -493,6 +493,6 @@ private enum class MainTab(
     val testTag: String,
 ) {
     RUN(Routes.RUN, "跑步", Icons.Rounded.DirectionsRun, "tab_run"),
-    RECORD(Routes.RECORD, "记录", Icons.Rounded.Timeline, "tab_record"),
+    RECORD(Routes.RECORD, "模拟", Icons.Rounded.Timeline, "tab_record"),
     PROFILE(Routes.PROFILE, "我的", Icons.Rounded.Person, "tab_profile"),
 }
