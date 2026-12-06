@@ -225,7 +225,7 @@ class RunScreenSourceTest {
 
         val idle = StatusStripModel("顺序打卡 · 等待定位", StripTone.NORMAL, StripAction.NONE)
         assertFalse("an idle sentence is not a problem", stripIsVisible(idle, null))
-        val loading = idle.copy(text = "正在加载跑区…", loading = true)
+        val loading = idle.copy(text = "正在加载跑步范围…", loading = true)
         assertTrue("the spinner is the only signal a refresh is running", stripIsVisible(loading, null))
 
         val error = StatusStripModel("不在有效跑步时间内", StripTone.ERROR, StripAction.RETRY_ZONE)
@@ -791,7 +791,7 @@ class RunScreenSourceTest {
         assertEquals("南山操场", campusOf("南山操场"))
         assertEquals("东湖校区", campusOf("江城大学·东湖校区"))
         assertEquals("东湖校区", campusOf("江城大学 · 东湖校区"))
-        assertNull("no zone means no title, and the bar says 未选择跑区", campusOf(null))
+        assertNull("no session means no title", campusOf(null))
         assertNull(campusOf("  "))
     }
 

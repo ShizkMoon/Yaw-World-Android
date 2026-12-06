@@ -55,7 +55,7 @@ class RemoteCampusZoneRepositoryTest {
         ).loadZones()
 
         assertTrue(result.isFailure)
-        assertEquals("服务端没有返回跑区围栏", result.exceptionOrNull()?.message)
+        assertEquals("服务端没有返回围栏", result.exceptionOrNull()?.message)
         assertEquals(RunChainStage.FENCE, (result.exceptionOrNull() as RunChainUnavailable).stage)
     }
 
@@ -65,7 +65,7 @@ class RemoteCampusZoneRepositoryTest {
         val result = RemoteCampusZoneRepository(FakeFenceRepository(Result.failure(error))).loadZones()
 
         val message = result.exceptionOrNull()?.message.orEmpty()
-        assertTrue("got: $message", message.contains("拿不到跑区围栏"))
+        assertTrue("got: $message", message.contains("拿不到围栏"))
         assertTrue("got: $message", !message.contains("HTTP 401"))
     }
 
@@ -75,7 +75,7 @@ class RemoteCampusZoneRepositoryTest {
             FakeFenceRepository(Result.failure(IOException("timeout"))),
         ).loadZones()
 
-        assertEquals("网络连接失败，拿不到跑区围栏", result.exceptionOrNull()?.message)
+        assertEquals("网络连接失败，拿不到围栏", result.exceptionOrNull()?.message)
     }
 
     @Test
@@ -94,7 +94,7 @@ class RemoteCampusZoneRepositoryTest {
         ).loadZones()
 
         assertTrue(emptyFences.isFailure)
-        assertEquals("服务端没有返回跑区围栏", emptyFences.exceptionOrNull()?.message)
+        assertEquals("服务端没有返回围栏", emptyFences.exceptionOrNull()?.message)
     }
 
     private class FakeFenceRepository(private val result: Result<RunFenceSet>) : RunFenceRepository {

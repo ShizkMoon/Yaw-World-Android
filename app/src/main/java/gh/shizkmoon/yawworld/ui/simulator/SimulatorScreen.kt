@@ -189,7 +189,7 @@ private fun MapCard(
             )
             MapHint(
                 text = when {
-                    state.loadError != null -> "跑区没加载出来"
+                    state.loadError != null && state.checkpoints.isEmpty() -> "没有打卡点"
                     state.checkpoints.isEmpty() -> "正在找点位"
                     state.phase == SimulatorPhase.GENERATING -> "正在模拟记录"
                     state.preview != null -> "模拟路线 ${state.preview.track.size} 点"

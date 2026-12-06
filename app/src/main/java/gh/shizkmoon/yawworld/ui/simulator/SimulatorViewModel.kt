@@ -474,7 +474,7 @@ class SimulatorViewModel(
      * The shell creates this ViewModel on cold start, next to the run console's, so loading from
      * `init` spent one of the allow-listed point requests before the page had ever been opened. The
      * page calls this instead, and the latch means a recomposition, a second entry into 模拟, or a
-     * failed load all leave the quota alone; only 「重新加载跑区」 spends another request.
+     * failed load all leave the quota alone; only 「刷新打卡点」 spends another request.
      */
     fun ensureZone() {
         if (zoneRequested) return
@@ -618,7 +618,7 @@ class SimulatorViewModel(
                     checkpointBoard?.publish(data, digest, nowMillis(), anchor)
                 }
                 .onFailure { error ->
-                    val message = error.message ?: "拿不到跑区数据"
+                    val message = error.message ?: "拿不到跑步数据"
                     DiagnosticsLog.w(TAG, "run area load failed: ${error.message}")
                     // The failure sentence lives in loadError alone. Copying it into message too
                     // made the Outcome line render the same sentence twice (error row + notice row),
@@ -786,7 +786,7 @@ class SimulatorViewModel(
         val zone = loadedZone
         if (zone == null || zone.checkpoints.isEmpty()) {
             _uiState.update {
-                it.copy(phase = SimulatorPhase.FAILED, message = "还没有点位，先点「重新加载跑区」")
+                it.copy(phase = SimulatorPhase.FAILED, message = "还没有点位，先点「刷新打卡点」")
             }
             return
         }

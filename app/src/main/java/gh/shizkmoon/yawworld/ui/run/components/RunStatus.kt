@@ -278,7 +278,7 @@ internal fun RunStatusSheet(
             )
             if (state.outsideRunArea) {
                 SheetAction(
-                    text = "切换到当前跑区",
+                    text = "使用当前位置",
                     onClick = onSwitchArea,
                     modifier = Modifier.testTag("status_sheet_switch_area"),
                 )
@@ -288,7 +288,7 @@ internal fun RunStatusSheet(
                 value = uploadSheetValue(state),
             )
             if (state.zone.zone?.name != null) {
-                SheetRow(label = "跑区", value = state.zone.zone.name)
+                SheetRow(label = "区域", value = state.zone.zone.name)
             }
             if (state.zoneError != null) {
                 HorizontalDivider(
@@ -309,7 +309,7 @@ internal fun RunStatusSheet(
                     )
                 } else {
                     SheetAction(
-                        text = "重新加载跑区",
+                        text = "重新加载跑步范围",
                         icon = Icons.Rounded.Refresh,
                         onClick = onRetryZone,
                         modifier = Modifier.testTag("status_sheet_chain_retry"),
@@ -524,7 +524,7 @@ internal fun statusStripModel(state: RunUiState): StatusStripModel {
             action = StripAction.NONE,
         )
         state.zoneLoading -> StatusStripModel(
-            text = "正在加载跑区…",
+            text = "正在加载跑步范围…",
             tone = StripTone.NORMAL,
             action = StripAction.NONE,
             loading = true,
@@ -545,7 +545,7 @@ internal fun statusStripModel(state: RunUiState): StatusStripModel {
         // Only offered when a run could actually start here; the points stay the ones on screen
         // until the runner taps, so a bad fix never silently renumbers them.
         state.outsideRunArea && RunViewModel.hasUsablePoints(state) -> StatusStripModel(
-            text = "已离开原跑区",
+            text = "已离开原跑步范围",
             tone = StripTone.WARNING,
             action = StripAction.SWITCH_AREA,
         )
@@ -604,7 +604,7 @@ internal fun statusStripModel(state: RunUiState): StatusStripModel {
             action = StripAction.NONE,
         )
         else -> StatusStripModel(
-            text = "正在准备跑区",
+            text = "正在准备跑步范围",
             tone = StripTone.NORMAL,
             action = StripAction.NONE,
         )

@@ -68,6 +68,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class RunUiState(
+    /** The signed-in account's `campusName` — the app bar's title, independent of any load. */
+    val campusName: String? = null,
     val status: RunStatus = RunStatus.IDLE,
     val elapsedMillis: Long = 0L,
     val distanceMeters: Double = 0.0,
@@ -101,7 +103,7 @@ data class RunUiState(
     val zoneFromCache: Boolean = false,
     /** When the cached [zone] was fetched; 0 when it came from this session. */
     val zoneCachedAtMillis: Long = 0L,
-    /** The anchor has been outside the cached fence for long enough to offer 「切换跑区」. */
+    /** The anchor has been outside the cached fence for long enough to offer 「使用当前位置」. */
     val outsideRunArea: Boolean = false,
     /** A refresh the runner asked for arrived before the cooldown: the request was not made. */
     val refreshBlockedUntilMillis: Long = 0L,
@@ -151,7 +153,7 @@ class RunViewModel(
     private val checkpointRadiusMeters: Double = CHECKPOINT_RADIUS_METERS,
     /** The account's school network source; null (tests) disables the layer. */
     private val schoolRoadsRepository: SchoolRoadsRepository? = null,
-    /** The signed-in account's `campusName`, which selects the network. */
+    /** The signed-in account's `campusName`: selects the network and titles the page. */
     private val schoolName: () -> String? = { null },
     /** The app-scoped retry queue; absent only in tests. */
     private val uploadQueue: RunUploadQueue? = null,
@@ -265,6 +267,7 @@ class RunViewModel(
     )
 
     init {
+        _uiState.update { it.copy(campusName = schoolName()) }
         refreshSavedRuns()
         observeRecordsHealth()
         // Cache first, request only if there is nothing usable: a cold start with a stored answer
@@ -360,7 +363,7 @@ class RunViewModel(
         requestZone(anchor = locationProvider.currentFix()?.gcj02)
     }
 
-    /** 「切换跑区」: the runner confirmed they are somewhere else, so ask for the new campus. */
+    /** 「使用当前位置」: the runner confirmed they are somewhere else, so ask for the new campus. */
     fun switchRunArea() {
         if (isSessionLive()) return
         dismissedCampus = null
@@ -420,7 +423,7 @@ class RunViewModel(
         wallClock() - stamp.at >= CAMPUS_MAX_AGE_MILLIS
 
     /**
-     * Watches the live anchor against the cached fence and offers 「切换跑区」 after 30 s outside.
+     * Watches the live anchor against the cached fence and offers 「使用当前位置」 after 30 s outside.
      *
      * The timer is what makes "one coarse fix" harmless. Leaving needs to be *persistent*: the
      * app sits next to a campus with bad GNSS, and a single fix in the car park used to re-request
@@ -902,7 +905,7 @@ class RunViewModel(
         val zone = shownZone?.takeIf { it.usable }?.zone ?: state.zone
         val ring = (zone.fence?.boundary ?: zone.zone?.boundary).orEmpty()
         if (ring.size < 3) {
-            _events.tryEmit("没有跑区围栏，轨迹没能生成")
+            _events.tryEmit("没有有效跑步范围，轨迹没能生成")
             return
         }
 
@@ -934,7 +937,7 @@ class RunViewModel(
             ),
         ).getOrElse { failure ->
             DiagnosticsLog.w(RUN_TAG, "debug-inject fabricate failed: ${failure.message}")
-            _events.tryEmit("跑区围栏太小，轨迹没能生成")
+            _events.tryEmit("有效跑步范围太小，轨迹没能生成")
             return
         }
         val samples = fabricated.samples
@@ -1294,7 +1297,7 @@ class RunViewModel(
         /** The server's own window: three point requests per five minutes. */
         const val COOLDOWN_MILLIS = 5L * 60L * 1000L
 
-        /** A fix must be outside the cached fence this long before 「切换跑区」 is offered. */
+        /** A fix must be outside the cached fence this long before 「使用当前位置」 is offered. */
         const val OUTSIDE_GRACE_MILLIS = 30L * 1000L
 
         /** A cached answer this fresh is never replaced even if the anchor looks off-campus. */
@@ -1348,7 +1351,7 @@ class RunViewModel(
          * with the generic [NO_POINTS_MESSAGE] told the runner nothing they could act on.
          */
         fun noStartMessage(state: RunUiState): String = when {
-            state.zoneLoading -> "正在加载跑区点位…"
+            state.zoneLoading -> "正在加载打卡点…"
             // A failure with the old points still on screen is about the *refresh*, not about
             // starting: 「点位请求太频繁」 would otherwise read as "you cannot run".
             state.zoneError != null && !hasUsablePoints(state) -> state.zoneError

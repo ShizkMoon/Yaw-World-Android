@@ -271,7 +271,7 @@ object RunPolicyParser {
             val id = obj.intOrNull("id") ?: return@mapNotNull null
             RunArea(
                 id = id,
-                name = obj.stringOrNull("name") ?: "跑区 $id",
+                name = obj.stringOrNull("name") ?: "区域 $id",
                 valid = obj.boolOrNull("valid") ?: true,
                 select = obj.boolOrNull("select") ?: false,
                 fenceIds = (obj.get("fenceIds") as? JsonArray)

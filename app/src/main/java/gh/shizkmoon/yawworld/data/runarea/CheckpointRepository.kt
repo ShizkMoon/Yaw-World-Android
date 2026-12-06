@@ -84,7 +84,7 @@ class RunChainUnavailable(
      */
     fun pointsOnly(): String =
         if (partial?.fence != null && stage == RunChainStage.POINTS) {
-            "跑区已拿到，$message"
+            "围栏已拿到，$message"
         } else {
             message.orEmpty()
         }
@@ -201,13 +201,13 @@ class RemoteCheckpointRepository(
 
         val fenceSet = fenceRepository.load().getOrElse { error ->
             throw RunChainUnavailable(
-                ApiErrorText.forDisplay(error, "跑区围栏"),
+                ApiErrorText.forDisplay(error, "围栏"),
                 RunChainStage.FENCE,
                 error,
             )
         }
         val fence = pickFence(policy, fenceSet.fences, anchor)
-            ?: throw RunChainUnavailable("这个跑区没有可用的围栏范围", RunChainStage.FENCE)
+            ?: throw RunChainUnavailable("这个区域没有可用的围栏", RunChainStage.FENCE)
 
         // From here on the fence is a fact the server delivered. A point failure must not erase
         // it: the map draws what was received and the card says only the points are missing.

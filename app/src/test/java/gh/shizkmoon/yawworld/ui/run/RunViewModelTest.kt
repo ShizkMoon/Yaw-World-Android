@@ -397,7 +397,7 @@ class RunViewModelTest {
             assertEquals(0, state.checkpointsTotal)
             // Fence or not, without server points there is nothing to run against.
             assertFalse(RunViewModel.canStart(state))
-            assertEquals("跑区已拿到，服务端没有返回可用点位", state.zoneError)
+            assertEquals("围栏已拿到，服务端没有返回可用点位", state.zoneError)
         }
 
     @Test

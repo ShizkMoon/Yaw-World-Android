@@ -211,7 +211,7 @@ fun RunScreen(
             .testTag("run_screen"),
     ) {
         RunTopBar(
-            campusName = uiState.zone.zone?.name,
+            campusName = uiState.campusName,
             onOpenStatus = { showStatusSheet = true },
         )
         Column(

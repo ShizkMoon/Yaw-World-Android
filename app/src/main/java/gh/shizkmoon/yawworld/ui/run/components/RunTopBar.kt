@@ -32,7 +32,7 @@ internal fun RunTopBar(
         title = {
             Column {
                 Text(
-                    text = campusOf(campusName) ?: "未选择跑区",
+                    text = campusOf(campusName).orEmpty(),
                     style = MaterialTheme.typography.titleLarge,
                     maxLines = 1,
                 )
@@ -53,7 +53,7 @@ internal fun RunTopBar(
 }
 
 /**
- * The campus half of a zone name, or null while no zone has resolved.
+ * The campus half of a name, or null while no session is known.
  *
  * The server names areas "江城大学 · 东湖校区". The university is already on
  * the 我的 identity card, and the app bar is one line wide, so "江城大学 · 东湖校区" would spend most

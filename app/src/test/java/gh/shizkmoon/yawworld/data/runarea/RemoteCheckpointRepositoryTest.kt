@@ -89,7 +89,7 @@ class RemoteCheckpointRepositoryTest {
 
         val error = result.exceptionOrNull() as RunChainUnavailable
         assertEquals(RunChainStage.FENCE, error.stage)
-        assertTrue(error.message.orEmpty().contains("跑区围栏"))
+        assertTrue(error.message.orEmpty().contains("围栏"))
         assertEquals(0, api.pointCalls)
     }
 
@@ -122,7 +122,7 @@ class RemoteCheckpointRepositoryTest {
         // Fence yes, points no: the map draws, the start button does not.
         assertTrue(partial.zone?.boundary?.isNotEmpty() == true)
         assertTrue(partial.checkpoints.isEmpty())
-        assertEquals("跑区已拿到，服务端没有返回可用点位", error.pointsOnly())
+        assertEquals("围栏已拿到，服务端没有返回可用点位", error.pointsOnly())
     }
 
     @Test

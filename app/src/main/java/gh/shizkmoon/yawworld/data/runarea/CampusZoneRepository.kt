@@ -21,7 +21,7 @@ interface CampusZoneRepository {
  * screen used to have nothing to draw (`.agents/knowledge/client-architecture.md` §4.2). The fences carry a real ring in `glon/glat`,
  * which is what [RunFenceParser] reads.
  *
- * A failure stays a failure with a readable sentence ("服务端暂时不可用（401），拿不到跑区围栏"):
+ * A failure stays a failure with a readable sentence ("服务端暂时不可用（401），拿不到围栏"):
  * never an empty list pretending the campus has no area, and never a raw HTTP status line.
  */
 class RemoteCampusZoneRepository(
@@ -33,12 +33,12 @@ class RemoteCampusZoneRepository(
                 val zones = set.fences.map { fence ->
                     CampusZone(
                         id = fence.id,
-                        name = fence.name.ifBlank { "跑区 ${fence.id}" },
+                        name = fence.name.ifBlank { "区域 ${fence.id}" },
                         boundary = fence.boundary,
                     )
                 }
                 if (zones.isEmpty()) {
-                    Result.failure(RunChainUnavailable("服务端没有返回跑区围栏", RunChainStage.FENCE))
+                    Result.failure(RunChainUnavailable("服务端没有返回围栏", RunChainStage.FENCE))
                 } else {
                     Result.success(zones)
                 }
@@ -46,7 +46,7 @@ class RemoteCampusZoneRepository(
             onFailure = { error ->
                 Result.failure(
                     RunChainUnavailable(
-                        ApiErrorText.forDisplay(error, "跑区围栏"),
+                        ApiErrorText.forDisplay(error, "围栏"),
                         RunChainStage.FENCE,
                         error,
                     ),
@@ -57,7 +57,7 @@ class RemoteCampusZoneRepository(
         throw cancelled
     } catch (error: Exception) {
         Result.failure(
-            RunChainUnavailable(ApiErrorText.forDisplay(error, "跑区围栏"), RunChainStage.FENCE, error),
+            RunChainUnavailable(ApiErrorText.forDisplay(error, "围栏"), RunChainStage.FENCE, error),
         )
     }
 }
