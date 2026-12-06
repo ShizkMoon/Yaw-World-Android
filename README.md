@@ -10,11 +10,11 @@
 
 名字里的 yaw 是飞行姿态的偏航角。开发公司是浙江万航信息科技有限公司（官方包名 `zjwh` 即其拼音缩写），中文名「偏航世界」对着「万航」说一句导航软件的话：您已偏[航](https://www.baidu.com/s?wd=%E6%B5%99%E6%B1%9F%E4%B8%87%E8%88%AA%E4%BF%A1%E6%81%AF%E7%A7%91%E6%8A%80%E6%9C%89%E9%99%90%E5%85%AC%E5%8F%B8)，已为您重新规划路线。yaw 又与 your 同音，Your World，打卡省下的时间还给你。
 
-本仓库是安卓客户端；协议核心是独立的姊妹仓库 [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol)，轨迹生成器是另一个独立仓库 `yaw-world-running-simulator`。
+本仓库是安卓客户端；协议核心是独立的姊妹仓库 [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol)，轨迹生成器是另一个独立仓库 [yaw-world-running-simulator](https://github.com/demoliisher/yaw-world-running-simulator)。
 
 - **安卓客户端**（本仓库，`app/`）— Kotlin + Jetpack Compose，界面基于 Material Design 3 Expressive，地图引擎为 MapLibre。支持运动世界的跑步记录与成绩上传、老师绑定（成绩归属）、个人信息读取与历史成绩查看。没有广告、统计、推送与社交。
 - **[yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol)** — Rust 协议核心库 `yaw-world-protocol`。承载与官方服务交互的全部协议行为：请求信封与响应解密、密钥派生、采集判定引擎、上传包体，通过 C ABI 与 JNI 两层导出。core 不依赖 Android，目标是可移植到任意平台的客户端。
-- **`yaw-world-running-simulator`** — Rust 轨迹生成库 `simulator`。读取学校模组的路网、围栏与规则，按生理模型生成一条可上传的跑步轨迹，通过自己的 JNI 库供客户端调用。
+- **[yaw-world-running-simulator](https://github.com/demoliisher/yaw-world-running-simulator)** — Rust 轨迹生成库 `simulator`。读取学校模组的路网、围栏与规则，按生理模型生成一条可上传的跑步轨迹，通过自己的 JNI 库供客户端调用。
 
 客户端的界面与交互全部落在 Kotlin 侧；所有网络请求都由 core 发出，Kotlin 只做编排。
 
@@ -43,7 +43,7 @@
 </details>
 
 <details>
-<summary>轨迹生成器（yaw-world-running-simulator）</summary>
+<summary>轨迹生成器（[yaw-world-running-simulator](https://github.com/demoliisher/yaw-world-running-simulator)）</summary>
 <br>
 
 - Rust（crate 名 `simulator`）

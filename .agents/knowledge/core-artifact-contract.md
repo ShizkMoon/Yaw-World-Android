@@ -11,7 +11,7 @@ updated: 2026-12-06
 | 产物 | 源码仓库 | Kotlin 入口 | JNI 符号 |
 | --- | --- | --- | --- |
 | `libprotocol.so` | [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol)（crate 名 `protocol`） | `NativeCore` | 34 个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` |
-| `libsimulator.so` | yaw-world-running-simulator（crate 名 `simulator`） | `NativeSimulator` | 2 个 `Java_gh_shizkmoon_yawworld_data_api_NativeSimulator_*`（`simRun`、`version`） |
+| `libsimulator.so` | [yaw-world-running-simulator](https://github.com/demoliisher/yaw-world-running-simulator)（crate 名 `simulator`） | `NativeSimulator` | 2 个 `Java_gh_shizkmoon_yawworld_data_api_NativeSimulator_*`（`simRun`、`version`） |
 
 两个仓库互不依赖，客户端各加载各的（`System.loadLibrary("protocol")` 与 `System.loadLibrary("simulator")`）。JNI 符号名把 Kotlin 包名与类名写进 `.so`，见 [[core-abi-surface]]。
 

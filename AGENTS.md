@@ -109,7 +109,7 @@ app/   Android 客户端（Kotlin + Compose + MapLibre），仓库根即 Gradle 
 - **新代码一律写进 core**（在它的仓库里）：在 Kotlin 里再实现一份业务逻辑，等于给删除清单添一条。
 - 两条网络路径都在 Rust，Kotlin 不发 HTTP：官方协议走 `CoreGateway`（行名调 core），第三方 HTTP（高德 / Nominatim 逆地理、jsDelivr 清单）也在 core 的 `source/` 层。`app/src/main` 里出现 `import okhttp3` 就是回归。
 - 改 core 源码、跑 core 测试都在 yaw-world-protocol 仓库进行；本仓库只消费 `.so` 产物。
-- **轨迹生成器是第二个原生库**：`libsimulator.so` 来自 yaw-world-running-simulator 仓库（crate 名 `simulator`），Kotlin 入口 `NativeSimulator`（`simRun`、`version`），与 core 互不依赖。改它的源码在它自己的仓库里进行，重编与版本同步见 §3.3。
+- **轨迹生成器是第二个原生库**：`libsimulator.so` 来自 [yaw-world-running-simulator](https://github.com/demoliisher/yaw-world-running-simulator) 仓库（crate 名 `simulator`），Kotlin 入口 `NativeSimulator`（`simRun`、`version`），与 core 互不依赖。改它的源码在它自己的仓库里进行，重编与版本同步见 §3.3。
 
 ### 2.2 地理坐标有三套基准
 
