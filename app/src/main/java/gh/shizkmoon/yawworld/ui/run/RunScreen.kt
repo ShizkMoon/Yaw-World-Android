@@ -181,8 +181,8 @@ fun RunScreen(
         )
         // Only the permission gate and the location stream are re-armed here. Points are *not*
         // re-requested: the server allows three point requests per five minutes, and init + this
-        // effect + a screen-off return used to be exactly three — the third got throttled, the
-        // failure cleared the checkpoint list, and with it the fence the basemap is keyed by.
+        // effect + a screen-off return used to be exactly three — the third got throttled, and
+        // its failure cleared the checkpoint list, fence included.
         viewModel.ensureLocationUpdates()
         onPauseOrDispose { }
     }

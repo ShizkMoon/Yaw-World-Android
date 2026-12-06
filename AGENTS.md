@@ -176,7 +176,7 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
 
 - **首次**拉依赖需要代理：`-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897`（https 同理）。依赖进缓存后 `--offline` 可用。
 - 服务域名内置为 Kotlin 常量（`AppContainer.kt` 的 `SERVER_BASE_URL`），构建不需要域名参数。
-- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。基线（demoliisher 的机器）目前约 **734 项 / 81 个类**，0 失败，2 跳过——基线成立的前提是环境变量 `YAW_WORLD_PROTOCOL_HOME` 指向 yaw-world-protocol 的 checkout（JVM 测试打真 protocol），没设时涉及真 protocol 的 upload 用例会失败，这是有意设计（见 [[client-build-constraints]]）。
+- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。基线（demoliisher 的机器）目前约 **744 项 / 82 个类**，0 失败，2 跳过——基线成立的前提是环境变量 `YAW_WORLD_PROTOCOL_HOME` 指向 yaw-world-protocol 的 checkout（JVM 测试打真 protocol），没设时涉及真 protocol 的 upload 用例会失败，这是有意设计（见 [[client-build-constraints]]）。
 
 ### 3.3 重编 core 的 `.so`（跨仓库操作）
 
@@ -188,7 +188,7 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a \
   -o <yaw-world-android>/app/src/main/jniLibs build --release --features jni-bridge
 ```
 
-**`--features jni-bridge` 不能漏**：不是默认 feature，漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号都没有，装上去启动就 `UnsatisfiedLinkError`。编完用 `strings libprotocol.so | grep -c Java_gh_shizkmoon` 数一下符号（当前 34 个），比装上去试快。
+**`--features jni-bridge` 不能漏**：不是默认 feature，漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号都没有，装上去启动就 `UnsatisfiedLinkError`。编完用 `strings libprotocol.so | grep -c Java_gh_shizkmoon` 数一下符号（当前 35 个），比装上去试快。
 
 重编 `.so` 之后必须同步 `NativeCore.expectedCoreVersion`：`assertCoreVersion()` 在启动时比对，漏改直接报错。**`expectedCoreVersion` 的哈希只由 core `src/` 的内容决定，与编译器、行尾无关**（`build.rs` 算之前把 CRLF 归一成 LF）。完整契约见 [[core-artifact-contract]]。
 

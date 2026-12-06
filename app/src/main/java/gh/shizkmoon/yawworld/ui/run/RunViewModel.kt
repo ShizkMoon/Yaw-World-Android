@@ -316,9 +316,8 @@ class RunViewModel(
      *
      * What used to call this on every page resume is exactly what exhausted the server's point
      * quota (three requests per five minutes) and, once the server said no, emptied the map: the
-     * failure branch cleared `checkpointStates`, the fence disappeared with it, and the basemap
-     * was filtered out because it no longer "belonged" to a campus. Nothing here is automatic
-     * except the first load — see [loadZoneFromCacheThenMaybeRefresh].
+     * failure branch cleared `checkpointStates`, and the fence disappeared with it. Nothing here
+     * is automatic except the first load — see [loadZoneFromCacheThenMaybeRefresh].
      *
      * A tap during the cooldown does not send anything: [refreshBlockedUntilMillis] is set and
      * the UI says when the server will accept another request.

@@ -1,18 +1,20 @@
 ---
 name: deleted-things
 description: 已删除的东西清单：底图链、CampusMap、演示模式、OEM 皮肤层、genRunTrack/TrackFabricator、campus-nav 清单链、归档目录、逆向工具——旧文档提到别照着恢复
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # 已删除的东西（旧文档提到别照着恢复）
 
 ## 底图整条链（2026-11-25 删）
 
-客户端地图的数据来源只有两个：**服务端跑圈**（围栏 / 打卡点 / 轨迹）与 **校内路网 overlay**（现走 `yaw-world-school-modules` 的 mod 文件，见 [[school-roads-manifest]]）。已删：内置 `assets/campus-roads.json`、Overpass 远程底图整条链（core 的 `source::overpass`、`campus_source_overpass` FFI、`sourceOverpass` JNI、`Budgets.overpass` 90 s）、两份 Overpass 测试语料、`CampusRoads` 本体、`CampusBasemap*` 四件套、`RemoteCampusBasemapRepository`、`RunRoadsCoordinator`（路网 latch 内联进 `RunViewModel`，它只剩这一件事）。campus frame 提取为独立 `GeoFrame`（`data/location/GeoFrame.kt`）。
+客户端地图的数据来源只有两个：**服务端跑圈**（围栏 / 打卡点 / 轨迹）与 **校内路网 overlay**（现走 `yaw-world-school-modules` 的 mod 文件，见 [[school-roads-manifest]]）。已删：内置 `assets/campus-roads.json`、Overpass 远程底图整条链（core 的 `source::overpass`、`campus_source_overpass` FFI、`sourceOverpass` JNI、`Budgets.overpass` 90 s）、两份 Overpass 测试语料、`CampusRoads` 本体、`CampusBasemap*` 四件套、`RemoteCampusBasemapRepository`、`RunRoadsCoordinator`（路网 latch 内联进 `RunViewModel`，它只剩这一件事）。campus frame 提取为独立 `GeoFrame`（`data/geo/GeoFrame.kt`）。
 
 **为什么**：内置底图对应一所虚拟校（虚构名「江城大学·东湖校区」，几何落点杭州），对实际开发没有服务对象（用户与仓库主都是 GDPU 学生，开发围绕自己的学校）；「跟随账号校区」的 Overpass 远程底图在单校场景下没有第二个消费者。两条底图链 + 概念护栏（`basemapFor` 跨校区拒画）+ ODbL 署名，维护成本全在为不存在的行为付费。当时被否掉的选项：只删 Overpass 留内置资产（虚拟校资产无用，留着就是下一个被排查对象）；保留 `CampusRoads` 类只删数据（除 Frame/sameCampus 外全部成员唯一用途就是底图，留空壳不如删净）；保留 OSM 署名徽章（ODbL 义务来自 OSM 几何，几何没了署名也没了）。
 
 `CampusRoads.Frame` / `sameCampus` / `SAME_CAMPUS_METERS` 不是底图专用：围栏缓存判「同一校区」、`SchoolRoads` 带自己的 frame、`RunMapView` 相机兜底都靠它，所以提取成了 `GeoFrame`。
+
+底图缓存的残迹（2026-12-06 清）：文件缓存的键规则只剩校名摘要一种（`KeyPolicy` 的 `digest`）。一并删除：Kotlin `KeyPolicy.Slug`、core `cache::frame_key`（坐标框键）与 `cache::milli`、core `geocode::cache_key`（逆地理缓存键，无调用方，且只在 slug 规则下成立）。`"slug"` 标签自此被 core 拒绝（`unknown policy`）。逆地理在客户端每次上传现算，不缓存。
 
 ## `CampusMap` 手绘 Canvas 地图（2026-11-23 删，被 MapLibre 取代）
 

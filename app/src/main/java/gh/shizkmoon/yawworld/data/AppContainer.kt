@@ -421,14 +421,14 @@ class AppContainer(context: Context) {
     /**
      * Last run-chain answer per school, on disk.
      *
-     * The file key is the school-name digest, not the account: the answer's fields (fence, points,
-     * policy) describe the campus, so every account of the same school reuses one file — that is
-     * also what makes the fence available on a device that has never seen a scoring window, as
-     * long as any same-school account ever cached it. Sign-out clears the session only, not this.
+     * The file key is the school-name digest, not the account: the answer's fields (fence, policy)
+     * describe the campus, so every account of the same school reuses one file — that is also what
+     * makes the fence available on a device that has never seen a scoring window, as long as any
+     * same-school account ever cached it. Sign-out clears the session only, not this.
      *
      * The server allows three point requests per five minutes; without this every cold start and
      * every return from the background re-asked, got throttled, and the screen dropped the points
-     * (and with them the campus fence the basemap is keyed by).
+     * (and with them the campus fence).
      */
     val runZoneCache: RunZoneCache = FileRunZoneCache(
         directory = java.io.File(appContext.filesDir, "run-zones"),

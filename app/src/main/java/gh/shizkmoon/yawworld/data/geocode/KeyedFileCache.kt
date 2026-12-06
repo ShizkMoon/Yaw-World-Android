@@ -12,13 +12,6 @@ import java.util.Base64
 
 /** 谁才能把一个键变成文件名。与 core 的 `data::cache::KeyPolicy` 一一对应，标签就是契约。 */
 internal enum class KeyPolicy(val label: String) {
-    /**
-     * Letters, digits and `-`, 6 to 40 characters. The basemap's `campus_30250-120113-…` and the
-     * geocode key `geo-22479-113417` both live here; core drops the `_` on the way to disk. A key
-     * this rule rejects is a miss and a refused write, never a path.
-     */
-    Slug("slug"),
-
     /** Exactly 64 lowercase hex characters: the school-name digest. */
     Digest("digest"),
 }
@@ -26,11 +19,8 @@ internal enum class KeyPolicy(val label: String) {
 /**
  * One file per key, bounded by both size and count, evicting oldest-first.
  *
- * The basemap cache and the school-road cache are the same thing wearing two names: a key that is
- * a coordinate box or a SHA-256 digest, a value that is a JSON document, and no reason to keep a
- * stale one. Each had its own copy of "validate the key, build the path, read, write, evict" —
- * three chances to get the path validation wrong, and one of them (the basemap) had already
- * skipped it.
+ * The school road network is what this caches: a key that is a SHA-256 digest, a value that is a
+ * JSON document, and no reason to keep a stale one.
  *
  * The implementation is now core's (`yaw-world-protocol/src/data/cache.rs`, `FileCache`), with the on-disk
  * layout unchanged: an entry written by the Kotlin cache is still read after the swap, and the
