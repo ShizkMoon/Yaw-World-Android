@@ -5,11 +5,14 @@ import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.run.track.CheckpointState
 
 /**
- * Everything [RunMapView] draws, independent of the ViewModel.
+ * Everything the campus map draws, independent of the ViewModel.
  *
  * All coordinates are GCJ-02, like the fence, the checkpoints and the device fix. [fences] are the
  * server's rings (open, first vertex not repeated). [schoolRoads] is the account's school network
  * from the school mod, drawn whenever it is loaded.
+ *
+ * The renderer reads only this: it owns no state of its own beyond the camera, so a run console, a
+ * plan preview and a history detail differ purely in what they put here.
  */
 data class RunMapState(
     val runner: GeoPoint? = null,

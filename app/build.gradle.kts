@@ -44,24 +44,16 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 
-        // MapLibre ships one libmaplibre.so per ABI: arm64-v8a 13.1 MB, armeabi-v7a 9.5 MB,
-        // x86 13.4 MB, x86_64 13.4 MB. Only arm64-v8a is kept: no 32-bit phones left to serve,
-        // and emulator work runs on a real arm64 device (the x86_64 core slice is gone).
-
-
-        // A/B switch for the map renderer: true = TextureView, false = SurfaceView. Editing this
-        // value and rebuilding is the only way to compare the two on a device — there is no
-        // runtime property on Android that reaches the app's JVM (see RunMapView's comment).
-        buildConfigField("boolean", "MAP_TEXTURE_MODE", "true")
         buildConfigField(
             "String",
             "AMAP_WEB_KEY",
             "\"${amapWebKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
-        // The basemap is drawn from OSM geometry (see `CampusRoads`), not fetched as tiles, so
-        // there is no provider style to configure. AMap's tiles were tried and removed: their
-        // style-7 vector layer hides this campus's lake under a park polygon, the satellite layer
-        // carries no labels a runner can use mid-run, and neither is a stable contract to depend on.
+        // The map is a pure-Compose Canvas (ui/map/RunMapView.kt): the GCJ-02 geometry is drawn
+        // through one affine projection, no tile engine and no provider style. AMap's tiles were
+        // tried and removed: their style-7 vector layer hides this campus's lake under a park
+        // polygon, the satellite layer carries no labels a runner can use mid-run, and neither is
+        // a stable contract to depend on.
     }
 
     signingConfigs {
@@ -164,9 +156,6 @@ dependencies {
 
     implementation("com.google.code.gson:gson:2.13.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-
-    // Offline renderer: style and every source are built from bundled / cached geometry.
-    implementation("org.maplibre.gl:android-sdk:11.13.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")

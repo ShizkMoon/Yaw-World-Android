@@ -80,14 +80,10 @@ internal object MotionBudget {
      */
     const val HOLD_HINT_MS = 6_000L
 
-    /** First camera follow after a start: the one orchestrated moment. Later follows are 600. */
-    const val MAP_FIRST_FOLLOW_MS = 900
-    const val MAP_FOLLOW_MS = 600
-
     /**
      * The map's PAUSED/FINISHED veil — a state echo, never decoration.
      *
-     * `onSurface` ink, not `surface`: a pale wash over a pale basemap shifts the pixels by well
+     * `onSurface` ink, not `surface`: a pale wash over a pale map shifts the pixels by well
      * under one RGB step and is invisible both in a screenshot and on a phone. Dark ink on the
      * light map, light ink on the dark one, at 5%/6% — enough to read as "stopped", not enough to
      * hide the route.
@@ -95,20 +91,6 @@ internal object MotionBudget {
     const val MAP_PAUSED_ALPHA = 0.05f
     const val MAP_FINISHED_ALPHA = 0.06f
 }
-
-/**
- * How long a map camera move should take, given the system's animator duration scale.
- *
- * Compose reads `LocalMotionDurationScale` and compresses its own animations to zero, but
- * MapLibre's `easeCamera` is native and knows nothing about it. A runner who turned animations off
- * in system settings must get an instant jump instead of a glide, so the scale is read from
- * `Settings.Global` by the map and applied here by hand.
- *
- * Only a hard zero counts as "animations off": a partial scale (0.5, 2.0) is the user's speed
- * preference, and MapLibre cannot scale its own easing, so the budgeted duration is kept.
- */
-fun cameraDurationMs(animatorScale: Float, requestedMs: Int): Int =
-    if (animatorScale == 0f) 0 else requestedMs
 
 /**
  * The hold threshold for 长按结束, given the platform's own long-press timeout.

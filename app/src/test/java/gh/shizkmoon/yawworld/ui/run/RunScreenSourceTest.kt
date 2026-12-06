@@ -213,8 +213,8 @@ class RunScreenSourceTest {
     /**
      * The strip's height rule, pinned because getting it wrong once cost the map the whole screen:
      * the one-line slot under the button was `fillMaxSize` inside the console column, so the map's
-     * `weight(1f)` divided zero and MapLibre was handed a 0 dp surface — a blank card with a
-     * floating attribution and no error anywhere. The slot is a fixed height now, and the strip
+     * `weight(1f)` divided zero and the map was handed a 0 dp surface — a blank card with no
+     * error anywhere. The slot is a fixed height now, and the strip
      * itself may not duplicate a blocker that the slot already states.
      */
     @Test

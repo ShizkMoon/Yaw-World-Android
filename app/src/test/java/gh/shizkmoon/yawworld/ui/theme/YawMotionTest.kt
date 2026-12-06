@@ -102,31 +102,20 @@ class YawMotionTest {
         }
         assertTrue(constants.contains("LONG_PRESS_MIN_MS"))
         assertTrue(constants.contains("LONG_PRESS_SWEEP_DELAY_MS"))
-        assertTrue(constants.contains("MAP_FOLLOW_MS"))
-        assertTrue(constants.contains("MAP_FIRST_FOLLOW_MS"))
         assertTrue(constants.contains("MAP_PAUSED_ALPHA"))
         assertTrue(constants.contains("MAP_FINISHED_ALPHA"))
     }
 
     @Test
-    fun cameraDurationIsZeroOnlyWhenAnimationsAreRemoved() {
-        assertEquals(0, cameraDurationMs(animatorScale = 0f, requestedMs = 600))
-        assertEquals(600, cameraDurationMs(animatorScale = 1f, requestedMs = 600))
-        // A partial scale is a speed preference, not "off": MapLibre cannot scale its own easing,
-        // so the requested duration survives intact.
-        assertEquals(600, cameraDurationMs(animatorScale = 0.5f, requestedMs = 600))
-        assertEquals(900, cameraDurationMs(animatorScale = 2f, requestedMs = 900))
-        assertEquals(
-            0,
-            cameraDurationMs(animatorScale = 0f, requestedMs = MotionBudget.MAP_FIRST_FOLLOW_MS),
-        )
-    }
-
-    @Test
-    fun theFirstCameraFollowIsTheSlowOneAndLaterFollowsAreNot() {
-        assertTrue(MotionBudget.MAP_FIRST_FOLLOW_MS > MotionBudget.MAP_FOLLOW_MS)
-        assertEquals(600, MotionBudget.MAP_FOLLOW_MS)
-        assertEquals(900, MotionBudget.MAP_FIRST_FOLLOW_MS)
+    fun theMapFollowDurationsAreGoneWithTheMapEngine() {
+        // The camera follow is now a per-fix retarget by the Compose renderer (ui/map/RunMapView),
+        // so the eased-camera durations and their animator-scale shim have no caller left.
+        val source = java.io.File("src/main/java/gh/shizkmoon/yawworld/ui/theme/Motion.kt")
+            .takeIf { it.exists() }
+            ?: java.io.File("../app/src/main/java/gh/shizkmoon/yawworld/ui/theme/Motion.kt")
+        val text = source.readText()
+        assertFalse("MAP_FIRST_FOLLOW_MS has no caller left", text.contains("MAP_FIRST_FOLLOW_MS"))
+        assertFalse("cameraDurationMs has no caller left", text.contains("cameraDurationMs"))
     }
 
     @Test
