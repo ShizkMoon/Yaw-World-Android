@@ -292,6 +292,8 @@ private fun ActionButtons(
                 text = when {
                     state.phase == SimulatorPhase.GENERATING -> "生成中…"
                     state.startPoint == null -> "先选起点"
+                    state.outsideScoringWindow -> "非计分时段"
+                    state.rulesResolved && !state.rulesReady -> "规则未就绪"
                     state.checkpoints.isEmpty() -> "无打卡点"
                     state.preview != null -> "重新生成"
                     else -> "生成"

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import gh.shizkmoon.yawworld.data.AppContainer
+import gh.shizkmoon.yawworld.data.api.ApiException
 import gh.shizkmoon.yawworld.data.api.NativeSimulator
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import gh.shizkmoon.yawworld.data.campus.CampusDocument
@@ -228,14 +229,28 @@ data class SimulatorUiState(
     val modLoading: Boolean = false,
     /** The ref the loaded mod was fetched at; empty when no mod is loaded. */
     val modRef: String = "",
+    /**
+     * The last run-area answer was refused for being outside the scoring window
+     * (`runModePolicy` 11016). The generate button says 「非计分时段」 rather than 「无打卡点」.
+     */
+    val outsideScoringWindow: Boolean = false,
+    /**
+     * Whether a rule band exists at all — the mod's `policy[sex]` or the server's own policy.
+     * Both missing leaves the page unable to pace a record against the rules it will be judged by.
+     */
+    val rulesReady: Boolean = false,
     /** The physiological parameter sliders, each at the model default until moved. */
     val physio: List<PhysioParam> = PhysioParams.DEFAULTS,
 ) {
     /** The distance the plan will record, in metres — the sim's mileage target. */
     val distanceMeters: Double get() = distanceKm * 1000.0
 
+    /** Both rule sources finished asking: the run area is no longer loading and the mod is in. */
+    val rulesResolved: Boolean get() = !loading && !modLoading
+
     /**
-     * Whether 生成 can do anything: a start point is picked on the map and no build is running.
+     * Whether 生成 can do anything: a start point is picked on the map, the rules are known, and
+     * no build is running.
      *
      * The pick is required (2026-12-06 用户口径：起点自己选): without one the plan's origin is
      * implicit — the sim would fall back to the server's first checkpoint — and a record whose
@@ -243,6 +258,7 @@ data class SimulatorUiState(
      */
     val canGenerate: Boolean
         get() = startPoint != null && !loading && checkpoints.isNotEmpty() &&
+            !outsideScoringWindow && !(rulesResolved && !rulesReady) &&
             phase != SimulatorPhase.GENERATING && phase != SimulatorPhase.SAVING
 
     /**
@@ -442,11 +458,18 @@ class SimulatorViewModel(
                     it.copy(
                         modLoading = mod.loading,
                         modRef = mod.ref,
+                        rulesReady = it.rulesReady || modHasPolicy(mod.text),
                     )
                 }
             }
         }
     }
+
+    /** Whether the mod text carries a non-empty `policy` array (either sex's band counts). */
+    private fun modHasPolicy(modJson: String): Boolean = runCatching {
+        com.google.gson.JsonParser.parseString(modJson).asJsonObject
+            .getAsJsonArray("policy")?.size() ?: 0 > 0
+    }.getOrDefault(false)
 
     /**
      * The distance band the account's own rule side carries, kilometres: `minDistance`（起计）to
@@ -570,7 +593,7 @@ class SimulatorViewModel(
         if (zoneJob?.isActive == true) return
         zoneRequested = true
         zoneJob = viewModelScope.launch {
-            _uiState.update { it.copy(loading = true) }
+            _uiState.update { it.copy(loading = true, outsideScoringWindow = false) }
             val digest = school()?.takeIf(String::isNotBlank)?.let(SchoolKey::digestOf).orEmpty()
             val anchor = locationAnchor()
             // The campus document is the school's own file (digest-keyed, no account inside), so
@@ -612,8 +635,14 @@ class SimulatorViewModel(
                 }
                 .onFailure { error ->
                     DiagnosticsLog.w(TAG, "run area load failed: ${error.message}")
-                    // A cache hit keeps the fence drawn; the failure itself only goes to the log.
-                    _uiState.update { it.copy(loading = false) }
+                    // A cache hit keeps the fence drawn. 11016 is the one refusal the page names
+                    // itself: the chain cannot answer because scoring is closed right now.
+                    _uiState.update {
+                        it.copy(
+                            loading = false,
+                            outsideScoringWindow = isScoringWindowRejection(error),
+                        )
+                    }
                 }
         }
     }
@@ -644,8 +673,21 @@ class SimulatorViewModel(
                 fences = listOfNotNull(data.fence?.boundary ?: data.zone?.boundary)
                     .filter { ring -> ring.size >= 3 },
                 checkpoints = checkpoints,
+                // The server answered with a policy (the cache path passes the stored one), so a
+                // rule band exists even if the mod never lands.
+                rulesReady = it.rulesReady || data.policy.mode != null,
             )
         }
+    }
+
+    /** Whether a run-area failure is the server's 11016: scoring is closed right now. */
+    private fun isScoringWindowRejection(error: Throwable): Boolean {
+        var cause: Throwable? = error
+        while (cause != null) {
+            if (cause is ApiException && cause.code == SCORING_WINDOW_REJECTION) return true
+            cause = cause.cause
+        }
+        return false
     }
 
     /** The server's own checkpoint rows, carrying `isFixed`; empty before the zone loads. */
@@ -775,17 +817,12 @@ class SimulatorViewModel(
         // page's own button cannot reach these two with anything missing.
         val zone = checkNotNull(loadedZone) { "generate without a loaded run area" }
         // The document the sim runs against: the campus store's file (mod shape, whole), falling
-        // back to the mod state's live text. A document without roads cannot enter the sim yet —
-        // its degenerate mode (fence + checkpoints only) has no JNI door
+        // back to the mod state's live text. A document without roads is the degenerate cue —
+        // `simRun` tours the checkpoints inside the fence and answers in the same record shape
         // (2026-12-06 用户口径：roads 有无决定模拟走 mod 还是退化).
         val mod = campusDocumentText() ?: modState?.state?.value?.text?.takeIf { it.isNotBlank() }
         if (mod == null) {
             DiagnosticsLog.w(TAG, "generate refused: no mod text")
-            _uiState.update { it.copy(phase = SimulatorPhase.FAILED) }
-            return
-        }
-        if (!documentHasRoads(mod)) {
-            DiagnosticsLog.w(TAG, "generate refused: the campus has no mod roads")
             _uiState.update { it.copy(phase = SimulatorPhase.FAILED) }
             return
         }
@@ -843,12 +880,6 @@ class SimulatorViewModel(
             }
         }.getOrNull()
     }
-
-    /** Whether the mod-shape document carries a non-empty roads segment (the mod-mode cue). */
-    private fun documentHasRoads(modJson: String): Boolean = runCatching {
-        com.google.gson.JsonParser.parseString(modJson).asJsonObject
-            .getAsJsonObject("roads")?.getAsJsonArray("features")?.size() ?: 0 > 0
-    }.getOrDefault(false)
 
     /** The rule band the record must satisfy, read from the mod's own `rules[gender]`: `speedTop` /
      * `speedBottom` are min/km floats; `stepTop` / `stepBottom` are steps per minute. Null when the
@@ -1225,6 +1256,9 @@ class SimulatorViewModel(
         /** Profile sex constants (`ProfileUser.SEX_*`) without importing the class here. */
         const val PROFILE_SEX_MALE = 1
         const val PROFILE_SEX_FEMALE = 0
+
+        /** `runModePolicy`'s "outside the scoring window" business error. */
+        const val SCORING_WINDOW_REJECTION = 11016
 
         const val UNKNOWN_ZONE = "未识别校园区"
         const val UNBOUND_TEACHER = "未绑定"
