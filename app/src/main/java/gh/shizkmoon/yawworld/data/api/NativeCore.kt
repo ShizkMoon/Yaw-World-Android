@@ -256,6 +256,15 @@ object NativeCore {
     external fun version(): String
 
     /**
+     * 设置 core 全部 HTTP 调用走的代理（ureq 层，Java 网络栈看不到）。`""` 清除。
+     * 返回 `{"ok":true}`，URL 解析失败返回 `{"error":".."}`。
+     *
+     * 为什么存在：Android 的全局代理（`settings put global http_proxy`）只对 Java 网络栈生效，
+     * 应用进程拿不到，core 的 ureq 读不到任何环境变量——无网真机联调靠 adb reverse + 这里显式传入。
+     */
+    external fun setHttpProxy(url: String): String
+
+    /**
      * 入库的 `libprotocol.so` 应当报告的 core 版本，形如 `0.1.0+4feb42bd9aec`：crate 包版本
      * 拼上核心源文件集的 sha256 前 12 位，由 core 仓库（crate 名 `protocol`，仓库 yaw-world-protocol）的 `build.rs` 在编译期注入（其 `src/ffi.rs` 的
      * `CORE_VERSION`，JNI 的 `version()` 读的就是这个常量）。
@@ -264,7 +273,7 @@ object NativeCore {
      * 「APK 里的 core 是哪份源码编出来的」只能靠这个常量钉住：只重编 `.so` 而不改这里，或者改了
      * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
      */
-    const val expectedCoreVersion = "0.1.0+71736e36c2eb"
+    const val expectedCoreVersion = "0.1.0+63dc30217e8d"
 
     /**
      * 断言当前加载的 core 就是本仓库编出来的那一份。

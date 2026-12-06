@@ -18,7 +18,7 @@ updated: 2026-12-05
 
 ## 重编之后必须做的两件事
 
-1. 在 yaw-world-protocol 仓库里 `cargo ndk -t arm64-v8a -o <yaw-world-android>/app/src/main/jniLibs build --release --features jni-bridge`（`--features jni-bridge` 不能漏：不是默认 feature，漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号都没有，装上启动即 `UnsatisfiedLinkError`。编完用 `strings libprotocol.so | grep -c Java_gh_shizkmoon` 数符号验证，当前 34 个）
+1. 在 yaw-world-protocol 仓库里 `cargo ndk -t arm64-v8a -o <yaw-world-android>/app/src/main/jniLibs build --release --features jni-bridge`（`--features jni-bridge` 不能漏：不是默认 feature，漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号都没有，装上启动即 `UnsatisfiedLinkError`。编完用 `strings libprotocol.so | grep -c Java_gh_shizkmoon` 数符号验证，当前 35 个——2026-12-06 起 x86_64 份不再编，`.so` 只出 arm64-v8a 一份）
 2. 把 `.so` 自报的版本串（`adb` 装包启动失败信息或 cargo 运行 `version()` 都能看到）抄进 `NativeCore.expectedCoreVersion`。
 
 漏第 2 步启动抛 `IllegalStateException`——故意的，不要绕过。

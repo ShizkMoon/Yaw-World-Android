@@ -649,6 +649,16 @@ private fun SchoolModDialog(
                         }
                     }
                 }
+                // 同 ref 强制重下的入口：清单上的 ref 没变不代表文件没变，缓存优先链永远
+                // 不会自己走到网络。模拟页的「刷新打卡点」只管点位，mod 的刷新归这里。
+                if (!mod.loading && refs?.isNotEmpty() == true && manifestError == null) {
+                    TextButton(
+                        onClick = { modState.load(school, force = true) },
+                        modifier = Modifier.testTag("school_mod_redownload"),
+                    ) {
+                        Text("重新下载")
+                    }
+                }
             }
         },
         confirmButton = {

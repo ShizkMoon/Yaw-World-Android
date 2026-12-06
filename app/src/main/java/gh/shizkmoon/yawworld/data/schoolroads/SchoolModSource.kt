@@ -85,7 +85,7 @@ class RemoteSchoolModRepository(
         val file = cacheDirectory.resolve(hash)
         val text = file.takeIf(File::isFile)?.let { f -> runCatching { f.readText() }.getOrNull() }
             ?: return null
-        if (!text.contains("\"rules\"") || !text.contains("\"roads\"")) {
+        if (!text.contains("\"policy\"") || !text.contains("\"roads\"")) {
             file.delete()
             return null
         }
@@ -150,6 +150,7 @@ class RemoteSchoolModRepository(
         if (text.isBlank() || hash.isBlank()) {
             throw IllegalStateException("mod 下载返回不完整")
         }
+        cacheDirectory.mkdirs()
         cacheDirectory.resolve(hash).writeText(text)
         refFile(school, hash)?.writeText(ref)
         DiagnosticsLog.i(TAG, "mod for $hash downloaded at ref $ref (${text.length} chars)")

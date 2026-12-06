@@ -103,6 +103,17 @@ class AppContainer(context: Context) {
         // The checked-in `.so` carries its own version string; this checks it against
         // `NativeCore.expectedCoreVersion` so a stale artifact fails fast at launch.
         NativeCore.assertCoreVersion()
+        // Offline-device debugging: route the core through adb reverse. Rust sees no Android
+        // proxy setting, so the URL must be handed over before the first call goes out.
+        overrides?.proxyUrl()?.let { url ->
+            val answer = NativeCore.setHttpProxy(url)
+            DiagnosticsStore.append(
+                DiagnosticsStore.LEVEL_INFO,
+                "Launch",
+                if ("\"ok\":true" in answer) "core 代理已设置 · $url"
+                else "core 代理设置失败 · $answer",
+            )
+        }
         DiagnosticsStore.append(
             DiagnosticsStore.LEVEL_INFO,
             "Launch",

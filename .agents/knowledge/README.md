@@ -70,6 +70,7 @@
 | [[repo-collaboration]] | 无 CI、上游 force-push 后逐条核对、squash、daemon 治理、Markdown 不折行 |
 | [[cargo-toolchain]] | 两台机器的工具链路径与目标，结论不可互换 |
 | [[emulator-debugging]] | 官方单通道与登录、白盒边界、真机验收坑、并发 Gradle 隔离 |
+| [[real-device-iqoo-debug]] | iQOO 真机取代模拟器（2026-12-06 起）：arm64-only、无网共享（adb reverse + core 显式代理）、mod 缓存坑 |
 | [[geetest-automation]] | 滑块自动化（客户端内）：透明浮层、必须原生注入、缺口定位、闭环拖动；开关在「我的」页 |
 | [[official-sample-distribution]] | 真机样本分布：同期 cohort 规则、生成器常量依据、只记档的四条 |
 | [[sensitive-data-hygiene]] | 位置指纹、凭据文件、文案不吃响应体、按路径 add、环境标账号 |
