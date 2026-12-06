@@ -75,6 +75,7 @@
 | [[official-sample-distribution]] | 真机样本分布：同期 cohort 规则、生成器常量依据、只记档的四条 |
 | [[sensitive-data-hygiene]] | 位置指纹、凭据文件、文案不吃响应体、按路径 add、环境标账号 |
 | [[school-roads-manifest]] | 路网清单单源、取数缓存链、traverse 语义与图层分组 |
+| [[campus-cache-account-domain]] | 2026-12-06 缓存大合并：校级 files/campus/<digest>.json（mod 形状+yaw 记账）、账号级 files/account/<uid>.json（选课与老师一起缓存）、SavedRun.ownerUid |
 
 ### 边界与历史边界
 

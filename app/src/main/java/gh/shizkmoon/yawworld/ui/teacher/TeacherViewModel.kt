@@ -10,7 +10,7 @@ import gh.shizkmoon.yawworld.data.api.ErrorMessages
 import gh.shizkmoon.yawworld.data.model.Teacher
 import gh.shizkmoon.yawworld.data.model.TeacherBindingStatus
 import gh.shizkmoon.yawworld.data.model.entity.ClassResModel
-import gh.shizkmoon.yawworld.data.teacher.SelectedTeacherStore
+import gh.shizkmoon.yawworld.data.account.AccountDomain
 import gh.shizkmoon.yawworld.data.teacher.TeacherRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -58,9 +58,14 @@ data class TeacherUiState(
  */
 class TeacherViewModel(
     private val repository: TeacherRepository,
-    private val selectedTeacherStore: SelectedTeacherStore,
+    private val accountDomain: AccountDomain,
+    /** The uid the binding belongs to; -1 (no session) makes every write a no-op. */
+    private val sessionUid: () -> Int = { -1 },
 ) : ViewModel() {
-    val currentTeacher: StateFlow<Teacher?> = selectedTeacherStore.selected
+    val currentTeacher: StateFlow<Teacher?> = accountDomain.selectedTeacher
+
+    /** The uid the binding writes carry. */
+    private fun uid(): Int = sessionUid()
 
     private val _uiState = MutableStateFlow(TeacherUiState())
     val uiState: StateFlow<TeacherUiState> = _uiState.asStateFlow()
@@ -92,7 +97,7 @@ class TeacherViewModel(
                     .onSuccess { bound ->
                         // The store follows the server's truth, null included: a binding dropped
                         // elsewhere must not keep showing on 我的 through the persisted copy.
-                        if (bound != null) selectedTeacherStore.select(bound) else selectedTeacherStore.clear()
+                        accountDomain.selectTeacher(uid(), bound)
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
@@ -174,7 +179,7 @@ class TeacherViewModel(
                 repository.bind(target)
                     .onSuccess {
                         val bound = target.copy(isBound = true)
-                        selectedTeacherStore.select(bound)
+                        accountDomain.selectTeacher(uid(), bound)
                         _uiState.update {
                             it.copy(isBinding = false, boundTeacher = bound, pendingTeacher = bound)
                         }
@@ -201,7 +206,7 @@ class TeacherViewModel(
             try {
                 repository.unbind()
                     .onSuccess {
-                        selectedTeacherStore.clear()
+                        accountDomain.selectTeacher(uid(), null)
                         _uiState.update {
                             it.copy(
                                 isUnbinding = false,
@@ -266,7 +271,8 @@ class TeacherViewModel(
             initializer {
                 TeacherViewModel(
                     repository = container.teacherRepository,
-                    selectedTeacherStore = container.selectedTeacherStore,
+                    accountDomain = container.accountDomain,
+                    sessionUid = { container.sessionStore.session.value?.uid ?: -1 },
                 )
             }
         }

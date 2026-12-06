@@ -9,17 +9,18 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import gh.shizkmoon.yawworld.data.AppContainer
 import gh.shizkmoon.yawworld.data.api.ErrorMessages
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsStore
-import gh.shizkmoon.yawworld.data.runarea.CachedRunZone
+import gh.shizkmoon.yawworld.data.campus.CampusRepository
+import gh.shizkmoon.yawworld.data.campus.CampusDocument
 import gh.shizkmoon.yawworld.data.runarea.CheckpointBoard
 import gh.shizkmoon.yawworld.data.runarea.CheckpointRepository
 import gh.shizkmoon.yawworld.data.location.DefaultLocationProvider
+import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
 import gh.shizkmoon.yawworld.data.geo.GeoMath
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.location.LocationPermission
 import gh.shizkmoon.yawworld.data.location.LocationState
 import gh.shizkmoon.yawworld.data.runarea.RunChainStage
 import gh.shizkmoon.yawworld.data.runarea.RunChainUnavailable
-import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
 import gh.shizkmoon.yawworld.data.runarea.RunZoneData
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolKey
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
@@ -51,7 +52,7 @@ import gh.shizkmoon.yawworld.data.session.UserSession
 import gh.shizkmoon.yawworld.data.model.RunStatus
 import gh.shizkmoon.yawworld.data.model.Teacher
 import gh.shizkmoon.yawworld.data.model.TeacherBindingStatus
-import gh.shizkmoon.yawworld.data.teacher.SelectedTeacherStore
+import gh.shizkmoon.yawworld.data.account.AccountDomain
 import gh.shizkmoon.yawworld.data.teacher.TeacherRepository
 import java.time.LocalDateTime
 import java.util.Random
@@ -141,7 +142,8 @@ class RunViewModel(
     private val trackStore: RunTrackStore,
     private val checkpointRepository: CheckpointRepository,
     private val locationProvider: DefaultLocationProvider,
-    private val selectedTeacherStore: SelectedTeacherStore,
+    /** The semester's teacher binding, from the account domain (2026-12-06 账号域整改). */
+    private val accountDomain: AccountDomain,
     /** Read-only here: the semester status line, never a start gate. */
     private val teacherRepository: TeacherRepository? = null,
     private val nowMillis: () -> Long = { android.os.SystemClock.elapsedRealtime() },
@@ -167,13 +169,11 @@ class RunViewModel(
      */
     engine: RunCollectorEngine = NativeRunCollector,
     /**
-     * Last successful run-chain answer, per account, kept between launches.
-     *
-     * The server allows three point requests per five minutes and answers each one with a
-     * different set, so the client must not re-ask. With a cache the first paint after a cold
-     * start is the answer the runner already saw; without one the app behaves as it always did.
+     * The campus-level standing configuration (fence/policy), served by [CampusRepository] — the
+     * replacement of the retired per-answer run-zone cache (2026-12-06 校级合并). The checkpoint
+     * points are never part of it: they are the server's per-request answer and are never cached.
      */
-    private val zoneCache: RunZoneCache? = null,
+    private val campusRepository: CampusRepository? = null,
     /** Wall clock for cache age and the outside-fence timer; injected for JVM tests. */
     private val wallClock: () -> Long = { System.currentTimeMillis() },
     /**
@@ -195,7 +195,7 @@ class RunViewModel(
     private val checkpointBoard: CheckpointBoard? = null,
 ) : ViewModel() {
 
-    val selectedTeacher = selectedTeacherStore.selected
+    val selectedTeacher = accountDomain.selectedTeacher
 
     /** The checkpoint set loaded for the current zone. Read-only outside the view model. */
     val checkpoints: CheckpointTracker get() = checkpointTracker
@@ -216,8 +216,29 @@ class RunViewModel(
 
     private var checkpointTracker = CheckpointTracker.empty()
 
-    /** The answer on screen, cached form; null until the chain has answered in this process. */
-    private var shownZone: CachedRunZone? = null
+    /** The answer on screen; null until the chain or the campus document has answered. */
+    private var shownZone: ShownZone? = null
+
+    /** The fence/policy painted on screen, with the moment it was obtained. */
+    private data class ShownZone(
+        val zone: RunZoneData,
+        val savedAtMillis: Long,
+        val schoolDigest: String,
+    ) {
+        /** The fence ring of this answer, empty when the answer never got one. */
+        val fence: List<GeoPoint>
+            get() = zone.fence?.boundary ?: zone.zone?.boundary.orEmpty()
+
+        /** The fence ring is a usable polygon (the outside-watcher and the swap offer need one). */
+        val usable: Boolean get() = zone.policy.minDistance > 0 || fence.size >= 3
+
+        /** Is the anchor inside this campus's fence? No ring covers anything (keeps the frame). */
+        fun covers(point: GeoPoint?): Boolean {
+            if (fence.size < 3) return true
+            if (point == null || !point.isValid) return true
+            return GeoMath.contains(point.asSystem(CoordinateSystem.GCJ02), fence)
+        }
+    }
 
     /** When the last point request actually left the device; drives the 5-minute cooldown. */
     private var lastRequestAtMillis: Long = 0L
@@ -350,36 +371,53 @@ class RunViewModel(
     /**
      * The cold-start path: paint the stored fence/policy, then always ask for a fresh point set.
      *
-     * The cache holds the campus's standing configuration — fence, policy, run-mode. The
-     * checkpoint points are the server's per-request answer and are never cached (2026-12-06
-     * 用户口径：打卡点不应该被缓存), so every entry into the page requests them: the cached
+     * The campus document holds the campus's standing configuration — fence, policy, run-mode.
+     * The checkpoint points are the server's per-request answer and are never cached (2026-12-06
+     * 用户口径：打卡点不应该被缓存), so every entry into the page requests them: the stored
      * answer paints first (the map must never be empty while a request is in flight), then the
      * chain replaces the points when it lands. A refusal (a scoring window, a throttle) keeps
-     * the cached fence on screen instead of a blank map.
+     * the stored fence on screen instead of a blank map.
      *
      * The 30-second outside-fence rule from [startOutsideWatcher] still guards the stored fence:
      * a single bad cell-tower fix must not swap the campus, so only a *sustained* absence offers
      * the swap.
      */
     private fun loadZoneFromCacheThenMaybeRefresh() {
-        val cache = zoneCache
-        if (cache == null) {
+        val repository = campusRepository
+        if (repository == null) {
             refreshZone(userInitiated = false)
             return
         }
         cacheJob = viewModelScope.launch {
-            val entries = cache.read()
-            val anchor = locationProvider.currentFix()?.gcj02
-            // 条目自证归属（写入时落的校名 digest）：digest 不匹配的条目先排除，几何判别只在
-            // 同校条目内进行。无 digest 的旧条目按几何兜底（belongsTo 放行）。
             val digest = schoolName()?.takeIf(String::isNotBlank)?.let(SchoolKey::digestOf).orEmpty()
-            val local = entries.filter { it.belongsTo(digest) }
-            val fresh = local.firstOrNull { it.usable && it.covers(anchor) && !it.isStale(wallClock()) }
-            shownZone = fresh ?: local.firstOrNull()?.takeIf { it.usable }
-            shownZone?.let { applyZone(it.zone, fromCache = true) }
+            // The document is the campus's own file (digest-keyed), so no geometry match is needed
+            // — the school string picks it, the way the overlay and the simulator both do.
+            val document = repository.load(schoolName().orEmpty())
+            val zone = storedZoneOf(document)
+            if (zone != null && (document.fenceStamp == null || !stale(document.fenceStamp))) {
+                shownZone = ShownZone(zone, document.fenceStamp?.at ?: document.savedAtMillis, digest)
+                applyZone(zone, fromCache = true)
+            }
             refreshZone(userInitiated = false)
         }
     }
+
+    /** The stored (fence, policy) as a paintable [RunZoneData]; null when the document has neither. */
+    private fun storedZoneOf(document: CampusDocument): RunZoneData? {
+        val fence = document.toRunFence() ?: return null
+        val policy = document.toRunPolicy(1) ?: return null
+        if (policy.minDistance <= 0) return null
+        return RunZoneData(
+            zone = null,
+            checkpoints = emptyList(),
+            policy = policy,
+            fence = fence,
+        )
+    }
+
+    /** The fence stamp is older than the campus-level freshness rule. */
+    private fun stale(stamp: CampusDocument.Stamp): Boolean =
+        wallClock() - stamp.at >= CAMPUS_MAX_AGE_MILLIS
 
     /**
      * Watches the live anchor against the cached fence and offers 「切换跑区」 after 30 s outside.
@@ -396,7 +434,7 @@ class RunViewModel(
         outsideJob = viewModelScope.launch {
             locationProvider.state.collect { state ->
                 val fix = (state as? LocationState.Active)?.fix?.gcj02 ?: return@collect
-                if (shown.covers(fix) || !shown.isStale(wallClock(), FRESH_ANSWER_MILLIS)) {
+                if (shown.covers(fix) || wallClock() - shown.savedAtMillis < FRESH_ANSWER_MILLIS) {
                     outsideSince = 0L
                     if (_uiState.value.outsideRunArea) _uiState.update { it.copy(outsideRunArea = false) }
                     return@collect
@@ -428,12 +466,9 @@ class RunViewModel(
                         } else {
                             checkpointTracker.rebuilt(data.checkpoints, sequentialOf(data))
                         }
-                        val entry = CachedRunZone(
-                            savedAtMillis = wallClock(),
+                        val entry = ShownZone(
                             zone = data,
-                            // 条目自证归属：把写入时的校名 digest 落进条目，读取方不再只靠
-                            // 几何推断「这条属于哪个校区」。没有会话（digest 为空）时留空，
-                            // 读取方按旧条目对待。
+                            savedAtMillis = wallClock(),
                             schoolDigest = schoolName()?.takeIf(String::isNotBlank)
                                 ?.let(SchoolKey::digestOf)
                                 .orEmpty(),
@@ -456,11 +491,13 @@ class RunViewModel(
                                 nextCheckpoint = checkpointTracker.nextCheckpoint(),
                             )
                         }
-                        zoneCache?.write(entry)
                         // 模拟页继承本页的点位（2026-12-06 用户口径）：白板只收完整成功链——
                         // 失败链的 partial（只有围栏没有点位）不进，避免模拟页把空点位当成
                         // 本页的答案。anchor 一并落板，供模拟页预填起跑图钉。
                         checkpointBoard?.publish(data, entry.schoolDigest, entry.savedAtMillis, anchor)
+                        // The live answer replaces the stored fence/policy in the campus document
+                        // (the same segments, fresher stamps); points stay out of it.
+                        campusRepository?.store(data, entry.schoolDigest, entry.savedAtMillis)
                         ensureSchoolRoads()
                         startOutsideWatcher()
                     }
@@ -943,6 +980,7 @@ class RunViewModel(
             speedPerTenSec = speedRows,
             totalSteps = totalSteps,
             unid = unid,
+            ownerUid = session?.uid ?: -1,
             fivePoints = fivePoints,
             geoFencesJson = launch.geoFencesJson,
             runAreaId = launch.runAreaId,
@@ -1262,6 +1300,12 @@ class RunViewModel(
         /** A cached answer this fresh is never replaced even if the anchor looks off-campus. */
         const val FRESH_ANSWER_MILLIS = 2L * 60L * 60L * 1000L
 
+        /**
+         * 一学期（约 4 个月）：fence/policy 是校区级准常量（2026-12-05 用户口径），campus 文档
+         * 的段超过这个年龄才走官方链刷新。
+         */
+        const val CAMPUS_MAX_AGE_MILLIS = 120L * 24L * 60L * 60L * 1000L
+
         const val NO_PERMISSION_MESSAGE = "还没有定位权限，先允许定位再开始"
         const val SERVICE_DISABLED_MESSAGE = "系统定位已关闭，先打开系统定位再开始"
         const val NO_POINTS_MESSAGE = "暂时拿不到点位，先点「重试」再开始"
@@ -1338,14 +1382,14 @@ class RunViewModel(
                     trackStore = container.trackStore,
                     checkpointRepository = container.checkpointRepository,
                     locationProvider = container.locationProvider,
-                    selectedTeacherStore = container.selectedTeacherStore,
+                    accountDomain = container.accountDomain,
                     teacherRepository = container.teacherRepository,
                     schoolRoadsRepository = container.schoolRoadsRepository,
                     schoolName = { container.sessionStore.session.value?.school },
                     uploadQueue = container.runUploadQueue,
                     uploadSession = { container.sessionStore.session.value },
                     uploadUnauthorized = { container.unauthorized },
-                    zoneCache = container.runZoneCache,
+                    campusRepository = container.campusRepository,
                     checkpointBoard = container.checkpointBoard,
                     sessionController = RunSessions.current(),
                 )

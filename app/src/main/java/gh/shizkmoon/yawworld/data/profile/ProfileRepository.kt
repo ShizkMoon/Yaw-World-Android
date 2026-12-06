@@ -290,6 +290,12 @@ class RemoteProfileRepository(
      * actually credits, so the 有效次数 derivation reads it. Null (tests) = complete-only.
      */
     private val modState: gh.shizkmoon.yawworld.data.schoolroads.SchoolModState? = null,
+    /**
+     * The account domain: what this read learns (sex, weight, campus fields) is merged into the
+     * uid's cached profile, and the cached facts stand in when a read fails (2026-12-06 账号域
+     * 整改). Null (tests) = no persistence, the read stands alone as before.
+     */
+    private val accountStore: gh.shizkmoon.yawworld.data.account.AccountDomain? = null,
 ) : ProfileRepository {
     override suspend fun load(): Result<ProfileSnapshot> = runCatching {
         val userResult = fetchUser()
@@ -301,6 +307,7 @@ class RemoteProfileRepository(
         // "uid 无处展示" was one of the acceptance's complaints even when user/info failed.
         val user = (userResult.getOrNull() ?: fallback.user)
             .let { resolved -> resolved.uid?.let { resolved } ?: resolved.copy(uid = uid()) }
+        persistIntoAccount(user)
         ProfileSnapshot(
             user = user,
             semester = semesterResult.getOrNull(),
@@ -335,6 +342,26 @@ class RemoteProfileRepository(
             (result.exceptionOrNull() as? ApiException)?.takeIf { it.isSessionRejection }
         }
         if (rejected != null) throw rejected
+    }
+
+    /**
+     * Merges what this read learned into the account store. Best-effort and silent: the cache is
+     * a convenience for the run pages' gender/weight reads, never a precondition of the tab.
+     */
+    private suspend fun persistIntoAccount(user: ProfileUser) {
+        val domain = accountStore ?: return
+        val sessionUid = user.uid?.toIntOrNull() ?: return
+        runCatching {
+            domain.update(sessionUid = sessionUid) { profile ->
+                profile.copy(
+                    sex = user.sex.takeIf { it != ProfileUser.SEX_UNSET } ?: profile.sex,
+                    weight = user.weight ?: profile.weight,
+                    campusName = user.campusName.takeIf(String::isNotBlank) ?: profile.campusName,
+                    displayName = user.displayName.takeIf(String::isNotBlank) ?: profile.displayName,
+                    studentNo = user.username.takeIf(String::isNotBlank) ?: profile.studentNo,
+                )
+            }
+        }
     }
 
     private suspend fun fetchUser(): Result<ProfileUser> {
@@ -640,48 +667,5 @@ class RemoteProfileRepository(
 
         /** The records page size the counts read uses; the history page keeps the original's 20. */
         const val COUNT_PAGE_SIZE = 20
-    }
-}
-
-/**
- * The profile facts `save/record` signs into every packet: the body weight and which fallback
- * applies, and the campus/account ids the upload context needs.
- *
- * Read from the same `api/v70400/user/info` the 我的 tab draws, so the packet cannot disagree with
- * the page. Remembers the last successful answer for the process so a retry loop does not re-read
- * it on every attempt; a failed read is *not* cached, so the next attempt tries again instead of
- * signing with a stale body weight forever.
- */
-class RunProfileRepository(private val api: SportsWorldApi) {
-    @Volatile
-    private var cached: ProfileUser? = null
-
-    suspend fun user(): ProfileUser? {
-        cached?.let { return it }
-        val info = runCatching {
-            val envelope = ApiEnvelopes.read(api.userInfo())
-            EntityCodec.decodeObject(envelope.data, UserInfo::class.java, USER_INFO_ENDPOINT)
-        }.getOrNull() ?: return null
-        val user = ProfileUser(
-            displayName = listOfNotNull(info.nickname, info.nick, info.name)
-                .firstOrNull(String::isNotBlank)
-                .orEmpty(),
-            campusName = info.campusName.orEmpty(),
-            username = info.username.orEmpty(),
-            uid = info.uid,
-            weight = info.weight.toDouble().takeIf { it > 0.0 },
-            sex = info.sex,
-        )
-        cached = user
-        return user
-    }
-
-    /** Tests and sign-out: forget the cached answer. */
-    fun clear() {
-        cached = null
-    }
-
-    private companion object {
-        const val USER_INFO_ENDPOINT = "v70400/user/info"
     }
 }

@@ -9,8 +9,7 @@ import gh.shizkmoon.yawworld.data.model.RunRecord
 import gh.shizkmoon.yawworld.data.run.history.RunHistoryRepository
 import gh.shizkmoon.yawworld.data.run.history.RunRecordDetail
 import gh.shizkmoon.yawworld.data.run.history.RunTrack
-import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
-import gh.shizkmoon.yawworld.data.schoolroads.SchoolKey
+import gh.shizkmoon.yawworld.data.campus.CampusRepository
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
@@ -39,12 +38,12 @@ class RunHistoryViewModel(
     /** The signed-in account's `campusName`, which selects the network. */
     private val schoolName: () -> String? = { null },
     /**
-     * The run area's own cache, read-only here. The history page never asks the server for the
+     * The campus-level store, read-only here. The history page never asks the server for the
      * fence: the point route is capped at three requests per five minutes and a read-only page
      * must not spend one — the fence only appears when the run console (or the record page) has
-     * already cached it for this campus.
+     * already filled the campus document for this school.
      */
-    private val zoneCache: RunZoneCache? = null,
+    private val campusRepository: CampusRepository? = null,
     /** Where the runner is, so a cached answer from another campus is not drawn here. */
     private val locationAnchor: () -> GeoPoint? = { null },
     /** The account's semester spans from `home/page`; empty when the read fails or is unwired. */
@@ -314,24 +313,21 @@ class RunHistoryViewModel(
      * console) stays silent — the map simply has no fence layer.
      */
     private fun ensureFences() {
-        val cache = zoneCache ?: return
+        val repository = campusRepository ?: return
         if (fencesRequested) return
         fencesRequested = true
         viewModelScope.launch {
-            val anchor = locationAnchor()
-            // 条目自证归属（写入时落的校名 digest）：digest 不匹配的条目先排除，几何判别只在
-            // 同校条目内进行。无 digest 的旧条目按几何兜底（belongsTo 放行）。
-            val digest = schoolName()?.takeIf(String::isNotBlank)?.let(SchoolKey::digestOf).orEmpty()
-            val cached = cache.read().firstOrNull {
-                it.usable && it.belongsTo(digest) && it.covers(anchor)
-            } ?: run {
-                DiagnosticsLog.w("HistoryMap", "no cached run area; detail map has no fence")
-                return@launch
+            val school = schoolName().orEmpty()
+            val document = if (school.isNotBlank()) {
+                runCatching { repository.load(school) }.getOrNull()
+            } else {
+                null
             }
-            val rings = listOfNotNull(cached.zone.fence?.boundary ?: cached.zone.zone?.boundary)
+            val rings = listOfNotNull(document?.toRunFence()?.boundary)
+                .map { ring -> ring }
                 .filter { ring -> ring.size >= 3 }
             if (rings.isEmpty()) {
-                DiagnosticsLog.w("HistoryMap", "cached run area carries no fence ring")
+                DiagnosticsLog.w("HistoryMap", "no campus fence on record; detail map has none")
                 return@launch
             }
             _detail.update { it.copy(fences = rings) }
@@ -345,7 +341,7 @@ class RunHistoryViewModel(
             repository: RunHistoryRepository,
             schoolRoadsRepository: SchoolRoadsRepository? = null,
             schoolName: () -> String? = { null },
-            zoneCache: RunZoneCache? = null,
+            campusRepository: CampusRepository? = null,
             locationAnchor: () -> GeoPoint? = { null },
             semesterSpans: suspend () -> List<SemesterSpan> = { emptyList() },
             modState: SchoolModState? = null,
@@ -357,7 +353,7 @@ class RunHistoryViewModel(
                         repository,
                         schoolRoadsRepository,
                         schoolName,
-                        zoneCache,
+                        campusRepository,
                         locationAnchor,
                         semesterSpans,
                         modState,

@@ -79,6 +79,12 @@ class RunSessionController(
     private val serviceControl: RunSessionServiceControl = RunSessionServiceControl.NONE,
     /** `selectedUnid`: the campus the run belongs to. -1 when the account does not say. */
     private val unidProvider: () -> Int = { -1 },
+    /**
+     * The uid the run is made under, stamped onto the record at finish time (`SavedRun.ownerUid`).
+     * -1 when there is no session — such a row falls back to the retry-time session, the same way
+     * rows written before the field did.
+     */
+    private val ownerUidProvider: () -> Int = { -1 },
     private val tickIntervalMillis: Long = 1_000L,
     private val persistIntervalMillis: Long = 5_000L,
     private val idFactory: () -> String = { "local-${System.currentTimeMillis()}" },
@@ -877,6 +883,7 @@ class RunSessionController(
             stepsPerTenSec = final.stepsPerTenSec.toList(),
             speedPerTenSec = final.speedPerTenSec.toList(),
             unid = final.launch.unid,
+            ownerUid = ownerUidProvider(),
             fivePoints = reportedFivePoints,
             geoFencesJson = final.launch.geoFencesJson,
             runAreaId = final.launch.runAreaId,

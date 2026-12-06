@@ -1,0 +1,32 @@
+---
+name: campus-cache-account-domain
+description: 2026-12-06 缓存大合并：校级三份缓存并成 files/campus/<digest>.json（mod 形状 + yaw 记账键）；账号级个人资料 files/account/<uid>.json（选课与老师绑定一起缓存）；SavedRun.ownerUid 按记录主人上传；SelectedTeacherStore/RunProfileRepository/RunZoneCache 一族/老师仓库缓存退役
+updated: 2026-12-06
+---
+
+# 校级缓存与账号域（2026-12-06 大合并）
+
+## 校级：`data/campus/`
+
+- 一校区一文件 `files/campus/<digest>.json`，键 = `SchoolKey.digestOf`（归一化折叠摘要，全长 64 hex；与退役的 run-zones / school-roads 缓存同口径，**与 mod 文件名的原文 SHA-256 前 7 位是两套键，不能混**）。
+- 文件形状 = **mod 四键**（`meta.school / policy[2] / fence{points} / roads`）+ 客户端自有记账键 `yaw`（`schemaVersion / savedAt / policy|fence|roads 的 {at, from}`；from = `mod` / `server` / debug / roads 的 ref）。mod 仓库与两个解析器（ywp `session/school.rs`、simulator `moddata.rs`）都逐键取值、未知键忽略 → **整份文件可以直接当 mod 喂 `NativeSimulator.simRun`，不需要拼接**。
+- 段缺哪补哪：roads 只能来自 mod（缺席或 features 空 = 退化模式判据）；policy/fence 存量优先，过期（120 天，2026-12-05 口径）或缺席才问官方链。fence 只存 GCJ-02 一份（用户口径：fence 不上传则无需两份坐标——实际上 fence 要上传（`geoFencesJson`），BD-09 裸对由 `RunGeoFences` 现算兜底，不落盘）。
+- 类：`CampusDocument`（模型 + JSON 往返 + `toRunFence`/`toRunPolicy`）、`CampusStore`/`FileCampusStore`（digest 键磁盘）、`CampusRepository`（调度：load 补段并写回、`store(zone, digest, at)` 收活链答案的 fence/policy、`document(digest)` 只读存量）。`KeyedFileCache`/`KeyPolicy` 从 `data/geocode/` 挪进 `data/campus/`。
+- 退役：`RunZoneCache`/`FileRunZoneCache`/`RunZoneCodec`/`CachedRunZone`、`FileSchoolRoadsCache`（overlay 现在从 campus 文档的 roads 段解析）、`RemoteSchoolModRepository` 的文本缓存（`files/school-mods/` 目录名保留给下载面，文档正文进 campus 文件）。
+
+## 账号级：`data/account/`
+
+- 一账号一文件 `files/account/<uid>.json`（`AccountCodec` 手写键，schemaVersion=1）：`uid/savedAt/unid/campusName/displayName/studentNo/sex/weight` + `enrolment{mid,cid,teacherName,className,myTeacher,quitClass,semesterName}`（null = 未绑定）。键名与官方同名的同名（AGENTS.md §2.5）。
+- 用户口径（2026-12-06）：**这学期的体育选课（和老师）与 uid、校区、性别、体重都视为个人资料一起缓存；老师仓库不缓存、每次现查**（改绑低频）；登出不删账号文件（下次登录同号命中）。
+- `AccountDomain`：账号域唯一入口。观察 `sessionStore.session`，uid 变化时加载该号 profile 并复位注册的持有者（`onSwitch`，目前只有 `checkpointBoard.clear()`）；登出/被踢走 `clearCurrent()`（`CheckpointBoard.clear()` 的假注释随此整改变真）。写入面 `update(sessionUid){...}` 与 `selectTeacher(sessionUid, teacher?)`（老师页绑定/解绑后调）；读取面 `profile`/`profileOf(uid)`/`selectedTeacher: StateFlow<Teacher?>`（镜像流，替代 SelectedTeacherStore）。
+- 退役：`SelectedTeacherStore` + `TeacherBindingStorage`/`PreferencesTeacherBindingStorage`（teacher_binding prefs）；`RunProfileRepository`（两个实例、单槽无 uid 键、clear() 生产零调用——全部问题随实例合并消失）；`RemoteTeacherRepository.cached` 进程缓存（现在每次 `load()` 现查）。
+
+## 记录带 ownerUid
+
+- `SavedRun.ownerUid`（落盘键同名，旧 blob 缺键读回 -1）：三个构造点（实跑控制器 `ownerUidProvider`、实跑页 debug 链、模拟页 save）落记录时盖章。
+- 上传取号两处改读记录自己的主人：`contextFor`（`AppContainer`）与 `QueueRunUploadSink` 都是 `run.ownerUid.takeIf { it >= 0 } ?: session.uid` —— 跨号换登后待重试记录按原主人发，-1 旧记录维持现状语义（跟随当前会话）。
+- `RunSessionState` 不加字段：归属在完成那一刻盖章定死。
+
+## 顺带修复（mod 改版遗留）
+
+mod 校名 7192078 起搬进 `meta.school`，两处读顶层 `school` 的旧键已修：`ModRunZoneSource.parse`（围栏名）与 `SchoolRoadsRepository.parseMod`（overlay 标签），都兼容旧形状（meta 优先、顶层回落）。

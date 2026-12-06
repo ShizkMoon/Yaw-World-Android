@@ -3,7 +3,16 @@ package gh.shizkmoon.yawworld.ui.teacher
 import gh.shizkmoon.yawworld.MainDispatcherRule
 import gh.shizkmoon.yawworld.data.model.Teacher
 import gh.shizkmoon.yawworld.data.model.TeacherBindingStatus
-import gh.shizkmoon.yawworld.data.teacher.SelectedTeacherStore
+import gh.shizkmoon.yawworld.data.account.AccountDomain
+import gh.shizkmoon.yawworld.data.account.AccountProfile
+import gh.shizkmoon.yawworld.data.account.AccountStore
+import gh.shizkmoon.yawworld.data.session.SessionRepository
+import gh.shizkmoon.yawworld.data.session.UserSession
+import gh.shizkmoon.yawworld.ui.run.MemoryAccountStore
+import gh.shizkmoon.yawworld.ui.run.profileOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import gh.shizkmoon.yawworld.data.teacher.TeacherRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -30,9 +39,9 @@ class TeacherViewModelTest {
     @Test
     fun searchSelectAndBindUpdateStore() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val store = SelectedTeacherStore()
+            val domain = accountDomain()
             val repository = FakeTeacherRepository(teachers)
-            val viewModel = TeacherViewModel(repository = repository, selectedTeacherStore = store)
+            val viewModel = TeacherViewModel(repository = repository, accountDomain = domain)
             advanceUntilIdle()
             assertEquals(2, viewModel.uiState.value.candidates.size)
 
@@ -45,7 +54,7 @@ class TeacherViewModelTest {
             viewModel.bindSelected()
             advanceUntilIdle()
 
-            assertEquals("林知夏", store.selected.value?.name)
+            assertEquals("林知夏", domain.selectedTeacher.value?.name)
             assertEquals("林知夏", viewModel.uiState.value.boundTeacher?.name)
             assertEquals(listOf("林知夏"), repository.bound.map { it.name })
         }
@@ -53,18 +62,18 @@ class TeacherViewModelTest {
     @Test
     fun unbindClearsTheBinding() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val store = SelectedTeacherStore()
+            val domain = accountDomain()
             val repository = FakeTeacherRepository(teachers, currentBinding = teachers.first())
-            val viewModel = TeacherViewModel(repository = repository, selectedTeacherStore = store)
+            val viewModel = TeacherViewModel(repository = repository, accountDomain = domain)
             advanceUntilIdle()
             assertEquals("林知夏", viewModel.uiState.value.boundTeacher?.name)
-            assertEquals("林知夏", store.selected.value?.name)
+            assertEquals("林知夏", domain.selectedTeacher.value?.name)
 
             viewModel.unbind()
             advanceUntilIdle()
 
             assertNull(viewModel.uiState.value.boundTeacher)
-            assertNull(store.selected.value)
+            assertNull(domain.selectedTeacher.value)
             assertEquals(1, repository.unbindCalls)
         }
 
@@ -79,7 +88,7 @@ class TeacherViewModelTest {
             val repository = FakeTeacherRepository(teachers, currentBinding = teachers.first())
             val viewModel = TeacherViewModel(
                 repository = repository,
-                selectedTeacherStore = SelectedTeacherStore(),
+                accountDomain = accountDomain(),
             )
             advanceUntilIdle()
 
@@ -106,7 +115,7 @@ class TeacherViewModelTest {
             val repository = FakeTeacherRepository(teachers, currentBinding = teachers.first())
             val viewModel = TeacherViewModel(
                 repository = repository,
-                selectedTeacherStore = SelectedTeacherStore(),
+                accountDomain = accountDomain(),
             )
             advanceUntilIdle()
 
@@ -124,7 +133,7 @@ class TeacherViewModelTest {
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val viewModel = TeacherViewModel(
                 repository = FakeTeacherRepository(teachers),
-                selectedTeacherStore = SelectedTeacherStore(),
+                accountDomain = accountDomain(),
             )
             advanceUntilIdle()
 
@@ -136,7 +145,7 @@ class TeacherViewModelTest {
 
             val failing = TeacherViewModel(
                 repository = FakeTeacherRepository(teachers, fail = true),
-                selectedTeacherStore = SelectedTeacherStore(),
+                accountDomain = accountDomain(),
             )
             advanceUntilIdle()
             assertEquals("测试网络错误", failing.uiState.value.error)
@@ -145,9 +154,9 @@ class TeacherViewModelTest {
     @Test
     fun failedBindKeepsTheOldBindingAndSurfacesTheError() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val store = SelectedTeacherStore()
+            val domain = accountDomain()
             val repository = FakeTeacherRepository(teachers, currentBinding = teachers.first())
-            val viewModel = TeacherViewModel(repository = repository, selectedTeacherStore = store)
+            val viewModel = TeacherViewModel(repository = repository, accountDomain = domain)
             advanceUntilIdle()
 
             val events = mutableListOf<String>()
@@ -158,7 +167,7 @@ class TeacherViewModelTest {
             viewModel.bindSelected()
             advanceUntilIdle()
 
-            assertEquals("林知夏", store.selected.value?.name)
+            assertEquals("林知夏", domain.selectedTeacher.value?.name)
             assertEquals("林知夏", viewModel.uiState.value.boundTeacher?.name)
             assertEquals(listOf("测试网络错误"), events)
         }
@@ -175,7 +184,7 @@ class TeacherViewModelTest {
                     teachers,
                     status = TeacherBindingStatus(quitClass = true, semesterName = "2026-2027-1"),
                 ),
-                selectedTeacherStore = SelectedTeacherStore(),
+                accountDomain = accountDomain(),
             )
             advanceUntilIdle()
 
@@ -191,7 +200,7 @@ class TeacherViewModelTest {
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val viewModel = TeacherViewModel(
                 repository = FakeTeacherRepository(teachers, statusFails = true),
-                selectedTeacherStore = SelectedTeacherStore(),
+                accountDomain = accountDomain(),
             )
             advanceUntilIdle()
 
@@ -211,7 +220,7 @@ class TeacherViewModelTest {
             val repository = FakeTeacherRepository(teachers, currentBinding = teachers.first())
             val viewModel = TeacherViewModel(
                 repository = repository,
-                selectedTeacherStore = SelectedTeacherStore(),
+                accountDomain = accountDomain(),
             )
             advanceUntilIdle()
             assertEquals(1, repository.refreshCalls)
@@ -228,16 +237,22 @@ class TeacherViewModelTest {
     @Test
     fun aBindingDroppedOnTheServerClearsThePersistedStore() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val store = SelectedTeacherStore()
-            store.select(teachers.first()) // 本机残留：服务端已解绑，但这里还写着
+            val domain = accountDomain(profile = profileOf(teachers.first()))
 
             val repository = FakeTeacherRepository(teachers, currentBinding = null)
-            val viewModel = TeacherViewModel(repository = repository, selectedTeacherStore = store)
+            val viewModel = TeacherViewModel(repository = repository, accountDomain = domain)
             advanceUntilIdle()
 
             assertNull("the server has no binding", viewModel.uiState.value.boundTeacher)
-            assertNull("the persisted copy follows the server", store.selected.value)
+            assertNull("the persisted copy follows the server", domain.selectedTeacher.value)
         }
+
+    /** An account domain over a signed-in fixed session and a memory store. */
+    private fun accountDomain(profile: AccountProfile? = null): AccountDomain = AccountDomain(
+        sessionRepository = FakeTeacherSessionRepository(),
+        store = MemoryAccountStore(profile = profile),
+        scope = CoroutineScope(SupervisorJob() + mainDispatcherRule.dispatcher),
+    )
 
     private fun teacher(id: String, name: String, department: String) = Teacher(
         id = id,
@@ -301,5 +316,19 @@ class TeacherViewModelTest {
             binding = null
             return Result.success(Unit)
         }
+    }
+}
+
+/** The teacher tests' session: one fixed uid, never cleared. */
+private class FakeTeacherSessionRepository : SessionRepository {
+    private val flow = MutableStateFlow<UserSession?>(
+        UserSession(token = "t", uid = 42, account = "a", displayName = "跑者", school = "江城大学", unid = "3001"),
+    )
+    override val session = flow
+    override fun save(session: UserSession) {
+        flow.value = session
+    }
+    override fun clear() {
+        flow.value = null
     }
 }

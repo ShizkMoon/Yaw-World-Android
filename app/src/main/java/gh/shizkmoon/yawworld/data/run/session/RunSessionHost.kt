@@ -63,13 +63,17 @@ class QueueRunUploadSink(
 ) : RunUploadSink {
     override fun enqueue(run: SavedRun, launch: RunLaunch) {
         val session = sessionStore.session.value ?: return
+        // The row's own owner, not the signed-in session: an account switch between record and
+        // upload must not send the previous account's run under the new one. -1 (rows written
+        // before the field) keeps the old behaviour — the session's uid.
+        val uid = run.ownerUid.takeIf { it >= 0 } ?: session.uid
         val unid = run.unid.takeIf { it >= 0 }
             ?: session.unid.toIntOrNull()
             ?: -1
         queue.enqueue(
             run = run,
             context = UploadContext(
-                uid = session.uid,
+                uid = uid,
                 unid = unid,
                 selDistance = launch.selDistance,
                 policy = launch.policy.takeIf { it >= 0 } ?: 0,

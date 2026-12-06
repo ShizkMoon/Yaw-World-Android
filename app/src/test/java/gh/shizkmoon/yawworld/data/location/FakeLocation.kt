@@ -2,11 +2,9 @@ package gh.shizkmoon.yawworld.data.location
 
 import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
-import gh.shizkmoon.yawworld.data.runarea.CachedRunZone
 import gh.shizkmoon.yawworld.data.runarea.CampusZone
 import gh.shizkmoon.yawworld.data.runarea.CampusZoneRepository
 import gh.shizkmoon.yawworld.data.runarea.RunCheckpoint
-import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
 
 class FakeLocationSource(
     var enabled: Boolean = true,
@@ -47,35 +45,6 @@ class FakeZoneRepository(
 ) : CampusZoneRepository {
     override suspend fun loadZones(): Result<List<CampusZone>> =
         failure?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(zones)
-}
-
-/**
- * In-memory stand-in for `files/run-zones`. Same contract as `FileRunZoneCache` minus the disk:
- * newest first, one entry per campus.
- */
-class FakeRunZoneCache(
-    entries: List<CachedRunZone> = emptyList(),
-) : RunZoneCache {
-    val entries = entries.toMutableList()
-    var writes = 0
-        private set
-    var reads = 0
-        private set
-
-    override suspend fun read(): List<CachedRunZone> {
-        reads++
-        return entries.toList()
-    }
-
-    override suspend fun write(entry: CachedRunZone) {
-        writes++
-        entries.removeAll { it.sameCampusAs(entry) }
-        entries.add(0, entry)
-    }
-
-    override suspend fun clear() {
-        entries.clear()
-    }
 }
 
 object TestGeo {

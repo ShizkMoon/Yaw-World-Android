@@ -1,7 +1,7 @@
 ---
 name: school-roads-manifest
 description: 校内路网数据源 = yaw-world-school-modules 的 mod 文件（roads 段即 FeatureCollection），campus-nav 清单已退役；modHash 与 SchoolKey 是两套键
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # 校内路网数据源：mod 文件
@@ -15,7 +15,7 @@ updated: 2026-12-05
 - **modHash**：SHA-256(school 原文 UTF-8) 前 7 位 hex，**不归一化**——mod 文件名与清单键的口径（`RemoteSchoolModRepository.modHash`）。
 - **SchoolKey.digestOf**：归一化（NFKC → 去空白标点 → 小写）后 SHA-256 全 64 位——跑区缓存、路网 overlay 磁盘缓存的键口径。
 
-同一次会话里两个键并存：mod 文件缓存用 modHash（`files/school-mods/<hash7>.json`），路网 overlay 缓存用 digest（`files/school-roads/<digest>.json`）。
+2026-12-06 校级合并后（[[campus-cache-account-domain]]）：文档正文存 campus 文件 `files/campus/<digest>.json`（digest = SchoolKey 口径）；modHash 只用于下载寻址，不再有独立的 mod 文本缓存与 overlay 缓存目录。
 
 ## 取数链（overlay）
 

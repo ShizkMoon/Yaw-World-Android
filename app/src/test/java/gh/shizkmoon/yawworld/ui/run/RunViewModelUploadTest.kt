@@ -27,11 +27,14 @@ import gh.shizkmoon.yawworld.data.run.upload.RunUploader
 import gh.shizkmoon.yawworld.data.run.upload.UploadContext
 import gh.shizkmoon.yawworld.data.run.upload.UploadResult
 import gh.shizkmoon.yawworld.data.session.UserSession
-import gh.shizkmoon.yawworld.data.teacher.SelectedTeacherStore
+import gh.shizkmoon.yawworld.data.account.AccountDomain
+import gh.shizkmoon.yawworld.ui.run.profileOf
 import gh.shizkmoon.yawworld.ui.run.components.uploadPresentation
 import gh.shizkmoon.yawworld.util.UploadCopy
 import java.time.LocalDateTime
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -238,7 +241,11 @@ class RunViewModelUploadTest {
                 source = source,
                 permissions = FakePermissionGate(LocationPermission.GRANTED),
             ),
-            selectedTeacherStore = SelectedTeacherStore().apply { select(teacher) },
+            accountDomain = AccountDomain(
+                sessionRepository = FakeSessionRepository(),
+                store = MemoryAccountStore(profile = profileOf(teacher)),
+                scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            ).apply { start() },
             nowMillis = { nowMillis },
             nowDateTime = { start },
             uploadQueue = queue,

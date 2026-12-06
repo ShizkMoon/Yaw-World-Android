@@ -1,7 +1,7 @@
 package gh.shizkmoon.yawworld.data.schoolroads
 
-import gh.shizkmoon.yawworld.data.geocode.KeyedFileCache
-import gh.shizkmoon.yawworld.data.geocode.KeyPolicy
+import gh.shizkmoon.yawworld.data.campus.KeyedFileCache
+import gh.shizkmoon.yawworld.data.campus.KeyPolicy
 
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import com.google.gson.JsonParser
@@ -142,7 +142,12 @@ class RemoteSchoolRoadsRepository(
     private fun parseMod(mod: String, digest: String): SchoolRoads? {
         val root = runCatching { JsonParser.parseString(mod).asJsonObject }.getOrNull()
             ?: return null
-        val label = root.get("school")?.takeIf { it.isJsonPrimitive }?.asString ?: ""
+        // The school label lives in `meta.school` since the mods repository's 7192078; a bare
+        // top-level `school` (the pre-meta shape) still answers for an old document.
+        val label = root.getAsJsonObject("meta")?.get("school")?.takeIf { it.isJsonPrimitive }?.asString
+            ?.takeIf(String::isNotBlank)
+            ?: root.get("school")?.takeIf { it.isJsonPrimitive }?.asString
+            ?: ""
         val body = root.get("roads")?.takeIf { it.isJsonObject }?.toString()
             ?: return null
         return SchoolRoadsParser.parse(body, digest, label)

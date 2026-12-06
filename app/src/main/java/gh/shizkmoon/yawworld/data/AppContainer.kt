@@ -8,8 +8,6 @@ import gh.shizkmoon.yawworld.data.api.ApiEnvelopes
 import gh.shizkmoon.yawworld.data.api.EntityCodec
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsStore
 import gh.shizkmoon.yawworld.data.model.entity.HomePageInfo
-import gh.shizkmoon.yawworld.data.runarea.FileRunZoneCache
-import gh.shizkmoon.yawworld.data.schoolroads.FileSchoolRoadsCache
 import gh.shizkmoon.yawworld.data.schoolroads.RemoteSchoolModRepository
 import gh.shizkmoon.yawworld.data.schoolroads.RemoteSchoolRoadsRepository
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolKey
@@ -22,6 +20,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import gh.shizkmoon.yawworld.BuildConfig
+import gh.shizkmoon.yawworld.data.account.AccountDomain
+import gh.shizkmoon.yawworld.data.account.FileAccountStore
 import gh.shizkmoon.yawworld.data.api.CoreGateway
 import gh.shizkmoon.yawworld.data.api.DebugOverrides
 import gh.shizkmoon.yawworld.data.api.DeviceIdentity
@@ -32,6 +32,9 @@ import gh.shizkmoon.yawworld.data.auth.AuthRepository
 import gh.shizkmoon.yawworld.data.auth.GeeTestSettings
 import gh.shizkmoon.yawworld.data.auth.RememberedCredentialsStore
 import gh.shizkmoon.yawworld.data.auth.RemoteAuthRepository
+import gh.shizkmoon.yawworld.data.campus.CampusRepository
+import gh.shizkmoon.yawworld.data.campus.CampusStore
+import gh.shizkmoon.yawworld.data.campus.FileCampusStore
 import gh.shizkmoon.yawworld.data.location.AndroidLocationSource
 import gh.shizkmoon.yawworld.data.runarea.CampusZoneRepository
 import gh.shizkmoon.yawworld.data.runarea.CheckpointBoard
@@ -44,13 +47,11 @@ import gh.shizkmoon.yawworld.data.runarea.RemoteCheckpointRepository
 import gh.shizkmoon.yawworld.data.runarea.RemoteRunFenceRepository
 import gh.shizkmoon.yawworld.data.geocode.ReverseGeocoder
 import gh.shizkmoon.yawworld.data.runarea.RunFenceRepository
-import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
 import gh.shizkmoon.yawworld.data.location.RuntimePermissionGate
 import gh.shizkmoon.yawworld.data.profile.ProfileRepository
 import gh.shizkmoon.yawworld.data.profile.ProfileSnapshot
 import gh.shizkmoon.yawworld.data.profile.ProfileUser
 import gh.shizkmoon.yawworld.data.profile.RemoteProfileRepository
-import gh.shizkmoon.yawworld.data.profile.RunProfileRepository
 import gh.shizkmoon.yawworld.data.profile.TeacherCount
 import gh.shizkmoon.yawworld.data.run.RemoteRunPolicyRepository
 import gh.shizkmoon.yawworld.data.run.RunPolicyRepository
@@ -66,9 +67,7 @@ import gh.shizkmoon.yawworld.data.run.upload.RunUploadRepository
 import gh.shizkmoon.yawworld.data.run.upload.UploadContext
 import gh.shizkmoon.yawworld.data.run.upload.UploadPermissions
 import gh.shizkmoon.yawworld.data.session.SessionStore
-import gh.shizkmoon.yawworld.data.teacher.PreferencesTeacherBindingStorage
 import gh.shizkmoon.yawworld.data.teacher.RemoteTeacherRepository
-import gh.shizkmoon.yawworld.data.teacher.SelectedTeacherStore
 import gh.shizkmoon.yawworld.data.teacher.TeacherRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -209,17 +208,16 @@ class AppContainer(context: Context) {
      */
     val runUploadQueue: RunUploadQueue = run {
         val repository = RunUploadRepository(runUploadGateway)
-        val runProfile = RunProfileRepository(api)
         RunUploadQueue(
             uploader = { input -> repository.upload(input) },
             store = trackStore,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
             // The packet signs a calorie figure derived from the runner's body weight, exactly as
-            // the official client does. Cached for the process; a failed read falls back to the
-            // dex's 67/54 kg, never to an invented weight.
-            profileFor = {
-                runProfile.user()?.let { user ->
-                    RunnerProfile(weightKg = user.weight, male = user.sex == ProfileUser.SEX_MALE)
+            // the official client does. The account store's cached profile answers it; a profile
+            // the store does not have falls back to the dex's 67/54 kg, never to an invented weight.
+            profileFor = { context ->
+                accountDomain.profileOf(context.uid)?.let { profile ->
+                    RunnerProfile(weightKg = profile.weight, male = profile.sex == 1)
                 }
             },
             // 官方在定位回调里逆地理一次、存进 `SportRecord.address`；这里在入队时算一次，
@@ -233,14 +231,21 @@ class AppContainer(context: Context) {
                 }
             },
             contextFor = context@{ run ->
-                val session = sessionStore.session.value ?: return@context null
+                // The row's own owner, not the signed-in session (2026-12-06 账号域整改): a
+                // record made under one account is retried under that account even after a
+                // switch. -1 (pre-field rows) keeps the old behaviour — the current session.
+                val session = sessionStore.session.value
+                val uid = run.ownerUid.takeIf { it >= 0 }
+                    ?: session?.uid
+                    ?: return@context null
+                val owner = session ?: return@context null
                 // A row that was never attempted has no rule snapshot to quote; minting one from
                 // today's session would upload values the run did not run under.
                 val snapshot = run.upload ?: return@context null
                 UploadContext(
-                    uid = session.uid,
+                    uid = uid,
                     unid = run.unid.takeIf { it >= 0 }
-                        ?: session.unid.toIntOrNull()
+                        ?: owner.unid.toIntOrNull()
                         ?: -1,
                     selDistance = snapshot.selDistance,
                     policy = snapshot.policy,
@@ -343,13 +348,16 @@ class AppContainer(context: Context) {
      */
     val campusZoneRepository: CampusZoneRepository = RemoteCampusZoneRepository(runFenceRepository)
 
+    /** The session's campus name, as the run chain and the campus store both key on it. */
+    private val schoolName: () -> String? = { sessionStore.session.value?.school }
+
     /**
-     * Checkpoints for the run area. The mod goes first (2026-12-05 用户口径：无缓存先 mod 后
-     * 官方): fence and rules out of the school mod, points still the official route. A mod that
-     * is missing or refuses falls through to the official chain (policy → fence → points), which
-     * also owns every error sentence. There is no bundled fallback: a failed chain is an error
-     * the screen states, because fake points made a run look recorded when it never left the
-     * device.
+     * Checkpoints for the run area. The campus document goes first (2026-12-05 用户口径：无缓存先
+     * mod 后官方): fence and rules out of the campus file (mod-shaped, see [campusRepository]),
+     * points still the official route. A document without a usable (fence, policy) falls through
+     * to the official chain (policy → fence → points), which also owns every error sentence.
+     * There is no bundled fallback: a failed chain is an error the screen states, because fake
+     * points made a run look recorded when it never left the device.
      */
     val checkpointRepository: CheckpointRepository = RemoteCheckpointRepository(
         api = api,
@@ -357,10 +365,11 @@ class AppContainer(context: Context) {
         fenceRepository = runFenceRepository,
         selectedUnid = selectedUnid,
         modZone = modZone@{
-            if (schoolModState.state.value.text.isBlank()) return@modZone null
-            val sex = runnerProfileRepository.user()?.sex ?: return@modZone null
-            if (sex != 0 && sex != 1) return@modZone null
-            schoolModState.state.value.text to sex
+            val document = campusRepository.load(schoolName().orEmpty())
+            val sex = accountDomain.profile?.sex?.takeIf { it == 0 || it == 1 } ?: return@modZone null
+            val policy = document.toRunPolicy(sex)
+            if (policy == null || policy.minDistance <= 0) return@modZone null
+            document.toJson() to sex
         },
         modZoneSource = ModRunZoneSource { text, sex -> ModRunZoneParser.parse(text, sex) },
     )
@@ -374,17 +383,40 @@ class AppContainer(context: Context) {
 
     /**
      * The school mod for the record generator: roads, fence and per-gender rules in one document,
-     * published by `yaw-world-school-modules` (one hash-named file per campus, manifest-indexed).
-     * Cached one file per mod hash, next to the road overlay's cache.
+     * published by `yaw-world-school-modules`. The fetch face only — the document text itself is
+     * cached inside the campus file (2026-12-06 校级合并：三处校级缓存并成一份).
      */
     val schoolModRepository: SchoolModRepository = RemoteSchoolModRepository(
         cacheDirectory = java.io.File(appContext.filesDir, "school-mods"),
     )
 
+
+    /**
+     * The campus-level store: one file per school digest (`files/campus/<digest>.json`), the mod
+     * shape plus this client's `yaw` ledger. Serves fence/policy to the run chain, roads to the
+     * overlay and the whole document to the simulator — the three former caches (run-zones,
+     * school-roads, school-mods' text copies) are this one file now.
+     */
+    val campusStore: CampusStore = FileCampusStore(
+        directory = java.io.File(appContext.filesDir, "campus"),
+    )
+
+    /**
+     * The campus scheduler: digest → stored document → missing/stale segments re-asked (roads
+     * from the mod, policy/fence from the official chain) → merged and written back.
+     */
+    val campusRepository: CampusRepository = CampusRepository(
+        store = campusStore,
+        mods = schoolModRepository,
+        runPolicyRepository = runPolicyRepository,
+        runFenceRepository = runFenceRepository,
+        selectUnid = selectedUnid,
+    )
+
     /**
      * The session's school-mod attributes ([SchoolModState]): the parsed rules/validTime/ref the
-     * 我的 page's mod row and the record page's generation chain both read, loaded cache-first
-     * through [schoolModRepository]. One process-lifetime holder, like the session itself.
+     * 我的 page's mod row and the record page's generation chain both read. The document text
+     * comes from the campus store; the mod repository is asked only for the ref-switching face.
      */
     val schoolModState: SchoolModState = SchoolModState(
         repository = schoolModRepository,
@@ -392,18 +424,15 @@ class AppContainer(context: Context) {
     )
 
     /**
-     * The school's own routing network, one file per school.
-     *
-     * The source is the school **mod** (`yaw-world-school-modules`, served over jsDelivr): its
-     * `roads` segment is the overlay's FeatureCollection, so the map layer and the record
-     * generator read the same document — a school is added by a pull request there and nothing
-     * here goes stale. The mod itself is fetched on the first lookup (and cached by
-     * [schoolModRepository]); the parsed network is cached per school digest on top. A school the
-     * mods manifest does not know reports that plainly and the page keeps working on the basemap
-     * alone.
+     * The school's own routing network, parsed from the campus document's roads segment — the
+     * overlay and the record generator read the same document, so a school is added by a pull
+     * request in the mods repository and nothing here goes stale. A school whose document carries
+     * no roads reports that plainly and the page keeps working on the basemap alone.
      */
     val schoolRoadsRepository: RemoteSchoolRoadsRepository = RemoteSchoolRoadsRepository(
-        cache = FileSchoolRoadsCache(java.io.File(appContext.filesDir, "school-roads")),
+        cache = gh.shizkmoon.yawworld.data.schoolroads.FileSchoolRoadsCache(
+            java.io.File(appContext.filesDir, "school-roads"),
+        ),
         mods = schoolModRepository,
         debugDocument = {
             if (BuildConfig.DEBUG) {
@@ -415,33 +444,25 @@ class AppContainer(context: Context) {
     )
 
     /**
-     * The signed-in runner's profile facts for the record generator: the sim picks the gender side
-     * of the mod's rules from `UserInfo.sex`. Same cache semantics the upload queue's profile read
-     * has — one process-lifetime `RunProfileRepository`, so the two callers share one request.
+     * The account domain: one holder that watches the session's uid, loads the uid's cached
+     * profile facts (campus, sex, weight, the semester's enrolment) and resets the process-wide
+     * holders on a switch or a sign-out (2026-12-06 账号域整改).
      */
-    val runnerProfileRepository: RunProfileRepository = RunProfileRepository(api)
-
-    /**
-     * Last run-chain answer per school, on disk.
-     *
-     * The file key is the school-name digest, not the account: the answer's fields (fence, policy)
-     * describe the campus, so every account of the same school reuses one file — that is also what
-     * makes the fence available on a device that has never seen a scoring window, as long as any
-     * same-school account ever cached it. Sign-out clears the session only, not this.
-     *
-     * The server allows three point requests per five minutes; without this every cold start and
-     * every return from the background re-asked, got throttled, and the screen dropped the points
-     * (and with them the campus fence).
-     */
-    val runZoneCache: RunZoneCache = FileRunZoneCache(
-        directory = java.io.File(appContext.filesDir, "run-zones"),
-        account = {
-            sessionStore.session.value?.school?.let { SchoolKey.digestOf(it) }.orEmpty()
-        },
+    val accountDomain: AccountDomain = AccountDomain(
+        sessionRepository = sessionStore,
+        store = FileAccountStore(appContext),
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        onSwitch = listOf(
+            { checkpointBoard.clear() },
+        ),
     )
 
-    /** Persisted: the binding has to survive a restart, the run records quote it as a snapshot. */
-    val selectedTeacherStore = SelectedTeacherStore(PreferencesTeacherBindingStorage(appContext))
+    init {
+        // The account domain watches the session from the first frame: the restored session loads
+        // its cached profile right away, a sign-out or a rejected session drops the holders.
+        accountDomain.start()
+    }
+
 
     /**
      * Profile source. Needs the signed-in user's display fields, which only the login screen has,
@@ -479,6 +500,9 @@ class AppContainer(context: Context) {
             selectUnid = selectedUnid,
             // The session's mod window judges which complete runs the server credits (有效次数).
             modState = schoolModState,
+            // The account store receives what this read learned (sex, weight, campus fields) and
+            // hands back the cached facts when the read failed (2026-12-06 账号域整改).
+            accountStore = accountDomain,
         )
     }
 

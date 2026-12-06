@@ -1,12 +1,10 @@
 package gh.shizkmoon.yawworld.ui.simulator
 
 import gh.shizkmoon.yawworld.MainDispatcherRule
-import gh.shizkmoon.yawworld.data.runarea.CachedRunZone
 import gh.shizkmoon.yawworld.data.runarea.CheckpointBoard
 import gh.shizkmoon.yawworld.data.runarea.CheckpointRepository
 import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
-import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
 import gh.shizkmoon.yawworld.data.runarea.RunZoneData
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModRepository
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModNotPublishedException
@@ -26,7 +24,12 @@ import gh.shizkmoon.yawworld.data.run.upload.RunUploadQueue
 import gh.shizkmoon.yawworld.data.run.upload.RunUploader
 import gh.shizkmoon.yawworld.data.run.upload.UploadResult
 import gh.shizkmoon.yawworld.data.session.UserSession
-import gh.shizkmoon.yawworld.data.teacher.SelectedTeacherStore
+import gh.shizkmoon.yawworld.data.account.AccountDomain
+import gh.shizkmoon.yawworld.ui.run.MemoryAccountStore
+import gh.shizkmoon.yawworld.ui.run.MemoryCampusStore
+import gh.shizkmoon.yawworld.ui.run.FakeSessionRepository
+import gh.shizkmoon.yawworld.data.campus.CampusRepository
+import gh.shizkmoon.yawworld.data.campus.CampusDocument
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -68,8 +71,8 @@ class SimulatorViewModelTest {
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             // 打卡点不缓存（2026-12-06 用户口径）：缓存命中也照样现取点位，缓存的围栏先画。
             val points = FakePoints(Result.success(zoneData()))
-            val cache = FakeZoneCache(listOf(CachedRunZone(savedAtMillis = now, zone = zoneData())))
-            val viewModel = viewModel(points = points, cache = cache)
+            val cache = fakeCampusRepository(savedAtMillis = now)
+            val viewModel = viewModel(points = points, cache = cache, school = "江城大学")
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
@@ -90,7 +93,7 @@ class SimulatorViewModelTest {
     fun anEmptyCacheAsksTheRepositoryOnceAndKeepsItsAnswer() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val points = FakePoints(Result.success(zoneData()))
-            val viewModel = viewModel(points = points, cache = FakeZoneCache(emptyList()))
+            val viewModel = viewModel(points = points, cache = null)
             advanceUntilIdle()
 
             assertEquals(1, points.loads)
@@ -103,8 +106,8 @@ class SimulatorViewModelTest {
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             // 打卡点不缓存：缓存命中也现取点位；这次现取失败，缓存的围栏留在屏上，错误句显示。
             val points = FakePoints(Result.failure(IllegalStateException("校园区接口超时")))
-            val cache = FakeZoneCache(listOf(CachedRunZone(savedAtMillis = now, zone = zoneData())))
-            val viewModel = viewModel(points = points, cache = cache)
+            val cache = fakeCampusRepository(savedAtMillis = now)
+            val viewModel = viewModel(points = points, cache = cache, school = "江城大学")
             advanceUntilIdle()
 
             assertEquals(1, points.loads)
@@ -116,7 +119,7 @@ class SimulatorViewModelTest {
     fun thePageAsksForTheRunAreaOnceHoweverOftenItIsComposed() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val points = FakePoints(Result.success(zoneData()))
-            val viewModel = viewModel(points = points, cache = FakeZoneCache(emptyList()))
+            val viewModel = viewModel(points = points, cache = null)
             advanceUntilIdle()
             assertEquals(1, points.loads)
 
@@ -135,7 +138,7 @@ class SimulatorViewModelTest {
             // A failed load already spent its point request; re-asking on every entry would spend
             // the whole quota. Only 重新加载 does that.
             val points = FakePoints(Result.failure(IllegalStateException("校园区接口超时")))
-            val viewModel = viewModel(points = points, cache = FakeZoneCache(emptyList()))
+            val viewModel = viewModel(points = points, cache = null)
             advanceUntilIdle()
 
             viewModel.ensureZone()
@@ -929,7 +932,7 @@ class SimulatorViewModelTest {
     private fun viewModel(
         store: RunTrackStore = FakeTrackStore(),
         points: FakePoints = FakePoints(Result.success(zoneData())),
-        cache: RunZoneCache? = null,
+        cache: CampusRepository? = null,
         board: CheckpointBoard? = null,
         queue: RunUploadQueue? = null,
         session: UserSession? = null,
@@ -943,8 +946,12 @@ class SimulatorViewModelTest {
         trackStore = store,
         checkpointRepository = points,
         checkpointBoard = board,
-        selectedTeacherStore = SelectedTeacherStore(),
-        zoneCache = cache,
+        accountDomain = AccountDomain(
+            sessionRepository = FakeSessionRepository(),
+            store = MemoryAccountStore(profile = null),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+        ).apply { start() },
+        campusRepository = cache,
         uploadQueue = queue,
         uploadSession = { session },
         uploadUnauthorized = { 0 },
@@ -987,13 +994,36 @@ class SimulatorViewModelTest {
         }
     }
 
-    private class FakeZoneCache(private val entries: List<CachedRunZone>) : RunZoneCache {
-        override suspend fun read(): List<CachedRunZone> = entries
-
-        override suspend fun write(entry: CachedRunZone) = Unit
-
-        override suspend fun clear() = Unit
-    }
+    /** A [CampusRepository] over one stored fence/policy document (no sources at all). */
+    private fun fakeCampusRepository(savedAtMillis: Long): CampusRepository = CampusRepository(
+        store = MemoryCampusStore(
+            CampusDocument(
+                school = "江城大学",
+                digest = gh.shizkmoon.yawworld.data.schoolroads.SchoolKey.digestOf("江城大学"),
+                savedAtMillis = savedAtMillis,
+                policy = listOf(
+                    mapOf("minDistance" to com.google.gson.JsonPrimitive(2_000), "dayGoal" to com.google.gson.JsonPrimitive(5_000.0)),
+                    mapOf("minDistance" to com.google.gson.JsonPrimitive(2_000), "dayGoal" to com.google.gson.JsonPrimitive(8_000.0)),
+                ),
+                fenceId = 1,
+                fence = TestGeo.zone.boundary,
+                fenceStamp = CampusDocument.Stamp(at = savedAtMillis, from = CampusDocument.FROM_SERVER),
+                policyStamp = CampusDocument.Stamp(at = savedAtMillis, from = CampusDocument.FROM_SERVER),
+            ),
+        ),
+        mods = object : SchoolModRepository {
+            override suspend fun load(school: String, force: Boolean, atRef: String?): Result<gh.shizkmoon.yawworld.data.schoolroads.SchoolModPick> =
+                Result.failure(IllegalStateException("no mods in the unit tests"))
+        },
+        runPolicyRepository = object : gh.shizkmoon.yawworld.data.run.RunPolicyRepository {
+            override suspend fun fetch(selectUnid: Int): Result<gh.shizkmoon.yawworld.data.run.RunPolicy> =
+                Result.failure(IllegalStateException("no policy"))
+        },
+        runFenceRepository = object : gh.shizkmoon.yawworld.data.runarea.RunFenceRepository {
+            override suspend fun load(): Result<gh.shizkmoon.yawworld.data.runarea.RunFenceSet> =
+                Result.failure(IllegalStateException("no fence"))
+        },
+    )
 
     private open class FakeTrackStore : RunTrackStore {
         private val signal = MutableStateFlow(0)
@@ -1086,7 +1116,8 @@ class SimulatorViewModelTest {
                 "dayGoal": 8000.0, "minDistance": 1500}
              ],
              "fence": {"points": [[30.0, 120.0], [30.1, 120.0], [30.1, 120.1]]},
-             "roads": {"features": []}}
+             "roads": {"type": "FeatureCollection", "features": [{"type": "Feature",
+               "geometry": {"type": "LineString", "coordinates": [[120.0, 30.0], [120.01, 30.01]]}}]}}
         """.trimIndent()
     }
 }

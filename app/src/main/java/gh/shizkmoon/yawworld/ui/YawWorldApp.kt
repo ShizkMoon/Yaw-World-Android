@@ -135,7 +135,7 @@ private fun SignedInApp(
             repository = container.runHistoryRepository,
             schoolRoadsRepository = container.schoolRoadsRepository,
             schoolName = { container.sessionStore.session.value?.school },
-            zoneCache = container.runZoneCache,
+            campusRepository = container.campusRepository,
             locationAnchor = { container.locationProvider.currentFix()?.gcj02 },
             semesterSpans = container.semesterSpans,
             modState = container.schoolModState,
@@ -154,7 +154,7 @@ private fun SignedInApp(
     val simulatorViewModel: SimulatorViewModel = viewModel(
         factory = SimulatorViewModel.factory(container),
     )
-    val selectedTeacher by container.selectedTeacherStore.selected.collectAsStateWithLifecycle()
+    val selectedTeacher by container.accountDomain.selectedTeacher.collectAsStateWithLifecycle()
     // The shell reads the run status for one reason: a live run owns the whole screen. While
     // RUNNING or PAUSED the bottom navigation is hidden, which hands the map the bar's 80 dp and,
     // more importantly, removes the two taps that could leave the console mid-run.

@@ -39,7 +39,6 @@ class RemoteTeacherRepository(
     private val api: SportsWorldApi,
 ) : TeacherRepository {
     private val mutex = Mutex()
-    private var cached: TeacherBinding? = null
 
     /**
      * One `student/get/class` answer: the candidate rows plus the semester flags the page needs to
@@ -98,7 +97,7 @@ class RemoteTeacherRepository(
     }
 
     override suspend fun refresh(): Result<Unit> = try {
-        reRead()
+        load()
         Result.success(Unit)
     } catch (error: ApiException) {
         Result.failure(error)
@@ -152,7 +151,7 @@ class RemoteTeacherRepository(
                     }
                     is ApiEnvelopes.Outcome.Accepted -> accepted++
                 }
-                val bound = reRead()?.teachers?.firstOrNull { it.isBound }
+                val bound = loadBinding().teachers.firstOrNull { it.isBound }
                 if (bound != null) {
                     if (mid != null && bound.teacherMid == mid) return Result.success(Unit)
                     // Something bound — but not the teacher that was asked for. Firing more shapes
@@ -196,7 +195,13 @@ class RemoteTeacherRepository(
                     )
                 is ApiEnvelopes.Outcome.Accepted -> Unit
             }
-            val after = reRead()
+            val after: TeacherBinding? = try {
+                loadBinding()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
             if (after?.teachers?.none { it.isBound } != false) {
                 Result.success(Unit)
             } else {
@@ -223,20 +228,13 @@ class RemoteTeacherRepository(
      * mistaken for "did not bind" (that would make a successful write look failed) nor for
      * "did bind".
      */
-    private suspend fun reRead(): TeacherBinding? = try {
-        loadBinding().also { cached = it }
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
-        null
-    }
-
     /**
-     * The `student/get/class` read behind every accessor. A failed read is not cached, so a retry
-     * from the page issues a fresh request instead of replaying the failure forever.
+     * The `student/get/class` read behind every accessor. Deliberately uncached (2026-12-06
+     * 用户口径：老师仓库不缓存，必须每次现查，改绑属于低频操作): every accessor costs one
+     * request, and `refresh` is simply a fresh read like the others.
      */
     private suspend fun load(): TeacherBinding = mutex.withLock {
-        cached ?: loadBinding().also { cached = it }
+        loadBinding()
     }
 
     private suspend fun loadBinding(): TeacherBinding {

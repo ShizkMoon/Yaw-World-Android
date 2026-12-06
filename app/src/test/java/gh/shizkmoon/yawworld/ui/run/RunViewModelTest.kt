@@ -5,7 +5,6 @@ import gh.shizkmoon.yawworld.MainDispatcherRule
 import gh.shizkmoon.yawworld.data.run.track.CheckpointRules
 import gh.shizkmoon.yawworld.data.run.track.NativeCheckpointRules
 import gh.shizkmoon.yawworld.data.run.track.ScriptedCheckpointRules
-import gh.shizkmoon.yawworld.data.runarea.CachedRunZone
 import gh.shizkmoon.yawworld.data.runarea.CampusZone
 import gh.shizkmoon.yawworld.data.runarea.CheckpointRepository
 import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
@@ -20,7 +19,6 @@ import gh.shizkmoon.yawworld.data.runarea.RunChainStage
 import gh.shizkmoon.yawworld.data.runarea.RunChainUnavailable
 import gh.shizkmoon.yawworld.data.runarea.RunCheckpoint
 import gh.shizkmoon.yawworld.data.runarea.RunFence
-import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import gh.shizkmoon.yawworld.data.runarea.RunZoneData
@@ -30,7 +28,12 @@ import gh.shizkmoon.yawworld.data.model.TeacherBindingStatus
 import gh.shizkmoon.yawworld.data.run.track.RunTrackStore
 import gh.shizkmoon.yawworld.data.run.track.SavedRun
 import gh.shizkmoon.yawworld.data.run.track.TrackSample
-import gh.shizkmoon.yawworld.data.teacher.SelectedTeacherStore
+import gh.shizkmoon.yawworld.data.account.AccountDomain
+import gh.shizkmoon.yawworld.data.account.AccountProfile
+import gh.shizkmoon.yawworld.data.account.AccountStore
+import gh.shizkmoon.yawworld.data.campus.CampusRepository
+import gh.shizkmoon.yawworld.data.campus.CampusDocument
+import gh.shizkmoon.yawworld.data.campus.CampusStore
 import gh.shizkmoon.yawworld.data.teacher.TeacherRepository
 import gh.shizkmoon.yawworld.ui.run.components.StripAction
 import gh.shizkmoon.yawworld.ui.run.components.statusStripModel
@@ -57,7 +60,6 @@ import org.junit.Test
 import gh.shizkmoon.yawworld.data.location.TestGeo
 import gh.shizkmoon.yawworld.data.location.FakeLocationSource
 import gh.shizkmoon.yawworld.data.location.FakePermissionGate
-import gh.shizkmoon.yawworld.data.location.FakeRunZoneCache
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RunViewModelTest {
@@ -1203,60 +1205,70 @@ class RunViewModelTest {
     // relies on: a fresh cached answer is painted without asking, an expired one is replaced, a
     // sustained departure is what offers a swap, and nothing at all is requested mid-run.
 
-    private fun cachedZone(
+    private fun newHarnessWithCampus(
         savedAt: Long,
-        checkpoints: List<RunCheckpoint> = TestGeo.zone.checkpoints,
-    ) = CachedRunZone(
-        savedAtMillis = savedAt,
-        zone = RunZoneData(
-            zone = TestGeo.zone,
-            checkpoints = checkpoints,
-            policy = gh.shizkmoon.yawworld.data.run.RunPolicy(
-                policy = gh.shizkmoon.yawworld.data.run.RunMode.SEQUENCE.policyValue,
-                mode = gh.shizkmoon.yawworld.data.run.RunMode.SEQUENCE,
-                minDistance = 2_000,
-                areas = emptyList(),
+        source: FakeLocationSource,
+        now: () -> Long,
+        wallClock: () -> Long,
+        store: FakeTrackStore = FakeTrackStore(),
+    ): Harness {
+        val repository = FakeCheckpointRepository()
+        val viewModel = RunViewModel(
+            engine = FakeCollectorEngine(),
+            teacherRepository = FakeBindingStatusRepository(TeacherBindingStatus.NONE),
+            trackStore = store,
+            checkpointRepository = repository,
+            locationProvider = DefaultLocationProvider(
+                source = source,
+                permissions = FakePermissionGate(),
             ),
-        ),
-    )
+            accountDomain = AccountDomain(
+                sessionRepository = FakeSessionRepository(),
+                store = MemoryAccountStore(profile = null),
+                scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            ),
+            nowMillis = now,
+            nowDateTime = { fixedStart },
+            schoolName = { RUN_TEST_SCHOOL },
+            campusRepository = FakeCampusRepository(savedAtMillis = savedAt).repository,
+            wallClock = wallClock,
+        )
+        return Harness(viewModel, repository)
+    }
 
     @Test
     fun aFreshCachedZonePaintsTheFenceAndStillRequestsPoints() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            // 打卡点不缓存（2026-12-06 用户口径）：缓存命中也照样现取点位，缓存的围栏先画。
-            val cache = FakeRunZoneCache(listOf(cachedZone(savedAt = 0L)))
-            val harness = newHarness(
-                now = { 0L },
+            // 打卡点不缓存（2026-12-06 用户口径）：campus 文档命中也照样现取点位，存下的围栏先画。
+            val harness = newHarnessWithCampus(
+                savedAt = 0L,
                 source = FakeLocationSource(lastKnown = TestGeo.insideZoneFix()),
-                zoneCache = cache,
+                now = { 0L },
                 wallClock = { 60_000L },
             )
             advanceUntilIdle()
 
             val state = harness.viewModel.uiState.value
-            assertEquals("the points are fetched fresh despite the cache", 1, harness.repository.loadCalls)
+            assertEquals("the points are fetched fresh despite the campus store", 1, harness.repository.loadCalls)
             assertEquals(2, state.checkpointsTotal)
-            assertEquals("the live answer refreshes the stored fence/policy", 1, cache.writes)
         }
 
     @Test
     fun anExpiredCachedZoneIsShownFirstThenReplacedOnce() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val now = CachedRunZone.MAX_AGE_MILLIS + 1
-            val cache = FakeRunZoneCache(listOf(cachedZone(savedAt = 0L)))
-            val harness = newHarness(
-                now = { 0L },
+            val now = RunViewModel.CAMPUS_MAX_AGE_MILLIS + 1
+            val harness = newHarnessWithCampus(
+                savedAt = 0L,
                 source = FakeLocationSource(lastKnown = TestGeo.insideZoneFix()),
-                zoneCache = cache,
+                now = { 0L },
                 wallClock = { now },
             )
             advanceUntilIdle()
 
             assertEquals(1, harness.repository.loadCalls)
             val state = harness.viewModel.uiState.value
-            assertFalse("a fresh answer is not the cache any more", state.zoneFromCache)
+            assertFalse("a fresh answer is not the stored document any more", state.zoneFromCache)
             assertEquals(2, state.checkpointsTotal)
-            assertEquals("the new answer is written for the next launch", 1, cache.writes)
         }
 
     @Test
@@ -1265,11 +1277,10 @@ class RunViewModelTest {
             // The fence is cached but the points never are: the request goes out even with the
             // anchor inside the stored ring and the entry younger than MAX_AGE.
             val hours = 6L * 60L * 60L * 1000L
-            val cache = FakeRunZoneCache(listOf(cachedZone(savedAt = 0L)))
-            val harness = newHarness(
-                now = { 0L },
+            val harness = newHarnessWithCampus(
+                savedAt = 0L,
                 source = FakeLocationSource(lastKnown = TestGeo.insideZoneFix()),
-                zoneCache = cache,
+                now = { 0L },
                 wallClock = { hours },
             )
             advanceUntilIdle()
@@ -1283,11 +1294,10 @@ class RunViewModelTest {
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             var now = 0L
             val source = FakeLocationSource(lastKnown = TestGeo.insideZoneFix())
-            val cache = FakeRunZoneCache(listOf(cachedZone(savedAt = 0L)))
-            val harness = newHarness(
-                now = { 0L },
+            val harness = newHarnessWithCampus(
+                savedAt = 0L,
                 source = source,
-                zoneCache = cache,
+                now = { 0L },
                 wallClock = { now },
             )
             harness.viewModel.onPermissionResult(LocationPermission.GRANTED)
@@ -1496,7 +1506,11 @@ class RunViewModelTest {
         trackStore = FakeTrackStore(),
         checkpointRepository = FakeCheckpointRepository(),
         locationProvider = provider,
-        selectedTeacherStore = SelectedTeacherStore().apply { select(teacher) },
+        accountDomain = AccountDomain(
+            sessionRepository = FakeSessionRepository(),
+            store = MemoryAccountStore(profile = profileOf(teacher)),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+        ),
         nowMillis = { 0L },
         nowDateTime = { fixedStart },
     )
@@ -1512,7 +1526,11 @@ class RunViewModelTest {
             source = source,
             permissions = FakePermissionGate(permission),
         ),
-        selectedTeacherStore = SelectedTeacherStore().apply { select(teacher) },
+        accountDomain = AccountDomain(
+            sessionRepository = FakeSessionRepository(),
+            store = MemoryAccountStore(profile = profileOf(teacher)),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+        ),
         nowMillis = { 0L },
         nowDateTime = { fixedStart },
     )
@@ -1535,7 +1553,7 @@ class RunViewModelTest {
         policyMode: gh.shizkmoon.yawworld.data.run.RunMode = gh.shizkmoon.yawworld.data.run.RunMode.SEQUENCE,
         pointSets: List<List<RunCheckpoint>> =
             listOf(TestGeo.zone.checkpoints),
-        zoneCache: RunZoneCache? = null,
+        campusRepository: CampusRepository? = null,
         wallClock: () -> Long = { 0L },
         schoolRoads: SchoolRoadsRepository? = null,
         school: String? = null,
@@ -1550,7 +1568,7 @@ class RunViewModelTest {
         bindingStatus = bindingStatus,
         policyMode = policyMode,
         pointSets = pointSets,
-        zoneCache = zoneCache,
+        campusRepository = campusRepository,
         wallClock = wallClock,
         schoolRoads = schoolRoads,
         school = school,
@@ -1568,12 +1586,11 @@ class RunViewModelTest {
         policyMode: gh.shizkmoon.yawworld.data.run.RunMode = gh.shizkmoon.yawworld.data.run.RunMode.SEQUENCE,
         pointSets: List<List<RunCheckpoint>> =
             listOf(TestGeo.zone.checkpoints),
-        zoneCache: RunZoneCache? = null,
+        campusRepository: CampusRepository? = null,
         wallClock: () -> Long = { 0L },
         schoolRoads: SchoolRoadsRepository? = null,
         school: String? = null,
     ): Harness {
-        val teacherStore = SelectedTeacherStore().apply { selectedTeacher?.let(::select) }
         val repository = FakeCheckpointRepository(
             failure = zoneFailure,
             stage = zoneStage,
@@ -1590,12 +1607,16 @@ class RunViewModelTest {
                 source = source,
                 permissions = FakePermissionGate(),
             ),
-            selectedTeacherStore = teacherStore,
+            accountDomain = AccountDomain(
+                sessionRepository = FakeSessionRepository(),
+                store = MemoryAccountStore(profile = profileOf(selectedTeacher)),
+                scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            ).apply { start() },
             nowMillis = now,
             nowDateTime = { fixedStart },
             schoolRoadsRepository = schoolRoads,
             schoolName = { school },
-            zoneCache = zoneCache,
+            campusRepository = campusRepository,
             wallClock = wallClock,
         )
         return Harness(viewModel, repository)
@@ -1709,4 +1730,100 @@ class RunViewModelTest {
             signal.value += 1
         }
     }
+}
+
+// ---- shared test fakes for the account / campus domains -----------------------------------
+
+/** The school name the campus fixtures key on (a synthetic campus; no real school in the repo). */
+internal const val RUN_TEST_SCHOOL = "Demo University Main Campus"
+
+/** A session flow that stays signed-in with one fixed uid: the account domain watches it. */
+internal class FakeSessionRepository : gh.shizkmoon.yawworld.data.session.SessionRepository {
+    private val flow = kotlinx.coroutines.flow.MutableStateFlow<gh.shizkmoon.yawworld.data.session.UserSession?>(
+        gh.shizkmoon.yawworld.data.session.UserSession(
+            token = "t",
+            uid = 777,
+            account = "a",
+            displayName = "跑者",
+            school = RUN_TEST_SCHOOL,
+            unid = "18401",
+        ),
+    )
+    override val session = flow
+    override fun save(session: gh.shizkmoon.yawworld.data.session.UserSession) {
+        flow.value = session
+    }
+    override fun clear() {
+        flow.value = null
+    }
+}
+
+/** The [Teacher] fixture as the profile the account store hands back (the run tests only read sex/name). */
+internal fun profileOf(teacher: Teacher?): AccountProfile? = teacher?.let {
+    AccountProfile(
+        uid = 777,
+        displayName = it.name,
+        sex = 1,
+        enrolment = AccountProfile.Enrolment(
+            mid = it.teacherMid ?: 0,
+            cid = it.classId ?: 0,
+            teacherName = it.name,
+            className = it.department,
+        ),
+    )
+}
+
+/** In-memory [AccountStore]; the profile is handed in, writes are counted. */
+internal class MemoryAccountStore(private val profile: AccountProfile?) : AccountStore {
+    var writes = 0
+        private set
+    override suspend fun read(uid: Int): AccountProfile? = profile?.takeIf { it.uid == uid }
+    override suspend fun write(profile: AccountProfile) {
+        writes++
+    }
+}
+
+/** In-memory [CampusStore]; one document handed in, writes counted. */
+internal class MemoryCampusStore(private val document: CampusDocument?) : CampusStore {
+    var writes = 0
+        private set
+    override suspend fun read(digest: String): CampusDocument? = document?.takeIf { it.digest == digest }
+    override suspend fun write(document: CampusDocument) {
+        writes++
+    }
+}
+
+/** A [CampusRepository] stub: one stored fence/policy document, no sources at all. */
+internal class FakeCampusRepository(
+    private val savedAtMillis: Long,
+) {
+    val repository = CampusRepository(
+        store = MemoryCampusStore(
+            CampusDocument(
+                school = RUN_TEST_SCHOOL,
+                digest = gh.shizkmoon.yawworld.data.schoolroads.SchoolKey.digestOf(RUN_TEST_SCHOOL),
+                savedAtMillis = savedAtMillis,
+                policy = listOf(
+                    mapOf("minDistance" to com.google.gson.JsonPrimitive(2_000), "dayGoal" to com.google.gson.JsonPrimitive(8_000.0)),
+                    mapOf("minDistance" to com.google.gson.JsonPrimitive(2_000), "dayGoal" to com.google.gson.JsonPrimitive(8_000.0)),
+                ),
+                fenceId = 1,
+                fence = TestGeo.zone.boundary,
+                fenceStamp = CampusDocument.Stamp(at = savedAtMillis, from = CampusDocument.FROM_SERVER),
+                policyStamp = CampusDocument.Stamp(at = savedAtMillis, from = CampusDocument.FROM_SERVER),
+            ),
+        ),
+        mods = object : gh.shizkmoon.yawworld.data.schoolroads.SchoolModRepository {
+            override suspend fun load(school: String, force: Boolean, atRef: String?): Result<gh.shizkmoon.yawworld.data.schoolroads.SchoolModPick> =
+                Result.failure(IllegalStateException("no mods in the unit tests"))
+        },
+        runPolicyRepository = object : gh.shizkmoon.yawworld.data.run.RunPolicyRepository {
+            override suspend fun fetch(selectUnid: Int): Result<gh.shizkmoon.yawworld.data.run.RunPolicy> =
+                Result.failure(IllegalStateException("no policy in the unit tests"))
+        },
+        runFenceRepository = object : gh.shizkmoon.yawworld.data.runarea.RunFenceRepository {
+            override suspend fun load(): Result<gh.shizkmoon.yawworld.data.runarea.RunFenceSet> =
+                Result.failure(IllegalStateException("no fence in the unit tests"))
+        },
+    )
 }

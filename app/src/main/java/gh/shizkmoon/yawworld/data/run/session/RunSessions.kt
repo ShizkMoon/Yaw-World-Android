@@ -52,6 +52,8 @@ object RunSessions {
                 unidProvider = {
                     container.sessionStore.session.value?.unid?.toIntOrNull() ?: -1
                 },
+                // 落记录盖 uid 章（SavedRun.ownerUid）：重试时按记录自己的主人发，不跟当前会话。
+                ownerUidProvider = { container.sessionStore.session.value?.uid ?: -1 },
                 // 官方 `ServerDate.OooO00o()` 与开跑后的 `requestStartTime()` 都走 `gmttime`；
                 // 一次校正失败由控制器退回手机钟，起跑照常。
                 serverTimeSource = container.serverTimeSource,

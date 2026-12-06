@@ -98,6 +98,15 @@ data class SavedRun(
     val heartRateSensorAvailable: Boolean = false,
     /** Campus (`selectedUnid`) the run belongs to; -1 when unknown. */
     val unid: Int = -1,
+    /**
+     * The uid the run was made under, stamped at record time. Upload paths quote the row's own
+     * owner, never the signed-in session: an account switch between record and retry must not
+     * send the previous account's run under the new one (2026-12-06 账号域整改).
+     *
+     * -1 = a row written before the field existed; those keep the old behaviour — the retry goes
+     * out under the currently signed-in uid.
+     */
+    val ownerUid: Int = -1,
     /** Checkpoint rows as the server sent them, for the `fixed_point_json` of a retried upload. */
     val fivePoints: List<RunFivePoint> = emptyList(),
     /** `geoFencesJson` the run's area was drawn from; "" when the chain never reached a fence. */
@@ -530,6 +539,8 @@ internal object TrackCodec {
         val stepDetectorAvailable: Boolean? = null,
         val heartRateSensorAvailable: Boolean? = null,
         val unid: Int? = null,
+        /** `SavedRun.ownerUid`; -1 on rows written before the field (upload falls back to the session). */
+        val ownerUid: Int? = null,
         val fivePoints: List<StoredFivePoint>? = null,
         val geoFencesJson: String? = null,
         val runAreaId: Int? = null,
@@ -604,6 +615,7 @@ internal object TrackCodec {
                 stepDetectorAvailable = stepDetectorAvailable ?: false,
                 heartRateSensorAvailable = heartRateSensorAvailable ?: false,
                 unid = unid ?: -1,
+                ownerUid = ownerUid ?: -1,
                 fivePoints = normaliseStoredPositions(
                     fivePoints.orEmpty().map { point ->
                         RunFivePoint(
@@ -694,6 +706,7 @@ internal object TrackCodec {
                 stepDetectorAvailable = run.stepDetectorAvailable,
                 heartRateSensorAvailable = run.heartRateSensorAvailable,
                 unid = run.unid,
+                ownerUid = run.ownerUid,
                 fivePoints = run.fivePoints.map { point ->
                     StoredFivePoint(
                         id = point.id,

@@ -1,6 +1,4 @@
-package gh.shizkmoon.yawworld.data.geocode
-
-import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
+package gh.shizkmoon.yawworld.data.campus
 
 import gh.shizkmoon.yawworld.data.api.NativeCore
 import gh.shizkmoon.yawworld.data.api.coreAnswer
@@ -19,18 +17,15 @@ internal enum class KeyPolicy(val label: String) {
 /**
  * One file per key, bounded by both size and count, evicting oldest-first.
  *
- * The school road network is what this caches: a key that is a SHA-256 digest, a value that is a
- * JSON document, and no reason to keep a stale one.
+ * The campus document is what this caches: a key that is a SHA-256 digest, a value that is a JSON
+ * document, and no reason to keep a stale one.
  *
- * The implementation is now core's (`yaw-world-protocol/src/data/cache.rs`, `FileCache`), with the on-disk
- * layout unchanged: an entry written by the Kotlin cache is still read after the swap, and the
- * `2..=maxBytes` / oldest-first rules live in one place. What is left here is the request
- * (root, key rule, both bounds) and folding core's answer back into the old signatures — a
- * `read` that answers null is still a miss, and a failed write is still silent, because a cache is
+ * The implementation is core's (`yaw-world-protocol/src/data/cache.rs`, `FileCache`), with the
+ * on-disk layout unchanged: an entry written by the Kotlin cache is still read after the swap,
+ * and the `2..=maxBytes` / oldest-first rules live in one place. What is left here is the request
+ * (root, key rule, both bounds) and folding core's answer back into the old signatures — a `read`
+ * that answers null is still a miss, and a failed write is still silent, because a cache is
  * disposable and a full disk must degrade to "ask again" rather than to an exception.
- *
- * [RunZoneCache] is deliberately **not** this: its entries live inside one account's file and it is
- * read as a whole list rather than looked up by key, so folding it in would mean bending both.
  */
 internal class KeyedFileCache(
     private val directory: File,

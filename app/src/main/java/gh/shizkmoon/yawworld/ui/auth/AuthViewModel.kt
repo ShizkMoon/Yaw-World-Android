@@ -15,7 +15,7 @@ import gh.shizkmoon.yawworld.data.auth.RememberedCredentialsStore
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsStore
 import gh.shizkmoon.yawworld.data.model.AuthCredentials
 import gh.shizkmoon.yawworld.data.model.AuthState
-import gh.shizkmoon.yawworld.data.teacher.SelectedTeacherStore
+import gh.shizkmoon.yawworld.data.account.AccountDomain
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 
 class AuthViewModel(
     private val repository: AuthRepository,
-    private val selectedTeacherStore: SelectedTeacherStore,
+    private val accountDomain: AccountDomain,
     private val rememberedCredentials: RememberedCredentialsStore? = null,
 ) : ViewModel() {
     val authState: StateFlow<AuthState> = repository.state
@@ -64,7 +64,7 @@ class AuthViewModel(
     fun signOut() {
         viewModelScope.launch {
             repository.signOut()
-            selectedTeacherStore.clear()
+            accountDomain.clearCurrent()
             // 记住密码 survives a sign-out on purpose: the prefill is exactly what the next
             // sign-in needs; unchecking the box is the only way to wipe it.
             DiagnosticsStore.append(DiagnosticsStore.LEVEL_INFO, AUTH_TAG, "退出登录")
@@ -94,7 +94,7 @@ class AuthViewModel(
             initializer {
                 AuthViewModel(
                     repository = container.authRepository,
-                    selectedTeacherStore = container.selectedTeacherStore,
+                    accountDomain = container.accountDomain,
                     rememberedCredentials = container.rememberedCredentials,
                 )
             }

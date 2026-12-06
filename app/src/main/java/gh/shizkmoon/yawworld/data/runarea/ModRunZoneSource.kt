@@ -45,7 +45,10 @@ object ModRunZoneParser {
         if (fencePoints.size < 3) return null
         val fence = RunFence(
             id = root.getAsJsonObject("fence")?.intOf("id") ?: -1,
-            name = root.textOf("school"),
+            // The school label lives in `meta.school` since the mods repository's 7192078; a bare
+            // top-level `school` (the pre-meta shape) still answers for an old document.
+            name = root.getAsJsonObject("meta")?.textOf("school")?.takeIf(String::isNotBlank)
+                ?: root.textOf("school"),
             boundary = fencePoints,
         )
         // `sequenceRule` 1 = 顺序跑；0/缺失 = 随机跑。上传包体的 `policy` 字段如实引用它。

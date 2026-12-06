@@ -8,11 +8,11 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import gh.shizkmoon.yawworld.data.AppContainer
 import gh.shizkmoon.yawworld.data.api.NativeSimulator
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
-import gh.shizkmoon.yawworld.data.runarea.CachedRunZone
+import gh.shizkmoon.yawworld.data.campus.CampusDocument
+import gh.shizkmoon.yawworld.data.campus.CampusRepository
 import gh.shizkmoon.yawworld.data.runarea.CheckpointBoard
 import gh.shizkmoon.yawworld.data.runarea.CheckpointRepository
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
-import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
 import gh.shizkmoon.yawworld.data.runarea.RunZoneData
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolKey
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState
@@ -31,7 +31,7 @@ import gh.shizkmoon.yawworld.data.run.upload.RunUploadQueue
 import gh.shizkmoon.yawworld.data.run.upload.RunUploadTask
 import gh.shizkmoon.yawworld.data.run.upload.UploadContext
 import gh.shizkmoon.yawworld.data.session.UserSession
-import gh.shizkmoon.yawworld.data.teacher.SelectedTeacherStore
+import gh.shizkmoon.yawworld.data.account.AccountDomain
 import com.google.gson.JsonObject
 import java.time.Instant
 import java.time.LocalDateTime
@@ -329,7 +329,7 @@ data class RecordQualification(
 class SimulatorViewModel(
     private val trackStore: RunTrackStore,
     private val checkpointRepository: CheckpointRepository,
-    private val selectedTeacherStore: SelectedTeacherStore,
+    private val accountDomain: AccountDomain,
     /**
      * The process-wide board of the latest live checkpoint answer; null (tests) skips it. Read
      * before any point request — a hit inherits the 实跑 page's points without spending one of
@@ -337,7 +337,12 @@ class SimulatorViewModel(
      * entry inherits too.
      */
     private val checkpointBoard: CheckpointBoard? = null,
-    private val zoneCache: RunZoneCache? = null,
+    /**
+     * The campus-level standing configuration (fence/policy), served by [CampusRepository] — the
+     * replacement of the retired per-answer run-zone cache (2026-12-06 校级合并). The checkpoint
+     * points are never part of it.
+     */
+    private val campusRepository: CampusRepository? = null,
     /** Null in tests that build the view model without a queue. */
     private val uploadQueue: RunUploadQueue? = null,
     private val uploadSession: () -> UserSession? = { null },
@@ -568,19 +573,22 @@ class SimulatorViewModel(
         zoneRequested = true
         zoneJob = viewModelScope.launch {
             _uiState.update { it.copy(loading = true, loadError = null) }
-            // 条目自证归属（写入时落的校名 digest）：digest 不匹配的条目不属于当前校区，
-            // 不能因为几何恰好覆盖就当成这个校区的围栏。无 digest 的旧条目按几何兜底——
-            // 这里读不到定位，几何兜底即放行（covers(null) 恒真）。
             val digest = school()?.takeIf(String::isNotBlank)?.let(SchoolKey::digestOf).orEmpty()
             val anchor = locationAnchor()
-            val cached = zoneCache?.read()?.firstOrNull {
-                it.usable && it.belongsTo(digest) &&
-                    (digest.isNotBlank() || it.covers(anchor)) && !it.isStale(nowMillis())
-            }
-            if (cached != null) {
-                // Fence and policy only: the points are empty in a stored entry, and painting
-                // them first keeps the map from going blank while the point request runs.
-                applyZone(cached.zone)
+            // The campus document is the school's own file (digest-keyed, no account inside), so
+            // the school string alone picks it — the 「模拟页忽视定位」 rule keeps holding for the
+            // stored fence/policy.
+            val document = campusRepository?.load(school().orEmpty())
+            if (document != null) {
+                val fence = document.toRunFence()
+                val policy = document.toRunPolicy(1)
+                if (fence != null && policy != null && policy.minDistance > 0 &&
+                    !staleCampus(document.fenceStamp ?: document.policyStamp)
+                ) {
+                    applyZone(
+                        RunZoneData(zone = null, checkpoints = emptyList(), policy = policy, fence = fence),
+                    )
+                }
             }
             val boarded = checkpointBoard?.entryFor(digest)?.takeIf { !force }
             if (boarded != null) {
@@ -597,14 +605,8 @@ class SimulatorViewModel(
                     prefillStartPoint(anchor)
                     _uiState.update { it.copy(loading = false, loadError = null, message = null) }
                     // Refresh the stored fence/policy with what the live chain answered.
-                    if (cached == null || force) {
-                        zoneCache?.write(
-                            CachedRunZone(
-                                savedAtMillis = nowMillis(),
-                                zone = data,
-                                schoolDigest = digest,
-                            ),
-                        )
+                    if (force || document?.fenceStamp == null || staleCampus(document.fenceStamp)) {
+                        campusRepository?.store(data, digest, nowMillis())
                     }
                     // This page asked first, so its answer becomes the board's: the next page
                     // entry inherits it instead of spending another request.
@@ -620,6 +622,12 @@ class SimulatorViewModel(
                     _uiState.update { it.copy(loading = false, loadError = message) }
                 }
         }
+    }
+
+    /** The fence stamp is older than the campus-level freshness rule. */
+    private fun staleCampus(stamp: CampusDocument.Stamp?): Boolean {
+        stamp ?: return true
+        return nowMillis() - stamp.at >= CAMPUS_MAX_AGE_MILLIS
     }
 
     private fun applyZone(data: RunZoneData) {
@@ -789,12 +797,25 @@ class SimulatorViewModel(
             }
             return
         }
-        val mod = modState?.state?.value?.text?.takeIf { it.isNotBlank() }
+        // The document the sim runs against: the campus store's file (mod shape, whole), falling
+        // back to the mod state's live text. A document without roads cannot enter the sim yet —
+        // its degenerate mode (fence + checkpoints only) has no JNI door, so the page says so
+        // (2026-12-06 用户口径：roads 有无决定模拟走 mod 还是退化).
+        val mod = campusDocumentText() ?: modState?.state?.value?.text?.takeIf { it.isNotBlank() }
         if (mod == null) {
             _uiState.update {
                 it.copy(
                     phase = SimulatorPhase.FAILED,
                     message = state.modError ?: "mod 文件还没加载出来，等它完成或到「我的」检查学校模组",
+                )
+            }
+            return
+        }
+        if (!documentHasRoads(mod)) {
+            _uiState.update {
+                it.copy(
+                    phase = SimulatorPhase.FAILED,
+                    message = "本校没有 mod 路网，退化模式尚未接入模拟器（等 libsimulator 支持围栏+点位输入）",
                 )
             }
             return
@@ -844,7 +865,28 @@ class SimulatorViewModel(
     }
 
     /**
-     * The rule band the record must satisfy, read from the mod's own `rules[gender]`: `speedTop` /
+     * The campus document as the sim request's `mod` text, or null when the store has nothing for
+     * this school. The whole document (mod shape + `yaw` ledger) is what the FFI door takes.
+     */
+    private fun campusDocumentText(): String? {
+        val repository = campusRepository ?: return null
+        val school = school().orEmpty()
+        if (school.isBlank()) return null
+        return runCatching {
+            kotlinx.coroutines.runBlocking {
+                val digest = gh.shizkmoon.yawworld.data.schoolroads.SchoolKey.digestOf(school)
+                repository.document(digest)?.toJson()
+            }
+        }.getOrNull()
+    }
+
+    /** Whether the mod-shape document carries a non-empty roads segment (the mod-mode cue). */
+    private fun documentHasRoads(modJson: String): Boolean = runCatching {
+        com.google.gson.JsonParser.parseString(modJson).asJsonObject
+            .getAsJsonObject("roads")?.getAsJsonArray("features")?.size() ?: 0 > 0
+    }.getOrDefault(false)
+
+    /** The rule band the record must satisfy, read from the mod's own `rules[gender]`: `speedTop` /
      * `speedBottom` are min/km floats; `stepTop` / `stepBottom` are steps per minute. Null when the
      * mod does not carry the gender's rules — the verdict then has no thresholds to fail on.
      */
@@ -896,7 +938,7 @@ class SimulatorViewModel(
     }
 
     /**
-     * Where the generator reads the account's sex from. `RunProfileRepository` satisfies it in
+     * Where the generator reads the account's sex from. The account domain satisfies it in
      * production; a test satisfies it with a fixture, because the repository's HTTP face is not
      * something a JVM test should stand up.
      */
@@ -1049,7 +1091,7 @@ class SimulatorViewModel(
         zone: RunZoneData,
     ) {
         val session = uploadSession()
-        val teacherName = selectedTeacherStore.selected.value?.name ?: UNBOUND_TEACHER
+        val teacherName = accountDomain.selectedTeacher.value?.name ?: UNBOUND_TEACHER
         val unid = session?.unid?.toIntOrNull() ?: -1
         // The generator reaches every mandatory point (that is what it is for), so the rows are the
         // whole set with the visit flag set and `position` as the server's array index.
@@ -1083,6 +1125,7 @@ class SimulatorViewModel(
             speedPerTenSec = record.speedPerTenSec,
             totalSteps = record.totalSteps,
             unid = unid,
+            ownerUid = session?.uid ?: -1,
             fivePoints = fivePoints,
             geoFencesJson = zone.geoFencesJson,
             runAreaId = zone.policy.runAreaId,
@@ -1203,6 +1246,12 @@ class SimulatorViewModel(
     companion object {
         const val TAG = "Simulator"
 
+        /**
+         * 一学期（约 4 个月）：fence/policy 是校区级准常量（2026-12-05 用户口径），campus 文档
+         * 的段超过这个年龄才走官方链刷新。与实跑页同口径。
+         */
+        const val CAMPUS_MAX_AGE_MILLIS = 120L * 24L * 60L * 60L * 1000L
+
         // The floors are the upload gate's, with room to spare: the shortest plan this page can
         // express is 0.5 km, above `save/record`'s 30 s and 100 m gate. The ceiling is the sim's
         // own sanity bound. Both are the fall-back band only — once the mod's rule band arrives
@@ -1230,8 +1279,8 @@ class SimulatorViewModel(
                     trackStore = container.trackStore,
                     checkpointRepository = container.checkpointRepository,
                     checkpointBoard = container.checkpointBoard,
-                    selectedTeacherStore = container.selectedTeacherStore,
-                    zoneCache = container.runZoneCache,
+                    accountDomain = container.accountDomain,
+                    campusRepository = container.campusRepository,
                     uploadQueue = container.runUploadQueue,
                     uploadSession = { container.sessionStore.session.value },
                     uploadUnauthorized = { container.unauthorized },
@@ -1241,7 +1290,7 @@ class SimulatorViewModel(
                     modState = container.schoolModState,
                     profileRepository = object : GenderSource {
                         override suspend fun sex(): Int? =
-                            container.runnerProfileRepository.user()?.sex
+                            container.accountDomain.profile?.sex?.takeIf { it == 0 || it == 1 }
                     },
                 )
             }
