@@ -2,7 +2,6 @@ package gh.shizkmoon.yawworld.ui.simulator
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +20,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -181,41 +179,10 @@ private fun MapCard(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
     ) {
-        Box(Modifier.fillMaxSize()) {
-            RunMapView(
-                state = mapState,
-                modifier = Modifier.fillMaxSize(),
-                onMapTap = onMapTap,
-            )
-            MapHint(
-                text = when {
-                    state.loadError != null && state.checkpoints.isEmpty() -> "没有打卡点"
-                    state.checkpoints.isEmpty() -> "正在找点位"
-                    state.phase == SimulatorPhase.GENERATING -> "正在模拟记录"
-                    state.preview != null -> "模拟路线 ${state.preview.track.size} 点"
-                    state.startPoint == null -> "点一下地图设定起跑点"
-                    else -> "起跑点已设定"
-                },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(MAP_OVERLAY_INSET),
-            )
-        }
-    }
-}
-
-@Composable
-private fun MapHint(text: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        RunMapView(
+            state = mapState,
+            modifier = Modifier.fillMaxSize(),
+            onMapTap = onMapTap,
         )
     }
 }
@@ -456,24 +423,12 @@ private fun formatDuration(seconds: Long): String =
 
 private fun formatDistance(km: Float): String = String.format("%.1f km", km)
 
-/** The one place the page reports: a refused tap, a build that failed, or a record that landed. */
+/** The one place the page reports: a refused tap, or a record that landed. */
 @Composable
 private fun Outcome(state: SimulatorUiState, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
         if (state.isBusy) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
-        val error = when (state.phase) {
-            SimulatorPhase.FAILED -> state.message
-            else -> state.loadError ?: state.modError
-        }
-        if (error != null) {
-            Text(
-                text = error,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.testTag("simulator_error"),
-            )
         }
         // Everything the page has to say that is not a failure: the saved outcome, and the tap the
         // fence refused while the plan is still being edited.
@@ -523,7 +478,6 @@ private fun uploadLine(state: SimulatorUiState): String? {
 
 private val RECORD_CARD_GAP = 12.dp
 private val MAP_HEIGHT = 300.dp
-private val MAP_OVERLAY_INSET = 8.dp
 private val BUTTON_HEIGHT = 52.dp
 private val BUTTON_GAP = 12.dp
 
