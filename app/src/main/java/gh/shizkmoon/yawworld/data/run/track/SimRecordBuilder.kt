@@ -13,7 +13,7 @@ import kotlin.math.roundToLong
  * The sim's `RunRecord` → the app's record shape: samples, the two 10-second row arrays and the
  * qualifying facts the record page shows.
  *
- * The sim (sister crate `yaw-world-running-simulator`, reached over `NativeCore.simRun`) returns
+ * The sim (sister crate `yaw-world-running-simulator`, reached over `NativeSimulator.simRun`) returns
  * 5-second fixes whose `t` is **relative seconds** and whose `steps` is the **cumulative** step
  * count — this is the one place those two conventions become the app's wall-clock samples and
  * per-window increments. The 10-second rows are aggregated here from the same fixes (window

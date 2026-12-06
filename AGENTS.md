@@ -109,6 +109,7 @@ app/   Android 客户端（Kotlin + Compose + MapLibre），仓库根即 Gradle 
 - **新代码一律写进 core**（在它的仓库里）：在 Kotlin 里再实现一份业务逻辑，等于给删除清单添一条。
 - 两条网络路径都在 Rust，Kotlin 不发 HTTP：官方协议走 `CoreGateway`（行名调 core），第三方 HTTP（高德 / Nominatim 逆地理、jsDelivr 清单）也在 core 的 `source/` 层。`app/src/main` 里出现 `import okhttp3` 就是回归。
 - 改 core 源码、跑 core 测试都在 yaw-world-protocol 仓库进行；本仓库只消费 `.so` 产物。
+- **轨迹生成器是第二个原生库**：`libsimulator.so` 来自 yaw-world-running-simulator 仓库（crate 名 `simulator`），Kotlin 入口 `NativeSimulator`（`simRun`、`version`），与 core 互不依赖。改它的源码在它自己的仓库里进行，重编与版本同步见 §3.3。
 
 ### 2.2 地理坐标有三套基准
 
@@ -178,19 +179,21 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
 - 服务域名内置为 Kotlin 常量（`AppContainer.kt` 的 `SERVER_BASE_URL`），构建不需要域名参数。
 - 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。基线（demoliisher 的机器）目前约 **744 项 / 82 个类**，0 失败，2 跳过——基线成立的前提是环境变量 `YAW_WORLD_PROTOCOL_HOME` 指向 yaw-world-protocol 的 checkout（JVM 测试打真 protocol），没设时涉及真 protocol 的 upload 用例会失败，这是有意设计（见 [[client-build-constraints]]）。
 
-### 3.3 重编 core 的 `.so`（跨仓库操作）
+### 3.3 重编 `.so`（跨仓库操作，两个产物各编各的）
 
-`.so` 是**手工 `cargo ndk` 编好入库的产物**，Gradle 里没有编译它的 task。重编在 yaw-world-protocol 仓库进行，产物直接输出到本仓库：
+两个 `.so` 都是**手工 `cargo ndk` 编好入库的产物**，Gradle 里没有编译它们的 task。各在自己的仓库里重编，产物直接输出到本仓库：
 
 ```bash
-# 工作目录：yaw-world-protocol 仓库；demoliisher 的机器必须带工具链名（GNU 链），工具链细节见 [[cargo-toolchain]]
+# 工作目录：yaw-world-protocol 仓库（产物 libprotocol.so）；demoliisher 的机器必须带工具链名（GNU 链），工具链细节见 [[cargo-toolchain]]
 rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a \
   -o <yaw-world-android>/app/src/main/jniLibs build --release --features jni-bridge
+
+# 工作目录：yaw-world-running-simulator 仓库：同一条命令、同一个 -o 目录，产物 libsimulator.so
 ```
 
-**`--features jni-bridge` 不能漏**：不是默认 feature，漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号都没有，装上去启动就 `UnsatisfiedLinkError`。编完用 `strings libprotocol.so | grep -c Java_gh_shizkmoon` 数一下符号（当前 35 个），比装上去试快。
+**`--features jni-bridge` 不能漏**（两个仓库一样）：不是默认 feature，漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_` 符号都没有，装上去启动就 `UnsatisfiedLinkError`。编完用 `strings <so> | grep -c Java_gh_shizkmoon_yawworld` 数一下符号，比装上去试快：`libprotocol.so` 当前 34 个，`libsimulator.so` 只有 2 个（`NativeSimulator_simRun`、`NativeSimulator_version`）。
 
-重编 `.so` 之后必须同步 `NativeCore.expectedCoreVersion`：`assertCoreVersion()` 在启动时比对，漏改直接报错。**`expectedCoreVersion` 的哈希只由 core `src/` 的内容决定，与编译器、行尾无关**（`build.rs` 算之前把 CRLF 归一成 LF）。完整契约见 [[core-artifact-contract]]。
+重编之后必须同步对应的常量，漏改启动直接报错：`libprotocol.so` 对应 `NativeCore.expectedCoreVersion`（`assertCoreVersion()` 比对），`libsimulator.so` 对应 `NativeSimulator.expectedSimulatorVersion`（`assertSimulatorVersion()` 比对）。**两个哈希都只由各自仓库 `src/` 的内容决定，与编译器、行尾无关**（`build.rs` 算之前把 CRLF 归一成 LF）。完整契约见 [[core-artifact-contract]]。
 
 ### 3.4 模拟器联调
 
@@ -224,9 +227,6 @@ VS Code 的 Java 扩展包（`vscjava.vscode-java-pack` 及其依赖）已卸载
 工作区常驻一批未跟踪文件，`git add -A` 会把它们一起加进去。**提交前一定看 `git status`**：
 
 ```
-app/src/main/assets/gt4-loading.gif                   # release 已摘掉
-app/src/main/assets/lsazln.dat                        # release 已摘掉
-app/src/main/jniLibs/*/libnetseckit-4.2.4.so          # release 已摘掉
 eviltransform-0.1.1.tar.gz
 ```
 

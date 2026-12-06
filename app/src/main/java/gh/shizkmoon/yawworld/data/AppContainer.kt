@@ -26,6 +26,7 @@ import gh.shizkmoon.yawworld.data.api.CoreGateway
 import gh.shizkmoon.yawworld.data.api.DebugOverrides
 import gh.shizkmoon.yawworld.data.api.DeviceIdentity
 import gh.shizkmoon.yawworld.data.api.NativeCore
+import gh.shizkmoon.yawworld.data.api.NativeSimulator
 import gh.shizkmoon.yawworld.data.api.SportsWorldApi
 import gh.shizkmoon.yawworld.data.auth.AuthRepository
 import gh.shizkmoon.yawworld.data.auth.GeeTestSettings
@@ -104,6 +105,8 @@ class AppContainer(context: Context) {
         // The checked-in `.so` carries its own version string; this checks it against
         // `NativeCore.expectedCoreVersion` so a stale artifact fails fast at launch.
         NativeCore.assertCoreVersion()
+        // The simulator's checked-in `.so` reports its version the same way.
+        NativeSimulator.assertSimulatorVersion()
         // Offline-device debugging: route the core through adb reverse. Rust sees no Android
         // proxy setting, so the URL must be handed over before the first call goes out.
         overrides?.proxyUrl()?.let { url ->

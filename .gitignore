@@ -55,12 +55,6 @@ e2e/
 *.keystore
 yaw-world-release.pass
 
-# 只在本地存在、上游 `5765b13` 有意从 release 里摘掉的二进制：调试包要它们，入库不该要。
-# 现在它们是未跟踪状态，`git add -A` 会把它们重新加进来，所以在这里钉住。
-app/src/main/assets/gt4-loading.gif
-app/src/main/assets/lsazln.dat
-app/src/main/jniLibs/*/libnetseckit-4.2.4.so
-
 # 第三方源码包
 eviltransform-*.tar.gz
 

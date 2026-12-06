@@ -1,16 +1,16 @@
 ---
 name: core-abi-surface
 description: core 的 JNI 面、客户端的消费方式、登录链三特例、位级一致性事实
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # core 的对外面（JNI / 路由）
 
-> 对外面只有一条：Android JNI。`yaw-world-protocol/src/jni.rs` 是 JNI 门，`yaw-world-protocol/src/ffi.rs` 是它下面的 JSON 辅助层（一函数对一 Kotlin 入口），两者只在 `jni-bridge` feature 下编译。曾经面向验证 CLI 与桌面工具的 48 个 `campus_*` C ABI 导出已随 CLI 退役删除（2026-11-29），需要时从 git 历史找回。
+> 对外面只有一条：Android JNI。`yaw-world-protocol/src/jni.rs` 是 JNI 门，`yaw-world-protocol/src/ffi.rs` 是它下面的 JSON 辅助层（一函数对一 Kotlin 入口），两者只在 `jni-bridge` feature 下编译。曾经面向验证 CLI 与桌面工具的 48 个 `campus_*` C ABI 导出已随 CLI 退役删除（2026-11-29），需要时从 git 历史找回。轨迹生成器不经过这道门：它有自己的 `libsimulator.so` 与 Kotlin 入口 `NativeSimulator`，见 [[core-artifact-contract]]。
 
 ## JNI 面
 
-34 个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号（2026-12-05 加 `simRun` 与 mod 三方法 `schoolModManifest`/`schoolModDownload`/`schoolModParse`，删 `schoolCatalog`/`sourceCatalog`），Kotlin 声明 34 个 `external fun`，一一对应。JNI 符号名把 Kotlin 包名钉进 ABI：改包名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
+34 个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号（含 mod 三方法 `schoolModManifest`/`schoolModDownload`/`schoolModParse` 与 `setHttpProxy`），Kotlin 声明 34 个 `external fun`，一一对应。JNI 符号名把 Kotlin 包名钉进 ABI：改包名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
 
 ## 客户端是 core 唯一的消费者
 

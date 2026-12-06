@@ -47,3 +47,7 @@ updated: 2026-12-06
 ## 生成链旧实现（2026-12-05 删，换 sim）
 
 `NativeCore.genRunTrack` external 声明（core 侧符号随 `b7afc95` 退役）、Kotlin 兜底 `TrackFabricator` 整份、配速/步频/开始时间三滑杆与 `offsetMinutes`/`reroll` 旧语义、`SchoolRoadsCatalog`/`SchoolRoadsSource`（campus-nav 清单解析，宿主仓库已删）、`NativeCore.sourceCatalog`/`schoolCatalog` 两个 FFI 入口的 Kotlin 声明与 androidTest 断言。替代品见 [[record-generate-upload]] 与 [[school-roads-manifest]]。
+
+## core 里的 simulator 转接（2026-12-06 删，生成器改由自己的 `.so` 提供）
+
+`NativeCore.simRun` 的 Kotlin 声明，以及 yaw-world-protocol 仓库里对 simulator 的路径依赖、`ffi.rs` 的 `sim_run_json`/`params_of`、`jni.rs` 的 `simRun` 导出。入口挪到 `NativeSimulator.simRun`（`libsimulator.so`），见 [[core-artifact-contract]] 与 [[record-generate-upload]]。

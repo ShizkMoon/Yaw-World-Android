@@ -6,7 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import gh.shizkmoon.yawworld.data.AppContainer
-import gh.shizkmoon.yawworld.data.api.NativeCore
+import gh.shizkmoon.yawworld.data.api.NativeSimulator
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import gh.shizkmoon.yawworld.data.runarea.CachedRunZone
 import gh.shizkmoon.yawworld.data.runarea.CheckpointBoard
@@ -312,9 +312,9 @@ data class RecordQualification(
  * through the server's checkpoints, look at it on the map, then commit it to the store and the
  * upload queue — only when it qualifies.
  *
- * The trajectory comes from `NativeCore.simRun`: the sim is the generator now (2026-12-05 TODO
- * 批注：ywa 直接依赖 sim crate，protocol 不收编), reached over the same `.so` every other core
- * call uses. Its plan is the school mod's roads/fence/rules plus the server's checkpoint answer,
+ * The trajectory comes from `NativeSimulator.simRun`: the sim is the generator now (2026-12-05
+ * TODO 批注：ywa 直接依赖 sim crate，protocol 不收编), reached over its own `libsimulator.so`.
+ * Its plan is the school mod's roads/fence/rules plus the server's checkpoint answer,
  * so the drawn route always follows the campus's own network and the recorded numbers come from
  * the physiological model, not from slider guesses.
  *
@@ -367,9 +367,9 @@ class SimulatorViewModel(
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     /**
      * The sim call, injected so a JVM test can drive it with canned answers without a native
-     * library: the production call is [NativeCore.simRun].
+     * library: the production call is [NativeSimulator.simRun].
      */
-    private val simulate: (String) -> String = { input -> NativeCore.simRun(input) },
+    private val simulate: (String) -> String = { input -> NativeSimulator.simRun(input) },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SimulatorUiState())

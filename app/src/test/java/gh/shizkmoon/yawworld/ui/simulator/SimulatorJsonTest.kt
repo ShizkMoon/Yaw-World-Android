@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The two halves of the `NativeCore.simRun` contract that live in Kotlin: the request body the
+ * The two halves of the `NativeSimulator.simRun` contract that live in Kotlin: the request body the
  * sim parses (GCJ-02 `[lng, lat]` pairs, metres, seed) and the reading of its answer into the
  * app's record shape.
  *

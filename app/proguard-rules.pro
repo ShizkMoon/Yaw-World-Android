@@ -6,10 +6,12 @@
 -keep class gh.shizkmoon.yawworld.data.model.entity.** { *; }
 
 # ---- JNI bridge -------------------------------------------------------------------------
-# NativeCore's `external fun`s are resolved by name from libprotocol.so; the object itself is
-# touched only from Kotlin, but keep it whole so the symbol contract cannot be broken by
-# renaming or by pruning the <clinit> that loads the library.
+# NativeCore's `external fun`s are resolved by name from libprotocol.so and NativeSimulator's
+# from libsimulator.so; the objects themselves are touched only from Kotlin, but keep them whole
+# so the symbol contract cannot be broken by renaming or by pruning the <clinit> that loads the
+# library.
 -keep class gh.shizkmoon.yawworld.data.api.NativeCore { *; }
+-keep class gh.shizkmoon.yawworld.data.api.NativeSimulator { *; }
 
 # ---- WebView JS bridge ------------------------------------------------------------------
 # GeeTestPanel.Bridge methods are called from the captcha page's JavaScript.
