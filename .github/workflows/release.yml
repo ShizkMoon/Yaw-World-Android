@@ -6,7 +6,6 @@ name: Release
 #   secrets.ANDROID_KEYSTORE_B64   base64 of yaw-world-release.jks
 #                                  (keystore alias: yaw-world)
 #   secrets.ANDROID_KEYSTORE_PASS  one line, same value for store and key
-#   vars.SPORTS_WORLD_API_BASE_URL live gateway base URL
 on:
   workflow_dispatch:
     inputs:
@@ -14,11 +13,6 @@ on:
         description: "Release tag (empty = the pushed tag)"
         required: false
         type: string
-      api_base_url:
-        description: "API base URL baked into BuildConfig"
-        required: false
-        type: string
-        default: "https://run.gxapp.iydsj.com"
       prerelease:
         description: "Mark the release as a pre-release"
         required: false
@@ -139,10 +133,8 @@ jobs:
         id: inputs
         env:
           IN_TAG: ${{ inputs.tag }}
-          IN_API_URL: ${{ inputs.api_base_url }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
-          VAR_API_URL: ${{ vars.SPORTS_WORLD_API_BASE_URL }}
         run: |
           VERSION_NAME=$(grep -oP 'versionName = "\K[^"]+' \
             app/build.gradle.kts)
@@ -153,29 +145,17 @@ jobs:
             if [ "$REF_TYPE" = "tag" ]; then TAG="$REF_NAME"; fi
           fi
           if [ -z "$TAG" ]; then TAG="v$VERSION_NAME"; fi
-          API_URL="$IN_API_URL"
-          if [ -z "$API_URL" ]; then API_URL="$VAR_API_URL"; fi
-          if [ -z "$API_URL" ]; then
-            API_URL="https://run.gxapp.iydsj.com"
-          fi
           {
             echo "version_name=$VERSION_NAME"
             echo "version_code=$VERSION_CODE"
             echo "tag=$TAG"
-            echo "api_url=$API_URL"
           } >> "$GITHUB_OUTPUT"
           echo "building $VERSION_NAME ($VERSION_CODE) tag=$TAG"
 
       - name: Assemble release APK
-        env:
-          API_URL: ${{ steps.inputs.outputs.api_url }}
-        run: |
-          ./gradlew :app:assembleRelease --console=plain \
-            -PSPORTS_WORLD_API_BASE_URL="$API_URL"
-          BC=app/build/generated/source/buildConfig/release
-          BC="$BC/gh/shizkmoon/yawworld/BuildConfig.java"
-          grep -q "SPORTS_WORLD_API_BASE_URL = " "$BC" \
-            || { echo "::error::demo-mode APK, no base URL"; exit 1; }
+        # The gateway origin is a Kotlin constant (AppContainer.kt
+        # SERVER_BASE_URL), not a build input: one channel, nothing to inject.
+        run: ./gradlew :app:assembleRelease --console=plain
 
       - name: Verify signing and package the artifact
         id: package
@@ -218,5 +198,5 @@ jobs:
             （versionCode ${{ steps.inputs.outputs.version_code }}）
 
             - 构建：GitHub Actions，提交 ${{ github.sha }}
-            - API 网关：${{ steps.inputs.outputs.api_url }}
+            - API 网关：内置常量 SERVER_BASE_URL（AppContainer.kt）
             - SHA256 见附带的 .sha256 文件
