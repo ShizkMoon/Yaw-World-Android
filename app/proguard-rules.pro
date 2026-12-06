@@ -19,7 +19,9 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 
-# Crash traces land in files/diagnostics/recent.log (YawWorldApplication): readable frames
-# beat obfuscated ones during real-device debugging, so keep line numbers and source names.
+# Crash traces land in files/diagnostics/recent.log (YawWorldApplication): readable line
+# numbers beat obfuscated ones during real-device debugging, so keep them. Source file names
+# are deliberately collapsed to a constant `SourceFile` — the frames still resolve to
+# class#method#line via mapping.txt, and full paths would leak the build machine's layout.
 -renamesourcefileattribute SourceFile
 -keepattributes SourceFile,LineNumberTable

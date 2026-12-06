@@ -44,6 +44,11 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 
+        // Library string resources ship in ~86 languages; this app's own copy is Chinese-only
+        // (hardcoded Compose text, three strings here), so keeping just en + zh-rCN collapses
+        // resources.arsc from 474 KB to 29 KB. Add a locale here if the UI ever gets translated.
+        resourceConfigurations += setOf("en", "zh-rCN")
+
         buildConfigField(
             "String",
             "AMAP_WEB_KEY",
@@ -84,7 +89,9 @@ android {
             }
         }
         release {
-            isMinifyEnabled = false
+            // Release minifies too (same keep rules): unminified it shipped at 17.2 MB against
+            // the debug APK's 9.2 MB — R8 brings it to 6.2 MB, same dex as debug.
+            isMinifyEnabled = true
             // Release and debug ship the same arm64-only set.
             ndk {
                 abiFilters += setOf("arm64-v8a")
@@ -163,7 +170,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     implementation("com.google.code.gson:gson:2.13.1")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // No OkHttp: every byte on the wire goes through the Rust core (NativeCore.apiCall), and
+    // ApiContractTest bans an own HTTP client in the interface layer.
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
