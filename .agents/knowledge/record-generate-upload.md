@@ -1,12 +1,12 @@
 ---
 name: record-generate-upload
-description: 模拟页生成只画不写、上传才落盘；轨迹来自 simulator 仓库自带的 JNI 入口 NativeSimulator.simRun（独立的 libsimulator.so），配速步频由拟真模型给出、超 mod 规则带红标禁上传；目标里程滑杆边界随 mod 规则带收缩、默认拉满；模拟页忽视定位；roads 有无决定 mod 模式还是退化模式；输入一变预览失效
-updated: 2026-12-06
+description: 模拟页生成只画不写、上传在内存里直接发不落盘；轨迹来自 simulator 仓库自带的 JNI 入口 NativeSimulator.simRun（独立的 libsimulator.so），配速步频由拟真模型给出、超 mod 规则带红标禁上传；目标里程滑杆边界随 mod 规则带收缩、默认拉满；模拟页忽视定位；roads 有无决定 mod 模式还是退化模式；输入一变预览失效
+updated: 2026-12-07
 ---
 
 # 模拟页生成与上传是两个点击
 
-模拟页（`ui/simulator/`，2026-12-06 由 `ui/record/` 改名；启动默认页 2026-12-06 改回实跑页 `startDestination = Routes.RUN`）的「生成并上传」拆成两个按钮：左「生成」（预览后变「重新生成」）、右「上传」。**生成只把轨迹画在页面地图上，不碰 `TrackStore`、不排队、不发业务请求**；`upload()` 才落盘并进 `RunUploadQueue`。
+模拟页（`ui/simulator/`，2026-12-06 由 `ui/record/` 改名；启动默认页 2026-12-06 改回实跑页 `startDestination = Routes.RUN`）的「生成并上传」拆成两个按钮：左「生成」（预览后变「重新生成」）、右「上传」。**生成只把轨迹画在页面地图上，不碰 `TrackStore`、不发业务请求**；`upload()` 把这条记录放进内存直接发送，不落盘、不进上传队列（2026-12-07 用户口径：模拟记录用之即弃）。
 
 状态机六态：`IDLE / GENERATING / PREVIEWED / SAVING / SAVED / FAILED`，派生量 `canGenerate` / `canUpload`——`upload()` 自带双重守卫（`canUpload` + `qualification.qualified`），无合格预览时点上传是空操作。
 
@@ -21,8 +21,17 @@ updated: 2026-12-06
 ## 三条规则
 
 1. **每次「生成」都是新路线**：种子 = `(now/1000 + reroll) and 0x7FFFFFFF`，每次点击 reroll 步进 1（`REROLL_STEP_SECONDS`）。
-2. **输入一变预览就失效**（`dropStalePreview()`）：滑杆或起跑点任一变化把 `PREVIEWED` 打回 `IDLE`。`SAVED` 不动——已落盘的是既成事实。
-3. **上传只提交画着的那条**：`upload()` 存的是生成时捕获的 `PreviewedRecord`（含请求），不是表单当前值。落盘失败退回 `PREVIEWED` 并保留预览；保存成功后清空预览，防止同一条写两遍。
+2. **输入一变预览就失效**（`dropStalePreview()`）：滑杆或起跑点任一变化把 `PREVIEWED` 打回 `IDLE`。`SAVED` 不动——已经发出去的是既成事实。
+3. **上传只提交画着的那条**：`upload()` 存的是生成时捕获的 `PreviewedRecord`（含请求），不是表单当前值。发送开始时清空预览；成功后内存里的记录释放，失败则保留供「重试上传」。
+
+## 上传（内存，2026-12-07）
+
+上传链不再经过 `RunUploadQueue` / `PendingUploadRecovery` / `TrackStore`——三者只服务实跑记录。
+
+- `SimulatorUpload`（`data/run/upload/SimulatorUpload.kt`）在第一次发送前铸好上传快照（`uuid` + 规则值），记录留在 `SimulatorViewModel.pendingUpload`；重试复用同一份，服务端去重键不变。
+- 自动重试两次（5 s、15 s），只覆盖传输失败与服务端明确要求稍后再试（`Refused.retryable`）；用完把「重试上传」交给用户，服务端终态拒绝不提供重试。
+- 页面关闭即作废：历史页与学期进度读服务端接口，重生成是一次点击。
+- 上传按钮文案：上传中 / 已上传 / 已被退回 / 重试上传 / 未上传（无会话或无通道）/ 不在有效时段 / 不达标 / 计入为 0。
 
 ## 预览的约定
 

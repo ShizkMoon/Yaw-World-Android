@@ -1,7 +1,7 @@
 ---
 name: credited-mileage-daily-cap
-description: 服务端计入里程按日累计封顶的口径；历史页与模拟页共用 CreditedMileage，学期有效次数从 records 数且随 mod 窗口到位重读
-updated: 2026-12-06
+description: 服务端计入里程按日累计封顶的口径；历史页与模拟页共用 CreditedMileage，单条输入用官方 records 的 validDis，学期有效次数从 records 数且随 mod 窗口到位重读
+updated: 2026-12-07
 ---
 
 # 计入里程与有效次数
@@ -9,6 +9,8 @@ updated: 2026-12-06
 ## 计分口径
 
 服务端对一条跑法先过 `minDistance` 起计线（低于它记 0），再把**同一自然日的有效跑合计**压到 `dayGoal`（每日计分上限，米）。上限按天共用，按单条分别封顶会多算。设备时区的自然日、当天按开跑时刻排序扣额度；无效记录记 0 且不占当天额度。两条都超过当天总额时，扣减先后只影响单条显示值，合计不变。
+
+**单条里程的输入是官方 `records` 列表的 `validDis`**（2026-12-07 起，`RunRecord.validDistanceMeters`）：它是服务端对这条记录自己的判定里程，**不含日封顶**——现网实测（2026-12-07，GDPU 账号）12-06 两条 `validDis` 6760 / 5099，学期卡只认 8000。所以日上限仍在本地按天分配；字段缺失或为 0 时回落 `totalDis`。`validDis` 也不反映无效判定：一条 `complete=false` 的导出记录 `validDis` 仍是原值 2881，所以「无效记 0」仍靠 `complete` 加 mod `validTime` 窗口。
 
 客户端两处展示都走 `data/run/CreditedMileage`（`boundsOf` 读 mod 原文 `policy[sex]` 的起计与日上限、`single` 判单条、`ofDays` 按日扣额度）：
 

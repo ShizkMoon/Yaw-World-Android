@@ -106,7 +106,9 @@ fun SimulatorScreen(viewModel: SimulatorViewModel) {
         ActionButtons(
             state = state,
             onGenerate = viewModel::generate,
-            onUpload = viewModel::upload,
+            onUpload = {
+                if (state.canRetryUpload) viewModel.retryUpload() else viewModel.upload()
+            },
             modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
         )
         // 页面的话只由这一处说：滚动区里再渲染一份会在滚到底部时同一条报错上下相邻出现两次。
@@ -291,8 +293,10 @@ private fun ActionButtons(
             Text(
                 text = when {
                     state.phase == SimulatorPhase.GENERATING -> "生成中…"
-                    state.startPoint == null -> "先选起点"
+                    // 非计分时段是整条链路的拒绝，与起点选没选无关：排在「先选起点」前面，
+                    // 免得用户白选一次起点才看到真正的原因。
                     state.outsideScoringWindow -> "非计分时段"
+                    state.startPoint == null -> "先选起点"
                     state.rulesResolved && !state.rulesReady -> "规则未就绪"
                     state.checkpoints.isEmpty() -> "无打卡点"
                     state.preview != null -> "重新生成"
@@ -303,7 +307,12 @@ private fun ActionButtons(
         }
         FilledTonalButton(
             onClick = onUpload,
-            enabled = state.canUpload && qualified,
+            enabled = when {
+                // 传失败后这一键变成重试：内存里的同一份记录，同一个 uuid。
+                state.canRetryUpload -> true
+                state.phase == SimulatorPhase.SAVED -> false
+                else -> state.canUpload && qualified
+            },
             modifier = Modifier
                 .weight(1f)
                 .height(BUTTON_HEIGHT)
@@ -312,6 +321,12 @@ private fun ActionButtons(
             Text(
                 text = when {
                     state.phase == SimulatorPhase.SAVING -> "上传中…"
+                    state.phase == SimulatorPhase.SAVED -> when (state.uploadState) {
+                        UploadState.UPLOADED -> "已上传"
+                        UploadState.REFUSED -> "已被退回"
+                        UploadState.PENDING -> "重试上传"
+                        null -> "未上传"
+                    }
                     state.qualification?.outsideValidTime == true -> "不在有效时段，不可上传"
                     state.preview != null && !qualified -> "不达标，不可上传"
                     state.preview != null && state.qualification?.creditedMeters == 0 ->
@@ -447,7 +462,7 @@ private fun Outcome(state: SimulatorUiState, modifier: Modifier = Modifier) {
                 modifier = Modifier.testTag("simulator_notice"),
             )
         }
-        if (state.phase == SimulatorPhase.SAVED) {
+        if (state.phase == SimulatorPhase.SAVED || state.phase == SimulatorPhase.SAVING) {
             uploadLine(state)?.let {
                 Text(
                     text = it,
@@ -460,21 +475,17 @@ private fun Outcome(state: SimulatorUiState, modifier: Modifier = Modifier) {
 }
 
 /**
- * The queue's row for the run just saved, in the runner's words.
+ * What the last upload attempt is doing, in the runner's words.
  *
- * Null when nothing was queued at all — no session, or a plan under the upload gate —
+ * Null when nothing was sent at all — no session, no upload path, or a plan under the upload gate —
  * because "0%" would blame the network for a record that never left the phone.
  */
 private fun uploadLine(state: SimulatorUiState): String? {
-    val task = state.uploadTask
+    val message = state.uploadMessage
     return when (state.uploadState) {
-        UploadState.PENDING -> when {
-            task == null -> "等待上传"
-            task.exhausted -> "上传失败，自动重试已用完，可在跑步记录里重传"
-            else -> "上传中（第 ${task.attempt} 次）"
-        }
-        UploadState.UPLOADED -> "已上传"
-        UploadState.REFUSED -> task?.message?.let { "服务端退回：$it" } ?: "服务端退回"
+        UploadState.PENDING -> message ?: "等待上传"
+        UploadState.UPLOADED -> message ?: "已上传"
+        UploadState.REFUSED -> message ?: "服务端退回"
         null -> null
     }
 }

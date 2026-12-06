@@ -81,6 +81,13 @@ data class RunRecord(
     val id: String,
     val startedAt: LocalDateTime,
     val distanceMeters: Int,
+    /**
+     * 服务端单条判定里程（records 列表键 validDis，米）。它等于这条记录的判定结果，**不含**
+     * 每日上限：同一自然日两条都有效时，各自的 validDis 相加会超过 dayGoal，学期汇总
+     * `semesterValidDis` 才按日封顶（2026-12-07 现网实测：12-06 两条 6760 / 5099，学期卡只认
+     * 8000）。计入里程的日封顶因此仍在本地做，但单条输入用这个字段而不是 totalDis。
+     */
+    val validDistanceMeters: Int = distanceMeters,
     val durationMillis: Long,
     val coachName: String,
     val routeName: String,

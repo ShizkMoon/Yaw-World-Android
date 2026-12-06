@@ -260,8 +260,10 @@ class RunHistoryViewModelTest {
             override suspend fun runHistory(body: String): ApiReply = replyOf(
                 """{"error":10000,"message":"成功","data":[""" +
                     """{"rrid":31,"uuid":"u-31","sportType":1,"totalTime":3150,"totalDis":6760.0,""" +
+                    """"validDis":6760.0,""" +
                     """"startTime":${epochSecond("13:36:00")},"complete":true},""" +
                     """{"rrid":32,"uuid":"u-32","sportType":1,"totalTime":2865,"totalDis":5100.0,""" +
+                    """"validDis":5100.0,""" +
                     """"startTime":${epochSecond("15:55:00")},"complete":true}]}""",
             )
         }

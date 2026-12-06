@@ -195,7 +195,8 @@ class RunHistoryViewModel(
                 CreditedMileage.Row(
                     id = record.id,
                     startedAtMillis = record.startedAt.toEpochMillisHere(),
-                    distanceMeters = record.distanceMeters,
+                    // 单条用服务端的判定里程（validDis），日上限仍在本地按天分配。
+                    distanceMeters = record.validDistanceMeters,
                     invalid = record.id in invalidIds,
                 )
             },

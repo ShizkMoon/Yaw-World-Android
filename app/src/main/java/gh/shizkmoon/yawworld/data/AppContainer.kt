@@ -59,12 +59,14 @@ import gh.shizkmoon.yawworld.data.run.RunPolicyRepository
 import gh.shizkmoon.yawworld.data.run.sensor.AndroidRunSensorRecorder
 import gh.shizkmoon.yawworld.data.run.sensor.RunSensorRecorder
 import gh.shizkmoon.yawworld.data.run.track.TrackStore
+import gh.shizkmoon.yawworld.data.run.track.SavedRun
 import gh.shizkmoon.yawworld.data.run.upload.HttpRunUploadGateway
 import gh.shizkmoon.yawworld.data.run.upload.PendingUploadRecovery
 import gh.shizkmoon.yawworld.data.run.upload.RunnerProfile
 import gh.shizkmoon.yawworld.data.run.history.RunHistoryRepository
 import gh.shizkmoon.yawworld.data.run.upload.RunUploadQueue
 import gh.shizkmoon.yawworld.data.run.upload.RunUploadRepository
+import gh.shizkmoon.yawworld.data.run.upload.SimulatorUpload
 import gh.shizkmoon.yawworld.data.run.upload.UploadContext
 import gh.shizkmoon.yawworld.data.run.upload.UploadPermissions
 import gh.shizkmoon.yawworld.data.session.SessionStore
@@ -163,7 +165,8 @@ class AppContainer(context: Context) {
                 CreditedMileage.Row(
                     id = record.id,
                     startedAtMillis = startedMillis,
-                    distanceMeters = record.distanceMeters,
+                    // 与服务端的单条口径对齐（validDis），日上限仍在这里按天分配。
+                    distanceMeters = record.validDistanceMeters,
                     invalid = schoolModState.isInvalidRun(record.complete, startedMillis),
                 )
             }
@@ -231,35 +234,39 @@ class AppContainer(context: Context) {
      */
     private val reverseGeocoder: ReverseGeocoder = ReverseGeocoder.create(BuildConfig.AMAP_WEB_KEY)
 
+    /** The send path both upload callers share: the real gateway, one call per attempt. */
+    private val runUploadRepository = RunUploadRepository(runUploadGateway)
+
+    /**
+     * The packet signs a calorie figure derived from the runner's body weight, exactly as the
+     * official client does. The account store's cached profile answers it; a profile the store does
+     * not have falls back to the dex's 67/54 kg, never to an invented weight.
+     */
+    private suspend fun uploadProfileOf(context: UploadContext): RunnerProfile? =
+        accountDomain.profileOf(context.uid)?.let { profile ->
+            RunnerProfile(weightKg = profile.weight, male = profile.sex == 1)
+        }
+
+    /**
+     * 官方在定位回调里逆地理一次、存进 `SportRecord.address`；这里在发送前算一次，取轨迹起点。
+     * `TrackSample.point` 已是 GCJ-02，与高德接口的坐标系同源，不再做偏移。
+     */
+    private suspend fun uploadAddressOf(run: SavedRun): String {
+        val first = run.samples.firstOrNull() ?: return ""
+        return reverseGeocoder.resolve(first.point.latitude, first.point.longitude)
+    }
+
     /**
      * Retryable `save/record` queue: one app-lifetime instance, so a failed upload survives the
-     * run screen.
+     * run screen. Only the live-run record uses it; 模拟记录 is sent from the page's own memory.
      */
-    val runUploadQueue: RunUploadQueue = run {
-        val repository = RunUploadRepository(runUploadGateway)
-        RunUploadQueue(
-            uploader = { input -> repository.upload(input) },
-            store = trackStore,
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-            // The packet signs a calorie figure derived from the runner's body weight, exactly as
-            // the official client does. The account store's cached profile answers it; a profile
-            // the store does not have falls back to the dex's 67/54 kg, never to an invented weight.
-            profileFor = { context ->
-                accountDomain.profileOf(context.uid)?.let { profile ->
-                    RunnerProfile(weightKg = profile.weight, male = profile.sex == 1)
-                }
-            },
-            // 官方在定位回调里逆地理一次、存进 `SportRecord.address`；这里在入队时算一次，
-            // 取轨迹起点。`TrackSample.point` 已是 GCJ-02，与高德接口的坐标系同源，不再做偏移。
-            addressFor = { run ->
-                val first = run.samples.firstOrNull()
-                if (first == null) {
-                    ""
-                } else {
-                    reverseGeocoder.resolve(first.point.latitude, first.point.longitude)
-                }
-            },
-            contextFor = context@{ run ->
+    val runUploadQueue: RunUploadQueue = RunUploadQueue(
+        uploader = { input -> runUploadRepository.upload(input) },
+        store = trackStore,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        profileFor = ::uploadProfileOf,
+        addressFor = ::uploadAddressOf,
+        contextFor = context@{ run ->
                 // The row's own owner, not the signed-in session (2026-12-06 账号域整改): a
                 // record made under one account is retried under that account even after a
                 // switch. -1 (pre-field rows) keeps the old behaviour — the current session.
@@ -290,8 +297,19 @@ class AppContainer(context: Context) {
                     unauthorized = unauthorized,
                 )
             },
-        )
-    }
+    )
+
+    /**
+     * 模拟页的一次性上传：记录只在内存里，重试由页面自己的协程决定（2026-12-07 用户口径）。
+     *
+     * 它不碰 [TrackStore]，也不进 [runUploadQueue]：模拟记录用之即弃，历史页与学期进度读的是
+     * 服务端接口。
+     */
+    val simulatorUpload: SimulatorUpload = SimulatorUpload(
+        uploader = { input -> runUploadRepository.upload(input) },
+        profileFor = ::uploadProfileOf,
+        addressFor = ::uploadAddressOf,
+    )
 
     /** App-lifetime scope for the recovery triggers; they must outlive any screen. */
     private val recoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

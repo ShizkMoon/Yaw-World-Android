@@ -21,16 +21,15 @@ import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import gh.shizkmoon.yawworld.data.run.RunMode
 import gh.shizkmoon.yawworld.data.run.track.CheckpointState
-import gh.shizkmoon.yawworld.data.run.track.RunTrackStore
 import gh.shizkmoon.yawworld.data.run.track.SavedRun
 import gh.shizkmoon.yawworld.data.run.track.SimRecordBuilder
 import gh.shizkmoon.yawworld.data.run.track.TrackSample
 import gh.shizkmoon.yawworld.data.run.track.UploadState
 import gh.shizkmoon.yawworld.data.run.upload.RunCompletion
 import gh.shizkmoon.yawworld.data.run.upload.RunFivePoint
-import gh.shizkmoon.yawworld.data.run.upload.RunUploadQueue
-import gh.shizkmoon.yawworld.data.run.upload.RunUploadTask
+import gh.shizkmoon.yawworld.data.run.upload.SimulatorUpload
 import gh.shizkmoon.yawworld.data.run.upload.UploadContext
+import gh.shizkmoon.yawworld.data.run.upload.UploadResult
 import gh.shizkmoon.yawworld.data.session.UserSession
 import gh.shizkmoon.yawworld.data.account.AccountDomain
 import com.google.gson.JsonObject
@@ -39,7 +38,9 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,8 +54,7 @@ import kotlinx.coroutines.withContext
  * 生成 and 上传 are separate taps on purpose. A generated track is the one thing on this page a
  * runner has to *see* before it becomes a record — the trajectory is the whole point of the page,
  * and it is also where the sim's plan is checked by eye. So building one writes nothing:
- * [PREVIEWED] means the geometry is on the map and on nobody's server, and only [upload] appends
- * it to the store.
+ * [PREVIEWED] means the geometry is on the map and on nobody's server, and only [upload] sends it.
  */
 enum class SimulatorPhase {
     /** Form is editable; nothing has been generated for the current inputs yet. */
@@ -66,10 +66,10 @@ enum class SimulatorPhase {
     /** A record is drawn on the map and waiting for 上传; nothing has been written yet. */
     PREVIEWED,
 
-    /** 上传 was tapped and the previewed record is being appended to the store. */
+    /** 上传 was tapped and the record is being sent. */
     SAVING,
 
-    /** The previewed record was appended; [SimulatorUiState.uploadTask] says what the queue did. */
+    /** The record was sent, or there was nothing to send; [SimulatorUiState.uploadState] has it. */
     SAVED,
 
     /** The last build or save failed; [SimulatorUiState.message] says why. */
@@ -79,7 +79,7 @@ enum class SimulatorPhase {
 /**
  * What 生成 left on the map: the simulated record 上传 will save, in the runner's own numbers.
  *
- * [track] is the fix positions only — the same geometry the map draws and the store keeps.
+ * [track] is the fix positions only — the same geometry the map draws and the packet carries.
  * [distanceMeters] is the sim's own `total_m`, and [durationSeconds] its own `total_sec`: the
  * sim plans a recorded length inside the rules' bounds and paces it with the physiological model,
  * so the preview, the saved row and the uploaded `totalDis` all read these numbers.
@@ -179,9 +179,9 @@ object PhysioParams {
  * The record page's state: the loaded run area, the reference points, the mileage target, the
  * simulated record, its qualifying verdict, and the last save's outcome.
  *
- * [uploadTask] is the queue's own object, copied in rather than re-derived: a generation that was
- * never queued (no session, a run under the upload gate) leaves it null while [uploadState] is
- * also null, and the page says which of those happened in [message].
+ * [uploadState] is the last upload attempt's verdict for the record this page generated. The record
+ * itself lives in this view model's memory, never on disk: a generation the runner does not like is
+ * one more 生成 tap away, and the server keeps the copy of the ones that were sent.
  *
  * [preview] is the only thing 生成 writes. It is dropped whenever an input changes, so what the
  * map draws and what 上传 would save are always the same plan.
@@ -216,7 +216,10 @@ data class SimulatorUiState(
     val message: String? = null,
     val runId: String? = null,
     val uploadState: UploadState? = null,
-    val uploadTask: RunUploadTask? = null,
+    /** 1-based attempt number the page is on; 0 means the record was never sent. */
+    val uploadAttempt: Int = 0,
+    /** What the last attempt said: the transport reason or the server's own sentence. */
+    val uploadMessage: String? = null,
     /**
      * The account's school road network, drawn under the run area.
      *
@@ -271,6 +274,14 @@ data class SimulatorUiState(
     val canUpload: Boolean
         get() = phase == SimulatorPhase.PREVIEWED && preview != null &&
             (qualification == null || qualification.creditedMeters > 0)
+
+    /**
+     * Whether 重试上传 can do anything: the record is still in memory and its last attempt failed
+     * in a way another request may fix (a transport error). A server refusal is terminal, and an
+     * uploaded record has nothing left to send.
+     */
+    val canRetryUpload: Boolean
+        get() = phase == SimulatorPhase.SAVED && uploadState == UploadState.PENDING
 }
 
 /**
@@ -322,8 +333,7 @@ data class RecordQualification(
 
 /**
  * The record generator: load the run area and the school mod, simulate a plausible scoring run
- * through the server's checkpoints, look at it on the map, then commit it to the store and the
- * upload queue — only when it qualifies.
+ * through the server's checkpoints, look at it on the map, then send it — only when it qualifies.
  *
  * The trajectory comes from `NativeSimulator.simRun`: the sim is the generator now (2026-12-05
  * TODO 批注：ywa 直接依赖 sim crate，protocol 不收编), reached over its own `libsimulator.so`.
@@ -332,15 +342,17 @@ data class RecordQualification(
  * the physiological model, not from slider guesses.
  *
  * The page is deliberately two taps. 生成 builds a record and draws it; it writes nothing anywhere.
- * 上传 takes the record that is on screen, appends it to [RunTrackStore] and hands it to the app's
- * upload queue — and only when it qualifies. 生成 again re-rolls it, so a route that reads wrong
- * costs one tap, not one upload.
+ * 上传 sends the record that is on screen and only when it qualifies. 生成 again re-rolls it, so a
+ * route that reads wrong costs one tap, not one upload.
+ *
+ * The record lives in memory only (2026-12-07 用户口径：模拟记录用之即弃). The history page and the
+ * semester card read the server's own endpoints, and a failed upload is one 重试上传 tap — or one
+ * more 生成 — away. Nothing here writes to the local store or to a retry queue.
  *
  * The run area is read cache-first for the reason the run page is: the server allows three point
  * requests per five minutes, and opening a second page must not spend one of them.
  */
 class SimulatorViewModel(
-    private val trackStore: RunTrackStore,
     private val checkpointRepository: CheckpointRepository,
     private val accountDomain: AccountDomain,
     /**
@@ -356,10 +368,13 @@ class SimulatorViewModel(
      * points are never part of it.
      */
     private val campusRepository: CampusRepository? = null,
-    /** Null in tests that build the view model without a queue. */
-    private val uploadQueue: RunUploadQueue? = null,
+    /** Null in tests that build the view model without an upload path. */
+    private val upload: SimulatorUpload? = null,
     private val uploadSession: () -> UserSession? = { null },
     private val uploadUnauthorized: () -> Int = { 0 },
+    /** Automatic retry delays for transport failures; running out just leaves 重试上传 to the runner. */
+    private val uploadBackoffMillis: List<Long> = DEFAULT_UPLOAD_BACKOFF_MILLIS,
+    private val pause: suspend (Long) -> Unit = { delay(it) },
     /** Where the runner is, so the repository picks the campus they stand on; null is "unknown". */
     private val locationAnchor: () -> GeoPoint? = { null },
     /**
@@ -410,6 +425,14 @@ class SimulatorViewModel(
      */
     private var previewedRecord: PreviewedRecord? = null
 
+    /**
+     * The record 上传 is holding, in memory only: the run with its upload snapshot minted, plus the
+     * rule values it ran under. Every retry reuses this exact object so the server sees the same
+     * `uuid`; it is dropped on success, on a terminal refusal, and when a new 生成 replaces it.
+     */
+    private var pendingUpload: SavedRun? = null
+    private var pendingUploadContext: UploadContext? = null
+
     private var zoneJob: Job? = null
     private var generateJob: Job? = null
     private var uploadJob: Job? = null
@@ -425,7 +448,6 @@ class SimulatorViewModel(
     private var reroll = 0
 
     init {
-        observeUploads()
         observeModState()
     }
 
@@ -842,7 +864,12 @@ class SimulatorViewModel(
                 params = PhysioParams.wireOf(state.physio),
             )
             reroll++
+            // A new generation replaces whatever was being sent: the old record's retry chain
+            // would otherwise keep reporting a run the page no longer shows.
+            uploadJob?.cancel()
             previewedRecord = null
+            pendingUpload = null
+            pendingUploadContext = null
             _uiState.update {
                 it.copy(
                     phase = SimulatorPhase.GENERATING,
@@ -851,7 +878,8 @@ class SimulatorViewModel(
                     message = null,
                     runId = null,
                     uploadState = null,
-                    uploadTask = null,
+                    uploadAttempt = 0,
+                    uploadMessage = null,
                 )
             }
             val built = withContext(computeDispatcher) { buildRecord(request, zone) }
@@ -1075,11 +1103,34 @@ class SimulatorViewModel(
         val zone = loadedZone ?: return
         uploadJob = viewModelScope.launch {
             _uiState.update { it.copy(phase = SimulatorPhase.SAVING, message = null) }
-            save(previewed.record, zone)
+            send(previewed.record, zone)
         }
     }
 
-    private fun save(
+    /**
+     * 重试上传：上一次是传输失败时，把内存里的同一份记录重发。
+     *
+     * 同一个 [SavedRun] 带着第一次铸好的快照，所以 `uuid` 不变——服务端把重发认作同一条记录，
+     * 不会产生第二条。服务端明确拒绝的记录没有这个按钮：再发一次是同一个请求。
+     */
+    fun retryUpload() {
+        if (!_uiState.value.canRetryUpload) return
+        val run = pendingUpload ?: return
+        val context = pendingUploadContext ?: return
+        uploadJob = viewModelScope.launch {
+            _uiState.update { it.copy(phase = SimulatorPhase.SAVING, message = null) }
+            sendPrepared(run, context)
+        }
+    }
+
+    /**
+     * Build the record and send it, or say why it is not leaving the phone.
+     *
+     * Nothing is written to disk: the record is the in-memory [SavedRun] below, kept only while
+     * the upload is pending. The server keeps its own copy of the ones that land, and the runner
+     * can regenerate one that does not with a single tap.
+     */
+    private suspend fun send(
         record: SimRecordBuilder.SimRecord,
         zone: RunZoneData,
     ) {
@@ -1126,88 +1177,182 @@ class SimulatorViewModel(
             sequential = zone.policy.mode == RunMode.SEQUENCE,
             complete = true,
         )
-
-        val saveError = runCatching { trackStore.append(run) }.exceptionOrNull()
-        if (saveError != null) {
-            DiagnosticsLog.w(TAG, "append failed: ${saveError.message}")
-            // The preview survives a failed save: the track is still on the map and 上传 can be
-            // tapped again without rebuilding it.
-            _uiState.update {
-                it.copy(
-                    phase = SimulatorPhase.PREVIEWED,
-                    message = saveError.message ?: "记录保存失败",
-                )
-            }
-            return
+        val context = session?.let {
+            UploadContext(
+                uid = it.uid,
+                unid = unid,
+                selDistance = zone.policy.minDistance,
+                policy = zone.policy.policy,
+                selMinRunTimeSeconds = zone.policy.minRunTime,
+                timeInterval = zone.policy.timeInterval,
+                unqualifiedRate = zone.policy.unqualifiedRate,
+                stepBottom = zone.policy.stepBottom,
+                intervalStepModel = zone.policy.intervalStepModel,
+                speedStandard = zone.policy.speedStandard,
+                speedTop = zone.policy.speedTop,
+                stepTop = zone.policy.stepTop,
+                teacherName = teacherName,
+                unauthorized = uploadUnauthorized(),
+            )
         }
-
-        val queue = uploadQueue
         val uploadable = RunCompletion.isUploadable(
             run.durationMillis / 1000,
             run.distanceMeters.toDouble(),
         )
-        var queued = false
-        if (queue != null && session != null && uploadable) {
-            queue.enqueue(
-                run,
-                UploadContext(
-                    uid = session.uid,
-                    unid = unid,
-                    selDistance = zone.policy.minDistance,
-                    policy = zone.policy.policy,
-                    selMinRunTimeSeconds = zone.policy.minRunTime,
-                    timeInterval = zone.policy.timeInterval,
-                    unqualifiedRate = zone.policy.unqualifiedRate,
-                    stepBottom = zone.policy.stepBottom,
-                    intervalStepModel = zone.policy.intervalStepModel,
-                    speedStandard = zone.policy.speedStandard,
-                    speedTop = zone.policy.speedTop,
-                    stepTop = zone.policy.stepTop,
-                    teacherName = teacherName,
-                    unauthorized = uploadUnauthorized(),
-                ),
-            )
-            queued = true
+        val prepared = if (upload != null && context != null && uploadable) {
+            upload.prepared(run, context)
+        } else {
+            null
         }
-
         DiagnosticsLog.i(
             TAG,
-            "saved distance=${run.distanceMeters} " +
+            "generated distance=${run.distanceMeters} " +
                 "duration=${run.durationMillis / 1000}s samples=${run.samples.size} " +
-                "rows=${run.stepsPerTenSec.size} steps=${run.totalSteps} queued=$queued",
+                "rows=${run.stepsPerTenSec.size} steps=${run.totalSteps} " +
+                "uploading=${prepared != null}",
         )
-        // The committed record is no longer a preview: it is a record, and 上传 has nothing left
-        // to send until the next 生成. Dropping it here is also what stops a second tap from
-        // writing the same run twice.
+        if (prepared == null || context == null) {
+            previewedRecord = null
+            pendingUpload = null
+            pendingUploadContext = null
+            _uiState.update {
+                it.copy(
+                    phase = SimulatorPhase.SAVED,
+                    preview = null,
+                    qualification = null,
+                    runId = run.id,
+                    uploadState = null,
+                    uploadAttempt = 0,
+                    uploadMessage = null,
+                    message = when {
+                        upload == null -> "没有上传通道，记录未上传"
+                        context == null -> "没有登录会话，记录未上传"
+                        !uploadable -> "时长或距离不到上传门槛，未上传"
+                        else -> "记录没有轨迹，未上传"
+                    },
+                )
+            }
+            return
+        }
+        pendingUpload = prepared
+        pendingUploadContext = context
         previewedRecord = null
         _uiState.update {
             it.copy(
-                phase = SimulatorPhase.SAVED,
+                phase = SimulatorPhase.SAVING,
                 preview = null,
                 qualification = null,
                 runId = run.id,
-                uploadState = if (queued) UploadState.PENDING else null,
-                uploadTask = null,
-                message = when {
-                    !uploadable -> "时长或距离不到上传门槛，记录只落盘"
-                    queue == null -> "没有上传通道，记录只落盘"
-                    session == null -> "没有登录会话，记录只落盘"
-                    else -> "已落盘并进入上传队列"
-                },
+                uploadState = UploadState.PENDING,
+                uploadAttempt = 0,
+                uploadMessage = null,
+                message = null,
             )
+        }
+        sendPrepared(prepared, context)
+    }
+
+    /**
+     * Send [run] once, retrying a transport failure on [uploadBackoffMillis].
+     *
+     * [UploadResult.Refused] with `retryable` (the server's own `请稍后继续上传`) shares the
+     * schedule; a refusal without it is terminal and never resent. Running out of delays leaves
+     * the record in memory with 重试上传 enabled.
+     */
+    private suspend fun sendPrepared(run: SavedRun, context: UploadContext) {
+        val sender = upload ?: return
+        var attempt = _uiState.value.uploadAttempt
+        while (true) {
+            attempt++
+            _uiState.update {
+                it.copy(uploadState = UploadState.PENDING, uploadAttempt = attempt, uploadMessage = "上传中（第 $attempt 次）")
+            }
+            val result = try {
+                sender.send(run, context)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                UploadResult.Failed(error.message ?: error.javaClass.simpleName)
+            }
+            DiagnosticsLog.i(TAG, formatNote(attempt, result))
+            when (result) {
+                is UploadResult.Uploaded -> {
+                    pendingUpload = null
+                    pendingUploadContext = null
+                    _uiState.update {
+                        it.copy(
+                            phase = SimulatorPhase.SAVED,
+                            uploadState = UploadState.UPLOADED,
+                            uploadMessage = if (result.duplicate) "已上传（服务端视为已上传）" else "已上传",
+                            message = null,
+                        )
+                    }
+                    return
+                }
+
+                is UploadResult.Refused -> if (!result.retryable) {
+                    pendingUpload = null
+                    pendingUploadContext = null
+                    _uiState.update {
+                        it.copy(
+                            phase = SimulatorPhase.SAVED,
+                            uploadState = UploadState.REFUSED,
+                            uploadMessage = "服务端退回：${result.message}",
+                            message = null,
+                        )
+                    }
+                    return
+                }
+
+                UploadResult.NotSent -> {
+                    pendingUpload = null
+                    pendingUploadContext = null
+                    _uiState.update {
+                        it.copy(
+                            phase = SimulatorPhase.SAVED,
+                            uploadState = null,
+                            uploadMessage = null,
+                            message = "记录没有轨迹，未上传",
+                        )
+                    }
+                    return
+                }
+
+                is UploadResult.Failed -> Unit
+            }
+            if (attempt > uploadBackoffMillis.size) {
+                _uiState.update {
+                    it.copy(
+                        phase = SimulatorPhase.SAVED,
+                        uploadState = UploadState.PENDING,
+                        uploadMessage = formatNote(attempt, result),
+                        message = null,
+                    )
+                }
+                return
+            }
+            val waitMillis = uploadBackoffMillis[attempt - 1]
+            _uiState.update {
+                it.copy(uploadMessage = "${formatNote(attempt, result)} · ${waitMillis / 1000} 秒后自动重试")
+            }
+            pause(waitMillis)
         }
     }
 
-    /** The queue publishes per-run progress; the page shows the row it just saved, nothing else. */
-    private fun observeUploads() {
-        val queue = uploadQueue ?: return
-        viewModelScope.launch {
-            queue.tasks.collect { tasks ->
-                val runId = _uiState.value.runId ?: return@collect
-                val task = tasks[runId] ?: return@collect
-                _uiState.update { it.copy(uploadState = task.state, uploadTask = task) }
-            }
+    /** One diagnostics line per attempt, in the runner's words plus the server's own sentence. */
+    private fun formatNote(attempt: Int, result: UploadResult): String = when (result) {
+        is UploadResult.Uploaded ->
+            if (result.duplicate) "第 $attempt 次 · 重复提交（服务端视为已上传）" else "第 $attempt 次 · 上传成功"
+        is UploadResult.Refused -> buildString {
+            append("第 ").append(attempt).append(" 次 · 服务端拒绝")
+            result.subject?.takeIf { it.isNotBlank() }?.let { append("（").append(it).append("）") }
+            append("：").append(result.message)
+            if (result.retryable) append(" · 将按退避重试") else append(" · 已终态，不再自动重试")
         }
+        is UploadResult.Failed -> "第 $attempt 次 · 上传失败：${result.reason}"
+        UploadResult.NotSent -> "第 $attempt 次 · 未发送：低于官方 ${
+            RunCompletion.MIN_UPLOAD_TIME_SECONDS
+        }s/${RunCompletion.MIN_UPLOAD_DISTANCE_METERS.toInt()}m 界值"
     }
 
     /** The plan one 生成 tap commits to; captured so the build cannot read a moving form. */
@@ -1269,15 +1414,22 @@ class SimulatorViewModel(
         /** How far each 生成 tap advances the sim's seed, in seconds. */
         private const val REROLL_STEP_SECONDS = 1L
 
+        /**
+         * 传输失败的自动重试间隔：两次（5 秒、15 秒），用完把「重试上传」交回给用户。
+         *
+         * 模拟记录没有跨进程的意义——页面关掉这次生成就作废，重生成是一次点击——所以这里
+         * 只为「网络抖动一下」留两次机会，不做队列那套分钟级退避。
+         */
+        val DEFAULT_UPLOAD_BACKOFF_MILLIS: List<Long> = listOf(5_000L, 15_000L)
+
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SimulatorViewModel(
-                    trackStore = container.trackStore,
                     checkpointRepository = container.checkpointRepository,
                     checkpointBoard = container.checkpointBoard,
                     accountDomain = container.accountDomain,
                     campusRepository = container.campusRepository,
-                    uploadQueue = container.runUploadQueue,
+                    upload = container.simulatorUpload,
                     uploadSession = { container.sessionStore.session.value },
                     uploadUnauthorized = { container.unauthorized },
                     locationAnchor = { container.locationProvider.currentFix()?.gcj02 },

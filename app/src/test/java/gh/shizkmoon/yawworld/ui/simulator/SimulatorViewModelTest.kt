@@ -16,12 +16,11 @@ import gh.shizkmoon.yawworld.data.profile.ProfileUser
 import gh.shizkmoon.yawworld.data.run.RunMode
 import gh.shizkmoon.yawworld.data.run.RunPolicy
 import gh.shizkmoon.yawworld.data.run.track.RunTrackStore
-import gh.shizkmoon.yawworld.data.run.track.RunUploadStateStore
 import gh.shizkmoon.yawworld.data.run.track.SavedRun
 import gh.shizkmoon.yawworld.data.run.track.UploadState
 import gh.shizkmoon.yawworld.data.run.upload.RunReportInput
-import gh.shizkmoon.yawworld.data.run.upload.RunUploadQueue
 import gh.shizkmoon.yawworld.data.run.upload.RunUploader
+import gh.shizkmoon.yawworld.data.run.upload.SimulatorUpload
 import gh.shizkmoon.yawworld.data.run.upload.UploadResult
 import gh.shizkmoon.yawworld.data.session.UserSession
 import gh.shizkmoon.yawworld.data.account.AccountDomain
@@ -319,7 +318,7 @@ class SimulatorViewModelTest {
     fun generatingDrawsTheTrackAndWritesNothing() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val store = FakeTrackStore()
-            val viewModel = viewModel(store = store, simulate = { SIM_ANSWER })
+            val viewModel = viewModel(simulate = { SIM_ANSWER })
             advanceUntilIdle()
             viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
@@ -350,7 +349,6 @@ class SimulatorViewModelTest {
             val store = FakeTrackStore()
             val seeds = mutableListOf<String>()
             val viewModel = viewModel(
-                store = store,
                 simulate = { request ->
                     seeds += request
                     SIM_ANSWER
@@ -377,7 +375,7 @@ class SimulatorViewModelTest {
     fun changingThePlanDropsThePreviewSoUploadCannotSendTheOldRoute() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val store = FakeTrackStore()
-            val viewModel = viewModel(store = store, simulate = { SIM_ANSWER })
+            val viewModel = viewModel(simulate = { SIM_ANSWER })
             advanceUntilIdle()
             viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
@@ -582,7 +580,7 @@ class SimulatorViewModelTest {
             // A record whose pace is slower than the rule band: the preview shows, the upload
             // button greys out, and tapping upload does nothing.
             val store = FakeTrackStore()
-            val viewModel = viewModel(store = store, simulate = { SLOW_ANSWER })
+            val viewModel = viewModel(simulate = { SLOW_ANSWER })
             advanceUntilIdle()
             viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
@@ -626,7 +624,6 @@ class SimulatorViewModelTest {
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val store = FakeTrackStore()
             val viewModel = viewModel(
-                store = store,
                 simulate = { SIM_ANSWER },
                 creditedToday = { 8000 },
             )
@@ -647,10 +644,14 @@ class SimulatorViewModelTest {
     // ---- uploading the preview --------------------------------------------
 
     @Test
-    fun uploadingSavesExactlyThePreviewedTrack() =
+    fun uploadingSendsExactlyThePreviewedTrackAndWritesNothing() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val store = FakeTrackStore()
-            val viewModel = viewModel(store = store, simulate = { SIM_ANSWER })
+            val uploader = GatedUploader()
+            val viewModel = viewModel(
+                upload = simulatorUpload(uploader),
+                session = session(),
+                simulate = { SIM_ANSWER },
+            )
             advanceUntilIdle()
             viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
@@ -661,60 +662,56 @@ class SimulatorViewModelTest {
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
-            assertEquals(SimulatorPhase.SAVED, state.phase)
-            // The committed route is the one that was on the map, and it is no longer a preview:
+            assertEquals(SimulatorPhase.SAVING, state.phase)
+            // The route being sent is the one that was on the map, and it is no longer a preview:
             // there is nothing left for 上传 to send until the next 生成.
             assertNull(state.preview)
             assertFalse(state.canUpload)
+            assertEquals(UploadState.PENDING, state.uploadState)
 
-            val run = store.runs.single()
-            assertEquals("gen-${now - 1_348_000L}", run.id)
+            val input = uploader.inputs.single()
             assertEquals("gen-${now - 1_348_000L}", state.runId)
-            assertEquals(preview.distanceMeters, run.distanceMeters)
-            assertEquals(preview.track.size, run.samples.size)
-            assertEquals(preview.track.map { it.latitude }, run.samples.map { it.point.latitude })
-            assertTrue(run.samples.first().point.isValid)
-            assertEquals(1_348_000L, run.durationMillis)
-            assertEquals(now - 1_348_000L, run.startedAtEpochMillis)
-            assertEquals(now, run.stoppedAtEpochMillis)
-            assertTrue(run.complete)
-            assertEquals(5, run.samples.first().rowType)
-            assertEquals(6, run.samples.last().rowType)
+            assertEquals(preview.distanceMeters, input.distanceMeters.roundToInt())
+            assertEquals(preview.track.size, input.samples.size)
+            assertEquals(preview.track.map { it.latitude }, input.samples.map { it.point.latitude })
+            assertTrue(input.samples.first().point.isValid)
+            assertEquals(1_348_000L, input.runDurationMillis)
+            assertEquals(3001, input.unid)
+            assertEquals(5, input.samples.first().rowType)
+            assertEquals(6, input.samples.last().rowType)
             // Every mandatory point was visited, in the server's order.
-            assertEquals(2, run.fivePoints.size)
-            assertEquals(2, run.checkpointsPassed)
-            assertEquals(2, run.checkpointsTotal)
-            assertEquals(listOf(0, 1), run.fivePoints.map { it.position })
-            assertTrue(run.fivePoints.all { it.isPass })
-            assertEquals(listOf(11, 12), run.fivePoints.map { it.id })
-            // One 10-second row per window of the 1348 s record (the window arithmetic itself is
-            // `SimulatorJsonTest`'s subject; here it only has to be non-empty and summed).
-            assertEquals(134, run.stepsPerTenSec.size)
-            assertEquals(134, run.speedPerTenSec.size)
-            assertEquals(run.stepsPerTenSec.sumOf { it.stepsNum }, run.totalSteps)
+            assertEquals(2, input.fivePoints.size)
+            assertEquals(listOf(0, 1), input.fivePoints.map { it.position })
+            assertTrue(input.fivePoints.all { it.isPass })
+            assertEquals(listOf(11, 12), input.fivePoints.map { it.id })
+
+            uploader.gate.complete(UploadResult.Uploaded())
+            advanceUntilIdle()
+            assertEquals(UploadState.UPLOADED, viewModel.uiState.value.uploadState)
         }
 
     @Test
     fun uploadBeforeGenerateDoesNothing() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val store = FakeTrackStore()
-            val viewModel = viewModel(store = store, simulate = { SIM_ANSWER })
+            val uploader = GatedUploader()
+            val viewModel = viewModel(upload = simulatorUpload(uploader), simulate = { SIM_ANSWER })
             advanceUntilIdle()
 
             viewModel.upload()
             advanceUntilIdle()
 
-            assertTrue(store.runs.isEmpty())
+            assertEquals(0, uploader.calls)
             assertEquals(SimulatorPhase.IDLE, viewModel.uiState.value.phase)
         }
 
     @Test
-    fun withoutASessionTheRecordIsSavedAndNothingIsQueued() =
+    fun withoutASessionNothingLeavesThePhone() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val store = FakeStoreWithUploads()
             val uploader = GatedUploader()
-            val queue = queue(uploader, store)
-            val viewModel = viewModel(store = store, queue = queue, simulate = { SIM_ANSWER })
+            val viewModel = viewModel(
+                upload = simulatorUpload(uploader),
+                simulate = { SIM_ANSWER },
+            )
             advanceUntilIdle()
             viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
@@ -724,21 +721,17 @@ class SimulatorViewModelTest {
             advanceUntilIdle()
 
             assertEquals(SimulatorPhase.SAVED, viewModel.uiState.value.phase)
-            assertEquals("没有登录会话，记录只落盘", viewModel.uiState.value.message)
+            assertEquals("没有登录会话，记录未上传", viewModel.uiState.value.message)
             assertNull(viewModel.uiState.value.uploadState)
-            assertNull(queue.taskOf(store.runs.single().id))
             assertEquals(0, uploader.calls)
         }
 
     @Test
-    fun aQueuedRecordIsReportedFromTheQueueAndNotFromTheTap() =
+    fun theRecordIsSentFromMemoryAndReportedBack() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val store = FakeStoreWithUploads()
             val uploader = GatedUploader()
-            val queue = queue(uploader, store)
             val viewModel = viewModel(
-                store = store,
-                queue = queue,
+                upload = simulatorUpload(uploader),
                 session = session(),
                 simulate = { SIM_ANSWER },
             )
@@ -750,18 +743,80 @@ class SimulatorViewModelTest {
             viewModel.upload()
             advanceUntilIdle()
 
-            val run = store.runs.single()
-            assertEquals("已落盘并进入上传队列", viewModel.uiState.value.message)
+            assertEquals(SimulatorPhase.SAVING, viewModel.uiState.value.phase)
             assertEquals(UploadState.PENDING, viewModel.uiState.value.uploadState)
             assertEquals(1, uploader.calls)
-            // The snapshot is on disk before the request: that is the queue's own contract.
-            assertEquals(UploadState.PENDING, store.readRun(run.id)?.upload?.state)
-            assertEquals(3001, run.unid)
+            assertEquals(3001, uploader.inputs.single().unid)
 
             uploader.gate.complete(UploadResult.Uploaded())
             advanceUntilIdle()
 
+            assertEquals(SimulatorPhase.SAVED, viewModel.uiState.value.phase)
             assertEquals(UploadState.UPLOADED, viewModel.uiState.value.uploadState)
+            assertEquals("已上传", viewModel.uiState.value.uploadMessage)
+            assertFalse(viewModel.uiState.value.canRetryUpload)
+        }
+
+    @Test
+    fun aTransportFailureIsRetriedWithTheSameUuid() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val uploader = ScriptedUploader(
+                UploadResult.Failed("timeout"),
+                UploadResult.Uploaded(),
+            )
+            val viewModel = viewModel(
+                upload = simulatorUpload(uploader),
+                session = session(),
+                uploadBackoffMillis = listOf(1L),
+                simulate = { SIM_ANSWER },
+            )
+            advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+
+            viewModel.generate()
+            advanceUntilIdle()
+            viewModel.upload()
+            advanceUntilIdle()
+
+            assertEquals(2, uploader.calls)
+            assertEquals(1, uploader.inputs.map { it.uuid }.distinct().size)
+            assertEquals(UploadState.UPLOADED, viewModel.uiState.value.uploadState)
+        }
+
+    @Test
+    fun afterTheAutomaticRetriesTheRunnerCanRetryByHand() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val uploader = ScriptedUploader(
+                UploadResult.Failed("timeout"),
+                UploadResult.Failed("timeout"),
+                UploadResult.Failed("timeout"),
+            )
+            val viewModel = viewModel(
+                upload = simulatorUpload(uploader),
+                session = session(),
+                uploadBackoffMillis = listOf(1L),
+                simulate = { SIM_ANSWER },
+            )
+            advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+
+            viewModel.generate()
+            advanceUntilIdle()
+            viewModel.upload()
+            advanceUntilIdle()
+
+            // One attempt plus the one backoff delay the page allows.
+            assertEquals(2, uploader.calls)
+            assertEquals(SimulatorPhase.SAVED, viewModel.uiState.value.phase)
+            assertEquals(UploadState.PENDING, viewModel.uiState.value.uploadState)
+            assertTrue(viewModel.uiState.value.canRetryUpload)
+            assertTrue(viewModel.uiState.value.uploadMessage!!.contains("timeout"))
+
+            viewModel.retryUpload()
+            advanceUntilIdle()
+
+            assertEquals(3, uploader.calls)
+            assertEquals(1, uploader.inputs.map { it.uuid }.distinct().size)
         }
 
     // ---- school road network ---------------------------------------------
@@ -943,11 +998,10 @@ class SimulatorViewModelTest {
     )
 
     private fun viewModel(
-        store: RunTrackStore = FakeTrackStore(),
         points: FakePoints = FakePoints(Result.success(zoneData())),
         cache: CampusRepository? = null,
         board: CheckpointBoard? = null,
-        queue: RunUploadQueue? = null,
+        upload: SimulatorUpload? = null,
         session: UserSession? = null,
         simulate: (String) -> String = { error("the sim must not be called") },
         school: String? = null,
@@ -956,8 +1010,9 @@ class SimulatorViewModelTest {
         profile: SimulatorViewModel.GenderSource? = null,
         creditedToday: suspend () -> Int = { 0 },
         anchor: GeoPoint? = null,
+        uploadBackoffMillis: List<Long> = emptyList(),
+        pause: suspend (Long) -> Unit = {},
     ) = SimulatorViewModel(
-        trackStore = store,
         checkpointRepository = points,
         checkpointBoard = board,
         accountDomain = AccountDomain(
@@ -966,9 +1021,11 @@ class SimulatorViewModelTest {
             scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
         ).apply { start() },
         campusRepository = cache,
-        uploadQueue = queue,
+        upload = upload,
         uploadSession = { session },
         uploadUnauthorized = { 0 },
+        uploadBackoffMillis = uploadBackoffMillis,
+        pause = pause,
         locationAnchor = { anchor },
         school = { school },
         schoolRoadsRepository = schoolRoads,
@@ -985,16 +1042,11 @@ class SimulatorViewModelTest {
         it.ensureSchoolMod()
     }
 
-    private fun queue(uploader: RunUploader, store: FakeStoreWithUploads): RunUploadQueue =
-        RunUploadQueue(
+    private fun simulatorUpload(uploader: RunUploader): SimulatorUpload =
+        SimulatorUpload(
             uploader = uploader,
-            store = store,
-            scope = CoroutineScope(SupervisorJob() + mainDispatcherRule.dispatcher),
-            contextFor = { null },
-            clock = { now },
             uuid = { "0b7c1f7e-8a2b-4c1d-9e3f-2a5b6c7d8e9f" },
-            backoffMillis = listOf(1L),
-            pause = {},
+            clock = { now },
         )
 
     private class FakePoints(private val data: Result<RunZoneData>) : CheckpointRepository {
@@ -1058,24 +1110,30 @@ class SimulatorViewModelTest {
         }
     }
 
-    private class FakeStoreWithUploads : FakeTrackStore(), RunUploadStateStore {
-        override fun readRun(id: String): SavedRun? = runs.firstOrNull { it.id == id }
-
-        override fun replace(run: SavedRun): SavedRun? {
-            val index = runs.indexOfFirst { it.id == run.id }
-            if (index >= 0) runs[index] = run else runs += run
-            return run
-        }
-    }
-
     private class GatedUploader : RunUploader {
         val gate = CompletableDeferred<UploadResult>()
+        val inputs = mutableListOf<RunReportInput>()
         var calls = 0
             private set
 
         override suspend fun upload(input: RunReportInput): UploadResult {
             calls++
+            inputs += input
             return gate.await()
+        }
+    }
+
+    /** Answers the script in order; the last answer repeats once the list is exhausted. */
+    private class ScriptedUploader(vararg answers: UploadResult) : RunUploader {
+        private val answers = ArrayDeque(answers.toList())
+        val inputs = mutableListOf<RunReportInput>()
+        var calls = 0
+            private set
+
+        override suspend fun upload(input: RunReportInput): UploadResult {
+            calls++
+            inputs += input
+            return if (answers.size > 1) answers.removeFirst() else answers.first()
         }
     }
 

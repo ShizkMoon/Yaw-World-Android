@@ -51,6 +51,9 @@ object RunHistoryMapping {
             id = bean.uuid?.takeIf(String::isNotBlank) ?: "remote-${bean.rrid}",
             startedAt = epochSecondsToLocalDateTime(bean.startTime),
             distanceMeters = bean.totalDis,
+            // 单条判定里程；字段缺失（或服务端给 0）时退回 totalDis——线上的 validDis 恒有值，
+            // 但一条缺字段的记录不该因此被当成「计入 0」。
+            validDistanceMeters = bean.validDis.takeIf { it > 0 } ?: bean.totalDis,
             durationMillis = secondsToMillis(bean.totalTime),
             // Neither the list entity nor the detail entity carries a coach or route name.
             coachName = "",

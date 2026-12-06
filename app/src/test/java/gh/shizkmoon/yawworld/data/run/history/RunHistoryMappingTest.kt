@@ -30,6 +30,20 @@ class RunHistoryMappingTest {
         gson.fromJson(json, RunHistoryDetailBean::class.java)
 
     @Test
+    fun recordCarriesTheServersSingleRowValidDistance() {
+        val withValid = RunHistoryMapping.toRecord(
+            bean("""{"rrid": 1, "uuid": "u", "startTime": 1761800000, "totalDis": 2480, "validDis": 2400}"""),
+        )!!
+        // 单条口径：服务端自己的判定里程，不含每日上限（日上限只在学期汇总里体现）。
+        assertEquals(2400, withValid.validDistanceMeters)
+
+        val withoutValid = RunHistoryMapping.toRecord(
+            bean("""{"rrid": 2, "uuid": "v", "startTime": 1761800000, "totalDis": 2480}"""),
+        )!!
+        assertEquals(2480, withoutValid.validDistanceMeters)
+    }
+
+    @Test
     fun recordKeepsDistanceInMetresAndDurationInSeconds() {
         val record = RunHistoryMapping.toRecord(
             bean("""{"rrid": 77001, "uuid": "uuid-77001", "startTime": 1761800000, "totalDis": 2480, "totalTime": 1122}"""),
