@@ -73,10 +73,11 @@ data class MapCamera(
      */
     fun pannedScreen(pan: Offset, centroid: Offset, widthPx: Float, heightPx: Float): MapCamera {
         val w = window
+        // Screen y grows downward while latitude grows northward, so +pan.y already mirrors into
+        // the correct +lat shift. Screen x and longitude grow the same way, so the x shift must
+        // negate: dragging right moves the window west for the ground to follow the finger.
         val dLat = pan.y / heightPx * w.latSpan
-        // The x axis carries the aspect correction: screen px map through the same factor the
-        // projection uses, which is why the two transforms agree.
-        val dLon = pan.x / widthPx * w.lonSpan / w.lonScaleFactor(w.centreLat)
+        val dLon = -pan.x / widthPx * w.lonSpan / w.lonScaleFactor(w.centreLat)
         return pannedBy(dLat, dLon)
     }
 
