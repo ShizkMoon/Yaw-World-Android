@@ -625,6 +625,30 @@ class SimulatorViewModelTest {
             assertEquals(listOf(0), sexes)
         }
 
+    /** 当天额度已经用完：预览计入 0，上传门槛灰掉，不能靠再跑一条把上限顶开。 */
+    @Test
+    fun aDayWhoseDailyBudgetIsSpentCannotUploadAnotherRun() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val store = FakeTrackStore()
+            val viewModel = viewModel(
+                store = store,
+                simulate = { SIM_ANSWER },
+                creditedToday = { 8000 },
+            )
+            advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+
+            viewModel.generate()
+            advanceUntilIdle()
+
+            assertEquals(SimulatorPhase.PREVIEWED, viewModel.uiState.value.phase)
+            assertEquals(0, viewModel.uiState.value.qualification!!.creditedMeters)
+            assertFalse(viewModel.uiState.value.canUpload)
+            viewModel.upload()
+            advanceUntilIdle()
+            assertTrue(store.runs.isEmpty())
+        }
+
     // ---- uploading the preview --------------------------------------------
 
     @Test
@@ -941,6 +965,7 @@ class SimulatorViewModelTest {
         schoolRoads: FakeSchoolRoads? = null,
         mods: SchoolModRepository? = null,
         profile: SimulatorViewModel.GenderSource? = null,
+        creditedToday: suspend () -> Int = { 0 },
         anchor: GeoPoint? = null,
     ) = SimulatorViewModel(
         trackStore = store,
@@ -960,6 +985,7 @@ class SimulatorViewModelTest {
         schoolRoadsRepository = schoolRoads,
         modState = mods?.let { modsState(it) } ?: modsState(FakeSchoolMods()),
         profileRepository = profile ?: FakeProfile(sex = 1),
+        creditedTodayMeters = creditedToday,
         nowMillis = { now },
         computeDispatcher = mainDispatcherRule.dispatcher,
         simulate = simulate,

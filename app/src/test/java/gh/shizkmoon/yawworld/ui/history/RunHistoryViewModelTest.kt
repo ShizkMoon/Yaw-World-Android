@@ -5,11 +5,16 @@ import gh.shizkmoon.yawworld.data.api.ApiReply
 import gh.shizkmoon.yawworld.data.api.FakeGateway
 import gh.shizkmoon.yawworld.data.api.replyOf
 import gh.shizkmoon.yawworld.data.run.history.RunHistoryRepository
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModPick
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModRepository
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState
 import gh.shizkmoon.yawworld.data.schoolroads.docWithWindows
 import gh.shizkmoon.yawworld.data.schoolroads.schoolModStateOf
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.MainCoroutineDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -209,7 +214,58 @@ class RunHistoryViewModelTest {
         assertTrue("构造期间的订阅抛出了异常：$uncaught", uncaught.isEmpty())
     }
 
+    /** 同一天两条有效跑共用日上限：6.76 + 5.10 只计 8.00（真机 12.06 的形状）。 */
+    @Test
+    fun twoValidRunsOnOneDayShareTheDailyCap() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val modState = SchoolModState(
+                repository = object : SchoolModRepository {
+                    override suspend fun load(
+                        school: String,
+                        force: Boolean,
+                        atRef: String?,
+                    ): Result<SchoolModPick> = Result.success(SchoolModPick(POLICY_MOD_JSON, "ref"))
+                },
+                scope = CoroutineScope(SupervisorJob() + mainDispatcherRule.dispatcher),
+                parse = { docWithWindows("06:00:00" to "21:00:00") },
+            )
+            modState.load("Demo University")
+            val viewModel = RunHistoryViewModel(
+                repository = RunHistoryRepository(SameDayGateway()),
+                modState = modState,
+            )
+            viewModel.refresh()
+            advanceUntilIdle()
+
+            val credited = viewModel.list.value.creditedMeters
+            assertEquals(6760, credited["u-31"])
+            assertEquals(1240, credited["u-32"])
+            assertEquals(8000, credited.values.sum())
+        }
+
     companion object {
+        private val POLICY_MOD_JSON = """
+            {"policy":[
+              {"minDistance":1000,"dayGoal":5000.0},
+              {"minDistance":1500,"dayGoal":8000.0}
+            ]}
+        """.trimIndent()
+
+        /** 2026-12-06 同日两跑：13:36 的 6.76 km 与 15:55 的 5.10 km，都 complete。 */
+        private class SameDayGateway : FakeGateway() {
+            private fun epochSecond(time: String): Long =
+                LocalDateTime.parse("2026-12-06T$time")
+                    .atZone(ZoneId.systemDefault()).toEpochSecond()
+
+            override suspend fun runHistory(body: String): ApiReply = replyOf(
+                """{"error":10000,"message":"成功","data":[""" +
+                    """{"rrid":31,"uuid":"u-31","sportType":1,"totalTime":3150,"totalDis":6760.0,""" +
+                    """"startTime":${epochSecond("13:36:00")},"complete":true},""" +
+                    """{"rrid":32,"uuid":"u-32","sportType":1,"totalTime":2865,"totalDis":5100.0,""" +
+                    """"startTime":${epochSecond("15:55:00")},"complete":true}]}""",
+            )
+        }
+
         /**
          * 与真机 `Dispatchers.Main.immediate` 同样的行为：已在调用线程上就不排队，直接执行。
          * 测试库的 `UnconfinedTestDispatcher` 照样走事件队列，构造期间的同步启动只有这里能演出来。

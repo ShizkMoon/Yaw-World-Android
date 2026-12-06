@@ -53,6 +53,7 @@ import gh.shizkmoon.yawworld.data.profile.ProfileSnapshot
 import gh.shizkmoon.yawworld.data.profile.ProfileUser
 import gh.shizkmoon.yawworld.data.profile.RemoteProfileRepository
 import gh.shizkmoon.yawworld.data.profile.TeacherCount
+import gh.shizkmoon.yawworld.data.run.CreditedMileage
 import gh.shizkmoon.yawworld.data.run.RemoteRunPolicyRepository
 import gh.shizkmoon.yawworld.data.run.RunPolicyRepository
 import gh.shizkmoon.yawworld.data.run.sensor.AndroidRunSensorRecorder
@@ -75,6 +76,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneId
 
 /** Official server base URL; core signs requests against this same origin (`session::DEFAULT_BASE_URL`). */
 private const val SERVER_BASE_URL = "https://run.gxapp.iydsj.com"
@@ -140,6 +143,32 @@ class AppContainer(context: Context) {
 
     /** The read side of run history: records paging, detail, and the OBS track. */
     val runHistoryRepository: RunHistoryRepository = RunHistoryRepository(api)
+
+    /**
+     * 今天已经被服务端计入的里程（米），模拟页预览据此扣每日上限。
+     *
+     * 读不到历史或 mod 时按 0 处理：规则无从截断时如实按单条显示，预览照常可用。
+     */
+    suspend fun creditedTodayMeters(): Int {
+        val bounds = CreditedMileage.boundsOf(
+            schoolModState.state.value.text,
+            accountDomain.profile?.sex?.takeIf { it == 0 || it == 1 } ?: 1,
+        )
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val rows = runHistoryRepository.loadAll().getOrNull().orEmpty()
+            .filter { it.startedAt.toLocalDate() == today }
+            .map { record ->
+                val startedMillis = record.startedAt.atZone(zone).toInstant().toEpochMilli()
+                CreditedMileage.Row(
+                    id = record.id,
+                    startedAtMillis = startedMillis,
+                    distanceMeters = record.distanceMeters,
+                    invalid = schoolModState.isInvalidRun(record.complete, startedMillis),
+                )
+            }
+        return CreditedMileage.ofDays(rows, bounds).values.sum()
+    }
 
     /**
      * 账号的学期区间清单（`home/page.semesterInfo` 的 `{sid, sname, startDate, endDate}`），

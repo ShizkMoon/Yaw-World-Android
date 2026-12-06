@@ -6,6 +6,9 @@ import gh.shizkmoon.yawworld.data.profile.ProfileRepository
 import gh.shizkmoon.yawworld.data.profile.ProfileSnapshot
 import gh.shizkmoon.yawworld.data.profile.ProfileUser
 import gh.shizkmoon.yawworld.data.profile.SemesterSummary
+import gh.shizkmoon.yawworld.data.schoolroads.docWithWindows
+import gh.shizkmoon.yawworld.data.schoolroads.schoolModStateOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
@@ -84,6 +87,28 @@ class ProfileViewModelTest {
             assertEquals(0, rejected)
             assertEquals("当前不在跑步有效时段", viewModel.uiState.value.error)
         }
+
+    /** 有效次数依赖 mod 的窗口，窗口晚到后必须自己重读，不等用户手点刷新。 */
+    @Test
+    fun aLateModWindowTriggersOneReload() = runTest(mainDispatcherRule.dispatcher.scheduler) {
+        val repository = CountingProfileRepository()
+        val gate = CompletableDeferred<Unit>()
+        val modState = schoolModStateOf(
+            doc = docWithWindows("06:00:00" to "21:00:00"),
+            dispatcher = mainDispatcherRule.dispatcher,
+            gate = gate,
+        )
+        val viewModel = ProfileViewModel(repository, MutableStateFlow(0), modState)
+        advanceUntilIdle()
+        assertEquals(1, repository.loads)
+
+        modState.load("江城大学")
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(2, repository.loads)
+        assertEquals(1, viewModel.uiState.value.snapshot?.semester?.semesterCount)
+    }
 
     /** Every load reports one more run, so a stale value is visible in the test. */
     private class CountingProfileRepository : ProfileRepository {

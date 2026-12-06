@@ -9,11 +9,14 @@ import gh.shizkmoon.yawworld.data.AppContainer
 import gh.shizkmoon.yawworld.data.api.ApiException
 import gh.shizkmoon.yawworld.data.profile.ProfileRepository
 import gh.shizkmoon.yawworld.data.profile.ProfileSnapshot
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -26,6 +29,11 @@ data class ProfileUiState(
 class ProfileViewModel(
     private val repository: ProfileRepository,
     runsChanged: StateFlow<Int> = MutableStateFlow(0),
+    /**
+     * 有效次数按 mod 的 `validTime` 判定，而 mod 异步加载：首次读取先按 complete 数出的
+     * 结果偏大，窗口到位后这里补一次读取，不必等用户手点刷新。
+     */
+    modState: SchoolModState? = null,
     /** Called when a read comes back with a session-level refusal; drops the local session. */
     private val onSessionRejected: () -> Unit = {},
 ) : ViewModel() {
@@ -39,6 +47,15 @@ class ProfileViewModel(
         // store's current value so this never fires as a second copy of the init load.
         viewModelScope.launch {
             runsChanged.drop(1).collect { refresh() }
+        }
+        if (modState != null) {
+            viewModelScope.launch {
+                modState.state
+                    .map { it.doc }
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .collect { refresh() }
+            }
         }
     }
 
@@ -82,6 +99,7 @@ class ProfileViewModel(
                             fallbackStudentNo = studentNo,
                         ),
                         runsChanged = container.trackStore.changes,
+                        modState = container.schoolModState,
                         onSessionRejected = container.authRepository::onSessionRejected,
                     )
                 }

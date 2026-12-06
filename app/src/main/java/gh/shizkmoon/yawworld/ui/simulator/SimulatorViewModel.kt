@@ -363,6 +363,11 @@ class SimulatorViewModel(
     private val modState: SchoolModState? = null,
     /** The account's profile fact source; sex picks the sim's gender and rules side. */
     private val profileRepository: GenderSource? = null,
+    /**
+     * 今天已经被服务端计入的里程（米）。每日上限是当天累计的，预览一条记录时要扣掉
+     * 已有部分；读不到时按 0 处理，预览照常显示单条的口径。
+     */
+    private val creditedTodayMeters: suspend () -> Int = { 0 },
     private val nowMillis: () -> Long = { System.currentTimeMillis() },
     /**
      * Where the record is built. Injected so a test can pin it to the dispatcher its clock runs
@@ -850,8 +855,9 @@ class SimulatorViewModel(
                 )
             }
             val built = withContext(computeDispatcher) { buildRecord(request, zone) }
+            val alreadyToday = runCatching { creditedTodayMeters() }.getOrDefault(0)
             built
-                .onSuccess { record -> preview(record, request) }
+                .onSuccess { record -> preview(record, request, alreadyToday) }
                 .onFailure { error ->
                     DiagnosticsLog.w(TAG, "generate failed: ${error.message}")
                     _uiState.update {
@@ -917,13 +923,14 @@ class SimulatorViewModel(
     )
 
     /**
-     * 计入里程：实跑里程按规则截断（低于起计记 0、超出日目标封顶）；配速、步频、有效时段
-     * 任一不合规直接记 0——服务端对不合规记录不给里程。规则值缺失（0）时那一级截断不存在。
+     * 计入里程：实跑里程按起计线截断，再扣掉今天已经计入的部分后受每日上限封顶；配速、
+     * 步频、有效时段任一不合规直接记 0。规则值缺失（0）时那一级截断不存在。
      */
     private fun creditedMeters(
         distanceMeters: Int,
         minMeters: Int,
         capMeters: Int,
+        alreadyToday: Int,
         paceTooSlow: Boolean,
         paceTooFast: Boolean,
         cadenceTooLow: Boolean,
@@ -931,10 +938,10 @@ class SimulatorViewModel(
         outsideValidTime: Boolean,
     ): Int {
         if (paceTooSlow || paceTooFast || cadenceTooLow || cadenceTooHigh || outsideValidTime) return 0
-        var credited = distanceMeters
-        if (minMeters > 0 && credited < minMeters) return 0
-        if (capMeters > 0) credited = credited.coerceAtMost(capMeters)
-        return credited
+        if (minMeters > 0 && distanceMeters < minMeters) return 0
+        if (capMeters <= 0) return distanceMeters
+        val remaining = (capMeters - alreadyToday).coerceAtLeast(0)
+        return distanceMeters.coerceAtMost(remaining)
     }
 
     /**
@@ -957,7 +964,7 @@ class SimulatorViewModel(
     }
 
     /** Publishes a built record as the preview: the map's polyline and the numbers beside it. */
-    private fun preview(record: SimRecordBuilder.SimRecord, request: SimRequest) {
+    private fun preview(record: SimRecordBuilder.SimRecord, request: SimRequest, alreadyToday: Int = 0) {
         previewedRecord = PreviewedRecord(record = record, request = request)
         // The rule band comes from the mod's own rules (the same document the sim paced against),
         // not from the server's live `runModePolicy` — an out-of-window policy read would compare
@@ -995,6 +1002,7 @@ class SimulatorViewModel(
                 distanceMeters = record.distanceMeters,
                 minMeters = rule?.minDistance?.takeIf { it > 0 } ?: 0,
                 capMeters = rule?.dayGoal?.takeIf { it > 0.0 }?.toInt() ?: 0,
+                alreadyToday = alreadyToday,
                 paceTooSlow = paceTooSlow,
                 paceTooFast = paceTooFast,
                 cadenceTooLow = cadenceTooLow,
@@ -1292,6 +1300,7 @@ class SimulatorViewModel(
                         override suspend fun sex(): Int? =
                             container.accountDomain.profile?.sex?.takeIf { it == 0 || it == 1 }
                     },
+                    creditedTodayMeters = { container.creditedTodayMeters() },
                 )
             }
         }

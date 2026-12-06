@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.model.RunRecord
+import gh.shizkmoon.yawworld.data.run.CreditedMileage
 import gh.shizkmoon.yawworld.data.run.history.RunHistoryRepository
 import gh.shizkmoon.yawworld.data.run.history.RunRecordDetail
 import gh.shizkmoon.yawworld.data.run.history.RunTrack
@@ -182,30 +183,24 @@ class RunHistoryViewModel(
     private fun invalidIdsOf(records: List<RunRecord>): Set<String> =
         records.filter { isInvalid(it) }.map(RunRecord::id).toSet()
 
-    /** 计入里程表：实跑里程按规则截断，无效记录记 0；mod 未带规则时如实计。 */
-    private fun creditedOf(records: List<RunRecord>, invalidIds: Set<String>): Map<String, Int> =
-        records.associate { record ->
-            record.id to creditedMetersOf(record, record.id in invalidIds)
-        }
-
-    /** 单条计入：无效记 0；有效按规则上下限截断（规则值缺失时那级截断不存在）。 */
-    private fun creditedMetersOf(record: RunRecord, invalid: Boolean): Int {
-        if (invalid) return 0
+    /** 计入里程表：同日有效跑共用每日上限，无效记录记 0 且不占额度。 */
+    private fun creditedOf(records: List<RunRecord>, invalidIds: Set<String>): Map<String, Int> {
         // minDistance / dayGoal 是校区级配置（两侧同值），从 mod 原文读 male 侧；mod 没加载
         // 或字段缺失时如实计——无从截断不做截断。
         val bounds = runCatching {
-            val policy = com.google.gson.JsonParser.parseString(modState?.state?.value?.text.orEmpty())
-                .asJsonObject.getAsJsonArray("policy")?.get(1)?.takeIf { it.isJsonObject }?.asJsonObject
-            Pair(
-                policy?.get("minDistance")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
-                policy?.get("dayGoal")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
-            )
-        }.getOrNull() ?: (0 to 0.0)
-        val (minMeters, capMeters) = bounds
-        var credited = record.distanceMeters
-        if (minMeters > 0 && credited < minMeters) return 0
-        if (capMeters > 0.0) credited = credited.coerceAtMost(capMeters.toInt())
-        return credited
+            CreditedMileage.boundsOf(modState?.state?.value?.text.orEmpty(), 1)
+        }.getOrDefault(CreditedMileage.Bounds())
+        return CreditedMileage.ofDays(
+            records.map { record ->
+                CreditedMileage.Row(
+                    id = record.id,
+                    startedAtMillis = record.startedAt.toEpochMillisHere(),
+                    distanceMeters = record.distanceMeters,
+                    invalid = record.id in invalidIds,
+                )
+            },
+            bounds,
+        )
     }
 
     /** 开跑时刻交给 mod 的 validTime 判定（拟真链的开始时间就是倒推出的那一刻）。 */

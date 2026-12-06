@@ -76,6 +76,7 @@
 | [[sensitive-data-hygiene]] | 位置指纹、凭据文件、文案不吃响应体、按路径 add、环境标账号 |
 | [[school-roads-manifest]] | 路网清单单源、取数缓存链、traverse 语义与图层分组 |
 | [[campus-cache-account-domain]] | 2026-12-06 缓存大合并：校级 files/campus/<digest>.json（mod 形状+yaw 记账）、账号级 files/account/<uid>.json（选课与老师一起缓存）、SavedRun.ownerUid |
+| [[credited-mileage-daily-cap]] | 计入里程按日累计封顶（服务端口径、历史页与模拟页共用 CreditedMileage）、学期有效次数从 records 数且随 mod 窗口到位重读 |
 
 ### 边界与历史边界
 
