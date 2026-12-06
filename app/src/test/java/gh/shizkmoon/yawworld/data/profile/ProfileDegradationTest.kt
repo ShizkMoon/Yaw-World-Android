@@ -5,6 +5,7 @@ import gh.shizkmoon.yawworld.data.api.ApiReply
 import gh.shizkmoon.yawworld.data.api.FakeGateway
 import gh.shizkmoon.yawworld.data.api.SportsWorldApi
 import gh.shizkmoon.yawworld.data.api.replyOf
+import gh.shizkmoon.yawworld.data.schoolroads.docWithValidDate
 import gh.shizkmoon.yawworld.data.schoolroads.docWithWindows
 import gh.shizkmoon.yawworld.data.schoolroads.schoolModStateOf
 import kotlinx.coroutines.Dispatchers
@@ -273,6 +274,36 @@ class ProfileDegradationTest {
                 Dispatchers.resetMain()
             }
         }
+
+    /** 学期卡日期条读 mod 的 `validDate`；mod 没带就不画那条。 */
+    @Test
+    fun theSemesterWindowComesFromTheModsValidDate() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val dispatcher = mainDispatcherRule.dispatcher
+            Dispatchers.setMain(dispatcher)
+            try {
+                val modState = schoolModStateOf(
+                    doc = docWithValidDate("2026-09-15", "2026-12-27"),
+                    dispatcher = dispatcher,
+                )
+                modState.load("Demo University")
+                advanceUntilIdle()
+
+                val snapshot = repository(ScriptedApi(), modState = modState).load().getOrThrow()
+
+                assertEquals(java.time.LocalDate.parse("2026-09-15"), snapshot.semesterWindow?.start)
+                assertEquals(java.time.LocalDate.parse("2026-12-27"), snapshot.semesterWindow?.end)
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun withoutAValidDateTheSemesterWindowIsAbsent() = runTest {
+        val snapshot = repository(ScriptedApi()).load().getOrThrow()
+
+        assertNull(snapshot.semesterWindow)
+    }
 
     /** The wire, scripted with live-shaped bodies (2026-10-30 probe outputs, identities masked). */
     private class ScriptedApi(

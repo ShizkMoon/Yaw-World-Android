@@ -6,6 +6,7 @@ import gh.shizkmoon.yawworld.data.api.SportsWorldApi
 import gh.shizkmoon.yawworld.data.api.replyOf
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import java.time.LocalDate
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -89,6 +90,22 @@ class ProfileSemesterRepositoryTest {
         assertEquals(6, summary.progressPercent)
         assertTrue("home/page is the goal source", api.homePageCalls == 1)
         assertTrue("v41 must not be asked when home/page has a sid", api.personalCalls == 0)
+    }
+
+    @Test
+    fun theWindowFractionClampsToTheSpan() {
+        val window = SemesterWindow(
+            start = LocalDate.parse("2026-09-15"),
+            end = LocalDate.parse("2026-12-27"),
+        )
+        assertEquals(0f, window.fraction(LocalDate.parse("2026-09-14")), 1e-6f)
+        assertEquals(0f, window.fraction(LocalDate.parse("2026-09-15")), 1e-6f)
+        assertEquals(1f, window.fraction(LocalDate.parse("2026-12-27")), 1e-6f)
+        assertEquals(1f, window.fraction(LocalDate.parse("2027-01-01")), 1e-6f)
+        assertTrue(
+            "mid-semester sits near half",
+            window.fraction(LocalDate.parse("2026-11-06")) in 0.4f..0.6f,
+        )
     }
 
     @Test

@@ -9,8 +9,9 @@ import gh.shizkmoon.yawworld.data.model.entity.BaseUserInfoEntity
 import gh.shizkmoon.yawworld.data.model.entity.HomePageInfo
 import gh.shizkmoon.yawworld.data.model.entity.SingleSemesterRunInfo
 import gh.shizkmoon.yawworld.data.model.entity.UserInfo
-import gh.shizkmoon.yawworld.data.run.RunPolicyRepository
 import com.google.gson.JsonObject
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -30,21 +31,25 @@ data class ProfileSnapshot(
     val teacherCount: TeacherCount? = null,
     val teacherError: String? = null,
     /**
-     * The daily scored-run bounds the server issued for this account (`runModePolicy`:
-     * `runRuleModel.minDistance` / `dayGoal`, metres). Both are school+gender configuration —
-     * measured 2026-11-25, one campus two accounts: male 1500/8000, female 1000/5000 — so the tab
-     * quotes them instead of deriving anything. Null when the policy read failed (out of the
-     * `validTime` window the server answers 11016) or carried no rule; the card then omits the
-     * line rather than guessing.
+     * The mod's `validDate` as the semester's calendar span, the date bar's denominator. Null
+     * when the mod is not loaded or predates the field; the card then omits the bar.
      */
-    val dailyBounds: DailyBounds? = null,
+    val semesterWindow: SemesterWindow? = null,
 )
 
-/** The per-day scored-run window of one account, in metres, as `runModePolicy` issued it. */
-data class DailyBounds(
-    val minDistance: Int,
-    val dayGoal: Double,
-)
+/** The mod's scored-run season (`validDate`): the date range the semester card measures against. */
+data class SemesterWindow(
+    val start: LocalDate,
+    val end: LocalDate,
+) {
+    /** 0 before the span, 1 after it, the elapsed fraction inside it. */
+    fun fraction(today: LocalDate): Float {
+        val total = ChronoUnit.DAYS.between(start, end)
+        if (total <= 0L) return 1f
+        val elapsed = ChronoUnit.DAYS.between(start, today)
+        return (elapsed.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
+    }
+}
 
 /**
  * The identity the 我的 tab renders.
@@ -281,10 +286,6 @@ class RemoteProfileRepository(
     private val uid: () -> String?,
     private val fallback: ProfileSnapshot,
     private val teacherCount: (suspend () -> Result<TeacherCount>)? = null,
-    /** The run-rule read the 跑步 tab already uses; null disables the daily-bounds line. */
-    private val runPolicyRepository: RunPolicyRepository? = null,
-    /** `selectUnid` of the policy request: the account's campus id (`session.unid`). */
-    private val selectUnid: () -> Int = { -1 },
     /**
      * The session's school mod: its `validTime` window decides which complete runs the server
      * actually credits, so the 有效次数 derivation reads it. Null (tests) = complete-only.
@@ -302,7 +303,6 @@ class RemoteProfileRepository(
         val semesterResult = fetchSemester()
         val teacherResult = fetchTeacherCount()
         abortOnSessionRejection(listOfNotNull(userResult, semesterResult, teacherResult))
-        val dailyBounds = fetchDailyBounds()
         // The session's account id is a valid fallback: the tab only ever shows it masked, and
         // "uid 无处展示" was one of the acceptance's complaints even when user/info failed.
         val user = (userResult.getOrNull() ?: fallback.user)
@@ -314,7 +314,7 @@ class RemoteProfileRepository(
             semesterError = semesterResult.exceptionOrNull()?.message,
             userError = userResult.exceptionOrNull()?.message,
             teacherCount = teacherResult?.getOrNull(),
-            dailyBounds = dailyBounds,
+            semesterWindow = semesterWindow(),
             // The tab renders `message`; the cause is the real error (HTTP status / text).
             teacherError = teacherResult?.exceptionOrNull()?.let { error ->
                 SemesterMessages.describeFailure(
@@ -423,15 +423,17 @@ class RemoteProfileRepository(
     }
 
     /**
-     * The daily scored-run bounds, best-effort. Outside the server's `validTime` window the
-     * policy read answers 11016 and the tab omits the line — a refused read says nothing about
-     * the bounds, and inventing numbers is what the parser refuses to do for a missing rule.
+     * The mod's `validDate` as a calendar span for the semester card's date bar. Null when the
+     * mod is not loaded or carries no `validDate`; the card then omits the bar rather than
+     * inventing a span. Both slots carry the same campus-level field, so either sex answers.
      */
-    private suspend fun fetchDailyBounds(): DailyBounds? {
-        val policyRepository = runPolicyRepository ?: return null
-        val policy = policyRepository.fetch(selectUnid = selectUnid()).getOrNull() ?: return null
-        if (policy.minDistance <= 0 || policy.dayGoal <= 0.0) return null
-        return DailyBounds(policy.minDistance, policy.dayGoal)
+    private fun semesterWindow(): SemesterWindow? {
+        val span = modState?.state?.value?.doc?.policy?.firstNotNullOfOrNull { it.validDate }
+            ?: return null
+        val start = runCatching { LocalDate.parse(span.start) }.getOrNull() ?: return null
+        val end = runCatching { LocalDate.parse(span.end) }.getOrNull() ?: return null
+        if (!start.isBefore(end)) return null
+        return SemesterWindow(start = start, end = end)
     }
 
     /** The current semester as `home/page` (or, failing that, `v41`) reports it. */

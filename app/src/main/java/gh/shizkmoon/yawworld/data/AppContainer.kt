@@ -381,12 +381,13 @@ class AppContainer(context: Context) {
     private val schoolName: () -> String? = { sessionStore.session.value?.school }
 
     /**
-     * Checkpoints for the run area. The campus document goes first (2026-12-05 用户口径：无缓存先
-     * mod 后官方): fence and rules out of the campus file (mod-shaped, see [campusRepository]),
-     * points still the official route. A document without a usable (fence, policy) falls through
-     * to the official chain (policy → fence → points), which also owns every error sentence.
-     * There is no bundled fallback: a failed chain is an error the screen states, because fake
-     * points made a run look recorded when it never left the device.
+     * Checkpoints for the run area. The campus document goes first (2026-12-07 用户口径：先缓存
+     * 后 mod 最后官方): fence and rules out of the campus file (stored, then the school mod,
+     * then the official chain — see [campusRepository]), points still the official route. A
+     * document without a usable (fence, policy) falls through to the official chain
+     * (policy → fence → points), which also owns every error sentence. There is no bundled
+     * fallback: a failed chain is an error the screen states, because fake points made a run look
+     * recorded when it never left the device.
      */
     val checkpointRepository: CheckpointRepository = RemoteCheckpointRepository(
         api = api,
@@ -431,8 +432,8 @@ class AppContainer(context: Context) {
     )
 
     /**
-     * The campus scheduler: digest → stored document → missing/stale segments re-asked (roads
-     * from the mod, policy/fence from the official chain) → merged and written back.
+     * The campus scheduler: digest → stored document → missing/stale segments re-asked in order
+     * (roads from the mod; policy/fence stored → mod → official) → merged and written back.
      */
     val campusRepository: CampusRepository = CampusRepository(
         store = campusStore,
@@ -524,10 +525,8 @@ class AppContainer(context: Context) {
                     ),
                 )
             },
-            runPolicyRepository = runPolicyRepository,
-            // The campus id (`session.unid`), the same `selectUnid` the run chain sends.
-            selectUnid = selectedUnid,
-            // The session's mod window judges which complete runs the server credits (有效次数).
+            // The session's mod window judges which complete runs the server credits (有效次数)
+            // and carries the `validDate` span the semester card measures against.
             modState = schoolModState,
             // The account store receives what this read learned (sex, weight, campus fields) and
             // hands back the cached facts when the read failed (2026-12-06 账号域整改).

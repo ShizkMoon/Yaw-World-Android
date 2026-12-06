@@ -2,6 +2,7 @@ package gh.shizkmoon.yawworld.data.campus
 
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModNotPublishedException
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModPick
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModRepository
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolKey
 import gh.shizkmoon.yawworld.data.run.RunPolicy
@@ -18,10 +19,11 @@ import gh.shizkmoon.yawworld.data.runarea.RunFenceRepository
  * - **roads** — the school mod ([SchoolModRepository]) is the only source; a school with no
  *   published mod simply has no roads segment (the simulator's degenerate-mode cue, 2026-12-06
  *   用户口径：roads 有无决定模拟走 mod 还是退化). The mod's ref rides the stamp.
- * - **policy / fence** — the stored document first; a stale or missing segment comes from the
- *   official chain ([RunPolicyRepository] / [RunFenceRepository]) and is stamped `"server"`.
- *   Staleness follows [MAX_AGE_MILLIS], the same 一学期 rule the run-zone cache kept
- *   (2026-12-05 用户口径：fence/rules 是准常量).
+ * - **policy / fence** — stored first; a stale or missing segment comes from the school mod
+ *   (stamped `"mod"`); only when the mod carries no usable segment does the official chain
+ *   ([RunPolicyRepository] / [RunFenceRepository]) answer, stamped `"server"` (2026-12-07 用户
+ *   口径：先缓存后 mod 最后官方). Staleness follows [MAX_AGE_MILLIS], the same 一学期 rule the
+ *   run-zone cache kept (2026-12-05 用户口径：fence/rules 是准常量).
  *
  * The caller hands in the school string as the session spells it; the digest is computed here so
  * there is exactly one place the two key rules meet. Failures of one segment never erase the
@@ -55,67 +57,100 @@ class CampusRepository(
         )
         if (document.school.isBlank()) document = document.copy(school = school)
 
+        // One mod read serves roads (the only source) and the stored-first policy/fence fallback.
+        var modPick: SchoolModPick? = null
+        var modLoaded = false
+        suspend fun loadMod(): SchoolModPick? {
+            if (!modLoaded) {
+                modLoaded = true
+                modPick = try {
+                    mods.load(school, force).getOrThrow()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (notPublished: SchoolModNotPublishedException) {
+                    // A configuration gap, not an error: the mod segments stay absent.
+                    DiagnosticsLog.i(TAG, "no published mod for the campus; mod segments stay absent")
+                    null
+                } catch (error: Exception) {
+                    DiagnosticsLog.w(TAG, "mod unavailable: ${error.message}")
+                    null
+                }
+            }
+            return modPick
+        }
+        suspend fun modDocument(): CampusDocument? =
+            loadMod()?.let { pick -> CampusDocument.fromJson(pick.text, digest, school) }
+
         // ---- roads: the mod is the only source -----------------------------------------------
         if (document.roads == null || force) {
-            try {
-                val pick = mods.load(school, force)
-                val text = pick.getOrThrow().text
+            val pick = loadMod()
+            if (pick != null) {
                 val parsed = runCatching {
-                    com.google.gson.JsonParser.parseString(text).asJsonObject
+                    com.google.gson.JsonParser.parseString(pick.text).asJsonObject
                         .getAsJsonObject("roads")
                 }.getOrNull()
                 if (parsed != null) {
                     document = document.copy(
                         roads = parsed,
-                        roadsStamp = CampusDocument.Stamp(at = wallClock(), from = pick.getOrThrow().ref),
+                        roadsStamp = CampusDocument.Stamp(at = wallClock(), from = pick.ref),
                     )
                 }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (notPublished: SchoolModNotPublishedException) {
-                // A configuration gap, not an error: the document stays road-less.
-                DiagnosticsLog.i(TAG, "no published mod for the campus; roads stay absent")
-            } catch (error: Exception) {
-                DiagnosticsLog.w(TAG, "mod roads unavailable: ${error.message}")
             }
         }
 
-        // ---- policy / fence: stored first, official chain when stale or missing ---------------
+        // ---- policy / fence: stored → mod → official ------------------------------------------
         if (document.policyStamp == null || stale(document.policyStamp) || !document.hasPolicy) {
-            runPolicyRepository.fetch(selectUnid = selectUnid())
-                .onSuccess { policy ->
-                    val slots = listOf(
-                        ruleSlot(policy, female = true),
-                        ruleSlot(policy, female = false),
-                    )
-                    document = document.copy(
-                        policy = slots,
-                        policyStamp = CampusDocument.Stamp(at = wallClock(), from = CampusDocument.FROM_SERVER),
-                    )
-                }
-                .onFailure { error ->
-                    DiagnosticsLog.w(TAG, "policy unavailable: ${error.message}")
-                }
-        }
-        if (document.fenceStamp == null || stale(document.fenceStamp) || !document.hasFence) {
-            runFenceRepository.load()
-                .onSuccess { set ->
-                    // One campus, one ring: the fence set is the server's full list for the
-                    // account; keep the ring the run chain would pick — the area's own ids when
-                    // the policy names them, else the set's first. The pick logic lives with the
-                    // chain; here the first usable ring is the standing configuration.
-                    val fence = set.fences.firstOrNull { it.boundary.size >= 3 }
-                    if (fence != null) {
+            val mod = modDocument()
+            if (mod != null && mod.hasPolicy) {
+                document = document.copy(
+                    policy = mod.policy,
+                    policyStamp = CampusDocument.Stamp(at = wallClock(), from = CampusDocument.FROM_MOD),
+                )
+            } else {
+                runPolicyRepository.fetch(selectUnid = selectUnid())
+                    .onSuccess { policy ->
+                        val slots = listOf(
+                            ruleSlot(policy, female = true),
+                            ruleSlot(policy, female = false),
+                        )
                         document = document.copy(
-                            fenceId = fence.id,
-                            fence = fence.boundary,
-                            fenceStamp = CampusDocument.Stamp(at = wallClock(), from = CampusDocument.FROM_SERVER),
+                            policy = slots,
+                            policyStamp = CampusDocument.Stamp(at = wallClock(), from = CampusDocument.FROM_SERVER),
                         )
                     }
-                }
-                .onFailure { error ->
-                    DiagnosticsLog.w(TAG, "fence unavailable: ${error.message}")
-                }
+                    .onFailure { error ->
+                        DiagnosticsLog.w(TAG, "policy unavailable: ${error.message}")
+                    }
+            }
+        }
+        if (document.fenceStamp == null || stale(document.fenceStamp) || !document.hasFence) {
+            val mod = modDocument()
+            if (mod != null && mod.hasFence) {
+                document = document.copy(
+                    fenceId = mod.fenceId,
+                    fence = mod.fence,
+                    fenceStamp = CampusDocument.Stamp(at = wallClock(), from = CampusDocument.FROM_MOD),
+                )
+            } else {
+                runFenceRepository.load()
+                    .onSuccess { set ->
+                        // One campus, one ring: the fence set is the server's full list for the
+                        // account; keep the ring the run chain would pick — the area's own ids
+                        // when the policy names them, else the set's first. The pick logic lives
+                        // with the chain; here the first usable ring is the standing configuration.
+                        val fence = set.fences.firstOrNull { it.boundary.size >= 3 }
+                        if (fence != null) {
+                            document = document.copy(
+                                fenceId = fence.id,
+                                fence = fence.boundary,
+                                fenceStamp = CampusDocument.Stamp(at = wallClock(), from = CampusDocument.FROM_SERVER),
+                            )
+                        }
+                    }
+                    .onFailure { error ->
+                        DiagnosticsLog.w(TAG, "fence unavailable: ${error.message}")
+                    }
+            }
         }
 
         if (document != existing) store.write(document)

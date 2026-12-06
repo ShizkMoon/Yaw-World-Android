@@ -63,16 +63,17 @@ import gh.shizkmoon.yawworld.data.api.coreRequest
 import gh.shizkmoon.yawworld.data.api.textAt
 import gh.shizkmoon.yawworld.data.model.CampusUser
 import gh.shizkmoon.yawworld.data.model.Teacher
-import gh.shizkmoon.yawworld.data.profile.DailyBounds
 import gh.shizkmoon.yawworld.data.profile.ProfileUser
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState
 import gh.shizkmoon.yawworld.ui.profile.ProfileViewModel
 import gh.shizkmoon.yawworld.data.profile.SemesterSummary
+import gh.shizkmoon.yawworld.data.profile.SemesterWindow
 import gh.shizkmoon.yawworld.data.profile.TeacherCount
 import gh.shizkmoon.yawworld.ui.components.Avatar
 import gh.shizkmoon.yawworld.ui.components.InlineLoading
 import gh.shizkmoon.yawworld.ui.components.InlineRetry
 import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
+import java.time.LocalDate
 import java.util.Locale
 
 /**
@@ -140,15 +141,25 @@ fun ProfileScreen(
 
             item {
                 Column {
-                    Text(
-                        text = "本学期",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "本学期",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        snapshot?.semester?.sname?.let { name ->
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = name,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     SemesterCard(
                         semester = snapshot?.semester,
-                        dailyBounds = snapshot?.dailyBounds,
+                        semesterWindow = snapshot?.semesterWindow,
                         isLoading = state.isLoading,
                         error = snapshot?.semesterError,
                         onRetry = profileViewModel::refresh,
@@ -727,8 +738,9 @@ private fun GeeTestAutomationRow(settings: GeeTestSettings) {
 }
 
 @Composable
-private fun SemesterCard(semester: SemesterSummary?,
-    dailyBounds: DailyBounds?,
+private fun SemesterCard(
+    semester: SemesterSummary?,
+    semesterWindow: SemesterWindow?,
     isLoading: Boolean,
     error: String?,
     onRetry: () -> Unit,
@@ -753,14 +765,6 @@ private fun SemesterCard(semester: SemesterSummary?,
                 )
 
                 else -> {
-                    semester.sname?.let { name ->
-                        Text(
-                            text = name,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(5.dp))
-                    }
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = String.format(Locale.ROOT, "%.1f", semester.distanceKm),
@@ -780,23 +784,13 @@ private fun SemesterCard(semester: SemesterSummary?,
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    // The per-day scored-run window the server issued for this account (school +
-                    // gender configuration; measured male 1.5/8, female 1.0/5 on one campus).
-                    dailyBounds?.let { bounds ->
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = bounds.line(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("semester_daily_bounds"),
-                        )
-                    }
                     semester.progressPercent?.let { percent ->
                         Spacer(Modifier.height(11.dp))
-                        LinearProgressIndicator(
-                            progress = { percent / 100f },
-                            modifier = Modifier.fillMaxWidth().height(7.dp),
-                        )
+                        ProgressBar(label = "目标", progress = percent / 100f)
+                    }
+                    semesterWindow?.let { window ->
+                        Spacer(Modifier.height(7.dp))
+                        ProgressBar(label = "期限", progress = window.fraction(LocalDate.now()))
                     }
                     Spacer(Modifier.height(12.dp))
                     HorizontalDivider()
@@ -845,21 +839,27 @@ private fun RowScope.CountMetric(label: String, value: String) {
     }
 }
 
+/** 两字标签 + 进度条：里程用「目标」，学期日期用「期限」。 */
+@Composable
+private fun ProgressBar(label: String, progress: Float) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(32.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.weight(1f).height(7.dp),
+        )
+    }
+}
+
 private fun formatGoal(km: Double): String =
     if (km >= 10) String.format(Locale.ROOT, "%.0f km", km)
     else String.format(Locale.ROOT, "%.1f km", km)
-
-/** `1.5 km 起计，每日计分上限 8 km` — the server-issued window, quoted verbatim. */
-private fun DailyBounds.line(): String {
-    val lower = if (minDistance % 1000 == 0) {
-        "${minDistance / 1000} km"
-    } else {
-        String.format(Locale.ROOT, "%.1f km", minDistance / 1000.0)
-    }
-    val upper = if (dayGoal % 1000.0 == 0.0) {
-        "${(dayGoal / 1000.0).toInt()} km"
-    } else {
-        String.format(Locale.ROOT, "%.1f km", dayGoal / 1000.0)
-    }
-    return "$lower 起计，每日计分上限 $upper"
-}

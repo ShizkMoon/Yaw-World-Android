@@ -2,6 +2,7 @@ package gh.shizkmoon.yawworld.data.schoolroads
 
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState.RuleBand
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState.SchoolModDoc
+import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState.ValidDateSpan
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState.ValidTimeSpan
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -48,6 +49,17 @@ internal fun docWithWindows(vararg windows: Pair<String, String>) = SchoolModDoc
     school = "Demo University",
     policy = listOf(ANY_BAND, ANY_BAND),
     validTime = windows.map { ValidTimeSpan(it.first, it.second) },
+    fencePoints = emptyList(),
+)
+
+/** 一份带 `validDate` 学期窗的 mod 属性快照，两槽同值。 */
+internal fun docWithValidDate(start: String, end: String) = SchoolModDoc(
+    school = "Demo University",
+    policy = listOf(
+        ANY_BAND.copy(validDate = ValidDateSpan(start = start, end = end)),
+        ANY_BAND.copy(validDate = ValidDateSpan(start = start, end = end)),
+    ),
+    validTime = emptyList(),
     fencePoints = emptyList(),
 )
 

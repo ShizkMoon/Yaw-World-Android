@@ -45,10 +45,19 @@ class SchoolModState(
         val stepBottom: Double,
         val minRunTime: Int,
         val dayGoal: Double,
+        /**
+         * The scored-run season (`validDate`, a pair of `"2026-09-15"` date strings). Null when
+         * the rule predates the field; the semester card then omits its date bar rather than
+         * inventing a span.
+         */
+        val validDate: ValidDateSpan? = null,
     )
 
     /** One `validTime` span, verbatim `{"start","end"}` of the rule. */
     data class ValidTimeSpan(val start: String, val end: String)
+
+    /** The season window (`validDate`), verbatim `{"start","end"}` date strings. */
+    data class ValidDateSpan(val start: String, val end: String)
 
     /** The parsed mod attributes the two pages read. */
     data class SchoolModDoc(
@@ -170,6 +179,8 @@ class SchoolModState(
             fun band(sex: Int): RuleBand {
                 val obj = doc.getAsJsonArray("policy")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
                     ?: return RuleBand(0.0, 0.0, 0, 0.0, 0, 0.0)
+                val validDate = obj.get("validDate")?.takeIf { it.isJsonObject }?.asJsonObject
+                    ?.let { span -> ValidDateSpan(start = span.textAt("start"), end = span.textAt("end")) }
                 return RuleBand(
                     speedTop = obj.textAt("speedTop").toDoubleOrNull() ?: 0.0,
                     speedBottom = obj.textAt("speedBottom").toDoubleOrNull() ?: 0.0,
@@ -177,6 +188,7 @@ class SchoolModState(
                     stepBottom = obj.textAt("stepBottom").toDoubleOrNull() ?: 0.0,
                     minRunTime = obj.textAt("minRunTime").toIntOrNull() ?: 0,
                     dayGoal = obj.textAt("dayGoal").toDoubleOrNull() ?: 0.0,
+                    validDate = validDate,
                 )
             }
             val validTime = doc.getAsJsonArray("validTime")?.mapNotNull { span ->

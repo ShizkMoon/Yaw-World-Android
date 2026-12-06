@@ -184,7 +184,32 @@ class CampusRepositoryTest {
         assertTrue(document.hasRoads)
         assertEquals("ref1", document.roadsStamp?.from)
         assertEquals(SCHOOL, document.school)
+        // The mod's own policy/fence ride the document; the official fakes would have refused.
+        assertTrue("the mod's policy is used", document.hasPolicy)
+        assertEquals(CampusDocument.FROM_MOD, document.policyStamp?.from)
+        assertTrue("the mod's fence is used", document.hasFence)
+        assertEquals(CampusDocument.FROM_MOD, document.fenceStamp?.from)
         assertTrue(store.files.containsKey(document.digest))
+    }
+
+    @Test
+    fun aModWithoutPolicyStillServesItsFenceAndAsksOfficialForTheRules() = runTest {
+        val root = com.google.gson.JsonParser.parseString(modText()).asJsonObject
+        root.remove("policy")
+        val store = MemoryStore()
+        val repository = CampusRepository(
+            store = store,
+            mods = FakeMods(root.toString()),
+            runPolicyRepository = FakePolicy(policy),
+            runFenceRepository = FakeFences(emptyList()),
+        )
+        val document = repository.load(SCHOOL)
+        // Fence and rules fall back independently: the fence is the mod's, the rules the server's.
+        assertTrue("the fence rides the mod", document.hasFence)
+        assertEquals(CampusDocument.FROM_MOD, document.fenceStamp?.from)
+        assertTrue("the rules fall back to the official chain", document.hasPolicy)
+        assertEquals(CampusDocument.FROM_SERVER, document.policyStamp?.from)
+        assertEquals(1_500, document.toRunPolicy(1)!!.minDistance)
     }
 
     @Test
