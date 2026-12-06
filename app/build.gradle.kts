@@ -71,6 +71,14 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            // The debug APK also runs R8 (still `isDebuggable=true`): the extended icon pack's
+            // unreferenced ~17k icon classes were ~13 MB of the debug dex. Shrink + obfuscate
+            // like release so install size stays sane; keep rules live in proguard-rules.pro.
+            isMinifyEnabled = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             ndk {
                 abiFilters += setOf("arm64-v8a")
             }
