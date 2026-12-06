@@ -99,7 +99,7 @@ data class RecordPreview(
  * One physiological parameter the runner can override, with the slider bounds the sim enforces.
  *
  * The defaults are the sim model's own (the values that reproduce the observed sample runs);
- * every slider starts at them and a reset restores them. Units are the model's own (m/s, metres,
+ * every slider starts at them. Units are the model's own (m/s, metres,
  * seconds, a fraction) — the record page shows them as-is, the way the Windows client does.
  */
 data class PhysioParam(
@@ -744,12 +744,6 @@ class SimulatorViewModel(
                 },
             )
         }
-    }
-
-    /** Every physiological slider back to the model's own values. */
-    fun resetPhysio() {
-        dropStalePreview()
-        _uiState.update { it.copy(physio = PhysioParams.DEFAULTS) }
     }
 
     /** A build or a save owns the plan; taps and sliders wait for it. */

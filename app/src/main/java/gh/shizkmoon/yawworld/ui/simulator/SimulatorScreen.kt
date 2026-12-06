@@ -101,13 +101,7 @@ fun SimulatorScreen(viewModel: SimulatorViewModel) {
                 state = state,
                 onDistanceChange = viewModel::setDistanceKm,
                 onPhysioChange = viewModel::setPhysio,
-                onPhysioReset = viewModel::resetPhysio,
             )
-            // 失败信息只由底部钉住的那份 Outcome 承包：滚动区里再渲染一份会因屏幕上同时
-            // 出现两处而重复同一条报错。
-            if (state.phase != SimulatorPhase.FAILED) {
-                Outcome(state)
-            }
         }
         // 生成与上传钉在页面底部，不随内容滚动：这页的两个主操作在任何滚动位置都伸手可及，
         // 而滚动区里它们会跟着滑条沉到看不见的地方。
@@ -117,6 +111,7 @@ fun SimulatorScreen(viewModel: SimulatorViewModel) {
             onUpload = viewModel::upload,
             modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
         )
+        // 页面的话只由这一处说：滚动区里再渲染一份会在滚到底部时同一条报错上下相邻出现两次。
         Outcome(state, modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp))
     }
 }
@@ -246,17 +241,15 @@ private fun Parameter(label: String, value: String, slider: @Composable () -> Un
 
 /**
  * 模拟器的全部输入，一张操作卡：目标里程 + 拟真生理参数（同 Windows 版的滑条面板，七个滑条
- * 常驻平铺，各带模型边界与默认值；「已调整」标记与「恢复默认」只看生理参数）。全部在默认值
- * 时生成请求不带 `params`，模型用自己的默认表；任一移动后生成即按滑条值跑。
+ * 常驻平铺，各带模型边界）。全部在默认值时生成请求不带 `params`，模型用自己的默认表；任一
+ * 移动后生成即按滑条值跑。
  */
 @Composable
 private fun ControlsCard(
     state: SimulatorUiState,
     onDistanceChange: (Float) -> Unit,
     onPhysioChange: (String, Float) -> Unit,
-    onPhysioReset: () -> Unit,
 ) {
-    val modified = state.physio.any { it.value != it.default }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -283,20 +276,6 @@ private fun ControlsCard(
                     modifier = Modifier.testTag("simulator_distance"),
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "拟真参数" + if (modified) "（已调整）" else "",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(onClick = onPhysioReset, enabled = modified, modifier = Modifier.testTag("physio_reset")) {
-                    Text("恢复默认")
-                }
-            }
             state.physio.forEach { param ->
                 Parameter(
                     label = param.label,
@@ -310,11 +289,6 @@ private fun ControlsCard(
                     )
                 }
             }
-            Text(
-                text = "默认值即拟真模型的实测基线；随意加大跑速会让记录更假",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
