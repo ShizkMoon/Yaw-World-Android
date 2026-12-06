@@ -1,4 +1,4 @@
-package gh.shizkmoon.yawworld.ui.record
+package gh.shizkmoon.yawworld.ui.simulator
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
  * [PREVIEWED] means the geometry is on the map and on nobody's server, and only [upload] appends
  * it to the store.
  */
-enum class RecordGenPhase {
+enum class SimulatorPhase {
     /** Form is editable; nothing has been generated for the current inputs yet. */
     IDLE,
 
@@ -67,10 +67,10 @@ enum class RecordGenPhase {
     /** 上传 was tapped and the previewed record is being appended to the store. */
     SAVING,
 
-    /** The previewed record was appended; [RecordGenUiState.uploadTask] says what the queue did. */
+    /** The previewed record was appended; [SimulatorUiState.uploadTask] says what the queue did. */
     SAVED,
 
-    /** The last build or save failed; [RecordGenUiState.message] says why. */
+    /** The last build or save failed; [SimulatorUiState.message] says why. */
     FAILED,
 }
 
@@ -184,7 +184,7 @@ object PhysioParams {
  * [preview] is the only thing 生成 writes. It is dropped whenever an input changes, so what the
  * map draws and what 上传 would save are always the same plan.
  */
-data class RecordGenUiState(
+data class SimulatorUiState(
     val loading: Boolean = true,
     val loadError: String? = null,
     val zoneName: String? = null,
@@ -197,7 +197,7 @@ data class RecordGenUiState(
      */
     val startPoint: GeoPoint? = null,
     /** Requested distance, kilometres — the sim's mileage target. */
-    val distanceKm: Float = RecordGenViewModel.MAX_DISTANCE_KM,
+    val distanceKm: Float = SimulatorViewModel.MAX_DISTANCE_KM,
     /**
      * The slider's bounds, kilometres. The mod's own rule band (`minDistance` 起计 / `dayGoal`
      * 日上限) once the account's gender resolves — the same bounds the sim fast-fails on, so the
@@ -206,8 +206,8 @@ data class RecordGenUiState(
      * (2026-12-05 用户口径：目标里程默认值拉满).
      */
     val distanceBandKm: ClosedFloatingPointRange<Float> =
-        RecordGenViewModel.MIN_DISTANCE_KM..RecordGenViewModel.MAX_DISTANCE_KM,
-    val phase: RecordGenPhase = RecordGenPhase.IDLE,
+        SimulatorViewModel.MIN_DISTANCE_KM..SimulatorViewModel.MAX_DISTANCE_KM,
+    val phase: SimulatorPhase = SimulatorPhase.IDLE,
     /** The simulated record the last 生成 built: on the map, in nobody's store. */
     val preview: RecordPreview? = null,
     /** The qualifying verdict on [preview]; null when nothing is previewed. */
@@ -245,7 +245,7 @@ data class RecordGenUiState(
      */
     val canGenerate: Boolean
         get() = startPoint != null && !loading && checkpoints.isNotEmpty() &&
-            phase != RecordGenPhase.GENERATING && phase != RecordGenPhase.SAVING
+            phase != SimulatorPhase.GENERATING && phase != SimulatorPhase.SAVING
 
     /**
      * Whether 上传 can do anything: there is a qualified preview and nothing is being written.
@@ -255,7 +255,7 @@ data class RecordGenUiState(
      * 计入为 0（不合规或低于起计里程）同样置灰：服务端对这样的记录不给里程，不该上传。
      */
     val canUpload: Boolean
-        get() = phase == RecordGenPhase.PREVIEWED && preview != null &&
+        get() = phase == SimulatorPhase.PREVIEWED && preview != null &&
             (qualification == null || qualification.creditedMeters > 0)
 }
 
@@ -325,7 +325,7 @@ data class RecordQualification(
  * The run area is read cache-first for the reason the run page is: the server allows three point
  * requests per five minutes, and opening a second page must not spend one of them.
  */
-class RecordGenViewModel(
+class SimulatorViewModel(
     private val trackStore: RunTrackStore,
     private val checkpointRepository: CheckpointRepository,
     private val selectedTeacherStore: SelectedTeacherStore,
@@ -364,14 +364,14 @@ class RecordGenViewModel(
     private val simulate: (String) -> String = { input -> NativeCore.simRun(input) },
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(RecordGenUiState())
-    val uiState: StateFlow<RecordGenUiState> = _uiState.asStateFlow()
+    private val _uiState = MutableStateFlow(SimulatorUiState())
+    val uiState: StateFlow<SimulatorUiState> = _uiState.asStateFlow()
 
     /** The answer the map and the saved row are built from; kept out of the UI state on purpose. */
     private var loadedZone: RunZoneData? = null
 
     /**
-     * The built record behind [RecordGenUiState.preview], with its rows.
+     * The built record behind [SimulatorUiState.preview], with its rows.
      *
      * Kept out of the UI state for the same reason as [loadedZone]: the page draws a polyline and
      * a few numbers, not the ten-second rows. It is what 上传 saves, so it is only ever the record
@@ -703,7 +703,7 @@ class RecordGenViewModel(
 
     /** A build or a save owns the plan; taps and sliders wait for it. */
     private fun isBusy(): Boolean = when (_uiState.value.phase) {
-        RecordGenPhase.GENERATING, RecordGenPhase.SAVING -> true
+        SimulatorPhase.GENERATING, SimulatorPhase.SAVING -> true
         else -> false
     }
 
@@ -716,11 +716,11 @@ class RecordGenViewModel(
      */
     private fun dropStalePreview() {
         val state = _uiState.value
-        val stale = state.phase == RecordGenPhase.PREVIEWED ||
-            (state.phase == RecordGenPhase.FAILED && state.preview != null)
+        val stale = state.phase == SimulatorPhase.PREVIEWED ||
+            (state.phase == SimulatorPhase.FAILED && state.preview != null)
         if (!stale) return
         previewedRecord = null
-        _uiState.update { it.copy(phase = RecordGenPhase.IDLE, preview = null) }
+        _uiState.update { it.copy(phase = SimulatorPhase.IDLE, preview = null) }
     }
 
     // ---- generate (preview only) ------------------------------------------
@@ -741,13 +741,13 @@ class RecordGenViewModel(
         val zone = loadedZone
         if (zone == null || zone.checkpoints.isEmpty()) {
             _uiState.update {
-                it.copy(phase = RecordGenPhase.FAILED, message = "还没有点位，先点「重新加载跑区」")
+                it.copy(phase = SimulatorPhase.FAILED, message = "还没有点位，先点「重新加载跑区」")
             }
             return
         }
         if (state.startPoint == null) {
             _uiState.update {
-                it.copy(phase = RecordGenPhase.FAILED, message = "先在地图上点一个起跑点")
+                it.copy(phase = SimulatorPhase.FAILED, message = "先在地图上点一个起跑点")
             }
             return
         }
@@ -755,7 +755,7 @@ class RecordGenViewModel(
         if (mod == null) {
             _uiState.update {
                 it.copy(
-                    phase = RecordGenPhase.FAILED,
+                    phase = SimulatorPhase.FAILED,
                     message = state.modError ?: "mod 文件还没加载出来，等它完成或到「我的」检查学校模组",
                 )
             }
@@ -765,7 +765,7 @@ class RecordGenViewModel(
             val sex = sexOf()
             if (sex == null) {
                 _uiState.update {
-                    it.copy(phase = RecordGenPhase.FAILED, message = "拿不到账号性别，模拟不了规则侧")
+                    it.copy(phase = SimulatorPhase.FAILED, message = "拿不到账号性别，模拟不了规则侧")
                 }
                 return@launch
             }
@@ -781,7 +781,7 @@ class RecordGenViewModel(
             previewedRecord = null
             _uiState.update {
                 it.copy(
-                    phase = RecordGenPhase.GENERATING,
+                    phase = SimulatorPhase.GENERATING,
                     preview = null,
                     qualification = null,
                     message = null,
@@ -797,7 +797,7 @@ class RecordGenViewModel(
                     DiagnosticsLog.w(TAG, "generate failed: ${error.message}")
                     _uiState.update {
                         it.copy(
-                            phase = RecordGenPhase.FAILED,
+                            phase = SimulatorPhase.FAILED,
                             message = error.message ?: "生成失败",
                         )
                     }
@@ -924,7 +924,7 @@ class RecordGenViewModel(
         )
         _uiState.update {
             it.copy(
-                phase = RecordGenPhase.PREVIEWED,
+                phase = SimulatorPhase.PREVIEWED,
                 preview = RecordPreview(
                     track = record.samples.map { sample -> sample.point },
                     distanceMeters = record.distanceMeters,
@@ -1001,7 +1001,7 @@ class RecordGenViewModel(
         val previewed = previewedRecord ?: return
         val zone = loadedZone ?: return
         uploadJob = viewModelScope.launch {
-            _uiState.update { it.copy(phase = RecordGenPhase.SAVING, message = null) }
+            _uiState.update { it.copy(phase = SimulatorPhase.SAVING, message = null) }
             save(previewed.record, zone)
         }
     }
@@ -1060,7 +1060,7 @@ class RecordGenViewModel(
             // tapped again without rebuilding it.
             _uiState.update {
                 it.copy(
-                    phase = RecordGenPhase.PREVIEWED,
+                    phase = SimulatorPhase.PREVIEWED,
                     message = saveError.message ?: "记录保存失败",
                 )
             }
@@ -1108,7 +1108,7 @@ class RecordGenViewModel(
         previewedRecord = null
         _uiState.update {
             it.copy(
-                phase = RecordGenPhase.SAVED,
+                phase = SimulatorPhase.SAVED,
                 preview = null,
                 qualification = null,
                 runId = run.id,
@@ -1163,7 +1163,7 @@ class RecordGenViewModel(
     )
 
     companion object {
-        const val TAG = "RecordGen"
+        const val TAG = "Simulator"
 
         // The floors are the upload gate's, with room to spare: the shortest plan this page can
         // express is 0.5 km, above `save/record`'s 30 s and 100 m gate. The ceiling is the sim's
@@ -1188,7 +1188,7 @@ class RecordGenViewModel(
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                RecordGenViewModel(
+                SimulatorViewModel(
                     trackStore = container.trackStore,
                     checkpointRepository = container.checkpointRepository,
                     selectedTeacherStore = container.selectedTeacherStore,

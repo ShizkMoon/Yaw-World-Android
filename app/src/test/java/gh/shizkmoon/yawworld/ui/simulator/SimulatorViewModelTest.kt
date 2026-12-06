@@ -1,4 +1,4 @@
-package gh.shizkmoon.yawworld.ui.record
+package gh.shizkmoon.yawworld.ui.simulator
 
 import gh.shizkmoon.yawworld.MainDispatcherRule
 import gh.shizkmoon.yawworld.data.runarea.CachedRunZone
@@ -49,12 +49,12 @@ import gh.shizkmoon.yawworld.data.location.TestGeo
  * The record page's plan → record plumbing: what it reads the run area and the school mod from,
  * what it does with the taps, and how the sim's answer becomes a saved record.
  *
- * The sim's own shape is covered by `RecordGenJsonTest` and the sim crate's own tests; here the
+ * The sim's own shape is covered by `SimulatorJsonTest` and the sim crate's own tests; here the
  * sim is fed canned answers because the real one is a `.so` the JVM test cannot load — which is
  * exactly the branch the page has to survive.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class RecordGenViewModelTest {
+class SimulatorViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
@@ -172,7 +172,7 @@ class RecordGenViewModelTest {
             // 30.05 / 120.05 is a kilometre off the demo square's corner.
             viewModel.setStartPoint(GeoPoint(30.0500, 120.0500, CoordinateSystem.GCJ02))
             assertNull(viewModel.uiState.value.startPoint)
-            assertEquals(RecordGenViewModel.OUTSIDE_FENCE, viewModel.uiState.value.message)
+            assertEquals(SimulatorViewModel.OUTSIDE_FENCE, viewModel.uiState.value.message)
 
             viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
             assertEquals(30.0040, viewModel.uiState.value.startPoint!!.latitude, 1e-9)
@@ -191,7 +191,7 @@ class RecordGenViewModelTest {
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
-            assertEquals(RecordGenPhase.FAILED, state.phase)
+            assertEquals(SimulatorPhase.FAILED, state.phase)
             assertTrue(state.message!!.contains("起跑点"))
             assertNull(state.preview)
         }
@@ -208,7 +208,7 @@ class RecordGenViewModelTest {
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
-            assertEquals(RecordGenPhase.PREVIEWED, state.phase)
+            assertEquals(SimulatorPhase.PREVIEWED, state.phase)
             assertTrue(state.canUpload)
             // The one thing 生成 must not do: the store is untouched until 上传.
             assertTrue(store.runs.isEmpty())
@@ -269,7 +269,7 @@ class RecordGenViewModelTest {
             viewModel.setDistanceKm(5f)
 
             val state = viewModel.uiState.value
-            assertEquals(RecordGenPhase.IDLE, state.phase)
+            assertEquals(SimulatorPhase.IDLE, state.phase)
             assertNull(state.preview)
             assertFalse(state.canUpload)
             viewModel.upload()
@@ -291,7 +291,7 @@ class RecordGenViewModelTest {
             // Moving the pin (a second tap on the map) drops the preview with the old origin.
             viewModel.setStartPoint(GeoPoint(30.0060, 120.0060, CoordinateSystem.GCJ02))
 
-            assertEquals(RecordGenPhase.IDLE, viewModel.uiState.value.phase)
+            assertEquals(SimulatorPhase.IDLE, viewModel.uiState.value.phase)
             assertNull(viewModel.uiState.value.preview)
         }
 
@@ -310,7 +310,7 @@ class RecordGenViewModelTest {
             viewModel.clearStartPoint()
             val state = viewModel.uiState.value
             assertNull(state.startPoint)
-            assertEquals(RecordGenPhase.IDLE, state.phase)
+            assertEquals(SimulatorPhase.IDLE, state.phase)
             assertNull(state.preview)
             assertFalse(state.canGenerate)
             viewModel.upload()
@@ -353,7 +353,7 @@ class RecordGenViewModelTest {
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
-            assertEquals(RecordGenPhase.FAILED, state.phase)
+            assertEquals(SimulatorPhase.FAILED, state.phase)
             assertTrue(state.message!!.contains("outside the rules' bounds"))
             assertNull(state.preview)
             assertFalse(state.canUpload)
@@ -377,7 +377,7 @@ class RecordGenViewModelTest {
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
-            assertEquals(RecordGenPhase.FAILED, state.phase)
+            assertEquals(SimulatorPhase.FAILED, state.phase)
             assertTrue(state.message!!.contains("mod"))
         }
 
@@ -404,7 +404,7 @@ class RecordGenViewModelTest {
             // The sim's request carries the loaded mod document and the sex the profile said.
             assertTrue(seenMod.contains("\"school\":\"Demo University\""))
             assertTrue(seenMod.contains("\"sex\":1"))
-            assertEquals(RecordGenPhase.PREVIEWED, viewModel.uiState.value.phase)
+            assertEquals(SimulatorPhase.PREVIEWED, viewModel.uiState.value.phase)
         }
 
     @Test
@@ -473,7 +473,7 @@ class RecordGenViewModelTest {
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
-            assertEquals(RecordGenPhase.PREVIEWED, state.phase)
+            assertEquals(SimulatorPhase.PREVIEWED, state.phase)
             val qualification = state.qualification!!
             assertTrue(qualification.paceTooSlow)
             assertFalse(qualification.qualified)
@@ -520,7 +520,7 @@ class RecordGenViewModelTest {
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
-            assertEquals(RecordGenPhase.SAVED, state.phase)
+            assertEquals(SimulatorPhase.SAVED, state.phase)
             // The committed route is the one that was on the map, and it is no longer a preview:
             // there is nothing left for 上传 to send until the next 生成.
             assertNull(state.preview)
@@ -547,7 +547,7 @@ class RecordGenViewModelTest {
             assertTrue(run.fivePoints.all { it.isPass })
             assertEquals(listOf(11, 12), run.fivePoints.map { it.id })
             // One 10-second row per window of the 1348 s record (the window arithmetic itself is
-            // `RecordGenJsonTest`'s subject; here it only has to be non-empty and summed).
+            // `SimulatorJsonTest`'s subject; here it only has to be non-empty and summed).
             assertEquals(134, run.stepsPerTenSec.size)
             assertEquals(134, run.speedPerTenSec.size)
             assertEquals(run.stepsPerTenSec.sumOf { it.stepsNum }, run.totalSteps)
@@ -564,7 +564,7 @@ class RecordGenViewModelTest {
             advanceUntilIdle()
 
             assertTrue(store.runs.isEmpty())
-            assertEquals(RecordGenPhase.IDLE, viewModel.uiState.value.phase)
+            assertEquals(SimulatorPhase.IDLE, viewModel.uiState.value.phase)
         }
 
     @Test
@@ -582,7 +582,7 @@ class RecordGenViewModelTest {
             viewModel.upload()
             advanceUntilIdle()
 
-            assertEquals(RecordGenPhase.SAVED, viewModel.uiState.value.phase)
+            assertEquals(SimulatorPhase.SAVED, viewModel.uiState.value.phase)
             assertEquals("没有登录会话，记录只落盘", viewModel.uiState.value.message)
             assertNull(viewModel.uiState.value.uploadState)
             assertNull(queue.taskOf(store.runs.single().id))
@@ -779,7 +779,7 @@ class RecordGenViewModelTest {
         )
     }.getOrNull()
 
-    private class FakeProfile(private val sex: Int) : RecordGenViewModel.GenderSource {
+    private class FakeProfile(private val sex: Int) : SimulatorViewModel.GenderSource {
         override suspend fun sex(): Int? = sex
     }
 
@@ -817,8 +817,8 @@ class RecordGenViewModelTest {
         school: String? = null,
         schoolRoads: FakeSchoolRoads? = null,
         mods: SchoolModRepository? = null,
-        profile: RecordGenViewModel.GenderSource? = null,
-    ) = RecordGenViewModel(
+        profile: SimulatorViewModel.GenderSource? = null,
+    ) = SimulatorViewModel(
         trackStore = store,
         checkpointRepository = points,
         selectedTeacherStore = SelectedTeacherStore(),
@@ -834,7 +834,7 @@ class RecordGenViewModelTest {
         nowMillis = { now },
         computeDispatcher = mainDispatcherRule.dispatcher,
         simulate = simulate,
-        // What `RecordGenScreen`'s LaunchedEffect does on the page's first composition.
+        // What `SimulatorScreen`'s LaunchedEffect does on the page's first composition.
     ).also {
         it.ensureZone()
         it.ensureSchoolRoads()

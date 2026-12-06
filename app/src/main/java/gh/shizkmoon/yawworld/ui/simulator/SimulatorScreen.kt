@@ -1,4 +1,4 @@
-package gh.shizkmoon.yawworld.ui.record
+package gh.shizkmoon.yawworld.ui.simulator
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -62,7 +62,7 @@ import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
  * and a plan wants its parameters visible without scrolling past a map.
  */
 @Composable
-fun RecordGenScreen(viewModel: RecordGenViewModel) {
+fun SimulatorScreen(viewModel: SimulatorViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // The shell builds this ViewModel on cold start, so the run area is asked for here instead, on
     // the first composition of the page that shows it. `ensureZone` is latched: re-entering 模拟,
@@ -77,7 +77,7 @@ fun RecordGenScreen(viewModel: RecordGenViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .testTag("record_screen"),
+            .testTag("simulator_screen"),
     ) {
         RecordTopBar(
             state = state,
@@ -118,13 +118,13 @@ fun RecordGenScreen(viewModel: RecordGenViewModel) {
 }
 
 /** Whether a build or a save owns the plan, so the page can grey out what would move it. */
-private val RecordGenUiState.isBusy: Boolean
-    get() = phase == RecordGenPhase.GENERATING || phase == RecordGenPhase.SAVING
+private val SimulatorUiState.isBusy: Boolean
+    get() = phase == SimulatorPhase.GENERATING || phase == SimulatorPhase.SAVING
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RecordTopBar(
-    state: RecordGenUiState,
+    state: SimulatorUiState,
     onReloadPoints: () -> Unit,
     onClearStartPoint: () -> Unit,
 ) {
@@ -138,7 +138,7 @@ private fun RecordTopBar(
             TextButton(
                 onClick = onClearStartPoint,
                 enabled = state.startPoint != null && !state.isBusy,
-                modifier = Modifier.testTag("record_clear_start"),
+                modifier = Modifier.testTag("simulator_clear_start"),
             ) { Text("重选起点") }
         },
         colors = TopAppBarDefaults.topAppBarColors(
@@ -149,7 +149,7 @@ private fun RecordTopBar(
 
 @Composable
 private fun MapCard(
-    state: RecordGenUiState,
+    state: SimulatorUiState,
     onMapTap: (GeoPoint) -> Unit,
 ) {
     // The simulated route is drawn through the map's own `track` layer, which is the layer the run
@@ -192,7 +192,7 @@ private fun MapCard(
                 text = when {
                     state.loadError != null -> "跑区没加载出来"
                     state.checkpoints.isEmpty() -> "正在找点位"
-                    state.phase == RecordGenPhase.GENERATING -> "正在模拟记录"
+                    state.phase == SimulatorPhase.GENERATING -> "正在模拟记录"
                     state.preview != null -> "模拟路线 ${state.preview.track.size} 点"
                     state.startPoint == null -> "点一下地图设定起跑点"
                     else -> "起跑点已设定"
@@ -247,7 +247,7 @@ private fun Parameter(label: String, value: String, slider: @Composable () -> Un
  */
 @Composable
 private fun ControlsCard(
-    state: RecordGenUiState,
+    state: SimulatorUiState,
     onDistanceChange: (Float) -> Unit,
     onPhysioChange: (String, Float) -> Unit,
     onPhysioReset: () -> Unit,
@@ -276,7 +276,7 @@ private fun ControlsCard(
                     valueRange = state.distanceBandKm,
                     // 0.5 km stops, which is what a runner reads as "half k".
                     steps = distanceSteps(state.distanceBandKm),
-                    modifier = Modifier.testTag("record_distance"),
+                    modifier = Modifier.testTag("simulator_distance"),
                 )
             }
             Row(
@@ -325,7 +325,7 @@ private fun ControlsCard(
  */
 @Composable
 private fun ActionButtons(
-    state: RecordGenUiState,
+    state: SimulatorUiState,
     onGenerate: () -> Unit,
     onUpload: () -> Unit,
     modifier: Modifier = Modifier,
@@ -341,11 +341,11 @@ private fun ActionButtons(
             modifier = Modifier
                 .weight(1f)
                 .height(BUTTON_HEIGHT)
-                .testTag("record_generate"),
+                .testTag("simulator_generate"),
         ) {
             Text(
                 text = when {
-                    state.phase == RecordGenPhase.GENERATING -> "生成中…"
+                    state.phase == SimulatorPhase.GENERATING -> "生成中…"
                     state.startPoint == null -> "先选起点"
                     state.preview != null -> "重新生成"
                     else -> "生成"
@@ -359,11 +359,11 @@ private fun ActionButtons(
             modifier = Modifier
                 .weight(1f)
                 .height(BUTTON_HEIGHT)
-                .testTag("record_upload_button"),
+                .testTag("simulator_upload_button"),
         ) {
             Text(
                 text = when {
-                    state.phase == RecordGenPhase.SAVING -> "上传中…"
+                    state.phase == SimulatorPhase.SAVING -> "上传中…"
                     state.qualification?.outsideValidTime == true -> "不在有效时段，不可上传"
                     state.preview != null && !qualified -> "不达标，不可上传"
                     state.preview != null && state.qualification?.creditedMeters == 0 ->
@@ -410,7 +410,7 @@ private fun PreviewCard(preview: RecordPreview?, qualification: RecordQualificat
             .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
     } ?: "0"
     Card(
-        modifier = Modifier.fillMaxWidth().testTag("record_preview"),
+        modifier = Modifier.fillMaxWidth().testTag("simulator_preview"),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -480,13 +480,13 @@ private fun formatDistance(km: Float): String = String.format("%.1f km", km)
 
 /** The one place the page reports: a refused tap, a build that failed, or a record that landed. */
 @Composable
-private fun Outcome(state: RecordGenUiState, modifier: Modifier = Modifier) {
+private fun Outcome(state: SimulatorUiState, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
         if (state.isBusy) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
         val error = when (state.phase) {
-            RecordGenPhase.FAILED -> state.message
+            SimulatorPhase.FAILED -> state.message
             else -> state.loadError ?: state.modError
         }
         if (error != null) {
@@ -494,13 +494,13 @@ private fun Outcome(state: RecordGenUiState, modifier: Modifier = Modifier) {
                 text = error,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.testTag("record_error"),
+                modifier = Modifier.testTag("simulator_error"),
             )
         }
         // Everything the page has to say that is not a failure: the saved outcome, and the tap the
         // fence refused while the plan is still being edited.
         val notice = when (state.phase) {
-            RecordGenPhase.FAILED -> null
+            SimulatorPhase.FAILED -> null
             else -> state.message
         }
         if (notice != null) {
@@ -508,15 +508,15 @@ private fun Outcome(state: RecordGenUiState, modifier: Modifier = Modifier) {
                 text = notice,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("record_notice"),
+                modifier = Modifier.testTag("simulator_notice"),
             )
         }
-        if (state.phase == RecordGenPhase.SAVED) {
+        if (state.phase == SimulatorPhase.SAVED) {
             uploadLine(state)?.let {
                 Text(
                     text = it,
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.testTag("record_upload"),
+                    modifier = Modifier.testTag("simulator_upload"),
                 )
             }
         }
@@ -529,7 +529,7 @@ private fun Outcome(state: RecordGenUiState, modifier: Modifier = Modifier) {
  * Null when nothing was queued at all — no session, or a plan under the upload gate —
  * because "0%" would blame the network for a record that never left the phone.
  */
-private fun uploadLine(state: RecordGenUiState): String? {
+private fun uploadLine(state: SimulatorUiState): String? {
     val task = state.uploadTask
     return when (state.uploadState) {
         UploadState.PENDING -> when {

@@ -62,8 +62,8 @@ import gh.shizkmoon.yawworld.ui.auth.AuthViewModel
 import gh.shizkmoon.yawworld.ui.auth.LoginScreen
 import gh.shizkmoon.yawworld.ui.auth.rememberGeeTestSolver
 import gh.shizkmoon.yawworld.ui.profile.ProfileScreen
-import gh.shizkmoon.yawworld.ui.record.RecordGenScreen
-import gh.shizkmoon.yawworld.ui.record.RecordGenViewModel
+import gh.shizkmoon.yawworld.ui.simulator.SimulatorScreen
+import gh.shizkmoon.yawworld.ui.simulator.SimulatorViewModel
 import gh.shizkmoon.yawworld.ui.run.RunScreen
 import gh.shizkmoon.yawworld.ui.history.HistoryDetailScreen
 import gh.shizkmoon.yawworld.ui.history.HistoryScreen
@@ -151,8 +151,8 @@ private fun SignedInApp(
     )
     // Held by the shell rather than by the destination: the 模拟 page's start point and
     // parameters are a plan the runner is still editing, and it must survive a look at 跑步.
-    val recordViewModel: RecordGenViewModel = viewModel(
-        factory = RecordGenViewModel.factory(container),
+    val simulatorViewModel: SimulatorViewModel = viewModel(
+        factory = SimulatorViewModel.factory(container),
     )
     val selectedTeacher by container.selectedTeacherStore.selected.collectAsStateWithLifecycle()
     // The shell reads the run status for one reason: a live run owns the whole screen. While
@@ -167,7 +167,7 @@ private fun SignedInApp(
     val currentRoute = backStackEntry?.destination?.route
     val selectedTab = when {
         currentRoute?.startsWith(Routes.PROFILE) == true -> MainTab.PROFILE
-        currentRoute?.startsWith(Routes.RECORD) == true -> MainTab.RECORD
+        currentRoute?.startsWith(Routes.SIMULATOR) == true -> MainTab.SIMULATOR
         else -> MainTab.RUN
     }
     val haptics = LocalHapticFeedback.current
@@ -228,7 +228,7 @@ private fun SignedInApp(
             // The simulator is the shell's landing page (2026-12-05 用户口径：启动默认页改「模拟」):
             // the run console is one tab away, and the simulator's first composition loads the run
             // area and the mod either way.
-            startDestination = Routes.RECORD,
+            startDestination = Routes.SIMULATOR,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
@@ -258,9 +258,9 @@ private fun SignedInApp(
                 }
             }
 
-            composable(Routes.RECORD) {
+            composable(Routes.SIMULATOR) {
                 OpaquePage {
-                    RecordGenScreen(viewModel = recordViewModel)
+                    SimulatorScreen(viewModel = simulatorViewModel)
                 }
             }
 
@@ -451,7 +451,7 @@ private const val SHARED_AXIS_RECEDE = 24
 
 /** The three destinations that own the shell's bottom bar; every other route is a child page. */
 private fun isRootTab(route: String?): Boolean =
-    route == Routes.RUN || route == Routes.RECORD || route == Routes.PROFILE
+    route == Routes.RUN || route == Routes.SIMULATOR || route == Routes.PROFILE
 
 /**
  * An opaque backing for one navigation destination.
@@ -473,7 +473,7 @@ private fun OpaquePage(content: @Composable () -> Unit) {
 
 private object Routes {
     const val RUN = "run"
-    const val RECORD = "record"
+    const val SIMULATOR = "simulator"
     const val PROFILE = "profile"
     const val TEACHER = "profile/teacher"
     const val HISTORY = "profile/history"
@@ -496,6 +496,6 @@ private enum class MainTab(
     val testTag: String,
 ) {
     RUN(Routes.RUN, "跑步", Icons.Rounded.DirectionsRun, "tab_run"),
-    RECORD(Routes.RECORD, "模拟", Icons.Rounded.Timeline, "tab_record"),
+    SIMULATOR(Routes.SIMULATOR, "模拟", Icons.Rounded.Timeline, "tab_simulator"),
     PROFILE(Routes.PROFILE, "我的", Icons.Rounded.Person, "tab_profile"),
 }

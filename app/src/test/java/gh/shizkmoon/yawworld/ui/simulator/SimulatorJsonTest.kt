@@ -1,4 +1,4 @@
-package gh.shizkmoon.yawworld.ui.record
+package gh.shizkmoon.yawworld.ui.simulator
 
 import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
@@ -19,7 +19,7 @@ import org.junit.Test
  * what is pinned here is that the page sends what that parser expects and refuses to turn a
  * broken answer into a record.
  */
-class RecordGenJsonTest {
+class SimulatorJsonTest {
     private val eastGate = GeoPoint(30.0000, 120.0100, CoordinateSystem.GCJ02)
     private val southField = GeoPoint(30.0100, 120.0000, CoordinateSystem.GCJ02)
 
