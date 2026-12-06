@@ -292,6 +292,7 @@ private fun ActionButtons(
                 text = when {
                     state.phase == SimulatorPhase.GENERATING -> "生成中…"
                     state.startPoint == null -> "先选起点"
+                    state.checkpoints.isEmpty() -> "无打卡点"
                     state.preview != null -> "重新生成"
                     else -> "生成"
                 },

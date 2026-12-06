@@ -187,7 +187,6 @@ object PhysioParams {
  */
 data class SimulatorUiState(
     val loading: Boolean = true,
-    val loadError: String? = null,
     val zoneName: String? = null,
     val fences: List<List<GeoPoint>> = emptyList(),
     val checkpoints: List<CheckpointState> = emptyList(),
@@ -221,14 +220,12 @@ data class SimulatorUiState(
      * The account's school road network, drawn under the run area.
      *
      * Null until it loads, and null forever when the school has no published network — the page
-     * then says so in [schoolRoadsError] and keeps working on the basemap alone.
+     * keeps working on the basemap alone.
      */
     val schoolRoads: SchoolRoads? = null,
     val schoolRoadsLoading: Boolean = false,
-    val schoolRoadsError: String? = null,
-    /** The school mod behind the simulation; loading and failure each get their own sentence. */
+    /** The school mod behind the simulation, as the shared holder publishes it. */
     val modLoading: Boolean = false,
-    val modError: String? = null,
     /** The ref the loaded mod was fetched at; empty when no mod is loaded. */
     val modRef: String = "",
     /** The physiological parameter sliders, each at the model default until moved. */
@@ -444,7 +441,6 @@ class SimulatorViewModel(
                 _uiState.update {
                     it.copy(
                         modLoading = mod.loading,
-                        modError = mod.error,
                         modRef = mod.ref,
                     )
                 }
@@ -524,7 +520,7 @@ class SimulatorViewModel(
         val name = school().orEmpty()
         schoolRequested = true
         schoolRoadsJob = viewModelScope.launch {
-            _uiState.update { it.copy(schoolRoadsLoading = true, schoolRoadsError = null) }
+            _uiState.update { it.copy(schoolRoadsLoading = true) }
             repository.load(name, force)
                 .onSuccess { roads ->
                     DiagnosticsLog.i(
@@ -533,17 +529,14 @@ class SimulatorViewModel(
                             "${roads.rings.size} rings, ${roads.areas.size} areas",
                     )
                     _uiState.update {
-                        it.copy(schoolRoads = roads, schoolRoadsLoading = false, schoolRoadsError = null)
+                        it.copy(schoolRoads = roads, schoolRoadsLoading = false)
                     }
                 }
                 .onFailure { error ->
                     // The page keeps working: the basemap and the run area are enough to plan.
-                    // The sentence says which of the two it is — not published, or not reachable.
                     val message = error.message?.takeIf { it.isNotBlank() } ?: "校内路网加载失败"
                     DiagnosticsLog.w(TAG, "school network load failed: $message")
-                    _uiState.update {
-                        it.copy(schoolRoadsLoading = false, schoolRoadsError = message)
-                    }
+                    _uiState.update { it.copy(schoolRoadsLoading = false) }
                 }
         }
     }
@@ -577,7 +570,7 @@ class SimulatorViewModel(
         if (zoneJob?.isActive == true) return
         zoneRequested = true
         zoneJob = viewModelScope.launch {
-            _uiState.update { it.copy(loading = true, loadError = null) }
+            _uiState.update { it.copy(loading = true) }
             val digest = school()?.takeIf(String::isNotBlank)?.let(SchoolKey::digestOf).orEmpty()
             val anchor = locationAnchor()
             // The campus document is the school's own file (digest-keyed, no account inside), so
@@ -601,14 +594,14 @@ class SimulatorViewModel(
                 // — the board already holds this entry.
                 applyZone(boarded.data)
                 prefillStartPoint(boarded.anchor)
-                _uiState.update { it.copy(loading = false, loadError = null, message = null) }
+                _uiState.update { it.copy(loading = false, message = null) }
                 return@launch
             }
             checkpointRepository.load(anchor)
                 .onSuccess { data ->
                     applyZone(data)
                     prefillStartPoint(anchor)
-                    _uiState.update { it.copy(loading = false, loadError = null, message = null) }
+                    _uiState.update { it.copy(loading = false, message = null) }
                     // Refresh the stored fence/policy with what the live chain answered.
                     if (force || document?.fenceStamp == null || staleCampus(document.fenceStamp)) {
                         campusRepository?.store(data, digest, nowMillis())
@@ -618,13 +611,9 @@ class SimulatorViewModel(
                     checkpointBoard?.publish(data, digest, nowMillis(), anchor)
                 }
                 .onFailure { error ->
-                    val message = error.message ?: "拿不到跑步数据"
                     DiagnosticsLog.w(TAG, "run area load failed: ${error.message}")
-                    // The failure sentence lives in loadError alone. Copying it into message too
-                    // made the Outcome line render the same sentence twice (error row + notice row),
-                    // which is the duplication the runner saw. A cache hit keeps the fence drawn;
-                    // without one the page shows the refusal alone.
-                    _uiState.update { it.copy(loading = false, loadError = message) }
+                    // A cache hit keeps the fence drawn; the failure itself only goes to the log.
+                    _uiState.update { it.copy(loading = false) }
                 }
         }
     }
@@ -655,7 +644,6 @@ class SimulatorViewModel(
                 fences = listOfNotNull(data.fence?.boundary ?: data.zone?.boundary)
                     .filter { ring -> ring.size >= 3 },
                 checkpoints = checkpoints,
-                loadError = null,
             )
         }
     }
@@ -783,48 +771,29 @@ class SimulatorViewModel(
     fun generate() {
         val state = _uiState.value
         if (isBusy()) return
-        val zone = loadedZone
-        if (zone == null || zone.checkpoints.isEmpty()) {
-            _uiState.update {
-                it.copy(phase = SimulatorPhase.FAILED, message = "还没有点位，先点「刷新打卡点」")
-            }
-            return
-        }
-        if (state.startPoint == null) {
-            _uiState.update {
-                it.copy(phase = SimulatorPhase.FAILED, message = "先在地图上点一个起跑点")
-            }
-            return
-        }
+        // 生成 is gated on a start point and a non-empty checkpoint set (`canGenerate`), so the
+        // page's own button cannot reach these two with anything missing.
+        val zone = checkNotNull(loadedZone) { "generate without a loaded run area" }
         // The document the sim runs against: the campus store's file (mod shape, whole), falling
         // back to the mod state's live text. A document without roads cannot enter the sim yet —
-        // its degenerate mode (fence + checkpoints only) has no JNI door, so the page says so
+        // its degenerate mode (fence + checkpoints only) has no JNI door
         // (2026-12-06 用户口径：roads 有无决定模拟走 mod 还是退化).
         val mod = campusDocumentText() ?: modState?.state?.value?.text?.takeIf { it.isNotBlank() }
         if (mod == null) {
-            _uiState.update {
-                it.copy(
-                    phase = SimulatorPhase.FAILED,
-                    message = state.modError ?: "mod 文件还没加载出来，等它完成或到「我的」检查学校模组",
-                )
-            }
+            DiagnosticsLog.w(TAG, "generate refused: no mod text")
+            _uiState.update { it.copy(phase = SimulatorPhase.FAILED) }
             return
         }
         if (!documentHasRoads(mod)) {
-            _uiState.update {
-                it.copy(
-                    phase = SimulatorPhase.FAILED,
-                    message = "本校没有 mod 路网，退化模式尚未接入模拟器（等 libsimulator 支持围栏+点位输入）",
-                )
-            }
+            DiagnosticsLog.w(TAG, "generate refused: the campus has no mod roads")
+            _uiState.update { it.copy(phase = SimulatorPhase.FAILED) }
             return
         }
         generateJob = viewModelScope.launch {
             val sex = sexOf()
             if (sex == null) {
-                _uiState.update {
-                    it.copy(phase = SimulatorPhase.FAILED, message = "拿不到账号性别，模拟不了规则侧")
-                }
+                DiagnosticsLog.w(TAG, "generate refused: no account sex")
+                _uiState.update { it.copy(phase = SimulatorPhase.FAILED) }
                 return@launch
             }
             val request = SimRequest(
@@ -854,12 +823,7 @@ class SimulatorViewModel(
                 .onSuccess { record -> preview(record, request, alreadyToday) }
                 .onFailure { error ->
                     DiagnosticsLog.w(TAG, "generate failed: ${error.message}")
-                    _uiState.update {
-                        it.copy(
-                            phase = SimulatorPhase.FAILED,
-                            message = error.message ?: "生成失败",
-                        )
-                    }
+                    _uiState.update { it.copy(phase = SimulatorPhase.FAILED) }
                 }
         }
     }
@@ -1032,12 +996,8 @@ class SimulatorViewModel(
     private fun buildRecord(request: SimRequest, zone: RunZoneData): Result<SimRecordBuilder.SimRecord> {
         return runCatching {
             val serverPoints = zone.checkpoints
-            // The picked start point rides the request; the UI gates 生成 on a pick (canGenerate),
-            // so the null branch here is unreachable from the page — kept as the sim facade's own
-            // guard rather than deleted, because the request type does not promise a point.
-            val start = request.startPoint
-                ?: serverPoints.firstOrNull()?.gcj02
-                ?: throw IllegalStateException("没有可用的起点")
+            // The picked start point rides the request; 生成 is gated on a pick (canGenerate).
+            val start = checkNotNull(request.startPoint)
             val raw = simulate(
                 SimRecordBuilder.requestJson(
                     modJson = request.modJson,

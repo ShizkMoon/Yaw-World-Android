@@ -98,20 +98,18 @@ class SimulatorViewModelTest {
 
             assertEquals(1, points.loads)
             assertEquals(2, viewModel.uiState.value.checkpoints.size)
-            assertNull(viewModel.uiState.value.loadError)
         }
 
     @Test
-    fun aFailedLoadKeepsTheCachedFenceAndItsErrorSentence() =
+    fun aFailedLoadKeepsTheCachedFence() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            // 打卡点不缓存：缓存命中也现取点位；这次现取失败，缓存的围栏留在屏上，错误句显示。
+            // 打卡点不缓存：缓存命中也现取点位；这次现取失败，缓存的围栏留在屏上。
             val points = FakePoints(Result.failure(IllegalStateException("校园区接口超时")))
             val cache = fakeCampusRepository(savedAtMillis = now)
             val viewModel = viewModel(points = points, cache = cache, school = "江城大学")
             advanceUntilIdle()
 
             assertEquals(1, points.loads)
-            assertEquals("校园区接口超时", viewModel.uiState.value.loadError)
             assertTrue(viewModel.uiState.value.fences.single().size >= 3)
         }
 
@@ -304,7 +302,7 @@ class SimulatorViewModelTest {
     // ---- generating (preview) ---------------------------------------------
 
     @Test
-    fun generatingWithoutAStartPointIsRefusedWithTheReason() =
+    fun generatingWithoutAStartPointFailsFastWithoutCallingTheSim() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val viewModel = viewModel(simulate = { error("the sim must not be called") })
             advanceUntilIdle()
@@ -314,7 +312,6 @@ class SimulatorViewModelTest {
 
             val state = viewModel.uiState.value
             assertEquals(SimulatorPhase.FAILED, state.phase)
-            assertTrue(state.message!!.contains("起跑点"))
             assertNull(state.preview)
         }
 
@@ -463,7 +460,7 @@ class SimulatorViewModelTest {
         }
 
     @Test
-    fun aRefusedPlanIsReportedNotSaved() =
+    fun aRefusedPlanStaysOffTheMap() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val viewModel = viewModel(simulate = {
                 """{"error":"target mileage 9000 m outside the rules' bounds [1500, 8000] m"}"""
@@ -476,13 +473,12 @@ class SimulatorViewModelTest {
 
             val state = viewModel.uiState.value
             assertEquals(SimulatorPhase.FAILED, state.phase)
-            assertTrue(state.message!!.contains("outside the rules' bounds"))
             assertNull(state.preview)
             assertFalse(state.canUpload)
         }
 
     @Test
-    fun generatingWithoutTheModIsRefusedWithTheReason() =
+    fun generatingWithoutTheModFailsWithoutCallingTheSim() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val brokenMods = object : SchoolModRepository {
                 override suspend fun load(school: String, force: Boolean, atRef: String?): Result<SchoolModPick> =
@@ -500,7 +496,6 @@ class SimulatorViewModelTest {
 
             val state = viewModel.uiState.value
             assertEquals(SimulatorPhase.FAILED, state.phase)
-            assertTrue(state.message!!.contains("mod"))
         }
 
     @Test
@@ -782,11 +777,10 @@ class SimulatorViewModelTest {
             val state = viewModel.uiState.value
             assertEquals("GDPU ZS", state.schoolRoads?.label)
             assertFalse(state.schoolRoadsLoading)
-            assertNull(state.schoolRoadsError)
         }
 
     @Test
-    fun aBlankSchoolIsHandedToTheRepositoryWhichExplainsTheGap() =
+    fun aBlankSchoolIsStillHandedToTheRepository() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             // The page does not second-guess the source: a debug build's on-device document applies
             // even with no school, so the repository is the one that decides.
@@ -800,14 +794,10 @@ class SimulatorViewModelTest {
             val state = viewModel.uiState.value
             assertNull(state.schoolRoads)
             assertFalse(state.schoolRoadsLoading)
-            assertTrue(
-                "the page must explain the gap: ${state.schoolRoadsError}",
-                state.schoolRoadsError!!.contains("学校"),
-            )
         }
 
     @Test
-    fun anUnpublishedSchoolKeepsThePageWorkingAndSaysWhy() =
+    fun anUnpublishedSchoolKeepsThePageWorking() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val roads = FakeSchoolRoads(
                 Result.failure(SchoolModNotPublishedException("abc")),
@@ -818,7 +808,6 @@ class SimulatorViewModelTest {
             val state = viewModel.uiState.value
             assertNull(state.schoolRoads)
             assertFalse(state.schoolRoadsLoading)
-            assertTrue(state.schoolRoadsError!!.contains("mod"))
             // The run area is unaffected: one failing source must not take the other with it.
             assertFalse(state.loading)
             // canGenerate still wants a start point; the failed roads source is irrelevant to it.
