@@ -103,7 +103,11 @@ fun SimulatorScreen(viewModel: SimulatorViewModel) {
                 onPhysioChange = viewModel::setPhysio,
                 onPhysioReset = viewModel::resetPhysio,
             )
-            Outcome(state)
+            // 失败信息只由底部钉住的那份 Outcome 承包：滚动区里再渲染一份会因屏幕上同时
+            // 出现两处而重复同一条报错。
+            if (state.phase != SimulatorPhase.FAILED) {
+                Outcome(state)
+            }
         }
         // 生成与上传钉在页面底部，不随内容滚动：这页的两个主操作在任何滚动位置都伸手可及，
         // 而滚动区里它们会跟着滑条沉到看不见的地方。
