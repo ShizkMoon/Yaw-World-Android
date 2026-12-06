@@ -10,6 +10,7 @@ import gh.shizkmoon.yawworld.data.AppContainer
 import gh.shizkmoon.yawworld.data.api.ErrorMessages
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsStore
 import gh.shizkmoon.yawworld.data.runarea.CachedRunZone
+import gh.shizkmoon.yawworld.data.runarea.CheckpointBoard
 import gh.shizkmoon.yawworld.data.runarea.CheckpointRepository
 import gh.shizkmoon.yawworld.data.location.DefaultLocationProvider
 import gh.shizkmoon.yawworld.data.geo.GeoMath
@@ -186,6 +187,12 @@ class RunViewModel(
      * [UploadContext] 时取一次。默认 0 只给不读权限的 JVM 测试。
      */
     private val uploadUnauthorized: () -> Int = { 0 },
+    /**
+     * The process-wide board of the latest live checkpoint answer; null (tests) skips it.
+     * Every successful chain publishes here so 模拟 inherits this page's points instead of
+     * spending its own request.
+     */
+    private val checkpointBoard: CheckpointBoard? = null,
 ) : ViewModel() {
 
     val selectedTeacher = selectedTeacherStore.selected
@@ -451,6 +458,10 @@ class RunViewModel(
                             )
                         }
                         zoneCache?.write(entry)
+                        // 模拟页继承本页的点位（2026-12-06 用户口径）：白板只收完整成功链——
+                        // 失败链的 partial（只有围栏没有点位）不进，避免模拟页把空点位当成
+                        // 本页的答案。anchor 一并落板，供模拟页预填起跑图钉。
+                        checkpointBoard?.publish(data, entry.schoolDigest, entry.savedAtMillis, anchor)
                         ensureSchoolRoads()
                         startOutsideWatcher()
                     }
@@ -1336,6 +1347,7 @@ class RunViewModel(
                     uploadSession = { container.sessionStore.session.value },
                     uploadUnauthorized = { container.unauthorized },
                     zoneCache = container.runZoneCache,
+                    checkpointBoard = container.checkpointBoard,
                     sessionController = RunSessions.current(),
                 )
             }

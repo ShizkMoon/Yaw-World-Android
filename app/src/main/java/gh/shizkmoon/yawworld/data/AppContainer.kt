@@ -33,6 +33,7 @@ import gh.shizkmoon.yawworld.data.auth.RememberedCredentialsStore
 import gh.shizkmoon.yawworld.data.auth.RemoteAuthRepository
 import gh.shizkmoon.yawworld.data.location.AndroidLocationSource
 import gh.shizkmoon.yawworld.data.runarea.CampusZoneRepository
+import gh.shizkmoon.yawworld.data.runarea.CheckpointBoard
 import gh.shizkmoon.yawworld.data.runarea.CheckpointRepository
 import gh.shizkmoon.yawworld.data.runarea.ModRunZoneParser
 import gh.shizkmoon.yawworld.data.runarea.ModRunZoneSource
@@ -360,6 +361,13 @@ class AppContainer(context: Context) {
         },
         modZoneSource = ModRunZoneSource { text, sex -> ModRunZoneParser.parse(text, sex) },
     )
+
+    /**
+     * The run pages' shared in-process board of the latest live checkpoint answer (see
+     * [CheckpointBoard]). The 实跑 page writes every successful chain, the 模拟 page reads before
+     * it would spend its own point request. Memory only — the disk layer stays fence/policy.
+     */
+    val checkpointBoard = CheckpointBoard()
 
     /**
      * The school mod for the record generator: roads, fence and per-gender rules in one document,

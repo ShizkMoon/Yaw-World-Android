@@ -225,10 +225,10 @@ private fun SignedInApp(
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            // The simulator is the shell's landing page (2026-12-05 用户口径：启动默认页改「模拟」):
-            // the run console is one tab away, and the simulator's first composition loads the run
-            // area and the mod either way.
-            startDestination = Routes.SIMULATOR,
+            // Back to the live run console (2026-12-06 用户口径：启动页改回实跑页). The 实跑 page
+            // fetches the checkpoint points the 模拟 page then inherits off the shared board, so
+            // the app's first page is the one that talks to the server.
+            startDestination = Routes.RUN,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),

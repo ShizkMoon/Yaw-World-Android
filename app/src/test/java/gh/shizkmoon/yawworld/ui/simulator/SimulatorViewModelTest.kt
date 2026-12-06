@@ -2,6 +2,7 @@ package gh.shizkmoon.yawworld.ui.simulator
 
 import gh.shizkmoon.yawworld.MainDispatcherRule
 import gh.shizkmoon.yawworld.data.runarea.CachedRunZone
+import gh.shizkmoon.yawworld.data.runarea.CheckpointBoard
 import gh.shizkmoon.yawworld.data.runarea.CheckpointRepository
 import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
@@ -141,6 +142,124 @@ class SimulatorViewModelTest {
             advanceUntilIdle()
 
             assertEquals(1, points.loads)
+        }
+
+    @Test
+    fun aBoardHitInheritsTheRunPagePointsWithoutSpendingARequest() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // 继承契约（2026-12-06 用户口径）：实跑页请求到的打卡点由模拟页继承。白板命中时
+            // 本页一次请求都不花，画的就是实跑页拿到的那组点。
+            val board = CheckpointBoard()
+            board.publish(zoneData(), schoolDigest = "", requestedAtMillis = now, anchor = null)
+            val points = FakePoints(Result.success(zoneData()))
+            val viewModel = viewModel(points = points, board = board)
+            advanceUntilIdle()
+
+            assertEquals(0, points.loads)
+            assertEquals(2, viewModel.uiState.value.checkpoints.size)
+            assertEquals(TestGeo.zone.name, viewModel.uiState.value.zoneName)
+            assertFalse(viewModel.uiState.value.loading)
+        }
+
+    @Test
+    fun aForeignDigestBoardEntryIsIgnored() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // 白板按校名 digest 匹配：别的校区的答案不能画到本页。
+            val board = CheckpointBoard()
+            board.publish(zoneData(), schoolDigest = "another-school", requestedAtMillis = now, anchor = null)
+            val points = FakePoints(Result.success(zoneData()))
+            val viewModel = viewModel(points = points, board = board, school = "江城大学")
+            advanceUntilIdle()
+
+            assertEquals(1, points.loads)
+        }
+
+    @Test
+    fun aPageFetchedAnswerIsPublishedBackToTheBoard() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // 本页先进了 App、自己发的请求：答案回写白板，下一次进页（或别的页面）继承它。
+            val board = CheckpointBoard()
+            val anchor = GeoPoint(30.0030, 120.0030, CoordinateSystem.GCJ02)
+            val points = FakePoints(Result.success(zoneData()))
+            val viewModel = viewModel(points = points, board = board, anchor = anchor)
+            advanceUntilIdle()
+
+            assertEquals(1, points.loads)
+            val entry = board.entryFor("")!!
+            assertEquals(2, entry.data.checkpoints.size)
+            assertEquals(anchor, entry.anchor)
+        }
+
+    @Test
+    fun aForceReloadSpendsARequestEvenWithABoardHit() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // 重新加载是用户点名要花的那一次请求：白板命中也不拦。
+            val board = CheckpointBoard()
+            board.publish(zoneData(), schoolDigest = "", requestedAtMillis = now, anchor = null)
+            val points = FakePoints(Result.success(zoneData()))
+            val viewModel = viewModel(points = points, board = board)
+            advanceUntilIdle()
+            assertEquals(0, points.loads)
+
+            viewModel.loadZone(force = true)
+            advanceUntilIdle()
+
+            assertEquals(1, points.loads)
+            // And the forced answer replaces the board's, since this page asked again.
+            assertEquals(now, board.entryFor("")!!.requestedAtMillis)
+        }
+
+    // ---- start point prefill ----------------------------------------------
+
+    @Test
+    fun theStartPinPrefillsFromTheInheritedAnchorOnce() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // 预填（2026-12-06 用户口径：把定位点代入模拟页的起跑点）：白板答案带 anchor 时，
+            // 进页把图钉放到实跑页请求时的定位处；只填一次，用户挪过就不再动。
+            val board = CheckpointBoard()
+            val anchor = GeoPoint(30.0030, 120.0030, CoordinateSystem.GCJ02)
+            board.publish(zoneData(), schoolDigest = "", requestedAtMillis = now, anchor = anchor)
+            val viewModel = viewModel(points = FakePoints(Result.success(zoneData())), board = board)
+            advanceUntilIdle()
+
+            assertEquals(anchor, viewModel.uiState.value.startPoint)
+
+            // A second entry must not drag the pin: it is a suggestion the runner now owns.
+            viewModel.clearStartPoint()
+            viewModel.ensureZone()
+            advanceUntilIdle()
+
+            assertNull(viewModel.uiState.value.startPoint)
+        }
+
+    @Test
+    fun aUserPickedPinSurvivesTheBoardPrefill() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // 用户已选起点（2026-12-06 用户口径：起点自己选）：预填只进空位，绝不覆盖。
+            val board = CheckpointBoard()
+            val anchor = GeoPoint(30.0030, 120.0030, CoordinateSystem.GCJ02)
+            board.publish(zoneData(), schoolDigest = "", requestedAtMillis = now, anchor = anchor)
+            val viewModel = viewModel(points = FakePoints(Result.success(zoneData())), board = board)
+            val picked = GeoPoint(30.0050, 120.0050, CoordinateSystem.GCJ02)
+            viewModel.setStartPoint(picked)
+            advanceUntilIdle()
+
+            viewModel.loadZone()
+            advanceUntilIdle()
+
+            assertEquals(picked, viewModel.uiState.value.startPoint)
+        }
+
+    @Test
+    fun aBoardEntryWithoutAnchorLeavesThePinEmpty() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // 没有定位（实跑页没拿到 fix 就取了点）：预填没有原料，图钉留空等用户自己选。
+            val board = CheckpointBoard()
+            board.publish(zoneData(), schoolDigest = "", requestedAtMillis = now, anchor = null)
+            val viewModel = viewModel(points = FakePoints(Result.success(zoneData())), board = board)
+            advanceUntilIdle()
+
+            assertNull(viewModel.uiState.value.startPoint)
         }
 
     // ---- start point -------------------------------------------------------
@@ -811,6 +930,7 @@ class SimulatorViewModelTest {
         store: RunTrackStore = FakeTrackStore(),
         points: FakePoints = FakePoints(Result.success(zoneData())),
         cache: RunZoneCache? = null,
+        board: CheckpointBoard? = null,
         queue: RunUploadQueue? = null,
         session: UserSession? = null,
         simulate: (String) -> String = { error("the sim must not be called") },
@@ -818,15 +938,17 @@ class SimulatorViewModelTest {
         schoolRoads: FakeSchoolRoads? = null,
         mods: SchoolModRepository? = null,
         profile: SimulatorViewModel.GenderSource? = null,
+        anchor: GeoPoint? = null,
     ) = SimulatorViewModel(
         trackStore = store,
         checkpointRepository = points,
+        checkpointBoard = board,
         selectedTeacherStore = SelectedTeacherStore(),
         zoneCache = cache,
         uploadQueue = queue,
         uploadSession = { session },
         uploadUnauthorized = { 0 },
-        locationAnchor = { null },
+        locationAnchor = { anchor },
         school = { school },
         schoolRoadsRepository = schoolRoads,
         modState = mods?.let { modsState(it) } ?: modsState(FakeSchoolMods()),

@@ -9,6 +9,7 @@ import gh.shizkmoon.yawworld.data.AppContainer
 import gh.shizkmoon.yawworld.data.api.NativeCore
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import gh.shizkmoon.yawworld.data.runarea.CachedRunZone
+import gh.shizkmoon.yawworld.data.runarea.CheckpointBoard
 import gh.shizkmoon.yawworld.data.runarea.CheckpointRepository
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.runarea.RunZoneCache
@@ -329,6 +330,13 @@ class SimulatorViewModel(
     private val trackStore: RunTrackStore,
     private val checkpointRepository: CheckpointRepository,
     private val selectedTeacherStore: SelectedTeacherStore,
+    /**
+     * The process-wide board of the latest live checkpoint answer; null (tests) skips it. Read
+     * before any point request — a hit inherits the 实跑 page's points without spending one of
+     * the throttle's three requests — and written after a page-fetched answer, so the next page
+     * entry inherits too.
+     */
+    private val checkpointBoard: CheckpointBoard? = null,
     private val zoneCache: RunZoneCache? = null,
     /** Null in tests that build the view model without a queue. */
     private val uploadQueue: RunUploadQueue? = null,
@@ -531,36 +539,29 @@ class SimulatorViewModel(
     }
 
     /**
-     * Paints the stored answer first, then asks the server only when there is nothing usable.
+     * Paints the stored fence/policy first, then the board's live answer if one exists for this
+     * campus, and only asks the point route when neither did.
+     *
+     * Sources, in order:
+     *
+     * 1. the disk cache's fence/policy — a frame for the map while anything else loads;
+     * 2. the process-wide [checkpointBoard] — the 实跑 page's latest live answer, points
+     *    included. This is the inheritance contract (2026-12-06 用户口径：跑步页请求到的打卡点
+     *    由模拟页继承): a board hit means the page spends none of the throttle's three requests.
+     *    The board is memory-only and holds exactly one campus, so a digest match is the whole
+     *    check — no staleness rule here, the reader decides (2026-12-06 用户口径：「新鲜」暂不设
+     *    短时限，补交窗口以天计).
+     * 3. the server — when no board entry matches, as before.
+     *
+     * A page-fetched answer is published back to the board (this page entered the app first, so
+     * the next entry inherits it); a board hit is not re-published, the entry is already there.
      *
      * [force] is the 「重新加载」 tap: it spends one of the three point requests the server allows
      * per five minutes, so nothing else may set it.
      *
-     * The simulator ignores location (2026-12-05 用户口径：模拟页面的地图组件应该忽视定位的):
-     * the cache entry is picked by the account's campus digest alone, not by whether the GNSS fix
-     * sits inside the fence — the runner may be picking a plan from anywhere, and a fix that is
-     * missing or 500 m off (the emulator's datum gap) must not turn a good cache into a server
-     * round-trip. The server request itself still passes the anchor, whose null leads the chain
-     * to the fence's centroid — the same fall-back the chain has always had.
-     */
-    /**
-     * Paints the stored fence/policy first, then always asks the point route for a fresh set.
-     *
-     * The cache holds the campus's standing configuration only — the fence and the policy. The
-     * checkpoint points are the server's per-request answer and are never cached (2026-12-06
-     * 用户口径：打卡点不应该被缓存), so a cache hit still falls through to the chain for them;
-     * when the chain refuses (a scoring window, a throttled answer), the cached fence stays on
-     * the map instead of the page going blank.
-     *
-     * [force] is the 「重新加载」 tap: it spends one of the three point requests the server allows
-     * per five minutes, so nothing else may set it.
-     *
-     * The simulator ignores location (2026-12-05 用户口径：模拟页面的地图组件应该忽视定位的):
-     * the cache entry is picked by the account's campus digest alone, not by whether the GNSS fix
-     * sits inside the fence — the runner may be picking a plan from anywhere, and a fix that is
-     * missing or 500 m off (the emulator's datum gap) must not turn a good cache into a server
-     * round-trip. The server request itself still passes the anchor, whose null leads the chain
-     * to the fence's centroid — the same fall-back the chain has always had.
+     * The simulator ignores location when picking the disk entry (2026-12-05 用户口径：模拟页面
+     * 的地图组件应该忽视定位的): the entry is picked by the account's campus digest alone. The
+     * server request still passes the anchor, whose null leads the chain to the fence's centroid.
      */
     fun loadZone(force: Boolean = false) {
         if (zoneJob?.isActive == true) return
@@ -581,9 +582,19 @@ class SimulatorViewModel(
                 // them first keeps the map from going blank while the point request runs.
                 applyZone(cached.zone)
             }
+            val boarded = checkpointBoard?.entryFor(digest)?.takeIf { !force }
+            if (boarded != null) {
+                // The 实跑 page's answer, points included: paint it and stop here. No re-publish
+                // — the board already holds this entry.
+                applyZone(boarded.data)
+                prefillStartPoint(boarded.anchor)
+                _uiState.update { it.copy(loading = false, loadError = null, message = null) }
+                return@launch
+            }
             checkpointRepository.load(anchor)
                 .onSuccess { data ->
                     applyZone(data)
+                    prefillStartPoint(anchor)
                     _uiState.update { it.copy(loading = false, loadError = null, message = null) }
                     // Refresh the stored fence/policy with what the live chain answered.
                     if (cached == null || force) {
@@ -595,6 +606,9 @@ class SimulatorViewModel(
                             ),
                         )
                     }
+                    // This page asked first, so its answer becomes the board's: the next page
+                    // entry inherits it instead of spending another request.
+                    checkpointBoard?.publish(data, digest, nowMillis(), anchor)
                 }
                 .onFailure { error ->
                     val message = error.message ?: "拿不到跑区数据"
@@ -638,6 +652,30 @@ class SimulatorViewModel(
         loadedZone?.checkpoints.orEmpty()
 
     // ---- start point ------------------------------------------------------
+
+    /**
+     * Prefills the start pin from where the runner stood when the inherited answer was fetched
+     * (2026-12-06 用户口径：把定位点代入模拟页的起跑点).
+     *
+     * Exactly once per run-area answer and only into an empty slot: the pin is a suggestion the
+     * runner then treats as their own pick — a tap moves it, 「重选起点」 clears it, and no later
+     * fix or re-entry may drag it (the locator drifts; a pin that moves under the runner is not
+     * a plan they made). This is prefill, not the 「模拟页忽视定位」 rule's inversion: picking
+     * disk entries still ignores location; the pin merely starts from it.
+     *
+     * [anchor] is the board's recorded position when the answer was inherited, or this page's
+     * own locator when the page fetched the answer itself. Null (no fix anywhere) leaves the
+     * slot empty. The fence check [setStartPoint] applies is skipped here on purpose: prefill
+     * happens right after the fence landed, and the walk-home leg makes the runner's own
+     * position inside the campus the normal case — an outlying fix is still the runner's
+     * wherever, and a refusal sentence would read as an error for a pin they never placed.
+     */
+    private fun prefillStartPoint(anchor: GeoPoint?) {
+        if (anchor == null || !anchor.isValid) return
+        if (_uiState.value.startPoint != null) return
+        dropStalePreview()
+        _uiState.update { it.copy(startPoint = anchor, message = null) }
+    }
 
     /**
      * One tap on the map sets (or moves) the start point. Ignored while a build or a save is
@@ -1191,6 +1229,7 @@ class SimulatorViewModel(
                 SimulatorViewModel(
                     trackStore = container.trackStore,
                     checkpointRepository = container.checkpointRepository,
+                    checkpointBoard = container.checkpointBoard,
                     selectedTeacherStore = container.selectedTeacherStore,
                     zoneCache = container.runZoneCache,
                     uploadQueue = container.runUploadQueue,
