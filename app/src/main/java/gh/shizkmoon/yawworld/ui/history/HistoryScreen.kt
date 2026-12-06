@@ -266,13 +266,15 @@ private fun HistoryCard(
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // 「计分跑」标题不显示：那是与休闲跑相对的功能名，校园跑这里只有一种类型，
+                // 没有区分价值。时间顶到行首；无效记录的标签紧跟其后。
+                // 结束时间由开始时间 + 时长推出：服务端记录行只给这两样。
+                val endedAt = run.startedAt.plusSeconds(run.durationMillis / 1000)
                 Text(
-                    text = run.routeName.ifBlank { "计分跑" },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    text = "${run.startedAt.format(timeFormatter)}-${endedAt.format(timeFormatter)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                // 无效记录才标注：complete=false，或两端不在 mod 的有效时段内（服务端收了
-                // 记录却不计里程）。
                 if (invalid) {
                     Spacer(Modifier.width(8.dp))
                     Surface(
@@ -287,34 +289,35 @@ private fun HistoryCard(
                         )
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = run.startedAt.format(DateTimeFormatter.ofPattern("HH:mm")),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
                 // 计入在实跑与时长之间：规则上下限截断后的那部分里程（无效记录为 0），红色
-                // 标出——卡片上唯一需要显眼的错。
+                // 标出——卡片上唯一需要显眼的错。三项水平等分，窄屏也不换行。
                 Metric(
-                    label = "计入",
+                    label = "计入里程",
                     value = formatDistance(creditedMeters),
                     valueColor = if (creditedMeters == 0) MaterialTheme.colorScheme.error else null,
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.width(24.dp))
-                Metric(label = "实跑里程", value = formatDistance(run.distanceMeters))
-                Spacer(Modifier.width(24.dp))
-                Metric(label = "跑步时长", value = formatTimer(run.durationMillis))
+                Metric(
+                    label = "实跑里程",
+                    value = formatDistance(run.distanceMeters),
+                    modifier = Modifier.weight(1f),
+                )
+                Metric(
+                    label = "跑步时长",
+                    value = formatTimer(run.durationMillis),
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun Metric(label: String, value: String, valueColor: Color? = null) {
-    Column {
+private fun Metric(label: String, value: String, valueColor: Color? = null, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
@@ -322,7 +325,7 @@ private fun Metric(label: String, value: String, valueColor: Color? = null) {
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
             color = valueColor ?: Color.Unspecified,
         )
@@ -330,6 +333,8 @@ private fun Metric(label: String, value: String, valueColor: Color? = null) {
 }
 
 /** `yyyy.MM.dd` group headers, newest first — the records arrive newest first already. */
+private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
 private fun groupByDate(records: List<RunRecord>): List<Pair<String, List<RunRecord>>> {
     val formatter = DateTimeFormatter.ofPattern("yyyy.MM.dd")
     return records
