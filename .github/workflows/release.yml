@@ -97,7 +97,42 @@ jobs:
             'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
 
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build host protocol and simulator libraries
+        run: |
+          # The JVM unit tests exercise the real Rust core (the Kotlin packet
+          # oracle was deleted, there is no fallback): without host
+          # libprotocol.so and libsimulator.so on the test JVM's
+          # java.library.path, every test that touches NativeCore or
+          # NativeSimulator fails by design. Both source repos are public, so
+          # CI builds both debug cdylibs into one staging tree and the gradle
+          # testOptions contract (app/build.gradle.kts) turns
+          # $YAW_WORLD_PROTOCOL_HOME into java.library.path.
+          # jni-bridge must be on: without it the JNI symbols are absent and
+          # the tests fail with NPEs instead of a clear message.
+          git clone --depth 1 \
+            https://github.com/demoliisher/yaw-world-protocol \
+            "$RUNNER_TEMP/yaw-world-protocol"
+          git clone --depth 1 \
+            https://github.com/demoliisher/yaw-world-running-simulator \
+            "$RUNNER_TEMP/yaw-world-running-simulator"
+          cargo build \
+            --manifest-path "$RUNNER_TEMP/yaw-world-protocol/Cargo.toml" \
+            --features jni-bridge \
+            --target-dir "$RUNNER_TEMP/host-natives/target"
+          cargo build \
+            --manifest-path \
+              "$RUNNER_TEMP/yaw-world-running-simulator/Cargo.toml" \
+            --features jni-bridge \
+            --target-dir "$RUNNER_TEMP/host-natives/target"
+          ls "$RUNNER_TEMP/host-natives/target/debug" \
+            | grep -E '^libprotocol\.so$|^libsimulator\.so$'
+
       - name: Unit tests
+        env:
+          YAW_WORLD_PROTOCOL_HOME: ${{ runner.temp }}/host-natives
         run: ./gradlew :app:testDebugUnitTest --console=plain
 
       - name: Resolve build inputs
