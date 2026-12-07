@@ -4,7 +4,9 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -407,7 +409,10 @@ private fun PreviewCard(preview: RecordPreview?) {
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
     ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             PreviewMetric(
                 "实跑",
                 preview?.let { formatMeters(it.distanceMeters) } ?: "0",
@@ -422,7 +427,11 @@ private fun PreviewCard(preview: RecordPreview?) {
                 Modifier.weight(1f),
             )
         }
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                .padding(top = 10.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             PreviewMetric(
                 "计入",
                 preview?.let { formatMeters(it.creditedMeters) } ?: "0",
@@ -443,7 +452,11 @@ private fun PreviewCard(preview: RecordPreview?) {
 /** One equal cell of the preview grid: value above, label below, both centred. */
 @Composable
 private fun PreviewMetric(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier = modifier.fillMaxHeight(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium,
