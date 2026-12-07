@@ -346,8 +346,8 @@ class RunViewModel(
      * A tap during the cooldown does not send anything: [refreshBlockedUntilMillis] is set and
      * the UI says when the server will accept another request.
      *
-     * @param userInitiated true for the sheet's 「刷新点位」 and the strip's retry. Those are the
-     * only paths allowed to replace a cached campus without the runner having left it.
+     * @param userInitiated true for the sheet's 「重新加载跑步范围」 and the strip's retry. Those
+     * are the only paths allowed to replace a cached campus without the runner having left it.
      */
     fun refreshZone(userInitiated: Boolean = true) {
         if (isSessionLive()) return

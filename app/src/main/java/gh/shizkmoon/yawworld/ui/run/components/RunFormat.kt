@@ -11,9 +11,9 @@ import java.util.Locale
  * The three values on the console — the big distance and the two quiet ones — kept out of the
  * composables so tests can pin them.
  *
- * 点位 is deliberately absent: the route already draws passed and pending checkpoints, the finish
- * dialog reports the count, and the status sheet has the 「点位」 row. A third number on the
- * console was a progress tally nobody could act on mid-run.
+ * 点位 is deliberately absent: the route already draws passed and pending checkpoints and the
+ * finish dialog reports the count. A third number on the console was a progress tally nobody
+ * could act on mid-run.
  */
 data class RunMetricValues(
     val time: String,
