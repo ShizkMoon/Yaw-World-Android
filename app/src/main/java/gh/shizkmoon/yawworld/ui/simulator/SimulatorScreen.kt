@@ -1,5 +1,6 @@
 package gh.shizkmoon.yawworld.ui.simulator
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,12 +11,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -29,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -53,6 +55,12 @@ import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
  * writes nothing; 上传 commits exactly that record, and only when it qualifies — pace or cadence
  * outside the rule's band turns the number red and greys the button out, so a record the server
  * would reject never leaves the phone on the runner's tap.
+ *
+ * The buttons carry everything the page says: the generate button names the blocker (加载中…,
+ * 非计分时段, 先选起点, …), the preview's failing numbers turn red, and the upload button reads
+ * 上传中… / 不可上传 / 重新上传 / 上传成功 / 上传. There is no status or error line anywhere —
+ * the one exception is the failed send, which gets a dialog with the reason (the server's own
+ * sentence for a refusal) (2026-12-07 用户口径：底部 Outcome 整块退役，失败弹窗报错).
  *
  * The map is 300 dp rather than the run console's full-height card: this page's job is the plan,
  * and a plan wants its parameters visible without scrolling past a map.
@@ -109,14 +117,34 @@ fun SimulatorScreen(viewModel: SimulatorViewModel) {
             },
             modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
         )
-        // 页面的话只由这一处说：滚动区里再渲染一份会在滚到底部时同一条报错上下相邻出现两次。
-        Outcome(state, modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp))
+    }
+
+    // 发送成功的系统冒泡：只在这页开着时收事件，一次发送一条，不随状态重放。
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        viewModel.uploadSuccess.collect {
+            Toast.makeText(context, "上传成功", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // 失败弹窗（2026-12-07 用户口径）：拒绝时带上服务端原句；关掉它不动内存里的记录，
+    // 「重新上传」还在冷却后等着。
+    state.uploadDialog?.let { message ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissUploadDialog,
+            title = { Text("上传失败") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissUploadDialog) { Text("知道了") }
+            },
+            modifier = Modifier.testTag("simulator_upload_dialog"),
+        )
     }
 }
 
 /** Whether a build or an upload owns the plan, so the page can grey out what would move it. */
 private val SimulatorUiState.isBusy: Boolean
-    get() = phase == SimulatorPhase.GENERATING || phase == SimulatorPhase.SAVING
+    get() = phase == SimulatorPhase.GENERATING || phase == SimulatorPhase.SENDING
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -265,7 +293,8 @@ private fun ControlsCard(
  *
  * Side by side and equal width, because 生成 is repeatable and 上传 is final (the page KDoc has
  * the full reason). The upload button is the tonal one while it has something to send; an
- * unqualified record keeps it grey, so it never leaves the phone.
+ * unqualified record keeps it grey, a failed send turns it into a cooldown-delayed 重新上传, and
+ * a landed one stays grey as 上传成功 until the next 生成.
  */
 @Composable
 private fun ActionButtons(
@@ -289,6 +318,8 @@ private fun ActionButtons(
             Text(
                 text = when {
                     state.phase == SimulatorPhase.GENERATING -> "生成中…"
+                    // 跑区还在问服务端时打卡点自然是空的，不能拿「无打卡点」抢先报错。
+                    state.loading -> "加载中…"
                     // 非计分时段是整条链路的拒绝，与起点选没选无关：排在「先选起点」前面，
                     // 免得用户白选一次起点才看到真正的原因。它与「规则未就绪」同一可得性门，
                     // 时段被拒时规则状态无从谈起，这里先行（见 canGenerate）。
@@ -304,7 +335,7 @@ private fun ActionButtons(
         }
         FilledTonalButton(
             onClick = onUpload,
-            // 传失败后这一键变成重试：内存里的同一份记录，同一个 uuid。
+            // 发送失败后这一键变成重试：内存里的同一份记录，同一个 uuid，先冷却 5 秒。
             enabled = state.canRetryUpload || state.canUpload,
             modifier = Modifier
                 .weight(1f)
@@ -313,8 +344,11 @@ private fun ActionButtons(
         ) {
             Text(
                 text = when {
-                    state.phase == SimulatorPhase.SAVING -> "上传中…"
-                    state.canRetryUpload -> "重试上传"
+                    state.phase == SimulatorPhase.SENDING -> "上传中…"
+                    state.canRetryUpload -> "重新上传"
+                    // 发成功后这条记录已了结：置灰不再可点，等下一次生成走回正常判断
+                    // （2026-12-07 用户口径：避免相同的记录被重发，内存也一并释放）。
+                    state.uploadState == UploadState.UPLOADED -> "上传成功"
                     // 计入为 0 涵盖全部不合规（配速、步频、时段、学期窗）：服务端对这样的记录
                     // 不给里程。按钮只说「不可上传」，具体原因在预览卡的红字上。
                     state.preview != null && state.qualification?.creditedMeters == 0 -> "不可上传"
@@ -433,54 +467,6 @@ private fun formatDuration(seconds: Long): String =
     "%d:%02d".format(seconds / 60, seconds % 60)
 
 private fun formatDistance(km: Float): String = String.format("%.1f km", km)
-
-/** The one place the page reports: a refused tap, or what the last upload did. */
-@Composable
-private fun Outcome(state: SimulatorUiState, modifier: Modifier = Modifier) {
-    Column(modifier = modifier) {
-        if (state.isBusy) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
-        // Everything the page has to say that is not a failure: the upload outcome, and the tap the
-        // fence refused while the plan is still being edited.
-        val notice = when (state.phase) {
-            SimulatorPhase.FAILED -> null
-            else -> state.message
-        }
-        if (notice != null) {
-            Text(
-                text = notice,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("simulator_notice"),
-            )
-        }
-        if (state.phase == SimulatorPhase.SAVED || state.phase == SimulatorPhase.SAVING) {
-            uploadLine(state)?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.testTag("simulator_upload"),
-                )
-            }
-        }
-    }
-}
-
-/**
- * What the last upload attempt is doing, in the runner's words.
- *
- * Null when nothing was sent at all — no session, no upload path, or a plan under the upload gate.
- */
-private fun uploadLine(state: SimulatorUiState): String? {
-    val message = state.uploadMessage
-    return when (state.uploadState) {
-        UploadState.PENDING -> message ?: "等待上传"
-        UploadState.UPLOADED -> message ?: "已上传"
-        UploadState.REFUSED -> message ?: "服务端退回"
-        null -> null
-    }
-}
 
 private val RECORD_CARD_GAP = 12.dp
 private val MAP_HEIGHT = 300.dp

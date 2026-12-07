@@ -41,7 +41,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -66,11 +68,14 @@ enum class SimulatorPhase {
     /** A record is drawn on the map and waiting for 上传; nothing has been written yet. */
     PREVIEWED,
 
-    /** 上传 was tapped and the record is being sent. */
-    SAVING,
+    /** The record is on its way: the send is running, nothing else may touch the plan. */
+    SENDING,
 
-    /** The record was sent, or there was nothing to send; [SimulatorUiState.uploadState] has it. */
-    SAVED,
+    /**
+     * The send is over: the buttons read the phase (上传成功 while landed, 重新上传 after a
+     * failed send's cooldown, back to 上传 when nothing was sent).
+     */
+    SENT,
 
     /** The last build failed; the reason went to the diagnostics log. */
     FAILED,
@@ -177,11 +182,13 @@ object PhysioParams {
 
 /**
  * The record page's state: the loaded run area, the reference points, the mileage target, the
- * simulated record, its qualifying verdict, and the last upload's outcome.
+ * simulated record, its qualifying verdict, and the upload gate.
  *
- * [uploadState] is the last upload attempt's verdict for the record this page generated. The record
- * itself lives in this view model's memory, never on disk: a generation the runner does not like is
- * one more 生成 tap away, and the server keeps the copy of the ones that were sent.
+ * [uploadState] is the last upload attempt's verdict for the record this page generated; it feeds
+ * the 重新上传 gate only — the attempt's wording goes to [uploadDialog] and the diagnostics log.
+ * The record itself
+ * lives in this view model's memory, never on disk: a generation the runner does not like is one
+ * more 生成 tap away, and the server keeps the copy of the ones that were sent.
  *
  * [preview] is the only thing 生成 writes. It is dropped whenever an input changes, so what the
  * map draws and what 上传 would send are always the same plan.
@@ -213,12 +220,19 @@ data class SimulatorUiState(
     val preview: RecordPreview? = null,
     /** The qualifying verdict on [preview]; null when nothing is previewed. */
     val qualification: RecordQualification? = null,
-    val message: String? = null,
+    /**
+     * The last send's verdict; drives the 重新上传 gate. Its wording lives in [uploadDialog] and
+     * the diagnostics log only — the buttons carry the state (上传中… / 重新上传 / 上传成功).
+     */
     val uploadState: UploadState? = null,
-    /** 1-based attempt number the page is on; 0 means the record was never sent. */
-    val uploadAttempt: Int = 0,
-    /** What the last attempt said: the transport reason or the server's own sentence. */
-    val uploadMessage: String? = null,
+    /**
+     * The failed send's sentence for the dialog, or null when there is nothing to show. A refusal
+     * carries the server's own words; a transport failure carries the exception's. Dismissing it
+     * does not drop the record — 重新上传 keeps it — only the next send or 生成 clears it.
+     */
+    val uploadDialog: String? = null,
+    /** True while the 重新上传 button is serving its [SimulatorViewModel.RETRY_COOLDOWN_MILLIS]. */
+    val uploadCooldown: Boolean = false,
     /**
      * The account's school road network, drawn under the run area.
      *
@@ -264,7 +278,7 @@ data class SimulatorUiState(
     val canGenerate: Boolean
         get() = startPoint != null && !loading && checkpoints.isNotEmpty() &&
             !(outsideScoringWindow || (rulesResolved && !rulesReady)) &&
-            phase != SimulatorPhase.GENERATING && phase != SimulatorPhase.SAVING
+            phase != SimulatorPhase.GENERATING && phase != SimulatorPhase.SENDING
 
     /**
      * Whether 上传 can do anything: a preview on screen, within the rules' bands, with mileage to
@@ -281,12 +295,12 @@ data class SimulatorUiState(
             (qualification == null || qualification.creditedMeters > 0)
 
     /**
-     * Whether 重试上传 can do anything: the record is still in memory and its last attempt failed
-     * in a way another request may fix (a transport error). A server refusal is terminal, and an
-     * uploaded record has nothing left to send.
+     * Whether 重新上传 can do anything: the record is still in memory after a failed send, and the
+     * retry's cooldown has run out. Resending the same [SavedRun] keeps the server's dedup key, so
+     * a retry is the same record to the server — never a second one.
      */
     val canRetryUpload: Boolean
-        get() = phase == SimulatorPhase.SAVED && uploadState == UploadState.PENDING
+        get() = phase == SimulatorPhase.SENT && uploadState == UploadState.PENDING && !uploadCooldown
 }
 
 /**
@@ -361,7 +375,7 @@ data class RecordQualification(
  * route that reads wrong costs one tap, not one upload.
  *
  * The record lives in memory only (2026-12-07 用户口径：模拟记录用之即弃). The history page and the
- * semester card read the server's own endpoints, and a failed upload is one 重试上传 tap — or one
+ * semester card read the server's own endpoints, and a failed upload is one 重新上传 tap — or one
  * more 生成 — away.
  *
  * The run area is read cache-first for the reason the run page is: the server allows three point
@@ -387,9 +401,6 @@ class SimulatorViewModel(
     private val upload: SimulatorUpload? = null,
     private val uploadSession: () -> UserSession? = { null },
     private val uploadUnauthorized: () -> Int = { 0 },
-    /** Automatic retry delays for transport failures; running out just leaves 重试上传 to the runner. */
-    private val uploadBackoffMillis: List<Long> = DEFAULT_UPLOAD_BACKOFF_MILLIS,
-    private val pause: suspend (Long) -> Unit = { delay(it) },
     /** Where the runner is, so the repository picks the campus they stand on; null is "unknown". */
     private val locationAnchor: () -> GeoPoint? = { null },
     /**
@@ -443,10 +454,23 @@ class SimulatorViewModel(
     /**
      * The record 上传 is holding, in memory only: the run with its upload snapshot minted, plus the
      * rule values it ran under. Every retry reuses this exact object so the server sees the same
-     * `uuid`; it is dropped on success, on a terminal refusal, and when a new 生成 replaces it.
+     * `uuid`; it is dropped on success (nothing left to resend) and when a new 生成 replaces it.
      */
     private var pendingUpload: SavedRun? = null
     private var pendingUploadContext: UploadContext? = null
+
+    /**
+     * The attempt number the current chain is on. Held beside the record so a hand retry continues
+     * the same chain — the count is per generation, not per tap.
+     */
+    private var uploadAttempt = 0
+
+    /** The 重新上传 button's cooldown timer; cancelled by any new send or 生成. */
+    private var cooldownJob: Job? = null
+
+    /** One-shot ping when a send lands (drives the page's 上传成功 system toast). */
+    private val _uploadSuccess = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val uploadSuccess: SharedFlow<Unit> = _uploadSuccess
 
     private var zoneJob: Job? = null
     private var generateJob: Job? = null
@@ -654,14 +678,14 @@ class SimulatorViewModel(
                 // — the board already holds this entry.
                 applyZone(boarded.data)
                 prefillStartPoint(boarded.anchor)
-                _uiState.update { it.copy(loading = false, message = null) }
+                _uiState.update { it.copy(loading = false) }
                 return@launch
             }
             checkpointRepository.load(anchor)
                 .onSuccess { data ->
                     applyZone(data)
                     prefillStartPoint(anchor)
-                    _uiState.update { it.copy(loading = false, message = null) }
+                    _uiState.update { it.copy(loading = false) }
                     // Refresh the stored fence/policy with what the live chain answered.
                     if (force || document?.fenceStamp == null || staleCampus(document.fenceStamp)) {
                         campusRepository?.store(data, digest, nowMillis())
@@ -754,7 +778,7 @@ class SimulatorViewModel(
         if (anchor == null || !anchor.isValid) return
         if (_uiState.value.startPoint != null) return
         dropStalePreview()
-        _uiState.update { it.copy(startPoint = anchor, message = null) }
+        _uiState.update { it.copy(startPoint = anchor) }
     }
 
     /**
@@ -771,11 +795,13 @@ class SimulatorViewModel(
         if (isBusy()) return
         val fence = _uiState.value.fences.firstOrNull()
         if (fence != null && !gh.shizkmoon.yawworld.data.geo.GeoMath.contains(point, fence)) {
-            _uiState.update { it.copy(message = OUTSIDE_FENCE) }
+            // Refused taps keep the old pin and are logged, not displayed: the buttons and the
+            // preview red ink carry everything the page says.
+            DiagnosticsLog.i(TAG, "start point refused: outside the fence")
             return
         }
         dropStalePreview()
-        _uiState.update { it.copy(startPoint = point, message = null) }
+        _uiState.update { it.copy(startPoint = point) }
     }
 
     /**
@@ -815,7 +841,7 @@ class SimulatorViewModel(
 
     /** A build or an upload owns the plan; taps and sliders wait for it. */
     private fun isBusy(): Boolean = when (_uiState.value.phase) {
-        SimulatorPhase.GENERATING, SimulatorPhase.SAVING -> true
+        SimulatorPhase.GENERATING, SimulatorPhase.SENDING -> true
         else -> false
     }
 
@@ -881,18 +907,19 @@ class SimulatorViewModel(
             // A new generation replaces whatever was being sent: the old record's retry chain
             // would otherwise keep reporting a run the page no longer shows.
             uploadJob?.cancel()
+            cooldownJob?.cancel()
             previewedRecord = null
             pendingUpload = null
             pendingUploadContext = null
+            uploadAttempt = 0
             _uiState.update {
                 it.copy(
                     phase = SimulatorPhase.GENERATING,
                     preview = null,
                     qualification = null,
-                    message = null,
                     uploadState = null,
-                    uploadAttempt = 0,
-                    uploadMessage = null,
+                    uploadDialog = null,
+                    uploadCooldown = false,
                 )
             }
             val built = withContext(computeDispatcher) { buildRecord(request, zone) }
@@ -1061,7 +1088,6 @@ class SimulatorViewModel(
                     startEpochMillis = startMillis,
                 ),
                 qualification = qualification,
-                message = null,
             )
         }
         DiagnosticsLog.i(
@@ -1115,26 +1141,45 @@ class SimulatorViewModel(
         if (!_uiState.value.canUpload) return
         val previewed = previewedRecord ?: return
         val zone = loadedZone ?: return
+        cooldownJob?.cancel()
         uploadJob = viewModelScope.launch {
-            _uiState.update { it.copy(phase = SimulatorPhase.SAVING, message = null) }
+            _uiState.update {
+                it.copy(
+                    phase = SimulatorPhase.SENDING,
+                    uploadDialog = null,
+                    uploadCooldown = false,
+                )
+            }
             send(previewed.record, zone)
         }
     }
 
     /**
-     * 重试上传：上一次是传输失败时，把内存里的同一份记录重发。
+     * 重新上传：上一次发送失败后，把内存里的同一份记录重发。
      *
      * 同一个 [SavedRun] 带着第一次铸好的快照，所以 `uuid` 不变——服务端把重发认作同一条记录，
-     * 不会产生第二条。服务端明确拒绝的记录没有这个按钮：再发一次是同一个请求。
+     * 不会产生第二条。按钮在失败后先冷却 [RETRY_COOLDOWN_MILLIS] 再激活（2026-12-07 用户口径）。
      */
     fun retryUpload() {
         if (!_uiState.value.canRetryUpload) return
         val run = pendingUpload ?: return
         val context = pendingUploadContext ?: return
+        cooldownJob?.cancel()
         uploadJob = viewModelScope.launch {
-            _uiState.update { it.copy(phase = SimulatorPhase.SAVING, message = null) }
+            _uiState.update {
+                it.copy(
+                    phase = SimulatorPhase.SENDING,
+                    uploadDialog = null,
+                    uploadCooldown = false,
+                )
+            }
             sendPrepared(run, context)
         }
+    }
+
+    /** Close the failure dialog. The record stays in memory for 重新上传; the next send clears it. */
+    fun dismissUploadDialog() {
+        _uiState.update { it.copy(uploadDialog = null) }
     }
 
     /**
@@ -1229,20 +1274,25 @@ class SimulatorViewModel(
             previewedRecord = null
             pendingUpload = null
             pendingUploadContext = null
+            uploadAttempt = 0
+            // Nothing left the phone and there is nothing to say on the page: the upload button is
+            // grey again, and the reason goes to the log (no channel / no session / under the gate).
+            DiagnosticsLog.w(
+                TAG,
+                when {
+                    upload == null -> "upload refused: no upload path"
+                    context == null -> "upload refused: no session"
+                    !uploadable -> "upload refused: under the ${RunCompletion.MIN_UPLOAD_TIME_SECONDS}s/" +
+                        "${RunCompletion.MIN_UPLOAD_DISTANCE_METERS.toInt()}m gate"
+                    else -> "upload refused: the record has no track"
+                },
+            )
             _uiState.update {
                 it.copy(
-                    phase = SimulatorPhase.SAVED,
+                    phase = SimulatorPhase.SENT,
                     preview = null,
                     qualification = null,
                     uploadState = null,
-                    uploadAttempt = 0,
-                    uploadMessage = null,
-                    message = when {
-                        upload == null -> "没有上传通道，记录未上传"
-                        context == null -> "没有登录会话，记录未上传"
-                        !uploadable -> "时长或距离不到上传门槛，未上传"
-                        else -> "记录没有轨迹，未上传"
-                    },
                 )
             }
             return
@@ -1252,89 +1302,82 @@ class SimulatorViewModel(
         previewedRecord = null
         _uiState.update {
             it.copy(
-                phase = SimulatorPhase.SAVING,
+                phase = SimulatorPhase.SENDING,
                 preview = null,
                 qualification = null,
                 uploadState = UploadState.PENDING,
-                uploadAttempt = 0,
-                uploadMessage = null,
-                message = null,
             )
         }
         sendPrepared(prepared, context)
     }
 
     /**
-     * Send [run] once, retrying a transport failure on [uploadBackoffMillis].
+     * Send [run] once — there is no automatic retry (2026-12-07 用户口径：退役自动重试).
      *
-     * [UploadResult.Refused] with `retryable` (the server's own `请稍后继续上传`) shares the
-     * schedule; a refusal without it is terminal and never resent. Running out of delays leaves
-     * the record in memory with 重试上传 enabled.
+     * A failure (transport or the server's refusal alike) puts the reason into [uploadDialog] and
+     * hands 重新上传 to the runner after a cooldown; an upload releases the record and lands as
+     * 「上传成功」 on the greyed button plus the page's toast. Every attempt's verdict goes to the
+     * log; the page reads only the phase and [SimulatorUiState.uploadState].
      */
     private suspend fun sendPrepared(run: SavedRun, context: UploadContext) {
         val sender = upload ?: return
-        var attempt = _uiState.value.uploadAttempt
-        while (true) {
-            attempt++
-            _uiState.update {
-                it.copy(uploadState = UploadState.PENDING, uploadAttempt = attempt, uploadMessage = "上传中（第 $attempt 次）")
-            }
-            val result = try {
-                sender.send(run, context)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                UploadResult.Failed(error.message ?: error.javaClass.simpleName)
-            }
-            DiagnosticsLog.i(TAG, formatNote(attempt, result))
-            when (result) {
-                is UploadResult.Uploaded -> {
-                    pendingUpload = null
-                    pendingUploadContext = null
-                    _uiState.update {
-                        it.copy(
-                            phase = SimulatorPhase.SAVED,
-                            uploadState = UploadState.UPLOADED,
-                            uploadMessage = if (result.duplicate) "已上传（服务端视为已上传）" else "已上传",
-                            message = null,
-                        )
-                    }
-                    return
-                }
-
-                is UploadResult.Refused -> if (!result.retryable) {
-                    pendingUpload = null
-                    pendingUploadContext = null
-                    _uiState.update {
-                        it.copy(
-                            phase = SimulatorPhase.SAVED,
-                            uploadState = UploadState.REFUSED,
-                            uploadMessage = "服务端退回：${result.message}",
-                            message = null,
-                        )
-                    }
-                    return
-                }
-
-                UploadResult.NotSent, is UploadResult.Failed -> Unit
-            }
-            if (attempt > uploadBackoffMillis.size) {
-                _uiState.update {
-                    it.copy(
-                        phase = SimulatorPhase.SAVED,
-                        uploadState = UploadState.PENDING,
-                        uploadMessage = formatNote(attempt, result),
-                        message = null,
-                    )
-                }
-                return
-            }
-            val waitMillis = uploadBackoffMillis[attempt - 1]
-            _uiState.update {
-                it.copy(uploadMessage = "${formatNote(attempt, result)} · ${waitMillis / 1000} 秒后自动重试")
-            }
-            pause(waitMillis)
+        uploadAttempt++
+        val result = try {
+            sender.send(run, context)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            UploadResult.Failed(error.message ?: error.javaClass.simpleName)
         }
+        DiagnosticsLog.i(TAG, formatNote(uploadAttempt, result))
+        when (result) {
+            is UploadResult.Uploaded -> {
+                pendingUpload = null
+                pendingUploadContext = null
+                uploadAttempt = 0
+                _uiState.update {
+                    it.copy(phase = SimulatorPhase.SENT, uploadState = UploadState.UPLOADED)
+                }
+                _uploadSuccess.tryEmit(Unit)
+            }
+
+            is UploadResult.Refused -> failSend(dialogText(result))
+            is UploadResult.Failed -> failSend(result.reason)
+
+            // send() 已预先排除「低于官方界值」与快照铸不出的情形；一条已备好的记录再走到这里
+            // 只能是内部错误，就地崩溃（fast-fail）而不是静默吞掉。
+            UploadResult.NotSent -> error("send answered NotSent for a prepared record")
+        }
+    }
+
+    /** The button's 重新上传 gate for a failed send: the reason, a cooldown, the record in memory. */
+    private fun failSend(dialog: String) {
+        _uiState.update {
+            it.copy(
+                phase = SimulatorPhase.SENT,
+                uploadState = UploadState.PENDING,
+                uploadDialog = dialog,
+            )
+        }
+        startRetryCooldown()
+    }
+
+    private fun startRetryCooldown() {
+        _uiState.update { it.copy(uploadCooldown = true) }
+        cooldownJob?.cancel()
+        cooldownJob = viewModelScope.launch {
+            delay(RETRY_COOLDOWN_MILLIS)
+            _uiState.update { it.copy(uploadCooldown = false) }
+        }
+    }
+
+    /** The dialog's words for a refusal: what refused it, then the server's own sentence. */
+    private fun dialogText(result: UploadResult.Refused): String = buildString {
+        result.subject?.takeIf { it.isNotBlank() }?.let {
+            append(it)
+            append('\n')
+        }
+        append(result.message)
     }
 
     /** One diagnostics line per attempt, in the runner's words plus the server's own sentence. */
@@ -1345,7 +1388,6 @@ class SimulatorViewModel(
             append("第 ").append(attempt).append(" 次 · 服务端拒绝")
             result.subject?.takeIf { it.isNotBlank() }?.let { append("（").append(it).append("）") }
             append("：").append(result.message)
-            if (result.retryable) append(" · 将按退避重试") else append(" · 已终态，不再自动重试")
         }
         is UploadResult.Failed -> "第 $attempt 次 · 上传失败：${result.reason}"
         UploadResult.NotSent -> "第 $attempt 次 · 未发送：低于官方 ${
@@ -1406,19 +1448,14 @@ class SimulatorViewModel(
         const val UNKNOWN_ZONE = "未识别校园区"
         const val UNBOUND_TEACHER = "未绑定"
 
-        /** What a tap outside the fence says. */
-        const val OUTSIDE_FENCE = "点在围栏外，未采用"
-
         /** How far each 生成 tap advances the sim's seed, in seconds. */
         private const val REROLL_STEP_SECONDS = 1L
 
         /**
-         * 传输失败的自动重试间隔：两次（5 秒、15 秒），用完把「重试上传」交回给用户。
-         *
-         * 模拟记录没有跨进程的意义——页面关掉这次生成就作废，重生成是一次点击——所以这里
-         * 只为「网络抖动一下」留两次机会。
+         * 上传失败到「重新上传」激活之间的冷却（2026-12-07 用户口径：失败弹窗报错，按钮先冷却
+         * 5 秒再激活）——给用户一点读完弹窗的间隙，也防住手滑连点重发同一条记录。
          */
-        val DEFAULT_UPLOAD_BACKOFF_MILLIS: List<Long> = listOf(5_000L, 15_000L)
+        const val RETRY_COOLDOWN_MILLIS = 5_000L
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {

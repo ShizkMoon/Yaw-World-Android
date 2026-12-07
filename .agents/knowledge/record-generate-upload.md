@@ -1,6 +1,6 @@
 ---
 name: record-generate-upload
-description: 模拟页生成只画不写、上传在内存里直接发不落盘；轨迹来自 simulator 仓库自带的 JNI 入口 NativeSimulator.simRun（独立的 libsimulator.so），配速步频由拟真模型给出、超 mod 规则带红标禁上传；目标里程滑杆边界随 mod 规则带收缩、默认拉满；模拟页忽视定位；roads 有无决定 mod 模式还是退化模式；输入一变预览失效
+description: 模拟页生成只画不写、上传在内存里直接发不落盘（失败弹窗报错+5s冷却重新上传，成功置灰+系统Toast；页面无常驻状态行）；轨迹来自 simulator 仓库自带的 JNI 入口 NativeSimulator.simRun（独立的 libsimulator.so），配速步频由拟真模型给出、超 mod 规则带红标禁上传；目标里程滑杆边界随 mod 规则带收缩、默认拉满；模拟页忽视定位；roads 有无决定 mod 模式还是退化模式；输入一变预览失效
 updated: 2026-12-07
 ---
 
@@ -8,7 +8,7 @@ updated: 2026-12-07
 
 模拟页（`ui/simulator/`，2026-12-06 由 `ui/record/` 改名；启动默认页 2026-12-06 改回实跑页 `startDestination = Routes.RUN`）的「生成并上传」拆成两个按钮：左「生成」（预览后变「重新生成」）、右「上传」。**生成只把轨迹画在页面地图上，不碰 `TrackStore`、不发业务请求**；`upload()` 把这条记录放进内存直接发送，不落盘、不进上传队列（2026-12-07 用户口径：模拟记录用之即弃）。
 
-状态机六态：`IDLE / GENERATING / PREVIEWED / SAVING / SAVED / FAILED`，派生量 `canGenerate` / `canUpload`——`upload()` 只守 `canUpload` 一道闩（判定不合格与计入 0 都已并进它），无合格预览时点上传是空操作。
+状态机六态：`IDLE / GENERATING / PREVIEWED / SENDING / SENT / FAILED`（原 SAVING/SAVED 已随落盘退役改名），派生量 `canGenerate` / `canUpload`——`upload()` 只守 `canUpload` 一道闩（判定不合格与计入 0 都已并进它），无合格预览时点上传是空操作。
 
 **为什么**：轨迹是这页唯一要先看一眼再决定的东西。单按钮把「造一条轨迹」和「把它变成一条真实成绩」绑在一起，想看看效果就得付一次真实上传。
 
@@ -29,9 +29,11 @@ updated: 2026-12-07
 上传链不再经过 `RunUploadQueue` / `PendingUploadRecovery` / `TrackStore`——三者只服务实跑记录。
 
 - `SimulatorUpload`（`data/run/upload/SimulatorUpload.kt`）在第一次发送前铸好上传快照（`uuid` + 规则值），记录留在 `SimulatorViewModel.pendingUpload`；重试复用同一份，服务端去重键不变。
-- 自动重试两次（5 s、15 s），只覆盖传输失败与服务端明确要求稍后再试（`Refused.retryable`）；用完把「重试上传」交给用户，服务端终态拒绝不提供重试。
+- **没有自动重试**（2026-12-07 用户口径：退役自动重试）：一次发送一次结果。失败（传输失败与服务端拒绝一视同仁）弹窗报错——拒绝时带上服务端原句（`subject` + `message`），按钮变「重新上传」，先冷却 5 秒再激活；重发是同一条记录（同一个 uuid）。冷却期、新发送、新生成都清弹窗；`uploadAttempt` 是 ViewModel 成员，随生成/终态归零，重发续号。
+- 成功后内存释放（`pendingUpload` 清空），按钮置灰显示「上传成功」，页面发系统 Toast「上传成功」；要再走上传判断必须先重新生成。
 - 页面关闭即作废：历史页与学期进度读服务端接口，重生成是一次点击。
-- 上传按钮文案：上传中 / 重试上传 / 不可上传（计入为 0，涵盖配速、步频、时段、学期窗全部不合规）/ 上传（终态下按钮置灰显示「上传」，已上传、已被退回、未上传由底部上传行说）。
+- 上传按钮文案：上传中… / 重新上传（冷却后激活）/ 不可上传（计入为 0，涵盖配速、步频、时段、学期窗全部不合规）/ 上传成功（置灰）/ 上传。
+- **页面没有常驻状态与报错行**（2026-12-07 用户口径：底部 Outcome 整块退役）：两按钮 + 预览卡红字承载全部界面提示，唯一例外是发送失败的弹窗。围栏外点击、无通道/无会话/不到门槛、生成失败仍只进 `DiagnosticsLog`。
 
 ## 预览的约定
 
