@@ -44,7 +44,7 @@
 | [[third-party-http]] | 第三方 HTTP 在 `source/` 层；core 只发单个请求，编排留 Kotlin |
 | [[client-architecture]] | 客户端现状：历史页两页读服务端、跑圈 GeoJSON 四份现拼、data 层按域分包、无 OEM 皮肤层 |
 | [[client-data-mappings]] | 页面↔端点↔实体映射：EntityCodec、Profile/Teacher/RunHistory 映射与回退链 |
-| [[record-generate-upload]] | 记录页生成只画不写、上传才落盘；六状态机；reroll 1 秒换种子 |
+| [[record-generate-upload]] | 模拟页生成只画不写、上传内存直发；六状态机；每次生成换种子 |
 | [[run-gate-and-abandon]] | 起跑门禁与放弃本次的现行设计 |
 | [[unidbg-and-sign]] | 签名归 core、JNI 符号钉包名；曾经的 unidbg 外部仲裁已退役 |
 | [[maplibre-dasharray]] | MapLibre 丢弃带 dasharray 的整层；虚线用几何切段 |

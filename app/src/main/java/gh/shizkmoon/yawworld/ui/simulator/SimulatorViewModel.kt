@@ -72,17 +72,17 @@ enum class SimulatorPhase {
     /** The record was sent, or there was nothing to send; [SimulatorUiState.uploadState] has it. */
     SAVED,
 
-    /** The last build or save failed; [SimulatorUiState.message] says why. */
+    /** The last build failed; the reason went to the diagnostics log. */
     FAILED,
 }
 
 /**
- * What 生成 left on the map: the simulated record 上传 will save, in the runner's own numbers.
+ * What 生成 left on the map: the simulated record 上传 will send, in the runner's own numbers.
  *
  * [track] is the fix positions only — the same geometry the map draws and the packet carries.
  * [distanceMeters] is the sim's own `total_m`, and [durationSeconds] its own `total_sec`: the
  * sim plans a recorded length inside the rules' bounds and paces it with the physiological model,
- * so the preview, the saved row and the uploaded `totalDis` all read these numbers.
+ * so the preview and the uploaded `totalDis` read the same numbers.
  */
 data class RecordPreview(
     val track: List<GeoPoint>,
@@ -177,14 +177,14 @@ object PhysioParams {
 
 /**
  * The record page's state: the loaded run area, the reference points, the mileage target, the
- * simulated record, its qualifying verdict, and the last save's outcome.
+ * simulated record, its qualifying verdict, and the last upload's outcome.
  *
  * [uploadState] is the last upload attempt's verdict for the record this page generated. The record
  * itself lives in this view model's memory, never on disk: a generation the runner does not like is
  * one more 生成 tap away, and the server keeps the copy of the ones that were sent.
  *
  * [preview] is the only thing 生成 writes. It is dropped whenever an input changes, so what the
- * map draws and what 上传 would save are always the same plan.
+ * map draws and what 上传 would send are always the same plan.
  */
 data class SimulatorUiState(
     val loading: Boolean = true,
@@ -209,12 +209,11 @@ data class SimulatorUiState(
     val distanceBandKm: ClosedFloatingPointRange<Float> =
         SimulatorViewModel.MIN_DISTANCE_KM..SimulatorViewModel.MAX_DISTANCE_KM,
     val phase: SimulatorPhase = SimulatorPhase.IDLE,
-    /** The simulated record the last 生成 built: on the map, in nobody's store. */
+    /** The simulated record the last 生成 built: on the map, in memory only. */
     val preview: RecordPreview? = null,
     /** The qualifying verdict on [preview]; null when nothing is previewed. */
     val qualification: RecordQualification? = null,
     val message: String? = null,
-    val runId: String? = null,
     val uploadState: UploadState? = null,
     /** 1-based attempt number the page is on; 0 means the record was never sent. */
     val uploadAttempt: Int = 0,
@@ -265,14 +264,17 @@ data class SimulatorUiState(
             phase != SimulatorPhase.GENERATING && phase != SimulatorPhase.SAVING
 
     /**
-     * Whether 上传 can do anything: there is a qualified preview and nothing is being written.
+     * Whether 上传 can do anything: a preview on screen, within the rules' bands, with mileage to
+     * credit, and nothing being sent.
      *
      * It is a separate button, not a follow-up to 生成, because the preview is the thing being
-     * approved. An unqualified preview keeps it grey — that fact is the page's own upload gate.
-     * 计入为 0（不合规或低于起计里程）同样置灰：服务端对这样的记录不给里程，不该上传。
+     * approved. Every reason to keep it grey is decided here — an unqualified preview, or 计入为 0
+     * (below the rule's floor) gets the server's no-mileage answer — so `upload()` guards on this
+     * single property instead of repeating the checks.
      */
     val canUpload: Boolean
         get() = phase == SimulatorPhase.PREVIEWED && preview != null &&
+            qualification?.qualified != false &&
             (qualification == null || qualification.creditedMeters > 0)
 
     /**
@@ -347,7 +349,7 @@ data class RecordQualification(
  *
  * The record lives in memory only (2026-12-07 用户口径：模拟记录用之即弃). The history page and the
  * semester card read the server's own endpoints, and a failed upload is one 重试上传 tap — or one
- * more 生成 — away. Nothing here writes to the local store or to a retry queue.
+ * more 生成 — away.
  *
  * The run area is read cache-first for the reason the run page is: the server allows three point
  * requests per five minutes, and opening a second page must not spend one of them.
@@ -413,14 +415,14 @@ class SimulatorViewModel(
     private val _uiState = MutableStateFlow(SimulatorUiState())
     val uiState: StateFlow<SimulatorUiState> = _uiState.asStateFlow()
 
-    /** The answer the map and the saved row are built from; kept out of the UI state on purpose. */
+    /** The answer the map and the uploaded record are built from; kept out of the UI state on purpose. */
     private var loadedZone: RunZoneData? = null
 
     /**
      * The built record behind [SimulatorUiState.preview], with its rows.
      *
      * Kept out of the UI state for the same reason as [loadedZone]: the page draws a polyline and
-     * a few numbers, not the ten-second rows. It is what 上传 saves, so it is only ever the record
+     * a few numbers, not the ten-second rows. It is what 上传 sends, so it is only ever the record
      * the preview describes — an input change drops both.
      */
     private var previewedRecord: PreviewedRecord? = null
@@ -684,7 +686,7 @@ class SimulatorViewModel(
                 point = checkpoint.gcj02,
                 radiusMeters = checkpoint.radiusMeters,
                 // Nothing has run yet: the points are targets on this page, not visited ones. The
-                // saved record marks them all passed, because the generator visits every one.
+                // The record marks them all passed, because the generator visits every one.
                 passed = false,
                 order = index + 1,
             )
@@ -743,10 +745,10 @@ class SimulatorViewModel(
     }
 
     /**
-     * One tap on the map sets (or moves) the start point. Ignored while a build or a save is
+     * One tap on the map sets (or moves) the start point. Ignored while a build or an upload is
      * running, so the plan cannot move under it.
      *
-     * A tap outside the run area's fence is refused by name: the record is saved as a run that
+     * A tap outside the run area's fence is refused by name: the record is sent as a run that
      * stayed inside the campus, so a pin out in the street would make it a lie. The point is a
      * sim input, not decoration — the next 生成 plans from it, and the walk-home leg returns to
      * it (the Windows client's 起点 semantics).
@@ -798,7 +800,7 @@ class SimulatorViewModel(
         }
     }
 
-    /** A build or a save owns the plan; taps and sliders wait for it. */
+    /** A build or an upload owns the plan; taps and sliders wait for it. */
     private fun isBusy(): Boolean = when (_uiState.value.phase) {
         SimulatorPhase.GENERATING, SimulatorPhase.SAVING -> true
         else -> false
@@ -808,8 +810,8 @@ class SimulatorViewModel(
      * Drops a drawn preview because the form moved under it.
      *
      * Only a preview is dropped, and only while it is still uncommitted. A record that was already
-     * saved keeps its row and its upload line: that happened, and nudging a slider cannot
-     * un-happen it — the next 生成 starts a new plan and clears the old outcome itself.
+     * sent keeps its upload line: that happened, and nudging a slider cannot un-happen it — the
+     * next 生成 starts a new plan and clears the old outcome itself.
      */
     private fun dropStalePreview() {
         val state = _uiState.value
@@ -829,8 +831,7 @@ class SimulatorViewModel(
      * two different records. The plan's clock is stamped by the submission chain's rule — the run
      * just ended, `start = now − total seconds` — so the form has no time slider to hold.
      *
-     * Nothing is appended to the store here. 上传 is the only thing that commits, and it commits
-     * exactly the geometry on the map.
+     * 上传 is the only thing that sends, and it sends exactly the geometry on the map.
      */
     fun generate() {
         val state = _uiState.value
@@ -876,7 +877,6 @@ class SimulatorViewModel(
                     preview = null,
                     qualification = null,
                     message = null,
-                    runId = null,
                     uploadState = null,
                     uploadAttempt = 0,
                     uploadMessage = null,
@@ -1083,22 +1083,14 @@ class SimulatorViewModel(
     // ---- upload (commit the preview) --------------------------------------
 
     /**
-     * Commits the previewed record: append it to the store, then hand it to the upload queue.
+     * Sends the previewed record: mint its upload snapshot, then hand it to [SimulatorUpload].
      *
-     * Only a qualified record reaches here — the button is disabled otherwise, and this guard is
-     * the second half of the same rule. This is the only path that writes anything, and it writes
-     * exactly what 生成 drew — the captured [PreviewedRecord], never the form as it stands now.
-     *
-     * Nothing here is a network call on the page's own thread: `enqueue` starts the queue's job.
+     * Only a qualified record reaches here — the button is disabled otherwise, and `canUpload` is
+     * the other half of the same rule. It sends exactly what 生成 drew — the captured
+     * [PreviewedRecord], never the form as it stands now.
      */
     fun upload() {
         if (!_uiState.value.canUpload) return
-        // The second half of the page's upload gate: the button is greyed out in the UI, and this
-        // guard keeps a tap that slips through (a stale state, a test) from committing an
-        // unqualified record anyway. 计入 0 是同一个门的第三道闩：不合规或不足起计的记录没有
-        // 里程可计，不离开手机。
-        if (_uiState.value.qualification?.qualified == false) return
-        if (_uiState.value.qualification?.creditedMeters == 0) return
         val previewed = previewedRecord ?: return
         val zone = loadedZone ?: return
         uploadJob = viewModelScope.launch {
@@ -1220,7 +1212,6 @@ class SimulatorViewModel(
                     phase = SimulatorPhase.SAVED,
                     preview = null,
                     qualification = null,
-                    runId = run.id,
                     uploadState = null,
                     uploadAttempt = 0,
                     uploadMessage = null,
@@ -1242,7 +1233,6 @@ class SimulatorViewModel(
                 phase = SimulatorPhase.SAVING,
                 preview = null,
                 qualification = null,
-                runId = run.id,
                 uploadState = UploadState.PENDING,
                 uploadAttempt = 0,
                 uploadMessage = null,
@@ -1304,21 +1294,7 @@ class SimulatorViewModel(
                     return
                 }
 
-                UploadResult.NotSent -> {
-                    pendingUpload = null
-                    pendingUploadContext = null
-                    _uiState.update {
-                        it.copy(
-                            phase = SimulatorPhase.SAVED,
-                            uploadState = null,
-                            uploadMessage = null,
-                            message = "记录没有轨迹，未上传",
-                        )
-                    }
-                    return
-                }
-
-                is UploadResult.Failed -> Unit
+                UploadResult.NotSent, is UploadResult.Failed -> Unit
             }
             if (attempt > uploadBackoffMillis.size) {
                 _uiState.update {
@@ -1373,8 +1349,8 @@ class SimulatorViewModel(
      * What 生成 built and 上传 will commit: the record, and the request it was built from.
      *
      * The request is captured here rather than re-read from the form at 上传 time: a slider nudged
-     * between the two taps would otherwise save a row whose distance disagrees with the geometry
-     * under it.
+     * between the two taps would otherwise send a record whose distance disagrees with the
+     * geometry under it.
      */
     private data class PreviewedRecord(
         val record: SimRecordBuilder.SimRecord,
@@ -1418,7 +1394,7 @@ class SimulatorViewModel(
          * 传输失败的自动重试间隔：两次（5 秒、15 秒），用完把「重试上传」交回给用户。
          *
          * 模拟记录没有跨进程的意义——页面关掉这次生成就作废，重生成是一次点击——所以这里
-         * 只为「网络抖动一下」留两次机会，不做队列那套分钟级退避。
+         * 只为「网络抖动一下」留两次机会。
          */
         val DEFAULT_UPLOAD_BACKOFF_MILLIS: List<Long> = listOf(5_000L, 15_000L)
 

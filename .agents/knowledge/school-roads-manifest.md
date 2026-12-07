@@ -23,7 +23,7 @@ updated: 2026-12-06
 
 - mod 的 `roads` 段本身就是 `FeatureCollection`（`{type, features}`），core 的 `data/school_roads.rs` 零改动解析；Point 要素自动忽略，`traverse: ring/area/fence` 语义见下表。缓存里存的是 **mod 全文**（label 从 `school` 字段回读）；旧版裸 FeatureCollection 缓存仍可解析（label 为空），不兼容时删除重取。
 - mod 清单 `{"<hash7>": ["<ref1>", …]}`，**最后一个 ref 为默认版本**；取数走 [[core-migration-target]] 的 mod 三方法（`schoolModManifest` 检查清单 / `schoolModParse` 读取 / `schoolModDownload` 下载并自动读取），文档原文在回答的 `text` 字段。
-- 解析失败不缓存；「学校未发布」（`SchoolModNotPublishedException`）与网络失败分开说。`force` 参数仍在 `SchoolRoadsRepository.load` 签名上，但「重新加载路网」按钮已随记录页改版删除（三个刷新按钮并成「刷新打卡点」），当前没有调用者传 `true`——mod 刷新走我的页「学校模组」的 ref 切换。
+- 解析失败不缓存；「学校未发布」（`SchoolModNotPublishedException`）与网络失败分开说。`force` 参数仍在 `SchoolRoadsRepository.load` 签名上，但「重新加载路网」按钮已随模拟页改版删除（三个刷新按钮并成「刷新打卡点」），当前没有调用者传 `true`——mod 刷新走我的页「学校模组」的 ref 切换。
 - **debug 逃生口**：`Android/data/<pkg>/files/school-roads.geojson` 存在且可解析时优先于 mod 与缓存；release 传 null 根本不读。
 
 ## `traverse` 语义（mod 与 campus-nav 同约定）
@@ -36,4 +36,4 @@ updated: 2026-12-06
 | Polygon，`traverse: "area"` | `areas` | 淡填充 |
 | Polygon，`traverse: "fence"` | 丢弃 | 围栏是服务端的 |
 
-四个 source（`school-road/ring/area/gate`）与跑圈图层分组隔离；图层顺序在跑区与点位之下。页面行为：记录页/跑步页各自独立 latch；加载失败只在图卡左下角写一行 MapHint；校名从 session 每次现取。mod 的解析属性（规则带、有效时段、ref、当前文本）另有进程级持有者 `SchoolModState`（我的页与记录页共读一个流），历史页的无效判定也从它取窗口。现存测试钉子：`SchoolOverlayStyleTest`；归一化规则钉在 core 的 `data/school_key.rs` 单测（见 [[school-key-normalization]]）。
+四个 source（`school-road/ring/area/gate`）与跑圈图层分组隔离；图层顺序在跑区与点位之下。页面行为：模拟页/跑步页各自独立 latch；加载失败只进诊断日志、界面静默降级到底图；校名从 session 每次现取。mod 的解析属性（规则带、有效时段、ref、当前文本）另有进程级持有者 `SchoolModState`（我的页与模拟页共读一个流），历史页的无效判定也从它取窗口。现存测试钉子：`SchoolOverlayStyleTest`；归一化规则钉在 core 的 `data/school_key.rs` 单测（见 [[school-key-normalization]]）。

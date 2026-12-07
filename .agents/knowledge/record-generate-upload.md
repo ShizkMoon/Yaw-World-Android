@@ -8,7 +8,7 @@ updated: 2026-12-07
 
 模拟页（`ui/simulator/`，2026-12-06 由 `ui/record/` 改名；启动默认页 2026-12-06 改回实跑页 `startDestination = Routes.RUN`）的「生成并上传」拆成两个按钮：左「生成」（预览后变「重新生成」）、右「上传」。**生成只把轨迹画在页面地图上，不碰 `TrackStore`、不发业务请求**；`upload()` 把这条记录放进内存直接发送，不落盘、不进上传队列（2026-12-07 用户口径：模拟记录用之即弃）。
 
-状态机六态：`IDLE / GENERATING / PREVIEWED / SAVING / SAVED / FAILED`，派生量 `canGenerate` / `canUpload`——`upload()` 自带双重守卫（`canUpload` + `qualification.qualified`），无合格预览时点上传是空操作。
+状态机六态：`IDLE / GENERATING / PREVIEWED / SAVING / SAVED / FAILED`，派生量 `canGenerate` / `canUpload`——`upload()` 只守 `canUpload` 一道闩（判定不合格与计入 0 都已并进它），无合格预览时点上传是空操作。
 
 **为什么**：轨迹是这页唯一要先看一眼再决定的东西。单按钮把「造一条轨迹」和「把它变成一条真实成绩」绑在一起，想看看效果就得付一次真实上传。
 
@@ -36,5 +36,5 @@ updated: 2026-12-07
 ## 预览的约定
 
 - 画在跑步页同一个 `run-track` 图层上，不另配色：预览就是「一条如果上传了就会存在的轨迹」。
-- 预览行显示：距离（轨迹自身长度）· 预计用时 · 点数；配速、步频单独成行，不合格红标。预览、`SavedRun.distanceMeters`、上传包体 `totalDis` 三处必须是同一个数。
-- sim 的计划起点 = 地图选定的起跑点（`RecordGenUiState.startPoint`，同 Windows 端的起点语义：决定开跑位置与返途终点）；未选时回落服务端第一个打卡点。地图点击设/移这**一个**起跑点，围栏外拒绝。
+- 预览卡六格：实跑 · 配速 · 步频 / 计入 · 用时 · 始时；配速、步频不合规或计入为 0 时对应数字标红。预览、`SavedRun.distanceMeters`、上传包体 `totalDis` 三处必须是同一个数。
+- sim 的计划起点 = 地图选定的起点（`SimulatorUiState.startPoint`，同 Windows 端的起点语义：决定开跑位置与返途终点）；没有起点时生成按钮不可用（`canGenerate`）。地图点击设/移这**一个**起点，围栏外拒绝。

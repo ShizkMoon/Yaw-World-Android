@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -116,7 +114,7 @@ fun SimulatorScreen(viewModel: SimulatorViewModel) {
     }
 }
 
-/** Whether a build or a save owns the plan, so the page can grey out what would move it. */
+/** Whether a build or an upload owns the plan, so the page can grey out what would move it. */
 private val SimulatorUiState.isBusy: Boolean
     get() = phase == SimulatorPhase.GENERATING || phase == SimulatorPhase.SAVING
 
@@ -263,12 +261,11 @@ private fun ControlsCard(
 }
 
 /**
- * The two taps: 生成 builds and draws, 上传 commits what is drawn.
+ * The two taps: 生成 builds and draws, 上传 sends what is drawn.
  *
- * Side by side and equal width, because neither is a step of the other — 生成 is repeatable and
- * 上传 is final. The upload button is the tonal one while it has something to send, so the page's
- * "next thing to do" is visible without a third status line; before a build, or while the preview
- * fails the rule's band, it is disabled — an unqualified record does not leave the phone.
+ * Side by side and equal width, because 生成 is repeatable and 上传 is final (the page KDoc has
+ * the full reason). The upload button is the tonal one while it has something to send; an
+ * unqualified record keeps it grey, so it never leaves the phone.
  */
 @Composable
 private fun ActionButtons(
@@ -277,7 +274,6 @@ private fun ActionButtons(
     onUpload: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val qualified = state.qualification == null || state.qualification!!.qualified
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP),
@@ -307,12 +303,8 @@ private fun ActionButtons(
         }
         FilledTonalButton(
             onClick = onUpload,
-            enabled = when {
-                // 传失败后这一键变成重试：内存里的同一份记录，同一个 uuid。
-                state.canRetryUpload -> true
-                state.phase == SimulatorPhase.SAVED -> false
-                else -> state.canUpload && qualified
-            },
+            // 传失败后这一键变成重试：内存里的同一份记录，同一个 uuid。
+            enabled = state.canRetryUpload || state.canUpload,
             modifier = Modifier
                 .weight(1f)
                 .height(BUTTON_HEIGHT)
@@ -321,14 +313,9 @@ private fun ActionButtons(
             Text(
                 text = when {
                     state.phase == SimulatorPhase.SAVING -> "上传中…"
-                    state.phase == SimulatorPhase.SAVED -> when (state.uploadState) {
-                        UploadState.UPLOADED -> "已上传"
-                        UploadState.REFUSED -> "已被退回"
-                        UploadState.PENDING -> "重试上传"
-                        null -> "未上传"
-                    }
+                    state.canRetryUpload -> "重试上传"
                     state.qualification?.outsideValidTime == true -> "不在有效时段，不可上传"
-                    state.preview != null && !qualified -> "不达标，不可上传"
+                    state.qualification?.qualified == false -> "不达标，不可上传"
                     state.preview != null && state.qualification?.creditedMeters == 0 ->
                         "计入为 0，不可上传"
                     else -> "上传"
@@ -441,14 +428,14 @@ private fun formatDuration(seconds: Long): String =
 
 private fun formatDistance(km: Float): String = String.format("%.1f km", km)
 
-/** The one place the page reports: a refused tap, or a record that landed. */
+/** The one place the page reports: a refused tap, or what the last upload did. */
 @Composable
 private fun Outcome(state: SimulatorUiState, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
         if (state.isBusy) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
-        // Everything the page has to say that is not a failure: the saved outcome, and the tap the
+        // Everything the page has to say that is not a failure: the upload outcome, and the tap the
         // fence refused while the plan is still being edited.
         val notice = when (state.phase) {
             SimulatorPhase.FAILED -> null
@@ -477,8 +464,7 @@ private fun Outcome(state: SimulatorUiState, modifier: Modifier = Modifier) {
 /**
  * What the last upload attempt is doing, in the runner's words.
  *
- * Null when nothing was sent at all — no session, no upload path, or a plan under the upload gate —
- * because "0%" would blame the network for a record that never left the phone.
+ * Null when nothing was sent at all — no session, no upload path, or a plan under the upload gate.
  */
 private fun uploadLine(state: SimulatorUiState): String? {
     val message = state.uploadMessage

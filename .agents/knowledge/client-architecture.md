@@ -36,7 +36,7 @@ updated: 2026-12-06
 | 校内路网 | 能寻路的细道路网 | jsDelivr 上的 `yaw-world-school-modules` mod 文件（roads 段） |
 | 轨迹 / 预览 | 上传过的 / 将要上传的轨迹 | `TrackStore` / 生成的轨迹 |
 
-**「有效运动范围」的链路**：跑步页和记录页走同一个仓库，只有一处代码（`CheckpointRepository.load`）：`runModePolicy`（body 五字段 `{runMode, ruleUpdateTime, geoFenceUpdateTime, selectUnid, operateType}`）→ `getGeoFenceForRun` → `pickFence(anchor)` → `v560/get/1/distance/{d}`。`policy=2`（定点跑）就停止并显示服务端 message——防御分支，线上当前只下发 0/1；`minDistance` 拿不到不发请求（否则 `distance/0`）。围栏顶点双写 `glat/glon`（GCJ-02）与 `lat/lng`（BD-09）。Live 模式下取不到就是报错、**没有圈**——没有内置兜底，假点位会让没出门的跑步看起来像跑过了。
+**「有效运动范围」的链路**：跑步页和模拟页走同一个仓库，只有一处代码（`CheckpointRepository.load`）：`runModePolicy`（body 五字段 `{runMode, ruleUpdateTime, geoFenceUpdateTime, selectUnid, operateType}`）→ `getGeoFenceForRun` → `pickFence(anchor)` → `v560/get/1/distance/{d}`。`policy=2`（定点跑）就停止并显示服务端 message——防御分支，线上当前只下发 0/1；`minDistance` 拿不到不发请求（否则 `distance/0`）。围栏顶点双写 `glat/glon`（GCJ-02）与 `lat/lng`（BD-09）。Live 模式下取不到就是报错、**没有圈**——没有内置兜底，假点位会让没出门的跑步看起来像跑过了。
 
 **围栏还管两件事**：轨迹生成范围（生成链用服务端打卡点与 mod 路网计划路线，sim 保证每点在路网内）；「同一校区」判定（围栏缓存与 `SchoolRoads` 的 frame 比对）。
 

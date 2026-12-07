@@ -330,7 +330,6 @@ class SimulatorViewModelTest {
             assertTrue(state.canUpload)
             // The one thing 生成 must not do: the store is untouched until 上传.
             assertTrue(store.runs.isEmpty())
-            assertNull(state.runId)
             assertNull(state.uploadState)
 
             val preview = state.preview!!
@@ -670,7 +669,6 @@ class SimulatorViewModelTest {
             assertEquals(UploadState.PENDING, state.uploadState)
 
             val input = uploader.inputs.single()
-            assertEquals("gen-${now - 1_348_000L}", state.runId)
             assertEquals(preview.distanceMeters, input.distanceMeters.roundToInt())
             assertEquals(preview.track.size, input.samples.size)
             assertEquals(preview.track.map { it.latitude }, input.samples.map { it.point.latitude })

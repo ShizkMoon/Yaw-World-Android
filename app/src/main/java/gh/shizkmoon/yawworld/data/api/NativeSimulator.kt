@@ -7,7 +7,7 @@ object NativeSimulator {
     }
 
     /**
-     * 模拟一条可上传的评分跑记录（记录页的生成器）。`requestJson` 为
+     * 模拟一条可上传的评分跑记录（模拟页的生成器）。`requestJson` 为
      * `{"mod":<school mod 原文 JSON>,"start":[lng,lat],"points":[<打卡点>…],
      * "sex":<0 女|1 男>,"targetM":<米>,"seed":<u64>,"params"?={<生理参数>}}`：坐标
      * GCJ-02，`start` 是 `[lng, lat]` 顺序，`points` 是服务器打卡点答案解析出的数组（GCJ-02

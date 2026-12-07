@@ -21,11 +21,11 @@ import kotlinx.coroutines.launch
  * the mod session object.
  *
  * 解析在 core（`schoolModParse` / `schoolModDownload` 的 `doc`）；这里持有解析后的**属性快照**
- * 供记录页直接读（规则带、有效时段、ref），并持久记录 runner 选定的 ref。加载顺序是缓存调度
+ * 供模拟页直接读（规则带、有效时段、ref），并持久记录 runner 选定的 ref。加载顺序是缓存调度
  * 的另一半：有可用缓存只读取（`schoolModParse`，零网络），切换 ref 或强制刷新才下载
  * （`schoolModDownload`，下载自动读取）。
  *
- * [state] 是 UI 的唯一读取面：我的页的「学校模组」行与记录页的生成链都从这一个流取值，
+ * [state] 是 UI 的唯一读取面：我的页的「学校模组」行与模拟页的生成链都从这一个流取值，
  * 任何一页触发的加载结果两边同时可见——这也是三个刷新按钮能并成一个的理由。
  */
 class SchoolModState(
