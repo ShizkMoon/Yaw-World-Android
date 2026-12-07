@@ -42,7 +42,7 @@ object NativeCore {
      * 「APK 里的 core 是哪份源码编出来的」只能靠这个常量钉住：只重编 `.so` 而不改这里，或者改了
      * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
      */
-    const val expectedCoreVersion = "0.1.0+2b815694b34d"
+    const val expectedCoreVersion = "0.1.0+8f4a447bb2ef"
 
     /**
      * 断言当前加载的 core 就是本仓库编出来的那一份。
@@ -284,7 +284,7 @@ object NativeSession {
      * 下载 mod 文件并**自动读取**：清单查最新 ref（或按 `"ref"` 指定，供切换），下载后解析，
      * 两个结果一起回。`requestJson` 是 `{"school":"..","ref"?:"..","timeoutMillis"?}`，返回
      * `{"ok":true,"hash","ref","text":"<文档原文>","doc":{school,maleRules,femaleRules,
-     * validTime,fencePoints,roads,updatedAt}}`——调用方缓存 `text`，属性直接读 `doc`；
+     * validTime,fencePoints,roads,updatedAt,address{province,city,district}}}`——调用方缓存 `text`，属性直接读 `doc`；
      * `{"ok":false,"notPublished":true}`、`{"ok":false,"parseFailed":true,"failure":<缺哪段>}`
      * 或 `{"ok":false,"failure":..}`。
      */
