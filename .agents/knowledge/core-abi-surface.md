@@ -1,7 +1,7 @@
 ---
 name: core-abi-surface
 description: core 的 JNI 面、客户端的消费方式、登录链三特例、位级一致性事实
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # core 的对外面（JNI / 路由）
@@ -10,7 +10,7 @@ updated: 2026-12-06
 
 ## JNI 面
 
-34 个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号（含 mod 三方法 `schoolModManifest`/`schoolModDownload`/`schoolModParse` 与 `setHttpProxy`），Kotlin 声明 34 个 `external fun`，一一对应。JNI 符号名把 Kotlin 包名钉进 ABI：改包名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
+47 个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号（含 mod 三方法 `schoolModManifest`/`schoolModDownload`/`schoolModParse` 与 `setHttpProxy`），Kotlin 声明 47 个 `external fun`，一一对应。JNI 符号名把 Kotlin 包名钉进 ABI：改包名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
 
 ## 客户端是 core 唯一的消费者
 

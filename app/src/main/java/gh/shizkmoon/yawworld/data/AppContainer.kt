@@ -404,7 +404,13 @@ class AppContainer(context: Context) {
      * Run-mode policy (`POST api/v70103/runModePolicy`) — the only source of `policy` and
      * `minDistance`; there is no local default.
      */
-    val runPolicyRepository: RunPolicyRepository = RemoteRunPolicyRepository(api)
+    val runPolicyRepository: RunPolicyRepository = RemoteRunPolicyRepository(
+        api = api,
+        // The runPolicy door signs the request with the session document, so it must arrive here;
+        // the default (`{ "" }`) parses as JsonNull and the door refuses with
+        // "session json: invalid type: null" (2026-12-07 真机复现，c3d8f3b 重构遗留).
+        sessionDocument = { api.sessionDocumentFor() },
+    )
 
     /**
      * Campus zones, drawn from the geofences above — `campus/zonelist` carries no polygon and
