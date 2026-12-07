@@ -1,5 +1,6 @@
 package gh.shizkmoon.yawworld.data.run.sensor
 
+import android.hardware.SensorManager
 import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.run.track.SavedRun
@@ -76,7 +77,7 @@ class RunSensorRecorderTest {
     }
 
     @Test
-    fun theDetectorFallbackCountsOnePerEvent() {
+    fun theDetectorCountsOnePerEvent() {
         val detector = StepDetectorCounter()
         repeat(3) { detector.onStep() }
 
@@ -187,4 +188,67 @@ class RunSensorRecorderTest {
 
         assertEquals(123L, counter.steps)
     }
+
+    @Test
+    fun theScreenGoingOffMovesTheCounterToTheFastestRateAndLightsRestoreIt() {
+        assertTrue(
+            "两个常量必须不同，不然下面的断言会假通过",
+            SensorManager.SENSOR_DELAY_FASTEST != SensorManager.SENSOR_DELAY_NORMAL,
+        )
+        val delays = mutableListOf<Int>()
+        val recorder = recorderRecordingCounterDelays(delays)
+
+        recorder.start(1_000L)
+        assertEquals(listOf(SensorManager.SENSOR_DELAY_NORMAL), delays)
+
+        recorder.onScreenState(screenOff = true)
+        recorder.onScreenState(screenOff = true)
+        assertEquals(
+            "重复的息屏广播不重新注册",
+            listOf(SensorManager.SENSOR_DELAY_NORMAL, SensorManager.SENSOR_DELAY_FASTEST),
+            delays,
+        )
+
+        recorder.onScreenState(screenOff = false)
+        assertEquals(
+            listOf(
+                SensorManager.SENSOR_DELAY_NORMAL,
+                SensorManager.SENSOR_DELAY_FASTEST,
+                SensorManager.SENSOR_DELAY_NORMAL,
+            ),
+            delays,
+        )
+
+        recorder.stop()
+    }
+
+    @Test
+    fun aScreenThatIsAlreadyOffRegistersTheCounterFastWhenTheRunStarts() {
+        val delays = mutableListOf<Int>()
+        val recorder = recorderRecordingCounterDelays(delays)
+
+        recorder.onScreenState(screenOff = true)
+        assertTrue("没在跑就不碰监听", delays.isEmpty())
+
+        recorder.start(1_000L)
+        assertEquals(listOf(SensorManager.SENSOR_DELAY_FASTEST), delays)
+
+        recorder.onScreenState(screenOff = false)
+        assertEquals(2, delays.size)
+        assertEquals(SensorManager.SENSOR_DELAY_NORMAL, delays.last())
+
+        recorder.stop()
+    }
+
+    private fun recorderRecordingCounterDelays(delays: MutableList<Int>): AndroidRunSensorRecorder =
+        AndroidRunSensorRecorder(
+            sensorManager = null,
+            sdkInt = 33,
+            permissionCheck = { true },
+            nowMillis = { 0L },
+            counterRegistrar = { delay ->
+                delays += delay
+                true
+            },
+        )
 }
