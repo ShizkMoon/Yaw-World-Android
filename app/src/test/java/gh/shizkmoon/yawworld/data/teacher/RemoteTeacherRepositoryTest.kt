@@ -90,7 +90,7 @@ class RemoteTeacherRepositoryTest {
 
         // No myClass flag is false for every row here: the flagged class is the binding target.
         assertEquals(501, teacher.classId)
-        assertEquals("体能训练中心", teacher.department)
+        assertEquals("体能训练中心", teacher.className)
         assertEquals(listOf("备用班", "体能训练中心"), teacher.tags)
         assertEquals(false, teacher.isBound)
     }
@@ -123,7 +123,7 @@ class RemoteTeacherRepositoryTest {
         val teacher = TeacherMapping.teachers(root).single()
 
         assertEquals(TeacherMapping.UNKNOWN_TITLE, teacher.title)
-        assertEquals(TeacherMapping.UNKNOWN_DEPARTMENT, teacher.department)
+        assertEquals(TeacherMapping.UNKNOWN_CLASS_NAME, teacher.className)
         assertNull(teacher.classId)
     }
 

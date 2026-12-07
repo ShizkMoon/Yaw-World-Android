@@ -178,7 +178,7 @@ class AccountDomainTest {
         domain.start()
 
         val teacher = gh.shizkmoon.yawworld.data.model.Teacher(
-            id = "mid-9", name = "林知夏", title = "讲师", department = "田径教研室",
+            id = "mid-9", name = "林知夏", title = "讲师", className = "周三 12 节体适能",
             classId = 301, teacherMid = 9, isBound = true,
         )
         domain.selectTeacher(sessionUid = 777, teacher = teacher)

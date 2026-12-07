@@ -83,7 +83,7 @@ class RunViewModelUploadTest {
         id = "t1",
         name = "林知夏",
         title = "副教授",
-        department = "体育学院",
+        className = "篮球1班",
         tags = emptyList(),
     )
 

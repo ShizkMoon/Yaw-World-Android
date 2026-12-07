@@ -27,14 +27,15 @@ sealed interface AuthState {
  * A teacher row for the binding screen.
  *
  * Every field here comes from the server (`entity.TeacherResModel` + `ClassResModel`); there is
- * **no** rating, session-count or campus field on the wire, so the client keeps none — the class
- * name stands in for the department and [tags] carries the class names the search filters on.
+ * **no** rating, session-count or campus field on the wire, so the client keeps none. The binding
+ * is 选老师 + 选课 and nothing else: [className] is the primary class (course) the teacher runs,
+ * and [tags] carries every class name the search filters on.
  */
 data class Teacher(
     val id: String,
     val name: String,
     val title: String,
-    val department: String,
+    val className: String,
     /** The class names this teacher runs; the search haystack and the card's chips. */
     val tags: List<String> = emptyList(),
     val classId: Int? = null,

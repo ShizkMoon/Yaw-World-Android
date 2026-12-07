@@ -725,12 +725,12 @@ private fun SemesterCard(
  * 本学期选课的一句话：`【老师】：课程`，没绑定时说「未选课」。
  *
  * 选课与老师按学期一次，改绑入口在跑步记录页的顶栏；这里只是把当前归属低声说出来，不设点击。
- * 服务端没给课程名时只报老师名，不把「未提供院系」这种占位填进课程位置。
+ * 服务端没给课程名时只报老师名，不把「未提供课程」这种占位填进课程位置。
  */
 internal fun enrolmentLine(teacher: Teacher?): String {
     teacher ?: return "未选课"
-    val className = teacher.department.takeIf {
-        it.isNotBlank() && it != TeacherMapping.UNKNOWN_DEPARTMENT
+    val className = teacher.className.takeIf {
+        it.isNotBlank() && it != TeacherMapping.UNKNOWN_CLASS_NAME
     }
     return if (className == null) "【${teacher.name}】" else "【${teacher.name}】：$className"
 }

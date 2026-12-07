@@ -81,7 +81,7 @@ class RemoteTeacherRepository(
                     val haystack = listOf(
                         teacher.name,
                         teacher.title,
-                        teacher.department,
+                        teacher.className,
                         teacher.tags.joinToString(" "),
                     ).joinToString(" ")
                     terms.all { term -> haystack.contains(term, ignoreCase = true) }

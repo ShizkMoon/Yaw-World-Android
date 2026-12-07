@@ -836,7 +836,7 @@ class RunScreenSourceTest {
         id = "t-lin-zhixia",
         name = "陈屿",
         title = "教授",
-        department = "体育部",
+        className = "体适能1班",
     )
 
     private fun trackSample() = TrackSample(

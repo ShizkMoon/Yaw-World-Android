@@ -83,7 +83,7 @@ class RunViewModelTest {
         id = "t1",
         name = "林知夏",
         title = "副教授",
-        department = "体育学院",
+        className = "篮球1班",
         tags = listOf("夜跑"),
     )
 
@@ -1826,7 +1826,7 @@ internal fun profileOf(teacher: Teacher?): AccountProfile? = teacher?.let {
             mid = it.teacherMid ?: 0,
             cid = it.classId ?: 0,
             teacherName = it.name,
-            className = it.department,
+            className = it.className,
         ),
     )
 }

@@ -172,7 +172,13 @@ class TeacherViewModel(
             viewModelScope.launch { _events.emit("先选一个班级，再提交绑定") }
             return
         }
-        val target = pending.copy(classId = state.pendingClassId ?: pending.classId)
+        // The picked row carries the class name the semester card then shows; `pending.className`
+        // is only the primary class, which is the wrong one when the student picked another.
+        val pickedClass = pending.classes.firstOrNull { it.cid == state.pendingClassId }
+        val target = pending.copy(
+            classId = state.pendingClassId ?: pending.classId,
+            className = pickedClass?.className?.takeIf(String::isNotBlank) ?: pending.className,
+        )
         _uiState.update { it.copy(isBinding = true) }
         viewModelScope.launch {
             try {
