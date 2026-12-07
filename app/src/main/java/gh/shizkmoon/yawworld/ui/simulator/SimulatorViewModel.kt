@@ -726,6 +726,7 @@ class SimulatorViewModel(
                 // The record marks them all passed, because the generator visits every one.
                 passed = false,
                 order = index + 1,
+                isFixed = checkpoint.isFixed,
             )
         }
         _uiState.update {

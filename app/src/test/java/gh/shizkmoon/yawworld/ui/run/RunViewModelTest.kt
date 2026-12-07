@@ -1038,6 +1038,30 @@ class RunViewModelTest {
         }
 
     /**
+     * 必经点（`isFixed`）跟到屏上的 `checkpointStates`：地图拿区分它与普通点，官方 App 也这么画。
+     */
+    @Test
+    fun theScreensCheckpointListKeepsTheServersFixedFlag() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val viewModel = newViewModel(
+                now = { 0L },
+                source = FakeLocationSource(),
+                pointSets = listOf(
+                    listOf(
+                        TestGeo.zone.checkpoints[0].copy(isFixed = true),
+                        TestGeo.zone.checkpoints[1],
+                    ),
+                ),
+            )
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(true, false),
+                viewModel.uiState.value.checkpointStates.map { it.isFixed },
+            )
+        }
+
+    /**
      * A resume reloads the zone; a live run must not lose what the runner already reached.
      *
      * Round 4 showed the server answers an identical request with a different point set, so the

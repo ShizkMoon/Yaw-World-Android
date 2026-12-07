@@ -96,6 +96,22 @@ class SimulatorViewModelTest {
             assertEquals(2, viewModel.uiState.value.checkpoints.size)
         }
 
+    /**
+     * 必经点（`isFixed`）跟到本页的点列上：官方 App 拿它换样式，模拟页与跑步页要看到同一个标记。
+     */
+    @Test
+    fun thePagesPointListKeepsTheServersFixedFlag() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val points = FakePoints(Result.success(zoneDataWithAFixedPoint()))
+            val viewModel = viewModel(points = points, cache = null)
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(true, false),
+                viewModel.uiState.value.checkpoints.map { it.isFixed },
+            )
+        }
+
     @Test
     fun aFailedLoadKeepsTheCachedFence() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
@@ -1021,6 +1037,14 @@ class SimulatorViewModelTest {
             minRunTime = 600,
             timeInterval = 10,
             areas = emptyList(),
+        ),
+    )
+
+    /** The same answer with its first point marked 必经 (`pointsResModels[].isFixed == 1`). */
+    private fun zoneDataWithAFixedPoint(): RunZoneData = zoneData().copy(
+        checkpoints = listOf(
+            TestGeo.zone.checkpoints[0].copy(isFixed = true),
+            TestGeo.zone.checkpoints[1],
         ),
     )
 
