@@ -305,6 +305,21 @@ class RunScreenSourceTest {
     }
 
     /**
+     * 「只有大致位置」与「永久拒绝」属于同一类：应用内再问也改不了，只能去系统设置。文案短，
+     * 因为「去设置」已经说了一半（详细说法在 `RunViewModel.COARSE_ONLY_MESSAGE`）。
+     */
+    @Test
+    fun aCoarseOnlyGrantSendsTheRunnerToTheSystemSettings() {
+        val notice = secondaryNotice(
+            RunUiState(permission = LocationPermission.GRANTED_COARSE),
+            teacher = null,
+        )
+        assertEquals(SecondaryNotice.Kind.PERMISSION, notice?.kind)
+        assertEquals(SecondaryNotice.COARSE_ONLY, notice?.text)
+        assertEquals("去设置", notice?.actionLabel)
+    }
+
+    /**
      * 结束 and 放弃 used to be two 40 dp text buttons side by side under the primary control: under
      * the 48 dp touch-target floor, a thumb-width apart, and both reachable mid-stride. 结束 is now
      * a hold on the primary button and 放弃 only exists inside the finish dialog, so neither tag

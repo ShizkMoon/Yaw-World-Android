@@ -124,6 +124,15 @@ class RunSessionController(
     private var locationWasActive = false
     private var locationLossNotified = false
 
+    /** 最近一次收到定位的时刻（[clock] 轴）；null = 这一跑还没收到过 fix。冻结检测的输入。 */
+    private var lastFixAtMillis: Long? = null
+
+    /** 屏幕是否息屏。引擎那一列 `rowState` 只进不退，冻结检测要的是当下的亮灭。 */
+    private var screenOff = false
+
+    /** 连续第几拍「息屏且 30 秒没有新定位」。来新 fix、亮屏或不再 RUNNING 都归零。 */
+    private var fixStallTicks = 0
+
     init {
         restoreStoredSession()
         bridgeTo(provider)
@@ -195,6 +204,8 @@ class RunSessionController(
         lastPersistAt = Long.MIN_VALUE / 2
         locationWasActive = false
         locationLossNotified = false
+        lastFixAtMillis = null
+        fixStallTicks = 0
         runCatching { sensorRecorder.start(run.startedAtEpochMillis) }
         DiagnosticsStore.append(
             DiagnosticsStore.LEVEL_INFO,
@@ -284,6 +295,13 @@ class RunSessionController(
         if (clockCommand(engine::resume, now, runningSinceMillis = now) == null) {
             run = run.copy(status = RunSessionStatus.RUNNING, runningSinceMillis = now)
         }
+        // 恢复出来的 PAUSED 会话从没 start 过采集器（[restoreStoredSession] 只为 RUNNING 起），
+        // 续跑补一次，否则这一跑的步数恒为 0。
+        if (!sensorRecorder.isActive) {
+            runCatching { sensorRecorder.start(run.startedAtEpochMillis) }
+        }
+        // 暂停不撤传感器，三路累计值一直在涨；把这段攒下的增量丢掉，续跑第一拍才不漏那 8 步。
+        runCatching { sensorRecorder.discardPendingSteps() }
         // 10 秒窗口不在「继续」这一刻结算：引擎只在自己的 `tick` 里结窗口，而跑步钟在暂停
         // 期间不动，恢复后的第一拍会给出与旧 Kotlin 采样器同样的那一行。
         DiagnosticsStore.append(
@@ -414,16 +432,26 @@ class RunSessionController(
      */
     fun onServiceDestroyed(): Boolean {
         if (run.status != RunSessionStatus.RUNNING) return false
+        pauseForLostService("前台服务被系统终止，跑步自动暂停")
+        _events.tryEmit(RunSessionEvent.ServiceStopped)
+        return true
+    }
+
+    /**
+     * 服务不在以后这一跑没法诚实地继续：没有前台服务就没有合法的后台定位，钟接着走只会记下一段
+     * 必然被服务端退回的空轨迹。冻结跑步钟、停订阅、立刻落盘。
+     *
+     * [reason] 只进诊断环（为什么停）；跑者看到的那句话由调用方按自己的事件发。
+     */
+    private fun pauseForLostService(reason: String) {
         if (clockCommand(engine::pause, clock(), runningSinceMillis = 0L) == null) {
             run = run.copy(status = RunSessionStatus.PAUSED, runningSinceMillis = 0L)
         }
         tickerJob?.cancel()
         tickerJob = null
         provider.stop()
-        DiagnosticsStore.append(DiagnosticsStore.LEVEL_WARN, NOTE_TAG, "前台服务被系统终止，跑步自动暂停")
+        DiagnosticsStore.append(DiagnosticsStore.LEVEL_WARN, NOTE_TAG, reason)
         publish(run, persist = true)
-        _events.tryEmit(RunSessionEvent.ServiceStopped)
-        return true
     }
 
     // ---- location ---------------------------------------------------------
@@ -469,12 +497,18 @@ class RunSessionController(
      */
     fun ensureServiceForRestoredRun() {
         if (!run.live || host != null) return
-        val result = runCatching { serviceControl.ensureStarted() }
-        result.exceptionOrNull()?.let { error ->
-            _events.tryEmit(
-                RunSessionEvent.ServiceUnavailable(error.message ?: "无法启动前台服务"),
-            )
+        val error = runCatching { serviceControl.ensureStarted() }.exceptionOrNull() ?: return
+        val reason = error.message ?: "无法启动前台服务"
+        // 起跑那一次失败（[start]）仍只发事件：那时屏幕就在跑者面前，记录还能在前台继续。恢复出来的
+        // 会话不一样——它一睁眼就落在「没有服务」里，接着计时就是记一段没有轨迹的时间，所以走
+        // [onServiceDestroyed] 的诚实暂停。事件用 ServiceStopped：`ServiceUnavailable` 的文案说
+        // 「切到后台可能停止记录」，而这里已经停了。
+        if (run.status != RunSessionStatus.RUNNING) {
+            _events.tryEmit(RunSessionEvent.ServiceUnavailable(reason))
+            return
         }
+        pauseForLostService("会话恢复后前台服务没能起来，跑步自动暂停：$reason")
+        _events.tryEmit(RunSessionEvent.ServiceStopped)
     }
 
     private fun startLocation() {
@@ -506,6 +540,9 @@ class RunSessionController(
     }
 
     private fun handleFix(fix: LocationFix) {
+        // 收到了定位就算天线活着：冻结检测只问有没有点进来，与收点判定（可能仍然拒收）无关。
+        lastFixAtMillis = clock()
+        fixStallTicks = 0
         val answer = runCatching { engine.fix(CollectorJson.fix(clock(), fix)) }
             .onFailure { noteEngineFailure(it) }
             .getOrNull()
@@ -546,6 +583,11 @@ class RunSessionController(
      * 退回 1。
      */
     fun onScreenState(screenOff: Boolean) {
+        this.screenOff = screenOff
+        // 传感器那边拿它调采样率：息屏后步数计数器会被系统压到更低甚至停发。没在跑也要转：
+        // 采集器把这个状态留到下一次 `start`，这样「先补屏幕状态、后起跑」那条路上，计数器第一次
+        // 注册就用对速率（那时屏幕一直灭着，不会再有下一次广播把它纠正过来）。
+        runCatching { sensorRecorder.onScreenState(screenOff) }
         if (!run.live) return
         val answer = runCatching { engine.screenState(CollectorJson.screen(screenOff, wallClockNow())) }
             .onFailure { noteEngineFailure(it) }
@@ -596,6 +638,34 @@ class RunSessionController(
             steps = window?.steps?.let { run.stepsPerTenSec + it } ?: run.stepsPerTenSec,
             speeds = window?.speeds?.let { run.speedPerTenSec + it } ?: run.speedPerTenSec,
         )
+        detectFixStall(nowElapsedMillis)
+    }
+
+    /**
+     * 冻结检测（对应官方 `FreezeDetectionPlugin`）：息屏且距上一帧定位超过 30 秒时每秒记一次，第 3 次
+     * 仍如此就提示跑者看一眼手机。
+     *
+     * 只数连续的拍子：亮屏、来一帧新定位、或者这一跑不再 RUNNING，计数都归零。提示只发一次，计数停在
+     * 3——每秒一条会盖掉屏幕上真正要紧的那句话。还没收到过任何定位时不计：那会儿连「上次定位」都
+     * 没有，等待定位是正常状态，`LocationLost` 有它自己的说法。
+     */
+    private fun detectFixStall(nowElapsedMillis: Long) {
+        val last = lastFixAtMillis
+        if (last == null || run.status != RunSessionStatus.RUNNING || !screenOff ||
+            nowElapsedMillis - last < FIX_STALL_MILLIS
+        ) {
+            fixStallTicks = 0
+            return
+        }
+        if (fixStallTicks >= FIX_STALL_NOTICE_TICKS) return
+        fixStallTicks++
+        if (fixStallTicks < FIX_STALL_NOTICE_TICKS) return
+        DiagnosticsStore.append(
+            DiagnosticsStore.LEVEL_WARN,
+            NOTE_TAG,
+            "息屏 ${(nowElapsedMillis - last) / 1000} 秒没有新定位，提示跑者检查手机",
+        )
+        _events.tryEmit(FixStalled)
     }
 
     private fun wallClockNow(): Long = epochMillisOf(nowDateTime())
@@ -897,6 +967,12 @@ class RunSessionController(
     private companion object {
         /** Tag for the curated ring; distinct from `YawWorld` so the summary can be filtered. */
         const val NOTE_TAG = RUN_SESSION_LOG_TAG
+
+        /** 官方 `FreezeDetectionPlugin` 的门槛：距上一帧定位超过这么多秒就算「卡住」。 */
+        const val FIX_STALL_MILLIS = 30_000L
+
+        /** 连续第几拍仍然卡住才提示。前两拍留给系统补一帧。 */
+        const val FIX_STALL_NOTICE_TICKS = 3
     }
 
     private fun localDateTime(epochMillis: Long): LocalDateTime =
@@ -905,3 +981,11 @@ class RunSessionController(
     private fun epochMillisOf(dateTime: LocalDateTime): Long =
         dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 }
+
+/**
+ * 息屏后 30 秒没有新定位，连续第 3 拍还是如此：手机可能被系统压住了 GNSS，跑者该看一眼。
+ *
+ * `RunSessionEvent` 是 sealed interface，同包同模块的声明同样算它的实现，所以这条事件写在它的唯一
+ * 来源（控制器）旁边，不去改 `RunSessionState.kt` 里的事件族。
+ */
+data object FixStalled : RunSessionEvent

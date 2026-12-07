@@ -1,5 +1,6 @@
 package gh.shizkmoon.yawworld.data.run.session
 
+import android.hardware.SensorManager
 import gh.shizkmoon.yawworld.MainDispatcherRule
 import gh.shizkmoon.yawworld.data.run.track.CheckpointRules
 import gh.shizkmoon.yawworld.data.run.track.NativeCheckpointRules
@@ -10,6 +11,7 @@ import gh.shizkmoon.yawworld.data.location.DefaultLocationProvider
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.location.LocationFix
 import gh.shizkmoon.yawworld.data.runarea.RunCheckpoint
+import gh.shizkmoon.yawworld.data.run.sensor.AndroidRunSensorRecorder
 import gh.shizkmoon.yawworld.data.run.sensor.RunSensorRecorder
 import gh.shizkmoon.yawworld.data.run.sensor.RunSensorSummary
 import gh.shizkmoon.yawworld.data.run.track.RunTrackStore
@@ -25,8 +27,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -254,6 +258,59 @@ class RunSessionControllerTest {
         now = 95_000
         assertEquals("still paused: the clock does not move", 8_000L, second.state.value.elapsedMillis)
         secondScope.cancel()
+    }
+
+    /**
+     * 恢复出来的 PAUSED 会话一次 `start` 都没有（[RunSessionController] 只为 RUNNING 的恢复起采集器），
+     * 续跑必须补上，否则这一跑剩下的每一步都是 0。
+     */
+    @Test
+    fun aRestoredPausedSessionStartsTheRecorderWhenTheRunnerResumes() = runTest {
+        val stateStore = InMemoryRunSessionStore()
+        val trackStore = FakeTrackStore()
+        val firstScope = CoroutineScope(StandardTestDispatcher(testScheduler))
+        val first = controller(stateStore, FakeLocationSource(), trackStore, firstScope)
+        first.start(launch())
+        runCurrent()
+        now = 8_000
+        first.pause()
+        firstScope.cancel()
+
+        now = 90_000
+        val secondScope = CoroutineScope(StandardTestDispatcher(testScheduler))
+        val sensor = FakeStepRecorder()
+        val second = controller(
+            stateStore = stateStore,
+            source = FakeLocationSource(),
+            trackStore = trackStore,
+            scope = secondScope,
+            sensor = sensor,
+        )
+        runCurrent()
+        assertEquals("PAUSED 的恢复不该起采集器", 0, sensor.starts)
+        assertFalse(sensor.isActive)
+
+        assertTrue(second.resume())
+        assertEquals(1, sensor.starts)
+        assertTrue("续跑之后采集器要在收", sensor.isActive)
+        secondScope.cancel()
+    }
+
+    /**
+     * 暂停不撤传感器，三路累计值照涨；续跑时不丢就是每拍 8 步全漏进跑步。
+     */
+    @Test
+    fun stepsCollectedWhilePausedAreDiscardedWhenTheRunResumes() = runTest {
+        val env = environment(testScheduler)
+        env.controller.start(launch())
+        runCurrent()
+        now = 5_000
+        assertTrue(env.controller.pause())
+        now = 60_000
+        assertTrue(env.controller.resume())
+
+        assertEquals("续跑必须先丢一次暂停期间的增量", 1, env.sensor.discards)
+        env.scope.cancel()
     }
 
     @Test
@@ -702,6 +759,231 @@ class RunSessionControllerTest {
         env.scope.cancel()
     }
 
+    /**
+     * 起跑那一次服务没起来仍只是「发条事件、继续跑」：屏幕就在跑者面前，记录还能在前台走。
+     * 恢复出来的会话不一样，见 `aRestoredRunPausesWhenItsServiceWillNotStart`。
+     */
+    @Test
+    fun theFirstServiceStartFailureLeavesTheRunRunning() = runTest {
+        val env = environment(testScheduler)
+        env.service.failWith = IllegalStateException("后台启动被拒")
+        val events = mutableListOf<RunSessionEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            env.controller.events.collect(events::add)
+        }
+        runCurrent()
+
+        assertTrue(env.controller.start(launch()))
+        runCurrent()
+
+        assertEquals(RunSessionStatus.RUNNING, env.controller.state.value.status)
+        assertFalse(env.controller.state.value.serviceActive)
+        assertEquals(listOf(RunSessionEvent.ServiceUnavailable("后台启动被拒")), events)
+        env.scope.cancel()
+    }
+
+    /**
+     * 恢复出来的会话没有服务就活不下去：后台定位不合法，钟再走就是一段没有轨迹的时间。所以这条
+     * 入口失败时走 [RunSessionController.onServiceDestroyed] 的诚实暂停，而不是发一条「切到后台
+     * 可能停止记录」然后接着计时。
+     */
+    @Test
+    fun aRestoredRunPausesWhenItsServiceWillNotStart() = runTest {
+        val env = environment(testScheduler)
+        env.controller.start(launch())
+        runCurrent()
+        now = 6_000
+
+        val events = mutableListOf<RunSessionEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            env.controller.events.collect(events::add)
+        }
+        runCurrent()
+
+        env.service.failWith = IllegalStateException("后台启动被拒")
+        env.controller.ensureServiceForRestoredRun()
+        runCurrent()
+
+        assertEquals(RunSessionStatus.PAUSED, env.controller.state.value.status)
+        assertEquals(6_000L, env.controller.state.value.elapsedMillis)
+        assertEquals(RunSessionStatus.PAUSED, env.stateStore.load()?.status)
+        assertEquals(listOf<RunSessionEvent>(RunSessionEvent.ServiceStopped), events)
+        env.scope.cancel()
+    }
+
+    /** 屏幕广播要同时到两个消费者：引擎的 `rowState` 列，和决定采样率的传感器。 */
+    @Test
+    fun theScreenBroadcastReachesTheEngineAndTheSensors() = runTest {
+        val env = environment(testScheduler)
+        env.controller.start(launch())
+        runCurrent()
+
+        env.controller.onScreenState(screenOff = true)
+        runCurrent()
+        env.controller.onScreenState(screenOff = false)
+        runCurrent()
+
+        assertEquals(listOf(true, false), env.sensor.screenStates)
+        assertEquals("rowState 只进不退：2 之后不会再回到 1", 2, env.engine.rowState)
+        env.scope.cancel()
+    }
+
+    /**
+     * 进程被杀后 `START_STICKY` 把服务拉回来：控制器在构造函数里已经恢复并 start 了采集器，服务随后
+     * 才注册广播、补一次当前屏幕状态。这次 seed 必须落到**正在跑**的采集器上，否则恢复的会话一直按
+     * 亮屏的 `SENSOR_DELAY_NORMAL` 采样，息屏提速在最需要它的场景不生效。
+     */
+    @Test
+    fun aRestoredRunningSessionSeedsTheScreenStateAndTheCounterRegistersFast() = runTest {
+        val stateStore = InMemoryRunSessionStore()
+        val trackStore = FakeTrackStore()
+        val firstScope = CoroutineScope(StandardTestDispatcher(testScheduler))
+        controller(stateStore, FakeLocationSource(), trackStore, firstScope).start(launch())
+        runCurrent()
+        firstScope.cancel()
+
+        val delays = mutableListOf<Int>()
+        val recorder = AndroidRunSensorRecorder(
+            sensorManager = null,
+            sdkInt = 33,
+            permissionCheck = { true },
+            nowMillis = { 0L },
+            counterRegistrar = { delay ->
+                delays += delay
+                true
+            },
+        )
+        now = 10_000
+        val secondScope = CoroutineScope(StandardTestDispatcher(testScheduler))
+        val second = controller(
+            stateStore = stateStore,
+            source = FakeLocationSource(),
+            trackStore = trackStore,
+            scope = secondScope,
+            sensor = recorder,
+        )
+        runCurrent()
+        assertTrue("恢复时控制器自己就把采集器起上了", recorder.isActive)
+        assertEquals(listOf(SensorManager.SENSOR_DELAY_NORMAL), delays)
+
+        // 服务 `onCreate` 里补的那一拍：屏幕正灭着。
+        second.onScreenState(screenOff = true)
+        runCurrent()
+        assertEquals(
+            listOf(SensorManager.SENSOR_DELAY_NORMAL, SensorManager.SENSOR_DELAY_FASTEST),
+            delays,
+        )
+        secondScope.cancel()
+    }
+
+    /**
+     * 反过来的顺序：服务先起来、还没有跑步会话，屏幕已经灭了，然后才起跑。采集器记住这个状态，
+     * 第一次注册就是最快速率，不用等下一次广播（屏幕一直灭着，不会再有下一次）。
+     */
+    @Test
+    fun aScreenThatWentOffBeforeTheRunStartedStillRegistersTheCounterFast() = runTest {
+        val delays = mutableListOf<Int>()
+        val recorder = AndroidRunSensorRecorder(
+            sensorManager = null,
+            sdkInt = 33,
+            permissionCheck = { true },
+            nowMillis = { 0L },
+            counterRegistrar = { delay ->
+                delays += delay
+                true
+            },
+        )
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler))
+        val controller = controller(
+            stateStore = InMemoryRunSessionStore(),
+            source = FakeLocationSource(),
+            trackStore = FakeTrackStore(),
+            scope = scope,
+            sensor = recorder,
+        )
+        controller.onScreenState(screenOff = true)
+        assertTrue("没在跑就不碰监听", delays.isEmpty())
+
+        assertTrue(controller.start(launch()))
+        runCurrent()
+        assertEquals(listOf(SensorManager.SENSOR_DELAY_FASTEST), delays)
+        scope.cancel()
+    }
+
+    /**
+     * 息屏 + 30 秒没有新定位：前两拍不响，第 3 拍提示一次，之后不再重复；来一帧新 fix 后重新
+     * 开始数，满三拍再提示一次（官方 `FreezeDetectionPlugin` 的每秒检查与三次重试）。
+     */
+    @Test
+    fun aScreenOffRunWithNoFixIsCalledOutOnTheThirdTickAndAgainAfterANewFix() = runTest {
+        val env = environment(testScheduler)
+        env.controller.start(launch())
+        runCurrent()
+        now = 1_000
+        env.source.emit(fixAt(30.0000, 120.0100))
+        runCurrent()
+
+        val events = mutableListOf<RunSessionEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            env.controller.events.collect(events::add)
+        }
+        runCurrent()
+        env.controller.onScreenState(screenOff = true)
+        runCurrent()
+
+        // 距上一帧定位已超 30 秒（1 s → 40 s）；每拍一秒，第 3 拍才发。
+        now = 40_000
+        repeat(3) {
+            advanceTimeBy(1_000)
+            runCurrent()
+        }
+        assertEquals(1, events.count { it is FixStalled })
+
+        // 第 4、5 拍不再重复，免得每秒一条盖掉屏幕上真正要紧的句子。
+        repeat(2) {
+            advanceTimeBy(1_000)
+            runCurrent()
+        }
+        assertEquals(1, events.count { it is FixStalled })
+
+        // 新 fix 把计数清零；再等 30 秒并满三拍，才会再提示一次。
+        now = 46_000
+        env.source.emit(fixAt(30.0001, 120.0101))
+        runCurrent()
+        now = 80_000
+        repeat(3) {
+            advanceTimeBy(1_000)
+            runCurrent()
+        }
+        assertEquals(2, events.count { it is FixStalled })
+        env.scope.cancel()
+    }
+
+    /** 亮屏时不计：定位卡住但屏幕开着，跑者看得见，不需要另一条提示。 */
+    @Test
+    fun aLitScreenIsNeverCountedAsAFreeze() = runTest {
+        val env = environment(testScheduler)
+        env.controller.start(launch())
+        runCurrent()
+        now = 1_000
+        env.source.emit(fixAt(30.0000, 120.0100))
+        runCurrent()
+
+        val events = mutableListOf<RunSessionEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            env.controller.events.collect(events::add)
+        }
+        runCurrent()
+
+        now = 40_000
+        repeat(5) {
+            advanceTimeBy(1_000)
+            runCurrent()
+        }
+        assertEquals(0, events.count { it is FixStalled })
+        env.scope.cancel()
+    }
+
     /** The persisted slot must survive a real serialisation round trip, NaN accuracy included. */
     @Test
     fun theSessionCodecRoundTripsSamplesCheckpointsAndPolicy() {
@@ -864,7 +1146,7 @@ class RunSessionControllerTest {
         scope: CoroutineScope,
         service: RecordingServiceControl = RecordingServiceControl(),
         sink: RecordingSink = RecordingSink(),
-        sensor: FakeStepRecorder = FakeStepRecorder(),
+        sensor: RunSensorRecorder = FakeStepRecorder(),
         serverTimeSource: suspend () -> Long? = { null },
         engine: RunCollectorEngine = FakeCollectorEngine(),
     ): RunSessionController = RunSessionController(
@@ -934,7 +1216,11 @@ class RunSessionControllerTest {
         var stops = 0
             private set
 
+        /** 非 null 时下一次 `ensureStarted` 直接抛，模拟系统拒绝后台启动。 */
+        var failWith: Throwable? = null
+
         override fun ensureStarted() {
+            failWith?.let { throw it }
             starts++
         }
 
@@ -951,17 +1237,46 @@ class RunSessionControllerTest {
         }
     }
 
-    /** A step source whose total the test moves by hand; the controller reads it once per 10 s. */
+    /**
+     * A step source whose total the test moves by hand; the controller reads it once per tick, and a
+     * tick is one running second ([RunSessionController]'s `tickIntervalMillis`), not ten.
+     */
     private class FakeStepRecorder : RunSensorRecorder {
         var steps = 0L
 
-        override val isActive: Boolean = false
+        /** 屏幕广播的转发记录：息屏时传感器那边要提速。 */
+        val screenStates = mutableListOf<Boolean>()
+
+        /** `start` 的次数：恢复出来的 PAUSED 会话续跑时要补一次。 */
+        var starts = 0
+            private set
+
+        /** `discardPendingSteps` 的次数：续跑前必须把暂停期间攒的增量丢掉。 */
+        var discards = 0
+            private set
+
+        override var isActive: Boolean = false
+            private set
 
         override val currentSteps: Long get() = steps
 
-        override fun start(atMillis: Long) = Unit
+        override fun start(atMillis: Long) {
+            isActive = true
+            starts++
+        }
 
-        override fun stop(): RunSensorSummary = RunSensorSummary(steps = steps.toInt())
+        override fun discardPendingSteps() {
+            discards++
+        }
+
+        override fun onScreenState(screenOff: Boolean) {
+            screenStates += screenOff
+        }
+
+        override fun stop(): RunSensorSummary {
+            isActive = false
+            return RunSensorSummary(steps = steps.toInt())
+        }
     }
 
     private class FakeTrackStore(initial: List<SavedRun> = emptyList()) : RunTrackStore {
