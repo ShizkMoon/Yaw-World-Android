@@ -1,7 +1,7 @@
 ---
 name: collect-engine
 description: 采集判定引擎规则（yaw-world-protocol/src/collect/ 唯一规则文档）：八入口、11 键出口、拒因顺序、打分表、十秒窗口、恢复语义
-updated: 2026-12-01
+updated: 2026-12-14
 ---
 
 # 采集判定引擎（`yaw-world-protocol/src/collect/`）
@@ -10,7 +10,7 @@ updated: 2026-12-01
 
 ## 八个 JNI 入口
 
-`collectorBegin / Restore / Fix / Tick / ScreenState / Pause / Resume / Finish`（`yaw-world-protocol/src/jni.rs`），与 `yaw-world-protocol/src/ffi.rs` 的 C ABI 同源，都调 `collect/mod.rs` 的 `*_json`。进程内单会话（`static SESSION: OnceLock<Mutex<Option<Collector>>>`）；空会话上任何入口都是无操作并回空快照。各入口请求键：Begin 要 `nowElapsedMillis/nowWallMillis/timeIntervalSeconds/fence(可空)`；Restore 要 13 键（见下「恢复」）；Fix 要定位点九键；Tick 要 `stepsSoFar` 等；其余只要时钟。
+`collectorBegin / Restore / Fix / Tick / ScreenState / Pause / Resume / Finish`（`yaw-world-protocol/src/jni.rs`），门面在 `yaw-world-protocol/src/ffi/run.rs`（`collector*_json`），引擎是 `collect/mod.rs` 的 `Collector` 与 `pub(crate) live_run()` 单槽。进程内单会话（`static SESSION: OnceLock<Mutex<Option<Collector>>>`）；空会话上任何入口都是无操作并回空快照。各入口请求键：Begin 要 `nowElapsedMillis/nowWallMillis/timeIntervalSeconds/fence(可空)`；Restore 要 13 键（见下「恢复」）；Fix 要定位点九键；Tick 要 `stepsSoFar` 等；其余只要时钟。
 
 ## 出口形状：11 键，不是 12 列
 

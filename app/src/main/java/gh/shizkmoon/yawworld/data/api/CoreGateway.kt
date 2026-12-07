@@ -33,7 +33,7 @@ data class LoginReply(val reply: ApiReply, val session: LoginSession?, val sessi
 /**
  * The whole network layer, over `protocol` (the Rust core library).
  *
- * Every call is one `NativeCore.apiCall` with a row name that `yaw-world-protocol/src/api/endpoints.rs`
+ * Every call is one `NativeProtocol.apiCall` with a row name that `yaw-world-protocol/src/api/endpoints.rs`
  * defines: the method, path, query, the 24 headers, the header signature, the body envelope and
  * the response envelope are all core's. This class only decides which row, hands over the params
  * the caller built, and gives the session document the row signs with.
@@ -135,7 +135,7 @@ class CoreGateway(
             addProperty("uuid", uuid)
         }.toString()
         val started = System.nanoTime()
-        val answer = withContext(Dispatchers.IO) { NativeCore.login(request) }
+        val answer = withContext(Dispatchers.IO) { NativeProtocol.login(request) }
         val elapsedMs = (System.nanoTime() - started) / 1_000_000L
         val document = JsonParser.parseString(answer).asJsonObject
         if (!document.has("result")) {
@@ -180,7 +180,7 @@ class CoreGateway(
             addProperty("body", body)
         }.toString()
         val answer = try {
-            withContext(Dispatchers.IO) { NativeCore.obsPut(request) }
+            withContext(Dispatchers.IO) { NativeProtocol.obsPut(request) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         }
@@ -197,7 +197,7 @@ class CoreGateway(
     /** One `md5((origin + path).replace("https","http") + salt5)`, for the points body's `sign`. */
     override suspend fun pathSign(path: String): String {
         val answer = withContext(Dispatchers.IO) {
-            NativeCore.pathSign(JsonObject().apply { addProperty("path", path) }.toString())
+            NativeProtocol.pathSign(JsonObject().apply { addProperty("path", path) }.toString())
         }
         val document = JsonParser.parseString(answer).asJsonObject
         return document.string("sign")
@@ -220,7 +220,7 @@ class CoreGateway(
             add("session", JsonParser.parseString(sessionDocument()))
         }.toString()
         val started = System.nanoTime()
-        val answer = withContext(Dispatchers.IO) { NativeCore.apiCall(request) }
+        val answer = withContext(Dispatchers.IO) { NativeProtocol.apiCall(request) }
         val elapsedMs = (System.nanoTime() - started) / 1_000_000L
         val document = JsonParser.parseString(answer).asJsonObject
         if (!document.has("status")) {
@@ -301,7 +301,7 @@ class CoreGateway(
                 addProperty("server", current.server.ifBlank { server }.ifBlank { null })
             }
         }
-        val answer = coreAnswer(NativeCore.sessionDocument(request.toString()))
+        val answer = coreAnswer(NativeSession.sessionDocument(request.toString()))
         val error = answer.string("error")
         if (error != null) {
             // Core refused the values, so nothing may be signed: an empty document would be sent

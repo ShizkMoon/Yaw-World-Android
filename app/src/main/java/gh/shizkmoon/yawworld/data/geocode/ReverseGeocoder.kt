@@ -1,6 +1,6 @@
 package gh.shizkmoon.yawworld.data.geocode
 
-import gh.shizkmoon.yawworld.data.api.NativeCore
+import gh.shizkmoon.yawworld.data.api.NativeSource
 import gh.shizkmoon.yawworld.data.api.coreAnswer
 import gh.shizkmoon.yawworld.data.api.coreRequest
 import gh.shizkmoon.yawworld.data.api.textAt
@@ -58,7 +58,7 @@ class AmapAddressProvider(
         if (key.isEmpty()) return ""
         return withContext(Dispatchers.IO) {
             coreAnswer(
-                NativeCore.sourceAmap(
+                NativeSource.amap(
                     coreRequest {
                         addProperty("lat", latitude)
                         addProperty("lng", longitude)
@@ -84,7 +84,7 @@ class NominatimAddressProvider(
         REQUEST_SLOT.await()
         return withContext(Dispatchers.IO) {
             coreAnswer(
-                NativeCore.sourceNominatim(
+                NativeSource.nominatim(
                     coreRequest {
                         addProperty("lat", latitude)
                         addProperty("lng", longitude)

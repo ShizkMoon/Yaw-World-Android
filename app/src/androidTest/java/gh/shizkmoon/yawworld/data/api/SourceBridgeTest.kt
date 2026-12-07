@@ -40,9 +40,9 @@ class SourceBridgeTest {
 
         // A refused input still proves the symbol resolved and the signature matched: the answer is
         // this layer's own `{"error":..}`, not `UnsatisfiedLinkError`.
-        assertTrue(parse(NativeCore.sourceAmap("{}")).has("error"))
-        assertTrue(parse(NativeCore.sourceNominatim("{}")).has("error"))
-        assertTrue(parse(NativeCore.sourceGeojson("{}")).has("error"))
+        assertTrue(parse(NativeSource.amap("{}")).has("error"))
+        assertTrue(parse(NativeSource.nominatim("{}")).has("error"))
+        assertTrue(parse(NativeSource.geojson("{}")).has("error"))
     }
 
     @Test
@@ -57,9 +57,9 @@ class SourceBridgeTest {
             }
             val answer = parse(
                 if (symbol == "amap") {
-                    NativeCore.sourceAmap(request)
+                    NativeSource.amap(request)
                 } else {
-                    NativeCore.sourceNominatim(request)
+                    NativeSource.nominatim(request)
                 },
             )
             assertFalse("$symbol should refuse the coordinate: $answer", answer["ok"].asBoolean)
@@ -69,7 +69,7 @@ class SourceBridgeTest {
 
     @Test
     fun theGeojsonEntryPointRefusesAMissingUrl() {
-        val answer = parse(NativeCore.sourceGeojson("{}"))
+        val answer = parse(NativeSource.geojson("{}"))
         assertEquals("missing url", answer["error"].asString)
     }
 

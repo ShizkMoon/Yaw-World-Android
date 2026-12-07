@@ -1,6 +1,6 @@
 package gh.shizkmoon.yawworld.data.run.track
 
-import gh.shizkmoon.yawworld.data.api.NativeCore
+import gh.shizkmoon.yawworld.data.api.NativeSession
 import gh.shizkmoon.yawworld.data.api.textAt
 import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
@@ -249,7 +249,7 @@ object NativeCheckpointRules : CheckpointRules {
     }
 
     private fun call(request: JsonObject): JsonObject {
-        val answer = runCatching { NativeCore.checkpoints(request.toString()) }
+        val answer = runCatching { NativeSession.checkpoints(request.toString()) }
             .getOrElse { error ->
                 // No `.so` and no test substitute: refuse rather than invent a verdict. A run that
                 // silently passed nothing would look like a runner who never reached a checkpoint.

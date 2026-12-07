@@ -162,7 +162,7 @@ data class RunReport(
  * five-point container, signed body, both hashes. B-5 (2026-11-24) deleted it: the same wire
  * format implemented twice drifts silently, and the Kotlin copy was the last place the packet's
  * arithmetic survived outside Rust. What remains is the three data classes the callers speak in,
- * [build] forwarding to [CoreRunPacket] (Rust, via `NativeCore.buildRunPacket`), and the two
+ * [build] forwarding to [CoreRunPacket] (Rust, via `NativeProtocol.buildRunPacket`), and the two
  * diagnostics helpers the upload trace reads.
  *
  * The wire-format rules (datum contract, the 31 signed keys, the 11 envelope keys, the MET table)

@@ -1,6 +1,6 @@
 package gh.shizkmoon.yawworld.data.schoolroads
 
-import gh.shizkmoon.yawworld.data.api.NativeCore
+import gh.shizkmoon.yawworld.data.api.NativeSession
 import gh.shizkmoon.yawworld.data.api.coreAnswer
 import gh.shizkmoon.yawworld.data.api.coreRequest
 import gh.shizkmoon.yawworld.data.api.textAt
@@ -185,7 +185,7 @@ class SchoolModState(
          */
         fun parseWithCore(text: String): SchoolModDoc? {
             val answer = coreAnswer(
-                NativeCore.schoolModParse(coreRequest { addProperty("text", text) }),
+                NativeSession.schoolModParse(coreRequest { addProperty("text", text) }),
             )
             if (answer.get("ok")?.takeIf { it.isJsonPrimitive }?.asBoolean != true) {
                 DiagnosticsLog.w(TAG, "mod parse refused: ${answer.textAt("error")}")

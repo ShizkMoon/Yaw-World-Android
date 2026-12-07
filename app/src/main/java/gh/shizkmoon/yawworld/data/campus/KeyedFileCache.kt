@@ -1,6 +1,6 @@
 package gh.shizkmoon.yawworld.data.campus
 
-import gh.shizkmoon.yawworld.data.api.NativeCore
+import gh.shizkmoon.yawworld.data.api.NativeData
 import gh.shizkmoon.yawworld.data.api.coreAnswer
 import gh.shizkmoon.yawworld.data.api.coreRequest
 import gh.shizkmoon.yawworld.data.api.textAt
@@ -38,7 +38,7 @@ internal class KeyedFileCache(
 ) {
 
     fun read(key: String): String? {
-        val answer = coreAnswer(NativeCore.cacheRead(document { addProperty("key", key) }))
+        val answer = coreAnswer(NativeData.cacheRead(document { addProperty("key", key) }))
         if (answer.textAt("state") != "fresh") return null
         answer.get("text")?.takeIf { it.isJsonPrimitive }?.let { return it.asString }
         // A value that is not valid UTF-8 comes back base64-encoded; nothing this app stores is.
@@ -48,7 +48,7 @@ internal class KeyedFileCache(
     }
 
     fun write(key: String, json: String) {
-        NativeCore.cacheWrite(
+        NativeData.cacheWrite(
             document {
                 addProperty("key", key)
                 addProperty("text", json)
@@ -57,12 +57,12 @@ internal class KeyedFileCache(
     }
 
     fun delete(key: String) {
-        NativeCore.cacheDelete(document { addProperty("key", key) })
+        NativeData.cacheDelete(document { addProperty("key", key) })
     }
 
     /** The keys currently on disk, for the bound tests. Unreadable directory → empty. */
     fun keys(): List<String> =
-        coreAnswer(NativeCore.cacheKeys(document {}))
+        coreAnswer(NativeData.cacheKeys(document {}))
             .get("keys")?.takeIf { it.isJsonArray }?.asJsonArray
             ?.mapNotNull { it.takeIf { value -> value.isJsonPrimitive }?.asString }
             .orEmpty()

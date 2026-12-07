@@ -1,6 +1,6 @@
 package gh.shizkmoon.yawworld.data.schoolroads
 
-import gh.shizkmoon.yawworld.data.api.NativeCore
+import gh.shizkmoon.yawworld.data.api.NativeSession
 import gh.shizkmoon.yawworld.data.api.coreAnswer
 import gh.shizkmoon.yawworld.data.api.coreRequest
 import gh.shizkmoon.yawworld.data.api.textAt
@@ -14,8 +14,8 @@ import kotlinx.coroutines.withContext
 /**
  * The school mod for one campus: cache scheduling on top of core's own mod face.
  *
- * The network half lives in core ([NativeCore.schoolModManifest] 检查 manifest、
- * [NativeCore.schoolModDownload] 下载并自动读取、[NativeCore.schoolModParse] 读取缓存文本);
+ * The network half lives in core ([NativeSession.schoolModManifest] 检查 manifest、
+ * [NativeSession.schoolModDownload] 下载并自动读取、[NativeSession.schoolModParse] 读取缓存文本);
  * this class only decides **which** of those runs: a usable cached copy is read (parse) without
  * touching the network, a ref the runner switched to is downloaded, and a school the manifest
  * does not know is reported as the configuration gap it is. The cache is one file per mod hash
@@ -109,7 +109,7 @@ class RemoteSchoolModRepository(
     /** The newest ref one school's manifest entry carries, through core's 检查 manifest. */
     private fun latestRef(school: String, hash: String): String {
         val answer = coreAnswer(
-            NativeCore.schoolModManifest(coreRequest { addProperty("school", school) }),
+            NativeSession.schoolModManifest(coreRequest { addProperty("school", school) }),
         )
         if (answer.get("ok")?.takeIf { it.isJsonPrimitive }?.asBoolean != true) {
             throw IllegalStateException(answer.textAt("failure").ifBlank { "清单检查失败" })
@@ -135,7 +135,7 @@ class RemoteSchoolModRepository(
             addProperty("school", school)
             if (atRef != null) addProperty("ref", atRef)
         }
-        val answer = coreAnswer(NativeCore.schoolModDownload(request))
+        val answer = coreAnswer(NativeSession.schoolModDownload(request))
         if (answer.get("ok")?.takeIf { it.isJsonPrimitive }?.asBoolean != true) {
             val notPublished = answer.get("notPublished")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
             if (notPublished) {

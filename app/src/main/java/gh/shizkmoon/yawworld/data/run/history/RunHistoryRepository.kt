@@ -19,7 +19,7 @@ import kotlinx.coroutines.CancellationException
  *  1. `records` paging — `pageSize` 20 like the original, pages until a short page.
  *  2. `recordDetail` — summary only; the track never rides in it (`jsonFromObs: 1`).
  *  3. the OBS object — Get ticket (`obsTicket` with the body from
- *     `NativeCore.obsReadTicketBody`) then `NativeCore.obsRunRead`, which downloads and decodes
+ *     `NativeProtocol.obsReadTicketBody`) then `NativeProtocol.obsRunRead`, which downloads and decodes
  *     the eleven gzip+Base64 columns in Rust (`yaw-world-protocol/src/api/obs_read.rs`). Legacy records
  *     (`jsonFromObs: 0`) carry the track inline in the detail body and skip step 3 entirely.
  *
@@ -144,7 +144,7 @@ class RunHistoryRepository(private val api: SportsWorldApi) {
                 addProperty("sportType", detailObj.get("sportType")?.takeIf { !it.isJsonNull }?.asInt ?: 1)
             }
         }
-        val answer = gh.shizkmoon.yawworld.data.api.NativeCore.obsRunRead(readRequest.toString())
+        val answer = gh.shizkmoon.yawworld.data.api.NativeProtocol.obsRunRead(readRequest.toString())
         val document = com.google.gson.JsonParser.parseString(answer).asJsonObject
         val error = document.get("error")?.takeIf { !it.isJsonNull }?.asString
         if (error != null) {
@@ -159,7 +159,7 @@ class RunHistoryRepository(private val api: SportsWorldApi) {
         val uuid = detail.get("uuid")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
         val sportType = detail.get("sportType")?.takeIf { !it.isJsonNull }?.asInt ?: 1
         if (startTime <= 0L || uuid.isBlank()) return null
-        val ticketBody = gh.shizkmoon.yawworld.data.api.NativeCore.obsReadTicketBody(
+        val ticketBody = gh.shizkmoon.yawworld.data.api.NativeProtocol.obsReadTicketBody(
             JsonObject().apply {
                 addProperty("startTime", startTime)
                 addProperty("uuid", uuid)

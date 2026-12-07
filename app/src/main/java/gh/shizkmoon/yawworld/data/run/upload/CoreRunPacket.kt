@@ -1,6 +1,7 @@
 package gh.shizkmoon.yawworld.data.run.upload
 
 import gh.shizkmoon.yawworld.data.api.NativeCore
+import gh.shizkmoon.yawworld.data.api.NativeProtocol
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import gh.shizkmoon.yawworld.data.run.track.SpeedPerTenSec
 import gh.shizkmoon.yawworld.data.run.track.StepsPerTenSec
@@ -13,7 +14,7 @@ import com.google.gson.JsonParser
  * 同一份上传包体，由 yaw-world-protocol 生成——这是唯一的实现。
  *
  * 把 [RunReportInput] 序列化成 core 的 `ReportInput`（`yaw-world-protocol/src/api/report/mod.rs` 的 serde 形状，
- * camelCase），调 `NativeCore.buildRunPacket`，再把返回的 body / envelope / 签名读回
+ * camelCase），调 `NativeProtocol.buildRunPacket`，再把返回的 body / envelope / 签名读回
  * [RunReport]。core 不可用（库加载失败）或输入无法表达成 core 的形状时返回 `null`——
  * **没有 Kotlin 回落**：`buildInKotlin` 已在 B-5 删除，调用方（[RunUploadRepository]）把
  * `null` 变成 `UploadResult.Failed`。JVM 单测靠 `yaw-world-protocol/target/debug/protocol.dll`
@@ -54,7 +55,7 @@ internal object CoreRunPacket {
             DiagnosticsLog.w(TAG, "10-second rows cannot be expressed as core windows; refusing to build")
             return null
         }
-        val answer = runCatching { NativeCore.buildRunPacket(request) }.getOrElse { error ->
+        val answer = runCatching { NativeProtocol.buildRunPacket(request) }.getOrElse { error ->
             DiagnosticsLog.w(TAG, "buildRunPacket failed: " + error.message)
             return null
         }

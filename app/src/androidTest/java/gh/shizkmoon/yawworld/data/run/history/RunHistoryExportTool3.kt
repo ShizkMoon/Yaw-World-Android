@@ -6,7 +6,7 @@ import com.google.gson.JsonParser
 import gh.shizkmoon.yawworld.data.api.ApiEnvelopes
 import gh.shizkmoon.yawworld.data.api.CoreGateway
 import gh.shizkmoon.yawworld.data.api.DeviceIdentity
-import gh.shizkmoon.yawworld.data.api.NativeCore
+import gh.shizkmoon.yawworld.data.api.NativeProtocol
 import gh.shizkmoon.yawworld.data.session.SessionStore
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -69,7 +69,7 @@ class RunHistoryExportTool3 {
                     val startTime = detailObj.get("startTime")?.takeIf { !it.isJsonNull }?.asLong ?: 0L
                     val trackUuid = detailObj.get("uuid")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
                     val sportType = detailObj.get("sportType")?.takeIf { !it.isJsonNull }?.asInt ?: 1
-                    val ticketBody = NativeCore.obsReadTicketBody(
+                    val ticketBody = NativeProtocol.obsReadTicketBody(
                         JsonObject().apply {
                             addProperty("startTime", startTime)
                             addProperty("uuid", trackUuid)
@@ -85,7 +85,7 @@ class RunHistoryExportTool3 {
                         addProperty("uuid", trackUuid)
                         addProperty("sportType", sportType)
                     }
-                    NativeCore.obsRunRead(readRequest.toString())
+                    NativeProtocol.obsRunRead(readRequest.toString())
                 } catch (e: Exception) {
                     "{\"error\":\"track: ${e.message}\"}"
                 }

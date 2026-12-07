@@ -15,8 +15,8 @@ import org.junit.Test
  * an [ObsUpload.Outcome] rather than an exception.
  *
  * The request itself (a bare `PUT`, `followRedirects(false)`, headers replaced not appended, the
- * body as `text/plain`, `2xx` as the only success) is core's `campus_obs_put` over `put_bytes`, and
- * `yaw-world-protocol/src/ffi.rs`'s `transport_tests` pin it against a recording client. What is left on this
+ * body as `text/plain`, `2xx` as the only success) is core's `ffi::obs_put_json` over `put_bytes`, and
+ * `yaw-world-protocol/src/ffi/protocol.rs` pins it against a recording client. What is left on this
  * side is the hand-off and the mapping, which is what these tests cover.
  */
 class ObsUploadTest {

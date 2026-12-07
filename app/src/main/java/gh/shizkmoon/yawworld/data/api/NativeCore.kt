@@ -1,49 +1,69 @@
 package gh.shizkmoon.yawworld.data.api
 
-/** JNI bridge to the Rust yaw-world-protocol library. */
+/**
+ * JNI 桥到 Rust yaw-world-protocol 库。对外面按层拆成六个 object，object 名直接编进 JNI 符号，
+ * 调用点一眼可见归属哪层；对应的 Rust 门面表见 core 的 `src/ffi/mod.rs`，JNI 符号分组的
+ * Rust 侧文档见 `src/jni.rs`：
+ *
+ * | object | 入口 | 层 |
+ * | --- | --- | --- |
+ * | [NativeProtocol] | apiCall / login / pathSign / buildRunPacket / obsPut / obsRunRead / obsReadTicketBody | 官方协议（底层，其余各层都建在它上面） |
+ * | [NativeRun] | begin / restore / fix / tick / screenState / pause / resume / finish | 跑步判定引擎 |
+ * | [NativeData] | schoolKey / schoolRoads / address / calorie / weight / cache* | 纯数据语义（调用方持路径） |
+ * | [NativeSource] | amap / nominatim / geojson | 第三方 HTTP |
+ * | [NativeSession] | sessionDocument / checkpoints / schoolMod* | 会话与跑步形状的文档 |
+ * | [NativeCore] | version / setHttpProxy | 版本串与进程级传输配置 |
+ *
+ * 六个 object 各自 [System.loadLibrary]（同一份 `libprotocol.so`，重复加载是无操作）。
+ */
 object NativeCore {
     init {
         System.loadLibrary("protocol")
     }
 
+    /** Core library version: `<crate 版本>+<核心源文件集 sha256 前 12 位>`，见 [expectedCoreVersion]。 */
+    external fun version(): String
+
     /**
-     * 检查 mod 清单：一所学校在 `yaw-world-school-modules` manifest 里的 ref 列表（文档序，
-     * 旧在前**新在后**）。`requestJson` 是 `{"school":"..","timeoutMillis"?}`，返回
-     * `{"ok":true,"hash":"<7 位>","refs":[..]}`、`{"ok":false,"notPublished":true,"failure":..}`
-     * （清单里没有这所学校）或 `{"ok":false,"failure":..}`（清单没取到）。
+     * 设置 core 全部 HTTP 调用走的代理（ureq 层，Java 网络栈看不到）。`""` 清除。
+     * 返回 `{"ok":true}`，URL 解析失败返回 `{"error":".."}`。
      *
-     * 客户端用 refs 展示切换列表并自己决定要不要下载（有现成缓存就只调 [schoolModParse]）。
+     * 为什么存在：Android 的全局代理（`settings put global http_proxy`）只对 Java 网络栈生效，
+     * 应用进程拿不到，core 的 ureq 读不到任何环境变量——无网真机联调靠 adb reverse + 这里显式传入。
      */
-    external fun schoolModManifest(requestJson: String): String
+    external fun setHttpProxy(url: String): String
 
     /**
-     * 下载 mod 文件并**自动读取**：清单查最新 ref（或按 `"ref"` 指定，供切换），下载后解析，
-     * 两个结果一起回。`requestJson` 是 `{"school":"..","ref"?:"..","timeoutMillis"?}`，返回
-     * `{"ok":true,"hash","ref","text":"<文档原文>","doc":{school,maleRules,femaleRules,
-     * validTime,fencePoints,roads,updatedAt}}`——调用方缓存 `text`，属性直接读 `doc`；
-     * `{"ok":false,"notPublished":true}`、`{"ok":false,"parseFailed":true,"failure":<缺哪段>}`
-     * 或 `{"ok":false,"failure":..}`。
-     */
-    external fun schoolModDownload(requestJson: String): String
-
-    /**
-     * 读取缓存的 mod 文本（**无网络**）：解析为与 [schoolModDownload] 的 `doc` 相同的属性。
-     * `requestJson` 是 `{"text":"<mod 原文>"}`；文档缺段时返回 `{"error":"mod 缺少 <段>"}`。
-     * 同一份文本永远解析出同一份属性，客户端有可用缓存时只走这里。
-     */
-    external fun schoolModParse(requestJson: String): String
-
-    /**
-     * 生成一次跑步的上传包体，`requestJson` 是 `{"rrid":..,"salt5":..,"input":<ReportInput>}`，
-     * 与 ffi 辅助层的 `build_run_packet_json` 同一份实现（模型定义见 `yaw-world-protocol/src/api/report/mod.rs`）。
+     * 入库的 `libprotocol.so` 应当报告的 core 版本，形如 `0.1.0+2b815694b34d`：crate 包版本
+     * 拼上核心源文件集的 sha256 前 12 位，由 core 仓库（crate 名 `protocol`，仓库 yaw-world-protocol）的 `build.rs` 在编译期注入（其 `src/ffi/mod.rs` 的
+     * `CORE_VERSION`，JNI 的 `version()` 读的就是这个常量）。
      *
-     * 返回 `{"body","envelope","objectKey","runData","stepsPerTenSec","speedPerTenSec",
-     * "laps","segments","fivePointJson","locJson","signFields","originalSign","signature",
-     * "distanceMeters","durationSeconds","steps","calorie","speed","avgStepFreq",
-     * "totalAscent","useMobilityTools","status"}`；输入不是一份报告时返回 `{"error":..}`，
-     * 调用方必须先查 `error`。
+     * 为什么需要这个常量：`.so` 是**入库产物**，Gradle 里没有任何 task 会重新编译它，所以
+     * 「APK 里的 core 是哪份源码编出来的」只能靠这个常量钉住：只重编 `.so` 而不改这里，或者改了
+     * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
      */
-    external fun buildRunPacket(requestJson: String): String
+    const val expectedCoreVersion = "0.1.0+2b815694b34d"
+
+    /**
+     * 断言当前加载的 core 就是本仓库编出来的那一份。
+     *
+     * 不等只有三种原因：`.so` 没按当前源码重编、只重编了部分 ABI、常量没跟着更新。抛
+     * `IllegalStateException`，带上两侧的值——这属于装配错误，不该被降级成一条日志。
+     */
+    fun assertCoreVersion() {
+        val actual = version()
+        check(actual == expectedCoreVersion) {
+            "core 版本不符：期望 $expectedCoreVersion，实际 $actual。" +
+                "按 `.agents/knowledge/core-artifact-contract.md` 的产物契约重编 .so，再同步本常量。"
+        }
+    }
+}
+
+/** 官方协议门（底层）：端点、签名、信封、OBS 通道、上传包。这层的调用方必须懂协议。 */
+object NativeProtocol {
+    init {
+        System.loadLibrary("protocol")
+    }
 
     /**
      * 发一次网关请求，请求与响应都在 core 里成形。
@@ -60,9 +80,27 @@ object NativeCore {
      * 一次密码登录。`requestJson` 是 `{"session":<匿名会话>,"account":..,"password":..,
      * "loginType":..,"uuid":..}`，返回 `{"request","result","session","sessionError"}`；
      * 登录包体、`Authorization` 头与两层信封都由 core 生成，Kotlin 不拼。`result` 是
-     * `apiCall` 的同一份结果文档，`session` 只在 `error == 10000` 且带 token/uid 时存在。
+     * [apiCall] 的同一份结果文档，`session` 只在 `error == 10000` 且带 token/uid 时存在。
      */
     external fun login(requestJson: String): String
+
+    /**
+     * 跑域请求体签名：`md5((origin + path).replace("https","http") + salt5)`。
+     * `requestJson` 是 `{"path":..,"origin":?,"salt":?}`，返回 `{"sign":..}`。
+     */
+    external fun pathSign(requestJson: String): String
+
+    /**
+     * 生成一次跑步的上传包体，`requestJson` 是 `{"rrid":..,"salt5":..,"input":<ReportInput>}`，
+     * 与 ffi 辅助层的 `build_run_packet_json` 同一份实现（模型定义见 `yaw-world-protocol/src/api/report/mod.rs`）。
+     *
+     * 返回 `{"body","envelope","objectKey","runData","stepsPerTenSec","speedPerTenSec",
+     * "laps","segments","fivePointJson","locJson","signFields","originalSign","signature",
+     * "distanceMeters","durationSeconds","steps","calorie","speed","avgStepFreq",
+     * "totalAscent","useMobilityTools","status"}`；输入不是一份报告时返回 `{"error":..}`，
+     * 调用方必须先查 `error`。
+     */
+    external fun buildRunPacket(requestJson: String): String
 
     /**
      * 一次预签名 OBS PUT。`requestJson` 是 `{"url":..,"headers":{..},"body":..}`，返回
@@ -88,55 +126,61 @@ object NativeCore {
      * 只差这两个字段；随后的票据请求走普通 `obsTicket` 行，回执交给 [obsRunRead]。
      */
     external fun obsReadTicketBody(requestJson: String): String
+}
 
-    /**
-     * 跑域请求体签名：`md5((origin + path).replace("https","http") + salt5)`。
-     * `requestJson` 是 `{"path":..,"origin":?,"salt":?}`，返回 `{"sign":..}`。
-     */
-    external fun pathSign(requestJson: String): String
-
-    // ---- 跑步采集引擎（`yaw-world-protocol/src/collect/mod.rs`） -------------------------
-    //
-    // 判定层在 Rust：Kotlin 只推事件，引擎持跑步状态并回答。八个入口一一对应
-    // `Collector::begin/restore/fix/tick/screen_state/pause/resume/finish`，全部是
-    // 「一个 JSON 文档进、一个 JSON 文档出」；钟（`nowElapsedMillis` = `SystemClock.elapsedRealtime`，
-    // `nowWallMillis` = `System.currentTimeMillis`）由调用方传，引擎不读平台钟。
-    //
-    // 出口的每一行是报文里的十一键（`lat`/`lng`/`timestampMillis`/`accuracyMeters?`/
-    // `altitudeMeters?`/`satellites`/`rowType`/`startsNewSegment`/`locType`/`rowState`/
-    // `stepDistance`），**没有** `bdG` 与 `speed`：那两列是报文层从 `locType` + `satellites`
-    // 和几何自己派生的（`yaw-world-protocol/src/api/report/rows.rs`）。文档不成形时返回
-    // `{"error":..}`。
+/**
+ * 跑步判定引擎（`yaw-world-protocol/src/collect/mod.rs`）：Kotlin 只推事件，引擎持跑步状态并回答。
+ * 判定层在 Rust，进程内单会话。八个入口一一对应 `Collector::begin/restore/fix/tick/screen_state/
+ * pause/resume/finish`（旧名 `NativeCore.collector*` 的前缀由 object 名承担），全部是
+ * 「一个 JSON 文档进、一个 JSON 文档出」；钟（`nowElapsedMillis` = `SystemClock.elapsedRealtime`，
+ * `nowWallMillis` = `System.currentTimeMillis`）由调用方传，引擎不读平台钟。
+ *
+ * 出口的每一行是报文里的十一键（`lat`/`lng`/`timestampMillis`/`accuracyMeters?`/
+ * `altitudeMeters?`/`satellites`/`rowType`/`startsNewSegment`/`locType`/`rowState`/
+ * `stepDistance`），**没有** `bdG` 与 `speed`：那两列是报文层从 `locType` + `satellites`
+ * 和几何自己派生的（`yaw-world-protocol/src/api/report/rows.rs`）。文档不成形时返回
+ * `{"error":..}`。
+ */
+object NativeRun {
+    init {
+        System.loadLibrary("protocol")
+    }
 
     /** 起跑：`{"nowElapsedMillis","nowWallMillis","timeIntervalSeconds"?,"fence"?}` 进，快照出。 */
-    external fun collectorBegin(requestJson: String): String
+    external fun begin(requestJson: String): String
 
     /** 进程死亡后重建：持久化的会话 + `samples`/`stepRows`/`speedRows` + 两个钟进，快照出。 */
-    external fun collectorRestore(requestJson: String): String
+    external fun restore(requestJson: String): String
 
     /** 一个定位点：坐标已是 GCJ-02，返回这一行、`appended`、拒绝原因与 `addedMeters`。 */
-    external fun collectorFix(requestJson: String): String
+    external fun fix(requestJson: String): String
 
     /** 计时器一拍：推进跑步钟，必要时结一个 10 秒窗口（`row.steps` / `row.speed`）。 */
-    external fun collectorTick(requestJson: String): String
+    external fun tick(requestJson: String): String
 
     /** 屏幕亮/灭广播：`{"screenOff":bool,"nowWallMillis":..}`。行里的 `rowState` 只进不退。 */
-    external fun collectorScreenState(requestJson: String): String
+    external fun screenState(requestJson: String): String
 
     /** 暂停：`{"nowElapsedMillis":..}` 进，快照出；暂停的那段不进跑步钟。 */
-    external fun collectorPause(requestJson: String): String
+    external fun pause(requestJson: String): String
 
     /** 继续：恢复后的第一个有效点会写成 8 行、不加距离。 */
-    external fun collectorResume(requestJson: String): String
+    external fun resume(requestJson: String): String
 
     /** 收尾：返回最终快照（`distanceMeters` 与跑步钟就是落库记录引用的那两个数）。 */
-    external fun collectorFinish(requestJson: String): String
+    external fun finish(requestJson: String): String
+}
 
-    // ---- 数据层（`yaw-world-protocol/src/data/`） -----------------------------------------
-    //
-    // 客户端的 `data/` 纯逻辑：校名归一化与 digest、路网清单与几何解析、逆地理响应取段、
-    // 按 key 读写的文件缓存。仍然是一份 JSON 进、一份 JSON 出；路径（缓存根）由调用方给，
-    // core 不读平台钟、不选目录。文档不成形时返回 `{"error":..}`，调用方先查字段再取值。
+/**
+ * 数据层（`yaw-world-protocol/src/data/`）：客户端 `data/` 的纯逻辑——校名归一化与 digest、
+ * 路网清单与几何解析、逆地理响应取段、按 key 读写的文件缓存。仍然是一份 JSON 进、一份 JSON 出；
+ * 路径（缓存根）由调用方给，core 不读平台钟、不选目录。文档不成形时返回 `{"error":..}`，
+ * 调用方先查字段再取值。
+ */
+object NativeData {
+    init {
+        System.loadLibrary("protocol")
+    }
 
     /**
      * 校名 → digest。`requestJson` 是 `{"name":..}`，返回 `{"normalized","digest"}`：
@@ -183,30 +227,75 @@ object NativeCore {
 
     /** 删一条缓存；删不存在的是 `{"ok":true}`。 */
     external fun cacheDelete(requestJson: String): String
+}
+
+/**
+ * 第三方 HTTP（`yaw-world-protocol/src/source/`）：**只发一个请求，不做回退。** 回退顺序
+ * （先高德后 Nominatim）、共享的四秒截止时间、以及 Nominatim 的每秒一次限速都在调用方：
+ * 前两者要一个时钟，后者是进程级状态，一次 FFI 调用装不下。理由见
+ * `yaw-world-protocol/src/source/geocode.rs` 的模块注释。
+ */
+object NativeSource {
+    init {
+        System.loadLibrary("protocol")
+    }
 
     /**
      * 一次高德逆地理。`requestJson` 是 `{"lat","lng","key","timeoutMillis"?}`，返回
      * `{"ok":true,"city":".."}`（高德答不出地名时 `city` 是空串）或 `{"ok":false,"failure":".."}`。
-     *
-     * **只发一个请求，不做回退。** 回退顺序（先高德后 Nominatim）、共享的四秒截止时间、以及
-     * Nominatim 的每秒一次限速都在调用方：前两者要一个时钟，后者是进程级状态，一次 FFI 调用
-     * 装不下。理由见 `yaw-world-protocol/src/source/geocode.rs` 的模块注释。
      */
-    external fun sourceAmap(requestJson: String): String
+    external fun amap(requestJson: String): String
 
     /**
      * 一次 Nominatim 逆地理。`requestJson` 是 `{"lat","lng","timeoutMillis"?}`，返回形态同
-     * [sourceAmap]。每秒一次的礼貌间隔由调用方掐，这里叫了就发。
+     * [amap]。每秒一次的礼貌间隔由调用方掐，这里叫了就发。
      */
-    external fun sourceNominatim(requestJson: String): String
+    external fun nominatim(requestJson: String): String
 
     /**
      * 一份第三方文档（URL 由调用方持有），原样取回文本。`requestJson` 是
      * `{"url","timeoutMillis"?}`，返回 `{"ok":true,"geojson":"<文档>"}` 或
-     * `{"ok":false,"failure":".."}`。school mod 有自己的下载入口（[schoolModDownload]，带
-     * 解析）；本入口留给 debug 覆盖文档这类调用方自己持 URL 的抓取。
+     * `{"ok":false,"failure":".."}`。school mod 有自己的下载入口（[NativeSession.schoolModDownload]，
+     * 带解析）；本入口留给 debug 覆盖文档这类调用方自己持 URL 的抓取。
      */
-    external fun sourceGeojson(requestJson: String): String
+    external fun geojson(requestJson: String): String
+}
+
+/**
+ * 会话与跑步形状的文档（`yaw-world-protocol/src/session/`）：调用方交进服务器或自己缓存已给的
+ * 内容，读回一份「形状即产品」的文档——没有端点、没有信封、没有要签的东西。
+ */
+object NativeSession {
+    init {
+        System.loadLibrary("protocol")
+    }
+
+    /**
+     * 检查 mod 清单：一所学校在 `yaw-world-school-modules` manifest 里的 ref 列表（文档序，
+     * 旧在前**新在后**）。`requestJson` 是 `{"school":"..","timeoutMillis"?}`，返回
+     * `{"ok":true,"hash":"<7 位>","refs":[..]}`、`{"ok":false,"notPublished":true,"failure":..}`
+     * （清单里没有这所学校）或 `{"ok":false,"failure":..}`（清单没取到）。
+     *
+     * 客户端用 refs 展示切换列表并自己决定要不要下载（有现成缓存就只调 [schoolModParse]）。
+     */
+    external fun schoolModManifest(requestJson: String): String
+
+    /**
+     * 下载 mod 文件并**自动读取**：清单查最新 ref（或按 `"ref"` 指定，供切换），下载后解析，
+     * 两个结果一起回。`requestJson` 是 `{"school":"..","ref"?:"..","timeoutMillis"?}`，返回
+     * `{"ok":true,"hash","ref","text":"<文档原文>","doc":{school,maleRules,femaleRules,
+     * validTime,fencePoints,roads,updatedAt}}`——调用方缓存 `text`，属性直接读 `doc`；
+     * `{"ok":false,"notPublished":true}`、`{"ok":false,"parseFailed":true,"failure":<缺哪段>}`
+     * 或 `{"ok":false,"failure":..}`。
+     */
+    external fun schoolModDownload(requestJson: String): String
+
+    /**
+     * 读取缓存的 mod 文本（**无网络**）：解析为与 [schoolModDownload] 的 `doc` 相同的属性。
+     * `requestJson` 是 `{"text":"<mod 原文>"}`；文档缺段时返回 `{"error":"mod 缺少 <段>"}`。
+     * 同一份文本永远解析出同一份属性，客户端有可用缓存时只走这里。
+     */
+    external fun schoolModParse(requestJson: String): String
 
     /**
      * 一次网关调用签名用的会话文档，由 `yaw-world-protocol/src/session/mod.rs` 的 `Session` 自己拼。
@@ -230,41 +319,4 @@ object NativeCore {
      * `CheckpointTracker` 与 `RunSessionState.nextCheckpoint` 各写一遍。
      */
     external fun checkpoints(requestJson: String): String
-
-    /** Core library version: `<crate 版本>+<核心源文件集 sha256 前 12 位>`，见 [expectedCoreVersion]。 */
-    external fun version(): String
-
-    /**
-     * 设置 core 全部 HTTP 调用走的代理（ureq 层，Java 网络栈看不到）。`""` 清除。
-     * 返回 `{"ok":true}`，URL 解析失败返回 `{"error":".."}`。
-     *
-     * 为什么存在：Android 的全局代理（`settings put global http_proxy`）只对 Java 网络栈生效，
-     * 应用进程拿不到，core 的 ureq 读不到任何环境变量——无网真机联调靠 adb reverse + 这里显式传入。
-     */
-    external fun setHttpProxy(url: String): String
-
-    /**
-     * 入库的 `libprotocol.so` 应当报告的 core 版本，形如 `0.1.0+4feb42bd9aec`：crate 包版本
-     * 拼上核心源文件集的 sha256 前 12 位，由 core 仓库（crate 名 `protocol`，仓库 yaw-world-protocol）的 `build.rs` 在编译期注入（其 `src/ffi.rs` 的
-     * `CORE_VERSION`，JNI 的 `version()` 读的就是这个常量）。
-     *
-     * 为什么需要这个常量：`.so` 是**入库产物**，Gradle 里没有任何 task 会重新编译它，所以
-     * 「APK 里的 core 是哪份源码编出来的」只能靠这个常量钉住：只重编 `.so` 而不改这里，或者改了
-     * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
-     */
-    const val expectedCoreVersion = "0.1.0+ba8b268deb02"
-
-    /**
-     * 断言当前加载的 core 就是本仓库编出来的那一份。
-     *
-     * 不等只有三种原因：`.so` 没按当前源码重编、只重编了部分 ABI、常量没跟着更新。抛
-     * `IllegalStateException`，带上两侧的值——这属于装配错误，不该被降级成一条日志。
-     */
-    fun assertCoreVersion() {
-        val actual = version()
-        check(actual == expectedCoreVersion) {
-            "core 版本不符：期望 $expectedCoreVersion，实际 $actual。" +
-                "按 `.agents/knowledge/core-artifact-contract.md` 的产物契约重编 .so，再同步本常量。"
-        }
-    }
 }

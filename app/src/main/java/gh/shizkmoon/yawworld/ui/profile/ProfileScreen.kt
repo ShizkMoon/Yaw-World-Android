@@ -57,7 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import gh.shizkmoon.yawworld.data.auth.GeeTestSettings
-import gh.shizkmoon.yawworld.data.api.NativeCore
+import gh.shizkmoon.yawworld.data.api.NativeSession
 import gh.shizkmoon.yawworld.data.api.coreAnswer
 import gh.shizkmoon.yawworld.data.api.coreRequest
 import gh.shizkmoon.yawworld.data.api.textAt
@@ -564,7 +564,7 @@ private fun SchoolModDialog(
     var manifestError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(school) {
         val answer = coreAnswer(
-            NativeCore.schoolModManifest(coreRequest { addProperty("school", school) }),
+            NativeSession.schoolModManifest(coreRequest { addProperty("school", school) }),
         )
         if (answer.get("ok")?.takeIf { it.isJsonPrimitive }?.asBoolean == true) {
             refs = answer.getAsJsonArray("refs")?.mapNotNull { element ->

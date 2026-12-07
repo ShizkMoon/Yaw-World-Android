@@ -57,7 +57,7 @@ import java.time.format.DateTimeFormatter
  *
  * 展示取舍（对照官方详情页）：步幅与功率两格不要（都是导出量，步频×配速已覆盖）、
  * 广告位与分享/勋章不要、多指标切换不要（固定三张图）。数据：摘要来自
- * `recordDetail`，曲线与轨迹来自 OBS 对象（`NativeCore.obsRunRead`，core 解码）。
+ * `recordDetail`，曲线与轨迹来自 OBS 对象（`NativeProtocol.obsRunRead`，core 解码）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

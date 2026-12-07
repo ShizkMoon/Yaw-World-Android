@@ -1,16 +1,27 @@
 ---
 name: core-abi-surface
 description: core 的 JNI 面、客户端的消费方式、登录链三特例、位级一致性事实
-updated: 2026-12-06
+updated: 2026-12-14
 ---
 
 # core 的对外面（JNI / 路由）
 
-> 对外面只有一条：Android JNI。`yaw-world-protocol/src/jni.rs` 是 JNI 门，`yaw-world-protocol/src/ffi.rs` 是它下面的 JSON 辅助层（一函数对一 Kotlin 入口），两者只在 `jni-bridge` feature 下编译。曾经面向验证 CLI 与桌面工具的 48 个 `campus_*` C ABI 导出已随 CLI 退役删除（2026-11-29），需要时从 git 历史找回。轨迹生成器不经过这道门：它有自己的 `libsimulator.so` 与 Kotlin 入口 `NativeSimulator`，见 [[core-artifact-contract]]。
+> 对外面只有一条：Android JNI。`yaw-world-protocol/src/jni.rs` 是 JNI 门，`yaw-world-protocol/src/ffi/` 是它下面的 JSON 辅助层（一函数对一 Kotlin 入口；`mod.rs` 是 Kotlin↔Rust 对照表，子模块 `protocol`/`run`/`data`/`source`/`session` 镜像 crate 内部分层），两者只在 `jni-bridge` feature 下编译。曾经面向验证 CLI 与桌面工具的 48 个 `campus_*` C ABI 导出已随 CLI 退役删除（2026-11-29），需要时从 git 历史找回。轨迹生成器不经过这道门：它有自己的 `libsimulator.so` 与 Kotlin 入口 `NativeSimulator`，见 [[core-artifact-contract]]。
 
 ## JNI 面
 
-34 个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` 符号（含 mod 三方法 `schoolModManifest`/`schoolModDownload`/`schoolModParse` 与 `setHttpProxy`），Kotlin 声明 34 个 `external fun`，一一对应。JNI 符号名把 Kotlin 包名钉进 ABI：改包名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
+34 个 `Java_gh_shizkmoon_yawworld_data_api_Native*_*` 符号，拆在六个 Kotlin object（2026-12-14 起，object 名直接编进 JNI 符号，调用点可见归属；全部声明在 `NativeCore.kt` 一个文件里），Kotlin 声明 34 个 `external fun`，一一对应：
+
+| object | 入口 | 层 |
+| --- | --- | --- |
+| `NativeProtocol`（7） | `apiCall`/`login`/`pathSign`/`buildRunPacket`/`obsPut`/`obsRunRead`/`obsReadTicketBody` | 官方协议（底层） |
+| `NativeRun`（8） | `begin`/`restore`/`fix`/`tick`/`screenState`/`pause`/`resume`/`finish`（旧 `NativeCore.collector*`，前缀由 object 名承担） | 跑步判定引擎 |
+| `NativeData`（9） | `schoolKey`/`schoolRoads`/`address`/`calorie`/`weight`/`cache*`（4） | 纯数据语义 |
+| `NativeSource`（3） | `amap`/`nominatim`/`geojson`（旧 `NativeCore.source*`） | 第三方 HTTP |
+| `NativeSession`（5） | `sessionDocument`/`checkpoints`/`schoolMod*`（3） | 会话与跑步形状的文档 |
+| `NativeCore`（2） | `version`/`setHttpProxy` | 版本串与进程级传输配置 |
+
+Rust 侧符号分组见 `jni.rs` 模块头，JSON 门面 ↔ Kotlin 对照表见 `src/ffi/mod.rs`。JNI 符号名把 Kotlin 包名与 object 名钉进 ABI：改包名或 object 名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
 
 ## 客户端是 core 唯一的消费者
 

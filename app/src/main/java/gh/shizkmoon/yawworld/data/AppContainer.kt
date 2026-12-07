@@ -102,7 +102,7 @@ class AppContainer(context: Context) {
         if (BuildConfig.DEBUG) DebugOverrides(appContext) else null
 
     /**
-     * The whole network layer. Every call goes to `NativeCore.apiCall` with a row name; the app
+     * The whole network layer. Every call goes to `NativeProtocol.apiCall` with a row name; the app
      * holds no HTTP client, no header block and no cipher of its own.
      */
     private val api: CoreGateway = run {

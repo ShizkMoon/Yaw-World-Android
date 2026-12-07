@@ -1,7 +1,7 @@
 ---
 name: core-artifact-contract
 description: arm64 两份 .so 是入库产物（libprotocol.so、libsimulator.so）：version() 自报源码版本，expectedCoreVersion 与 expectedSimulatorVersion 各固定一份，重编后两件事缺一不可
-updated: 2026-12-06
+updated: 2026-12-14
 ---
 
 # 产物契约：两个 `.so` 是入库产物，各靠版本串固定
@@ -10,7 +10,7 @@ updated: 2026-12-06
 
 | 产物 | 源码仓库 | Kotlin 入口 | JNI 符号 |
 | --- | --- | --- | --- |
-| `libprotocol.so` | [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol)（crate 名 `protocol`） | `NativeCore` | 34 个 `Java_gh_shizkmoon_yawworld_data_api_NativeCore_*` |
+| `libprotocol.so` | [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol)（crate 名 `protocol`） | `NativeCore` + `NativeProtocol`/`NativeRun`/`NativeData`/`NativeSource`/`NativeSession`（同一 `.so`，见 [[core-abi-surface]]） | 34 个 `Java_gh_shizkmoon_yawworld_data_api_Native*_*`（按 object 分六组） |
 | `libsimulator.so` | [yaw-world-running-simulator](https://github.com/demoliisher/yaw-world-running-simulator)（crate 名 `simulator`） | `NativeSimulator` | 2 个 `Java_gh_shizkmoon_yawworld_data_api_NativeSimulator_*`（`simRun`、`version`） |
 
 两个仓库互不依赖，客户端各加载各的（`System.loadLibrary("protocol")` 与 `System.loadLibrary("simulator")`）。JNI 符号名把 Kotlin 包名与类名写进 `.so`，见 [[core-abi-surface]]。
@@ -19,7 +19,7 @@ updated: 2026-12-06
 
 | 产物 | 版本串出口（Rust） | 固定它的常量（Kotlin） | 启动核对 |
 | --- | --- | --- | --- |
-| `libprotocol.so` | `yaw-world-protocol/src/ffi.rs` 的 `CORE_VERSION`（其 `build.rs` 注入） | `NativeCore.expectedCoreVersion` | `NativeCore.assertCoreVersion()` |
+| `libprotocol.so` | `yaw-world-protocol/src/ffi/mod.rs` 的 `CORE_VERSION`（其 `build.rs` 注入） | `NativeCore.expectedCoreVersion` | `NativeCore.assertCoreVersion()` |
 | `libsimulator.so` | `yaw-world-running-simulator/src/ffi.rs` 的 `SIMULATOR_VERSION`（其 `build.rs` 注入） | `NativeSimulator.expectedSimulatorVersion` | `NativeSimulator.assertSimulatorVersion()` |
 
 > 曾经还有第二把钉子 `jniLibs/SHA256SUMS`（`verifyCoreChecksums` 构建期校验字节哈希），2026-12-05 按拍板移除：它与版本串防的失效方向重叠（字节变了而源码没变，只发生在同源码重编或手工弄错字节的窄场景），却要求每次重编多维护一份清单。残余保护面（「没重编」「只重编一部分」「忘了改常量」）全部由版本串在启动时兜住。

@@ -1,6 +1,6 @@
 package gh.shizkmoon.yawworld.data.run.session
 
-import gh.shizkmoon.yawworld.data.api.NativeCore
+import gh.shizkmoon.yawworld.data.api.NativeRun
 import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.location.LocationFix
@@ -51,21 +51,21 @@ const val REJECTION_MOCK = "MOCK"
 
 /** 真实现：八个入口都是 `NativeCore` 的同名 external。 */
 object NativeRunCollector : RunCollectorEngine {
-    override fun begin(requestJson: String): String = NativeCore.collectorBegin(requestJson)
+    override fun begin(requestJson: String): String = NativeRun.begin(requestJson)
 
-    override fun restore(requestJson: String): String = NativeCore.collectorRestore(requestJson)
+    override fun restore(requestJson: String): String = NativeRun.restore(requestJson)
 
-    override fun fix(requestJson: String): String = NativeCore.collectorFix(requestJson)
+    override fun fix(requestJson: String): String = NativeRun.fix(requestJson)
 
-    override fun tick(requestJson: String): String = NativeCore.collectorTick(requestJson)
+    override fun tick(requestJson: String): String = NativeRun.tick(requestJson)
 
-    override fun screenState(requestJson: String): String = NativeCore.collectorScreenState(requestJson)
+    override fun screenState(requestJson: String): String = NativeRun.screenState(requestJson)
 
-    override fun pause(requestJson: String): String = NativeCore.collectorPause(requestJson)
+    override fun pause(requestJson: String): String = NativeRun.pause(requestJson)
 
-    override fun resume(requestJson: String): String = NativeCore.collectorResume(requestJson)
+    override fun resume(requestJson: String): String = NativeRun.resume(requestJson)
 
-    override fun finish(requestJson: String): String = NativeCore.collectorFinish(requestJson)
+    override fun finish(requestJson: String): String = NativeRun.finish(requestJson)
 }
 
 /**

@@ -3,7 +3,7 @@ package gh.shizkmoon.yawworld.data.schoolroads
 import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 
-import gh.shizkmoon.yawworld.data.api.NativeCore
+import gh.shizkmoon.yawworld.data.api.NativeData
 import gh.shizkmoon.yawworld.data.geo.GeoFrame
 import gh.shizkmoon.yawworld.data.api.coreAnswer
 import gh.shizkmoon.yawworld.data.api.coreRequest
@@ -34,7 +34,7 @@ object SchoolKey {
 
     /** Lowercase hex SHA-256 of the normalized name. Empty input hashes to empty output: no school, no key. */
     fun digestOf(school: String): String =
-        coreAnswer(NativeCore.schoolKey(coreRequest { addProperty("name", school) }))
+        coreAnswer(NativeData.schoolKey(coreRequest { addProperty("name", school) }))
             .textAt("digest")
 }
 
@@ -92,7 +92,7 @@ object SchoolRoadsParser {
 
     fun parse(text: String, digest: String, label: String, sourceUrl: String = ""): SchoolRoads? {
         val answer = coreAnswer(
-            NativeCore.schoolRoads(
+            NativeData.schoolRoads(
                 coreRequest {
                     addProperty("geojson", text)
                     addProperty("digest", digest)
