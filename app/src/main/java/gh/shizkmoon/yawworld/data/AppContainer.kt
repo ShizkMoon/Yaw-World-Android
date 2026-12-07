@@ -550,8 +550,8 @@ class AppContainer(context: Context) {
             api = api,
             uid = { sessionStore.session.value?.uid?.toString() },
             fallback = fallback,
-            // The same cached `student/get/class` read the 老师 page shows: the 我的 tab quotes
-            // that list instead of issuing a second, possibly divergent one.
+            // The same `student/get/class` read the 老师 page makes, so the profile refresh does
+            // not issue a second, possibly divergent one.
             teacherCount = {
                 val teachers = teacherRepository.search("").getOrThrow()
                 Result.success(

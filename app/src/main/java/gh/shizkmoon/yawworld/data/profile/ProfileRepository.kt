@@ -19,7 +19,7 @@ import kotlinx.coroutines.CancellationException
  * [semester] is null until `api/v55/runnings/recordssummary/semester` answers, and [semesterError]
  * carries the reason when it does not — the profile never invents a mileage number. [userError]
  * is set when both user endpoints failed and [user] is the signed-in identity from this launch.
- * [teacherCount] / [teacherError] are the `student/get/class` read that the tab quotes; the two
+ * [teacherCount] / [teacherError] are the `student/get/class` read the snapshot carries; the two
  * are mutually exclusive (a count with no error, or an error with no count).
  */
 data class ProfileSnapshot(
@@ -230,8 +230,8 @@ interface ProfileRepository {
  *     not a "whole school" view: the live server answers it with an all-zero object, so a missing
  *     `sid` is reported as such instead of being sent as 0.
  *
- * Teachers: the `student/get/class` read is delegated to [teacherCount] (the container's cached
- * `TeacherRepository`) so the tab quotes the same 36 rows the 老师 page shows instead of issuing a
+ * Teachers: the `student/get/class` read is delegated to [teacherCount] (the container's
+ * `TeacherRepository`) so the refresh reuses the read the 老师 page makes instead of issuing a
  * second, divergent call.
  */
 class RemoteProfileRepository(

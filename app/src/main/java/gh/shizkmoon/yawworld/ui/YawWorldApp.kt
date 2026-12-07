@@ -271,11 +271,6 @@ private fun SignedInApp(
                         profileViewModel = profileViewModel,
                         selectedTeacher = selectedTeacher,
                         modState = container.schoolModState,
-                        onChooseTeacher = {
-                            navController.navigate(Routes.TEACHER) {
-                                launchSingleTop = true
-                            }
-                        },
                         onOpenHistory = {
                             navController.navigate(Routes.HISTORY) {
                                 launchSingleTop = true
@@ -304,6 +299,12 @@ private fun SignedInApp(
                         onOpenRecord = { uuid, rrid ->
                             historyViewModel.open(uuid, rrid)
                             navController.navigate(Routes.HISTORY_DETAIL) {
+                                launchSingleTop = true
+                            }
+                        },
+                        // 成绩归属的改绑入口：从记录页进老师页，返回落在记录页。
+                        onBindTeacher = {
+                            navController.navigate(Routes.TEACHER) {
                                 launchSingleTop = true
                             }
                         },

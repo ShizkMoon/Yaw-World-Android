@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -65,6 +66,7 @@ fun HistoryScreen(
     viewModel: RunHistoryViewModel,
     onBack: () -> Unit,
     onOpenRecord: (uuid: String?, rrid: Int) -> Unit,
+    onBindTeacher: () -> Unit,
 ) {
     val state by viewModel.list.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -96,6 +98,14 @@ fun HistoryScreen(
                     IconButton(onClick = onBack, modifier = Modifier.testTag("history_back")) {
                         Icon(Icons.Rounded.ArrowBack, contentDescription = "返回")
                     }
+                },
+                actions = {
+                    // 老师绑定决定这些成绩记到谁名下，入口就放在成绩列表的顶栏（样式同模拟页的
+                    // 「重选起点」）。选课一学期一次，改绑属于低频操作，不占页内版面。
+                    TextButton(
+                        onClick = onBindTeacher,
+                        modifier = Modifier.testTag("history_bind_teacher"),
+                    ) { Text("老师绑定") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
