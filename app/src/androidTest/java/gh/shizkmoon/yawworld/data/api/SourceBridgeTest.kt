@@ -9,7 +9,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The `source/` layer's four JNI entry points, on a device.
+ * The `source/` layer's JNI entry point (`geojson`), on a device.
  *
  * `cargo test` already pins what each one does to a mocked `HttpClient`. What it cannot answer is
  * whether the symbols are in the shipped `.so` and whether the JNI signatures line up — a wrong
@@ -39,32 +39,9 @@ class SourceBridgeTest {
         assertTrue(NativeCore.version(), NativeCore.version().startsWith("0.1.0+"))
 
         // A refused input still proves the symbol resolved and the signature matched: the answer is
-        // this layer's own `{"error":..}`, not `UnsatisfiedLinkError`.
-        assertTrue(parse(NativeSource.amap("{}")).has("error"))
-        assertTrue(parse(NativeSource.nominatim("{}")).has("error"))
+        // this layer's own `{"error":..}`, not `UnsatisfiedLinkError`. (The reverse geocoders
+        // retired with the runtime geocode chain, 2026-12-14 — `geojson` is the one left.)
         assertTrue(parse(NativeSource.geojson("{}")).has("error"))
-    }
-
-    @Test
-    fun aCoordinateOutsideTheGateIsAnsweredWithoutARequest() {
-        // `lat > 1 && lng > 1` is the official gate. (0, 0) never leaves the process, so this is the
-        // one geocoder case that is both meaningful and network-free.
-        for (symbol in listOf("amap", "nominatim")) {
-            val request = if (symbol == "amap") {
-                """{"lat":0,"lng":0,"key":"x"}"""
-            } else {
-                """{"lat":0,"lng":0}"""
-            }
-            val answer = parse(
-                if (symbol == "amap") {
-                    NativeSource.amap(request)
-                } else {
-                    NativeSource.nominatim(request)
-                },
-            )
-            assertFalse("$symbol should refuse the coordinate: $answer", answer["ok"].asBoolean)
-            assertTrue("$symbol carries a failure sentence", answer.has("failure"))
-        }
     }
 
     @Test

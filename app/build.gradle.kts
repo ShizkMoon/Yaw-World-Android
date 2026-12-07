@@ -6,12 +6,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// AMap Web service key (REST, not the Android SDK key). Optional: empty means the app reverse
-// geocodes through Nominatim only, and `address` stays "" when that fails too. Pass it as
-// `-PAMAP_WEB_KEY=...` or in `gradle.properties`; it never enters the repo.
-val amapWebKey = providers.gradleProperty("AMAP_WEB_KEY")
-    .orElse("")
-    .get()
 
 // Release signing material lives outside the repository, next to the debug key:
 //   $HOME/.android/yaw-world-release.jks    the keystore (alias `yaw-world`)
@@ -49,11 +43,6 @@ android {
         // resources.arsc from 474 KB to 29 KB. Add a locale here if the UI ever gets translated.
         resourceConfigurations += setOf("en", "zh-rCN")
 
-        buildConfigField(
-            "String",
-            "AMAP_WEB_KEY",
-            "\"${amapWebKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
-        )
         // The map is a pure-Compose Canvas (ui/map/RunMapView.kt): the GCJ-02 geometry is drawn
         // through one affine projection, no tile engine and no provider style. AMap's tiles were
         // tried and removed: their style-7 vector layer hides this campus's lake under a park

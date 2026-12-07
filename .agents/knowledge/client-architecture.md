@@ -22,7 +22,7 @@ updated: 2026-12-06
 | `data/campus/` | 校园级文档与缓存：`CampusDocument`（mod 形状 + `yaw` 记账键）、`CampusStore`/`CampusRepository`、`KeyedFileCache`（键=归一化 digest）。roads/policy/fence 三段一处存储，详见 [[campus-cache-account-domain]] |
 | `data/account/` | 账号域：`AccountProfile`/`AccountStore`/`AccountDomain`（一 uid 一文件，选课与老师绑定一起缓存；换号清理的唯一入口） |
 | `data/schoolroads/` | 校 mod 下载面与 overlay 解析：`SchoolModRepository`（清单/ref 切换，键=原文 SHA-256 前 7 位）、`SchoolRoads`、`SchoolRoadsRepository` |
-| `data/geocode/` | 第三方逆地理：`ReverseGeocoder`（键控缓存已挪 `data/campus/`） |
+（`data/geocode/` 的第三方逆地理 `ReverseGeocoder` 已于 2026-12-14 退役删除：上传 `address` 读 mod 的 `meta.address.city`，随快照落盘。）
 
 其余域不变：`api/`（网关与信封薄壳）、`auth/`、`teacher/`、`profile/`（仓库）、`run/`（政策、历史、传感器、会话、轨迹、上传、计分口径 `CreditedMileage`；见 [[credited-mileage-daily-cap]]）、`map/`（地图样式）、`model/`（客户端模型 + 官方实体）、`session/`、`diagnostics/`。六个页面的 ViewModel 一律在 `ui/<页面>/`。`ui/run/components/` 三件套：`RunFormat.kt`（数字与状态文案格式化）、`RunStatus.kt`（状态条 UI + 状态条模型 + 状态 sheet）、`RunUploadPresentation.kt`（FINISHED 区的上传状态呈现）。
 

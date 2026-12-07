@@ -141,6 +141,8 @@ data class RunUiState(
  * mirrors that queue's state instead of claiming the record never leaves the device.
  */
 class RunViewModel(
+    /** 开跑时 mod 的 `meta.address.city`，铸进 [RunLaunch]；空串 = mod 没带或还没加载。 */
+    private val modAddressCity: () -> String = { "" },
     private val trackStore: RunTrackStore,
     private val checkpointRepository: CheckpointRepository,
     private val locationProvider: DefaultLocationProvider,
@@ -775,6 +777,7 @@ class RunViewModel(
             geoFencesJson = zone.geoFencesJson,
             checkpoints = checkpoints,
             sequential = state.policyMode == RunMode.SEQUENCE,
+            addressCity = modAddressCity(),
         )
     }
 
@@ -1014,6 +1017,7 @@ class RunViewModel(
                     stepTop = launch.stepTop,
                     teacherName = launch.teacherName,
                     unauthorized = uploadUnauthorized(),
+                    addressCity = launch.addressCity,
                 ),
             )
         }
@@ -1395,6 +1399,7 @@ class RunViewModel(
                     campusRepository = container.campusRepository,
                     checkpointBoard = container.checkpointBoard,
                     sessionController = RunSessions.current(),
+                    modAddressCity = { container.schoolModState.state.value.doc?.addressCity ?: "" },
                 )
             }
         }

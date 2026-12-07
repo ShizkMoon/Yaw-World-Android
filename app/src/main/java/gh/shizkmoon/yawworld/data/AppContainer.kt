@@ -45,7 +45,6 @@ import gh.shizkmoon.yawworld.data.location.DefaultLocationProvider
 import gh.shizkmoon.yawworld.data.runarea.RemoteCampusZoneRepository
 import gh.shizkmoon.yawworld.data.runarea.RemoteCheckpointRepository
 import gh.shizkmoon.yawworld.data.runarea.RemoteRunFenceRepository
-import gh.shizkmoon.yawworld.data.geocode.ReverseGeocoder
 import gh.shizkmoon.yawworld.data.runarea.RunFenceRepository
 import gh.shizkmoon.yawworld.data.location.RuntimePermissionGate
 import gh.shizkmoon.yawworld.data.profile.ProfileRepository
@@ -226,14 +225,6 @@ class AppContainer(context: Context) {
     /** 当前权限实况对应的 `unauthorized`，注入给每一个 [UploadContext] 构造点。 */
     val unauthorized: Int get() = UploadPermissions.unauthorized(uploadPermissionProbe)
 
-    /**
-     * `SportRecord.address` 的来源：轨迹起点的逆地理，`省+市+区`。
-     *
-     * 高德 Web key 从 `BuildConfig.AMAP_WEB_KEY` 读（`-PAMAP_WEB_KEY=...`），缺省空——那时只用
-     * Nominatim。两个都拿不到就是空串，与官方逆地理失败时的落库结果相同，上传照发。
-     */
-    private val reverseGeocoder: ReverseGeocoder = ReverseGeocoder.create(BuildConfig.AMAP_WEB_KEY)
-
     /** The send path both upload callers share: the real gateway, one call per attempt. */
     private val runUploadRepository = RunUploadRepository(runUploadGateway)
 
@@ -248,15 +239,6 @@ class AppContainer(context: Context) {
         }
 
     /**
-     * 官方在定位回调里逆地理一次、存进 `SportRecord.address`；这里在发送前算一次，取轨迹起点。
-     * `TrackSample.point` 已是 GCJ-02，与高德接口的坐标系同源，不再做偏移。
-     */
-    private suspend fun uploadAddressOf(run: SavedRun): String {
-        val first = run.samples.firstOrNull() ?: return ""
-        return reverseGeocoder.resolve(first.point.latitude, first.point.longitude)
-    }
-
-    /**
      * Retryable `save/record` queue: one app-lifetime instance, so a failed upload survives the
      * run screen. Only the live-run record uses it; 模拟记录 is sent from the page's own memory.
      */
@@ -265,7 +247,6 @@ class AppContainer(context: Context) {
         store = trackStore,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         profileFor = ::uploadProfileOf,
-        addressFor = ::uploadAddressOf,
         contextFor = context@{ run ->
                 // The row's own owner, not the signed-in session (2026-12-06 账号域整改): a
                 // record made under one account is retried under that account even after a
@@ -308,7 +289,6 @@ class AppContainer(context: Context) {
     val simulatorUpload: SimulatorUpload = SimulatorUpload(
         uploader = { input -> runUploadRepository.upload(input) },
         profileFor = ::uploadProfileOf,
-        addressFor = ::uploadAddressOf,
     )
 
     /** App-lifetime scope for the recovery triggers; they must outlive any screen. */

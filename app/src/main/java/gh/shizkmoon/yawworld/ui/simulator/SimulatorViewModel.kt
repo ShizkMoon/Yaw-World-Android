@@ -1252,6 +1252,7 @@ class SimulatorViewModel(
                 stepTop = zone.policy.stepTop,
                 teacherName = teacherName,
                 unauthorized = uploadUnauthorized(),
+                addressCity = modState?.state?.value?.doc?.addressCity ?: "",
             )
         }
         val uploadable = RunCompletion.isUploadable(

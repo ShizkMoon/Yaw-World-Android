@@ -47,6 +47,13 @@ data class UploadContext(
     /** `UserInfo.sex == 1`; picks the 67 kg vs 54 kg fallback. */
     val male: Boolean = false,
     /**
+     * `SportRecord.address` 的来源：开跑时 mod 的 `meta.address.city`（2026-12-14 起；此前由
+     * ReverseGeocoder 轨迹起点逆地理现算，官方的定位回调逆地理被 mod 常量替换——校区跑步的
+     * 答案就是校区所在市，比 policy/fence 还常量）。空串 = mod 没有 `meta.address`（旧 mod），
+     * 落官方的空地址失败态。
+     */
+    val addressCity: String = "",
+    /**
      * `SportRecord.unauthorized`，由 [UploadPermissions.unauthorized] 按本机权限实况算出：
      * 三个签名权限全授予 ⇒ 0，否则 1（`OooOo.java:448`）。每个构造点都从容器传进来，缺省 0
      * 只给不读权限的单测用。
@@ -113,6 +120,7 @@ object RunUploadPacket {
             speedTop = context.speedTop,
             stepTop = context.stepTop,
             teacherName = context.teacherName,
+            addressCity = context.addressCity,
         )
     }
 
@@ -194,12 +202,6 @@ object RunUploadPacket {
          * 缺省沿用 [RunReportInput] 的 0，只有不读权限的测试用这种旧调用。
          */
         unauthorized: Int = 0,
-        /**
-         * `SportRecord.address`，由 [gh.shizkmoon.yawworld.data.geocode.ReverseGeocoder] 现算。与
-         * `unauthorized` 同类：构建包时的设备/网络事实，不进 [RunUploadSnapshot]（快照要能离线重发，
-         * 逆地理结果不值得为此重试一次网络）。空串 = 逆地理没成功，正是官方的失败态。
-         */
-        address: String = "",
     ): RunReportInput =
         RunReportInput(
             uuid = snapshot.uuid,
@@ -221,7 +223,7 @@ object RunUploadPacket {
             samples = run.samples,
             distanceMeters = run.distanceMeters.toDouble(),
             totalSteps = run.totalSteps,
-            address = address,
+            address = snapshot.addressCity,
             fivePoints = run.fivePoints,
             geoFencesJson = run.geoFencesJson,
             runAreaId = run.runAreaId,

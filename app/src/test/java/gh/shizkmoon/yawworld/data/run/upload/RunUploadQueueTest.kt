@@ -57,14 +57,12 @@ class RunUploadQueueTest {
         delays: MutableList<Long> = mutableListOf(),
         contextFor: (SavedRun) -> UploadContext? = { context },
         uuidProvider: () -> String = { uuid },
-        addressFor: suspend (SavedRun) -> String = { "" },
         scope: kotlinx.coroutines.CoroutineScope,
     ) = RunUploadQueue(
         uploader = uploader,
         store = store,
         scope = scope,
         contextFor = contextFor,
-        addressFor = addressFor,
         clock = { start + 930_000L },
         uuid = uuidProvider,
         pause = { delays += it },
@@ -100,42 +98,27 @@ class RunUploadQueueTest {
     }
 
     /**
-     * `SportRecord.address` 是逆地理现算的（官方在定位回调里算一次），队列构包时必须带上它，
-     * 且一次入队只算一次：重试链里重复算等于把退避时间花在同一个不可能变的字符串上。
+     * `SportRecord.address` 自 2026-12-14 起随快照走：入队时把 mod 的 `meta.address.city`
+     * 铸进快照，重试链里每次构包引用同一个值——重试引用的是跑步当时的 mod 事实。
      */
     @Test
-    fun theReverseGeocodedAddressReachesThePacketOncePerRunNotPerAttempt() = runTest {
+    fun theSnapshotAddressReachesEveryAttemptOfTheSameRun() = runTest {
         val uploader = FakeUploader(
             results = mutableListOf(UploadResult.Failed("offline"), UploadResult.Uploaded()),
         )
-        var calls = 0
-        val queue = queue(
-            uploader,
-            FakeStore(),
-            addressFor = {
-                calls++
-                "广东省深圳市南山区"
-            },
-            scope = this,
-        )
+        val queue = queue(uploader, FakeStore(), scope = this)
 
-        queue.enqueue(run(), context)
+        queue.enqueue(run(), context.copy(addressCity = "广东省中山市"))
         advanceUntilIdle()
 
         assertEquals(2, uploader.inputs.size)
-        assertTrue(uploader.inputs.all { it.address == "广东省深圳市南山区" })
-        assertEquals("两次尝试只逆地理一次", 1, calls)
+        assertTrue(uploader.inputs.all { it.address == "广东省中山市" })
     }
 
     @Test
-    fun aFailingReverseGeocodeUploadsTheOfficialEmptyAddressInstead() = runTest {
+    fun aContextWithoutAnAddressCityUploadsTheOfficialEmptyAddress() = runTest {
         val uploader = FakeUploader()
-        val queue = queue(
-            uploader,
-            FakeStore(),
-            addressFor = { throw java.io.IOException("no route to host") },
-            scope = this,
-        )
+        val queue = queue(uploader, FakeStore(), scope = this)
 
         queue.enqueue(run(), context)
         advanceUntilIdle()

@@ -161,6 +161,11 @@ data class RunLaunch(
     val geoFencesJson: String = "",
     val checkpoints: List<RunCheckpoint> = emptyList(),
     val sequential: Boolean = false,
+    /**
+     * `SportRecord.address` 的来源：起跑时 mod 的 `meta.address.city`。与规则字段同一时刻
+     * 铸进会话——跑步期间的 mod 事实，重试时引用它而不是重新读今天的 mod。
+     */
+    val addressCity: String = "",
 )
 
 /** What a session change means to the runner. The screen turns these into one-line messages. */

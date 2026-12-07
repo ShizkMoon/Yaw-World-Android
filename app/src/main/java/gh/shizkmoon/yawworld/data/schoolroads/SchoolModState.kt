@@ -67,6 +67,11 @@ class SchoolModState(
         val policy: List<RuleBand>,
         val validTime: List<ValidTimeSpan>,
         val fencePoints: List<Pair<Double, Double>>,
+        /**
+         * `meta.address.city`：校区所在市（上传 `address` 字段的来源；直筒子市如中山没有县级
+         * 区划，`district` 是空串，这里只取市段）。空串 = mod 没带 `meta.address`（旧 mod）。
+         */
+        val addressCity: String = "",
     ) {
         /**
          * Does the run's **start** fall inside one `validTime` window?
@@ -221,6 +226,7 @@ class SchoolModState(
                 policy = listOf(band(0), band(1)),
                 validTime = validTime,
                 fencePoints = fence,
+                addressCity = doc.getAsJsonObject("address")?.textAt("city") ?: "",
             )
         }
     }

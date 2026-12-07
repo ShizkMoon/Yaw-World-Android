@@ -19,8 +19,6 @@ class SimulatorUpload(
     private val uploader: RunUploader,
     /** 包体签的体重与性别，与队列同一来源（`user/info` 的缓存），失败退回 dex 的 67/54 kg。 */
     private val profileFor: suspend (UploadContext) -> RunnerProfile? = { null },
-    /** `SportRecord.address`：轨迹起点的逆地理，取不到就是空串，与官方的失败态相同。 */
-    private val addressFor: suspend (SavedRun) -> String = { "" },
     private val uuid: () -> String = { UUID.randomUUID().toString() },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -44,20 +42,13 @@ class SimulatorUpload(
     suspend fun send(run: SavedRun, context: UploadContext): UploadResult {
         val prepared = prepared(run, context) ?: return UploadResult.NotSent
         val snapshot = prepared.upload ?: return UploadResult.NotSent
-        // 权重、性别、逆地理的失败都不是错：官方在同样的失败下照发（回退 67/54 kg、空地址）。
+        // 权重、性别的失败都不是错：官方在同样的失败下照发（回退 67/54 kg）。
         val profile = try {
             profileFor(context)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             null
-        }
-        val address = try {
-            addressFor(prepared)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            ""
         }
         val runToSend = prepared
         return uploader.upload(
@@ -68,7 +59,6 @@ class SimulatorUpload(
                 weightKg = profile?.weightKg ?: 0.0,
                 male = profile?.male == true,
                 unauthorized = context.unauthorized,
-                address = address,
             ),
         )
     }

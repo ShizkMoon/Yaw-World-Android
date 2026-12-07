@@ -91,6 +91,7 @@ class QueueRunUploadSink(
                 stepTop = launch.stepTop,
                 teacherName = run.coachName,
                 unauthorized = unauthorized(),
+                addressCity = launch.addressCity,
             ),
         )
     }

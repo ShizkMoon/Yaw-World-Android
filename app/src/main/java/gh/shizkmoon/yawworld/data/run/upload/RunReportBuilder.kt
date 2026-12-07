@@ -47,9 +47,10 @@ data class RunReportInput(
     val distanceMeters: Double,
     val totalSteps: Int,
     /**
-     * `SportRecord.address`：轨迹起点的逆地理结果，`省+市+区` 直接拼接（`gaode/OooO.java:19-29`）。
-     * 官方在定位回调里写一次，逆地理失败就是空串；本客户端由 [gh.shizkmoon.yawworld.data.geocode.ReverseGeocoder]
-     * 在入队后、建包前现算，算不出来照发空串，不阻塞上传。正文与签名读同一个值。
+     * `SportRecord.address`：官方在定位回调里逆地理一次、`省+市+区` 直接拼接
+     * （`gaode/OooO.java:19-29`），失败就是空串；本客户端自 2026-12-14 起读 mod 的
+     * `meta.address.city`（校区所在市，随快照落盘——校区跑步的答案就是校区所在市），
+     * 正文与签名读同一个值。
      */
     val address: String = "",
     val fivePoints: List<RunFivePoint> = emptyList(),

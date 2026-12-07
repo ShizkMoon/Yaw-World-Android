@@ -10,18 +10,18 @@ updated: 2026-12-14
 
 ## JNI 面
 
-34 个 `Java_gh_shizkmoon_yawworld_data_api_Native*_*` 符号，拆在六个 Kotlin object（2026-12-14 起，object 名直接编进 JNI 符号，调用点可见归属；全部声明在 `NativeCore.kt` 一个文件里），Kotlin 声明 34 个 `external fun`，一一对应：
+31 个 `Java_gh_shizkmoon_yawworld_data_api_Native*_*` 符号，拆在六个 Kotlin object（2026-12-14 起，object 名直接编进 JNI 符号，调用点可见归属；全部声明在 `NativeCore.kt` 一个文件里），Kotlin 声明 31 个 `external fun`，一一对应（同日退役逆地理三导出后 34→31）：
 
 | object | 入口 | 层 |
 | --- | --- | --- |
 | `NativeProtocol`（7） | `apiCall`/`login`/`pathSign`/`buildRunPacket`/`obsPut`/`obsRunRead`/`obsReadTicketBody` | 官方协议（底层） |
 | `NativeRun`（8） | `begin`/`restore`/`fix`/`tick`/`screenState`/`pause`/`resume`/`finish`（旧 `NativeCore.collector*`，前缀由 object 名承担） | 跑步判定引擎 |
-| `NativeData`（9） | `schoolKey`/`schoolRoads`/`address`/`calorie`/`weight`/`cache*`（4） | 纯数据语义 |
-| `NativeSource`（3） | `amap`/`nominatim`/`geojson`（旧 `NativeCore.source*`） | 第三方 HTTP |
+| `NativeData`（8） | `schoolKey`/`schoolRoads`/`calorie`/`weight`/`cache*`（4；`address` 随逆地理退役） | 纯数据语义 |
+| `NativeSource`（1） | `geojson`（旧 `NativeCore.source*`；`amap`/`nominatim` 随逆地理退役） | 第三方 HTTP |
 | `NativeSession`（5） | `sessionDocument`/`checkpoints`/`schoolMod*`（3） | 会话与跑步形状的文档 |
 | `NativeCore`（2） | `version`/`setHttpProxy` | 版本串与进程级传输配置 |
 
-Rust 侧符号分组见 `jni.rs` 模块头，JSON 门面 ↔ Kotlin 对照表见 `src/ffi/mod.rs`。JNI 符号名把 Kotlin 包名与 object 名钉进 ABI：改包名或 object 名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
+Rust 侧符号分组见 `jni.rs` 模块头，JSON 门面 ↔ Kotlin 对照表见 `src/ffi/mod.rs`。上传 `address` 自 2026-12-14 起读 school mod 的 `meta.address.city`（[[third-party-http]]），运行时逆地理（高德/Nominatim）整体退役。JNI 符号名把 Kotlin 包名与 object 名钉进 ABI：改包名或 object 名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
 
 ## 客户端是 core 唯一的消费者
 

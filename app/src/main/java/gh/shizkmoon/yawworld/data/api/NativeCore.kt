@@ -9,8 +9,8 @@ package gh.shizkmoon.yawworld.data.api
  * | --- | --- | --- |
  * | [NativeProtocol] | apiCall / login / pathSign / buildRunPacket / obsPut / obsRunRead / obsReadTicketBody | 官方协议（底层，其余各层都建在它上面） |
  * | [NativeRun] | begin / restore / fix / tick / screenState / pause / resume / finish | 跑步判定引擎 |
- * | [NativeData] | schoolKey / schoolRoads / address / calorie / weight / cache* | 纯数据语义（调用方持路径） |
- * | [NativeSource] | amap / nominatim / geojson | 第三方 HTTP |
+ * | [NativeData] | schoolKey / schoolRoads / calorie / weight / cache* | 纯数据语义（调用方持路径） |
+ * | [NativeSource] | geojson | 第三方 HTTP |
  * | [NativeSession] | sessionDocument / checkpoints / schoolMod* | 会话与跑步形状的文档 |
  * | [NativeCore] | version / setHttpProxy | 版本串与进程级传输配置 |
  *
@@ -42,7 +42,7 @@ object NativeCore {
      * 「APK 里的 core 是哪份源码编出来的」只能靠这个常量钉住：只重编 `.so` 而不改这里，或者改了
      * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
      */
-    const val expectedCoreVersion = "0.1.0+8f4a447bb2ef"
+    const val expectedCoreVersion = "0.1.0+1445b18a362d"
 
     /**
      * 断言当前加载的 core 就是本仓库编出来的那一份。
@@ -173,7 +173,7 @@ object NativeRun {
 
 /**
  * 数据层（`yaw-world-protocol/src/data/`）：客户端 `data/` 的纯逻辑——校名归一化与 digest、
- * 路网清单与几何解析、逆地理响应取段、按 key 读写的文件缓存。仍然是一份 JSON 进、一份 JSON 出；
+ * 路网清单与几何解析、按 key 读写的文件缓存。仍然是一份 JSON 进、一份 JSON 出；
  * 路径（缓存根）由调用方给，core 不读平台钟、不选目录。文档不成形时返回 `{"error":..}`，
  * 调用方先查字段再取值。
  */
@@ -195,13 +195,6 @@ object NativeData {
      * `points` 是 `[lat,lng]` 的 GCJ-02。画不出任何要素时返回 `{"ok":false}`。
      */
     external fun schoolRoads(requestJson: String): String
-
-    /**
-     * 逆地理响应 → 地址段。`requestJson` 是 `{"source":"amap"|"nominatim","response":{..}}`，
-     * 返回 `{"province","city","district"}`；高德三段都有，Nominatim 只有 `city`，
-     * 取不到时是空串（官方记录的失败态）。
-     */
-    external fun address(requestJson: String): String
 
     /**
      * 报文里的千卡（整段平均配速那条）。`requestJson` 是 `{"profileWeightKg","male",
@@ -230,27 +223,14 @@ object NativeData {
 }
 
 /**
- * 第三方 HTTP（`yaw-world-protocol/src/source/`）：**只发一个请求，不做回退。** 回退顺序
- * （先高德后 Nominatim）、共享的四秒截止时间、以及 Nominatim 的每秒一次限速都在调用方：
- * 前两者要一个时钟，后者是进程级状态，一次 FFI 调用装不下。理由见
- * `yaw-world-protocol/src/source/geocode.rs` 的模块注释。
+ * 第三方 HTTP（`yaw-world-protocol/src/source/`）：**只发一个请求**，预算由调用方传
+ * （`timeoutMillis`）。运行时逆地理（高德/Nominatim）自 2026-12-14 退役：上传 `address` 读
+ * mod 的 `meta.address.city`，不再有每次跑步的第三方调用。
  */
 object NativeSource {
     init {
         System.loadLibrary("protocol")
     }
-
-    /**
-     * 一次高德逆地理。`requestJson` 是 `{"lat","lng","key","timeoutMillis"?}`，返回
-     * `{"ok":true,"city":".."}`（高德答不出地名时 `city` 是空串）或 `{"ok":false,"failure":".."}`。
-     */
-    external fun amap(requestJson: String): String
-
-    /**
-     * 一次 Nominatim 逆地理。`requestJson` 是 `{"lat","lng","timeoutMillis"?}`，返回形态同
-     * [amap]。每秒一次的礼貌间隔由调用方掐，这里叫了就发。
-     */
-    external fun nominatim(requestJson: String): String
 
     /**
      * 一份第三方文档（URL 由调用方持有），原样取回文本。`requestJson` 是

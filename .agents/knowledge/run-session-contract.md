@@ -70,7 +70,7 @@ body `{runMode, ruleUpdateTime, geoFenceUpdateTime, selectUnid, operateType}`（
 - `验证签名失败` → 重算 signature 后 `POST api/runnings/upload/originalSign` 传 `{uuid, originalSign}` 兜底一次。命名陷阱：这里传的 `originalSign` 是**带盐**的 signature 值。
 - `allLocJson` 在正文里**恒为空是原版设计**——轨迹的唯一载体是 OBS 对象（LocJsonEntity → gzip → Base64(NO_WRAP) → `PUT <type>/<startTime>/<uuid>.json` text/plain）。**运动期静默**（旁证：外部参照 7.3.92 抓包 HAR）：7~10 分钟运动期间客户端不发任何跑步 HTTP，GPS 由本地传感器采样，跑完才走 OBS+结算——时序基线照此，不要在跑动中插入协议请求。
 
-**当前与官方的已知残差**（都是 `error=10000` 语义下服务端未拒的口径差，记录在案）：`errorCode/geeToken` 写死 `("",-999)`（恰为官方 GeeGuard 回执失败的可达值）；`address` 恒 `""`（官方取首点逆地理，我们无数据源不编）。
+**当前与官方的已知残差**（都是 `error=10000` 语义下服务端未拒的口径差，记录在案）：`errorCode/geeToken` 写死 `("",-999)`（恰为官方 GeeGuard 回执失败的可达值）；`address` 自 2026-12-14 起取 mod 的 `meta.address.city`（随快照落盘，缺字段空串；不再逆地理）。
 
 ## 上传签名（与取点 sign 不同的一套）
 
