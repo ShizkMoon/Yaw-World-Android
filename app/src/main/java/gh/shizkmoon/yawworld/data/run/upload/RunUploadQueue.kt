@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
  * can be tested without a gateway and so its only dependency is the upload contract).
  */
 fun interface RunUploader {
-    suspend fun upload(input: RunReportInput): UploadResult
+    suspend fun upload(report: RunReport): UploadResult
 }
 
 /** What the queue is doing with one run, as the UI would show it. */
@@ -116,9 +116,11 @@ class RunUploadQueue(
             ) {
                 return
             }
-            val snapshot = RunUploadPacket.snapshotOf(current, context, uuid = uuid, now = clock())
+            // 建包与铸快照都在门里（`SavedRunPackets` → `NativeCore.savedRunPacket`）：没有
+            // 样本/门不可用在这里就退出；铸造出的快照此刻落盘，键先于网络落定。
+            val packet = SavedRunPackets.build(current, context, RunUploadRepository.PRE_UPLOAD_RRID, uuid(), clock())
                 ?: return
-            val ready = current.copy(upload = snapshot)
+            val ready = current.copy(upload = packet.mintedSnapshot ?: current.upload)
             contexts[run.id] = context
             // The key must be on disk before the network sees it, or a crash loses the uuid.
             store.replace(ready)
@@ -204,17 +206,21 @@ class RunUploadQueue(
             }
 
             val result = try {
-                uploader.upload(
-                    RunUploadPacket.inputOf(
-                        run,
-                        snapshot,
-                        uid = context.uid,
-                        weightKg = profile?.weightKg ?: 0.0,
-                        male = profile?.male == true,
-                        unauthorized = context.unauthorized,
-                        address = address,
-                    ),
+                val packet = SavedRunPackets.build(
+                    run,
+                    context,
+                    RunUploadRepository.PRE_UPLOAD_RRID,
+                    snapshot.uuid,
+                    clock(),
+                    weightKg = profile?.weightKg ?: 0.0,
+                    male = profile?.male == true,
+                    address = address,
                 )
+                if (packet == null) {
+                    UploadResult.Failed("上传包体构建失败：core 不可用或输入被拒")
+                } else {
+                    uploader.upload(packet.report)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

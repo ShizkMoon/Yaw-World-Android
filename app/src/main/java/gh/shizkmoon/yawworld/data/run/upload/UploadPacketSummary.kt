@@ -2,6 +2,7 @@ package gh.shizkmoon.yawworld.data.run.upload
 
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsStore
 import com.google.gson.JsonElement
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.time.Instant
 import java.time.ZoneId
@@ -72,29 +73,41 @@ internal object UploadPacketSummary {
         DateTimeFormatter.ofPattern("MM-dd HH:mm:ss").withZone(ZoneId.of("Asia/Shanghai"))
 
     /** The identity of the packet: which run, which rule set, which checkpoints. */
-    fun identityOf(input: RunReportInput, report: RunReport): String = buildString {
+    fun identityOf(reportInput: JsonObject?, report: RunReport): String = buildString {
         append("obs=").append(report.objectKey.substringBeforeLast('/'))
-        append(" area=").append(input.runAreaId).append(" unid=").append(input.unid)
-        append(" point=").append(input.fivePoints.count { it.isPass }).append('/').append(input.fivePoints.size)
-        append(" start=").append(CLOCK.format(Instant.ofEpochMilli(input.startMillis)))
-        append(" stop=").append(CLOCK.format(Instant.ofEpochMilli(input.stopMillis)))
-        appendRules(input, report)
+        val input = reportInput
+        if (input == null) {
+            append(" input=missing")
+            return@buildString
+        }
+        append(" area=").append(input.get("runAreaId")?.takeIf { it.isJsonPrimitive })
+        append(" unid=").append(input.get("unid")?.takeIf { it.isJsonPrimitive })
+        val fivePoints = input.getAsJsonArray("fivePoints")
+        if (fivePoints != null) {
+            append(" point=").append(fivePoints.count { it.asJsonObject.get("passed")?.asBoolean == true })
+                .append('/').append(fivePoints.size())
+        }
+        append(" start=").append(CLOCK.format(Instant.ofEpochMilli(input.get("startMillis")?.takeIf { it.isJsonPrimitive }?.asLong ?: 0)))
+        append(" stop=").append(CLOCK.format(Instant.ofEpochMilli(input.get("stopMillis")?.takeIf { it.isJsonPrimitive }?.asLong ?: 0)))
+        appendRules(report)
     }
 
-    /** The run's totals, exactly as serialised into the body. */
-    fun fieldsOf(input: RunReportInput, report: RunReport): String = render(report, FIELD_KEYS)
-
-    /** `complete` / `selRunTime` / `unCompleteReason`, the values that decide the server's verdict. */
-    fun verdictOf(input: RunReportInput, report: RunReport): String = render(report, VERDICT_KEYS)
-
-    private fun StringBuilder.appendRules(input: RunReportInput, report: RunReport) {
+    /**
+     * The rule set the run was started under, read back out of the serialised body so the line
+     * says what was actually sent.
+     */
+    private fun StringBuilder.appendRules(report: RunReport) {
         val body = runCatching { JsonParser.parseString(report.bodyJson).asJsonObject }.getOrNull()
         // A body that does not parse is reported once, on the totals line; the identity still stands.
         if (body == null) return
-        NUMERIC_KEYS.filter { it in RULE_KEYS }.forEach { key ->
-            appendPrimitive(key, body.get(key))
-        }
+        NUMERIC_KEYS.filter { it in RULE_KEYS }.forEach { key -> appendPrimitive(key, body.get(key)) }
     }
+
+    /** The run's totals, exactly as serialised into the body. */
+    fun fieldsOf(report: RunReport): String = render(report, FIELD_KEYS)
+
+    /** `complete` / `selRunTime` / `unCompleteReason`, the values that decide the server's verdict. */
+    fun verdictOf(report: RunReport): String = render(report, VERDICT_KEYS)
 
     private fun render(report: RunReport, keys: List<String>): String {
         val body = runCatching { JsonParser.parseString(report.bodyJson).asJsonObject }.getOrNull()
@@ -110,9 +123,9 @@ internal object UploadPacketSummary {
     }
 
     /** Record all three lines. Called once per attempt, right after the packet is built. */
-    fun record(input: RunReportInput, report: RunReport) {
-        DiagnosticsStore.append(DiagnosticsStore.LEVEL_INFO, TAG, identityOf(input, report))
-        DiagnosticsStore.append(DiagnosticsStore.LEVEL_INFO, TAG_FIELDS, fieldsOf(input, report))
-        DiagnosticsStore.append(DiagnosticsStore.LEVEL_INFO, TAG_VERDICT, verdictOf(input, report))
+    fun record(reportInput: JsonObject?, report: RunReport) {
+        DiagnosticsStore.append(DiagnosticsStore.LEVEL_INFO, TAG, identityOf(reportInput, report))
+        DiagnosticsStore.append(DiagnosticsStore.LEVEL_INFO, TAG_FIELDS, fieldsOf(report))
+        DiagnosticsStore.append(DiagnosticsStore.LEVEL_INFO, TAG_VERDICT, verdictOf(report))
     }
 }

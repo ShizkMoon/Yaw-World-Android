@@ -231,6 +231,138 @@ object NativeCore {
      */
     external fun checkpoints(requestJson: String): String
 
+    /**
+     * 历史页的逐条计入统计：整个已加载的记录列表进，每条的计入里程与服务端是否认账出。
+     * `requestJson` 是 `{"records":[{"id","complete","startMillis","validDistanceMeters"}…],
+     * "mod":"<mod 原文>","sex":<0|1>,"zoneOffsetSeconds":<设备 UTC 偏移秒>}`，返回
+     * `{"rows":{"<id>":{"credited":<米>,"invalid":<bool>}},"creditedTotal":<米>}` 或
+     * `{"error":".."}`。
+     *
+     * 口径在 `yaw-world-protocol/src/data/credited.rs`：单条先过起计线（`minDistance`），
+     * 同一自然日（设备时区）的有效跑按开跑时刻依次共用每日上限（`dayGoal`）；无效记录
+     * （`complete == false` 或开跑时刻不在 mod 的 `validTime` 窗内）记 0 且不占当日额度。
+     * mod 文本缺失或解析不了时不截断、只按 `complete` 判——与 Kotlin 原实现加载 mod 前的读法一致。
+     */
+    external fun historyTable(requestJson: String): String
+
+    /**
+     * 「今天已被服务端计入的里程」总数（模拟页预览扣每日上限用）。请求文档与返回形状同
+     * [historyTable]（`records` 只传今天的记录，调用方读 `creditedTotal`）。
+     */
+    external fun creditedToday(requestJson: String): String
+
+    /**
+     * mod 的两个准入判定：一次开跑时刻是否落在 `validTime` 窗内、是否落在 `validDate` 学期内。
+     * `requestJson` 是 `{"text":<mod 原文>,"startMillis":<开跑时刻>,"zoneOffsetSeconds":<UTC 偏移秒>}`，
+     * 返回 `{"inValidTime":<bool|null>,"inValidDate":<bool|null>}`（`null` = 规则没带该阈值）
+     * 或 `{"error":".."}`（窗口或学期字段残缺，与客户端原读法一致）。
+     *
+     * 这是窗口/学期判定的唯一实现：历史页徽章（[historyTable]）、模拟页预览（经
+     * [NativeSimulator.simPreview] 的 `inValidTime`/`inValidDate` 传入）与我的页都读它。
+     */
+    external fun modCovers(requestJson: String): String
+
+    /**
+     * 跑步收尾判定。`requestJson` 是
+     * `{"durationSeconds","distanceMeters","checkpoints"?:[{"isPass","isFixed","position"}…],
+     * "selDistanceMeters"?,"selRunTimeSeconds"?,"policy"?,"destinationDistanceMeters"?}`：
+     * `checkpoints` 缺省时只答 `{"uploadable":<bool>}`（官方 30 s / 100 m 上传门）；给了
+     * `checkpoints` 就按服务端 `policy` 选状态机（0/未知→随机、1→顺序、2→终点），补出
+     * `{"complete":<bool>,"unCompleteReason":<int>}`。`destinationDistanceMeters` 不是数字
+     * （Kotlin 无法序列化 NaN）读作「没有最后一钉」。口径在
+     * `yaw-world-protocol/src/data/verdict.rs`，含 BigDecimal HALF_UP 千米圆整。
+     */
+    external fun runVerdict(requestJson: String): String
+
+    /**
+     * 存档跑步（`TrackStore` 落盘的 `StoredRun` 文档原样）→ 上传包体，一次调用。`requestJson`
+     * 是 `{"savedRun":<StoredRun 原样 JSON>,"context":{uid,unauthorized,address,
+     * zoneOffsetSeconds,selDistance,policy,selMinRunTimeSeconds,timeInterval,unqualifiedRate,
+     * stepBottom,intervalStepModel,speedStandard,speedTop,stepTop,teacherName,weightKg,male,
+     * "uuid"?,"nowMillis"?},"rrid","salt5"}`。
+     *
+     * 返回 `buildRunPacket` 的同一份包体文档外带 `"reportInput"`（包体由它算出，诊断导出读）
+     * 与 `"snapshot"`：存档没有快照时 core 按官方口径铸造一份（`startTime` 校准回退、
+     * `stopTime` 的旧记录 `endedAt` 兼容路径、`flag` 的确定性抖动）并随答带出，调用方持久化；
+     * 已有快照的原样复用（`snapshot` 为 `null`）。返回 `{"error":..}`：存档没有样本、缺
+     * `uuid`、或字段不成形。存档里的 NaN 字面量按「缺测」宽容读。
+     */
+    external fun savedRunPacket(requestJson: String): String
+
+    /**
+     * 点位请求 + 应答成表，一次调用。`requestJson` 是
+     * `{"session":<会话文档>,"longitude","latitude","selectedUnid","runAreaId","distance","uuid"}`，
+     * body 与 `sign`（`md5((origin + path).replace("https","http") + salt5)`）都由 core 拼——
+     * 这是最后一个还在 Kotlin 拼 body 的请求。返回该次调用的结果文档外带 `"points"`：
+     * `[{id,name,gcj02:{latitude,longitude},radiusMeters,isFixed}…]`（`glon/glat` 优先，裸对走
+     * BD-09 反变换；解析宽容，认不出的形状答空表，调用方报「没有点位」）。
+     */
+    external fun fivePoint(requestJson: String): String
+
+    /**
+     * `runModePolicy` 读取 + 规则表。`requestJson` 是
+     * `{"session":<会话文档>,"selectUnid":<校区 unid>}`，返回结果文档外带
+     * `"policy":{policy,minDistance,dayGoal,minRunTime,timeInterval,unqualifiedRate,stepBottom,
+     * intervalStepModel,speedStandard,speedTop,stepTop,freedomElectronicFence,areas[...],
+     * geoFenceUpdateTime,message}`，或 `{"error":".."}`（业务错误码除 0/10000、缺 `policy`）。
+     */
+    external fun runPolicy(requestJson: String): String
+
+    /**
+     * 写路径的预签名 PUT 票据体。`requestJson` 是 `{"objectKey":..}`，返回请求体字符串
+     * （`bucketName` 为写路径常量、`method:"Put"`、`contentType:"text/plain"`）。与读路径的
+     * [obsReadTicketBody] 只差这两处。
+     */
+    external fun obsPutTicketBody(requestJson: String): String
+
+    /**
+     * `obs/temporary/url` 的 `data` → 票据。`requestJson` 是 `{"data":<data 原文>}`，返回
+     * `{"ticket":{"signedUrl","headers":[{name,value}…]}|null,"note":".."}`：对象形状要带
+     * 头（没有它签名就缺在请求里），裸 URL 形状只在无查询串时接受。
+     */
+    external fun obsTicketParse(requestJson: String): String
+
+    /**
+     * 记录详情成表。`requestJson` 是 `{"detail":<recordDetail 的 data>}`，返回
+     * `{"record":{uuid,rrid,startedAtMillis,distanceMeters,validDistanceMeters,durationSeconds,
+     * calorieKcal,totalSteps,avgStepFreq,paceSecondsPerKm,statusInfo,appealStatus,canAppeal,
+     * totalAscentMeters,averagePowerWatts,complete}|null}`：`startTime` 缺失时 `record` 为
+     * `null`（调用方按「没有详情」渲染）；`speed` 是分/公里，×60 归一成秒/公里。
+     */
+    external fun recordDetailForm(requestJson: String): String
+
+    /**
+     * 历史列表成表 + 逐条计入判定，一次调用。`requestJson` 是
+     * `{"records":[<records 的 bean>…],"mod":<mod 原文>,"sex":<0|1>,"zoneOffsetSeconds":<偏移秒>}`，
+     * 返回 `{"rows":[{id,startedAtMillis,distanceMeters,validDistanceMeters,durationMillis,
+     * complete,rrid,credited,invalid}…],"creditedTotal":<米>}` 或 `{"error":".."}`，行序保持
+     * 调用方顺序；`startTime` 缺失的行被丢弃（调用方按「该行不可渲染」处理）。计入与
+     * [historyTable] 同一引擎（起计线 + 同日依次扣上限）。
+     */
+    external fun historyForm(requestJson: String): String
+
+    /**
+     * 学期卡成表。`requestJson` 是
+     * `{"homePageData":<home/page 的 data>|null,"personalData":<v41 的 data>|null,
+     * "summaryData":<recordssummary 的 data>|null,"records":[<records 行>…]?,"mod"?,"sex"?,
+     * "zoneOffsetSeconds"?,"nowMillis"}`，返回
+     * `{"homePage":{sid,goalKm,sname,hasAnyUsefulField}|null,"homeNote"?,"personal":{sid,sname}|null,
+     * "personalNote"?,"summary":{distanceKm,goalKm,progressPercent,validKm,sname,semesterCount,
+     * semesterValidCount}|null,"summaryAllZero":bool,"window":{startDay,endDay,fraction}|null,
+     * "counts":{count,valid}|null}`。计数从 records 自己数（服务端计数键恒 0），开跑在
+     * `validTime` 窗外的不计——与 [historyTable] 同一窗口判定。编排（哪个端点、要不要重试）
+     * 与错误话术留给调用方。
+     */
+    external fun semesterCard(requestJson: String): String
+
+    /**
+     * 围栏环 → `SportRecord.geoFencesJson` 的 blob。`requestJson` 是
+     * `{"fences":[{id,name,points:[{latitude,longitude}],"barePoints"?:[...]}]}`，返回
+     * `{"geoFencesJson":"[{distance,id,name,points[{glat,glng,lat,lng}]}]"}`：顶点带双基准，
+     * 服务端自带的裸对原样引用，GCJ-only 的环用 `gcj02ToBd09` 补齐。
+     */
+    external fun geoFencesJson(requestJson: String): String
+
     /** Core library version: `<crate 版本>+<核心源文件集 sha256 前 12 位>`，见 [expectedCoreVersion]。 */
     external fun version(): String
 
@@ -252,7 +384,7 @@ object NativeCore {
      * 「APK 里的 core 是哪份源码编出来的」只能靠这个常量钉住：只重编 `.so` 而不改这里，或者改了
      * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
      */
-    const val expectedCoreVersion = "0.1.0+ba8b268deb02"
+    const val expectedCoreVersion = "0.1.0+77f0e6acc0ca"
 
     /**
      * 断言当前加载的 core 就是本仓库编出来的那一份。

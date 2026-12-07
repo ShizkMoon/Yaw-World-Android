@@ -6,8 +6,6 @@ import gh.shizkmoon.yawworld.data.api.coreRequest
 import gh.shizkmoon.yawworld.data.api.textAt
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -37,6 +35,8 @@ class SchoolModState(
      * canned parser: the production call is core's `schoolModParse` (see the companion).
      */
     private val parse: (String) -> SchoolModDoc? = Companion::parseWithCore,
+    /** 窗口/学期判定门（[NativeCore.modCovers]），注入以便 JVM 单测喂 canned 应答。 */
+    internal val covers: (String) -> String = { input -> NativeCore.modCovers(input) },
 ) {
     /** One gender's rule band, in the rule's own units (min/km floats, spm). */
     data class RuleBand(
@@ -68,38 +68,6 @@ class SchoolModState(
         val validTime: List<ValidTimeSpan>,
         val fencePoints: List<Pair<Double, Double>>,
     ) {
-        /**
-         * Does the run's **start** fall inside one `validTime` window?
-         *
-         * 只看开跑时刻（2026-12-05 用户口径：拟真链的开始时间本来就是 当前时刻−总用时 倒推
-         * 出来的，开跑在窗内即有效；服务端 11016 也只审开始时刻）。Each window is a clock
-         * range (`{"start":"06:00:00","end":"21:00:00"}`) resolved on the day the run starts, in
-         * [zone], both edges inclusive. Null when the rule carries no window: that reads as "no
-         * threshold to fail on", not as "always inside".
-         */
-        fun coversStart(startMillis: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean? {
-            if (validTime.isEmpty()) return null
-            val day = Instant.ofEpochMilli(startMillis).atZone(zone).toLocalDate()
-            val start = Instant.ofEpochMilli(startMillis).atZone(zone).toLocalTime()
-            return validTime.any { span ->
-                !start.isBefore(LocalTime.parse(span.start)) && !start.isAfter(LocalTime.parse(span.end))
-            }
-        }
-
-        /** The season window of the first band that carries one; null when the rule predates the field. */
-        val season: ValidDateSpan?
-            get() = policy.firstNotNullOfOrNull { it.validDate }
-
-        /**
-         * Does the run's start date fall inside the scored-run season (`validDate`)? Both date
-         * edges inclusive. Null when the rule carries no season: no threshold to fail on, the
-         * same reading [coversStart] gives a missing window.
-         */
-        fun coversSeason(startMillis: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean? {
-            val span = season ?: return null
-            val day = Instant.ofEpochMilli(startMillis).atZone(zone).toLocalDate()
-            return !day.isBefore(LocalDate.parse(span.start)) && !day.isAfter(LocalDate.parse(span.end))
-        }
     }
 
     data class UiState(
@@ -172,7 +140,20 @@ class SchoolModState(
      */
     fun isInvalidRun(complete: Boolean, startMillis: Long): Boolean {
         if (!complete) return true
-        return _state.value.doc?.coversStart(startMillis) == false
+        val zoneOffset = ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds
+        val answer = coreAnswer(
+            covers(
+                coreRequest {
+                    addProperty("text", _state.value.text)
+                    addProperty("startMillis", startMillis)
+                    addProperty("zoneOffsetSeconds", zoneOffset)
+                },
+            ),
+        )
+        // 判定缺席（规则没带 validTime）不减；只有明确「窗外」才无效。mod 没加载时 text 为
+        // 空、两个判定都是 null——与旧读法（只有 complete 可读）同向。
+        return answer.get("inValidTime")?.isJsonNull?.not() == true &&
+            !answer.get("inValidTime").asBoolean
     }
 
     private companion object {

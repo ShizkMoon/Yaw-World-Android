@@ -46,6 +46,7 @@ class ProfileSemesterRepositoryTest {
         val api = ScriptedApi()
         val result = repository(api).load()
 
+        println("DBG result=" + result + " semesterError=" + result.getOrNull()?.semesterError)
         assertTrue(result.isSuccess)
         val sent = api.summaryBodies.map { it["sid"].asInt }
         assertEquals(listOf(9617), sent)

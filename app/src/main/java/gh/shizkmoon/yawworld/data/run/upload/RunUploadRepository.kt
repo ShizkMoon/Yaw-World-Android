@@ -36,7 +36,7 @@ class RunUploadRepository(
     private val gateway: RunUploadGateway,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    suspend fun upload(input: RunReportInput, rrid: String = PRE_UPLOAD_RRID): UploadResult {
+    suspend fun upload(report: RunReport): UploadResult {
         // A reason from a previous call can never belong to this one.
         UploadTrace.clear()
 
@@ -53,12 +53,9 @@ class RunUploadRepository(
         // fallback (`buildInKotlin`) is gone: a second implementation of the same wire format is
         // how packets drift, and a failed build must be a visible failure, not a silent engine
         // switch.
-        val report = RunReportBuilder.build(input, rrid)
-        if (report == null) {
-            trace("build ok=false reason=core-unavailable")
-            return UploadResult.Failed(BUILD_UNAVAILABLE_MESSAGE)
-        }
-        UploadPacketSummary.record(input, report)
+        // 建包在门里（`SavedRunPackets` → `NativeCore.savedRunPacket`）：进到这里的就是一份
+        // 已建好的包体，门不可用的失败在建包处就变成 `UploadResult.Failed`。
+        UploadPacketSummary.record(report.reportInput, report)
 
         // One line per step, all under [TRACE_TAG]: the 2026-11-01 export could only say "200,
         // error=-10000", and no amount of reading the body afterwards can tell whether the packet
@@ -118,7 +115,7 @@ class RunUploadRepository(
                 trace("save error=signature msg=${SaveResult.SignatureRejected.MESSAGE}")
                 // The dex submits the salted signature as `originalSign` and stops there: the
                 // server has the record's identity, so a retry would produce a second refusal.
-                runCatching { gateway.submitOriginalSign(input.uuid, report.signature) }
+                runCatching { gateway.submitOriginalSign(report.signFields["uuid"] ?: "", report.signature) }
                 UploadResult.Refused(SaveResult.SignatureRejected.MESSAGE, subject = SUBJECT_SIGN)
             }
             // The envelope's own error number is the only handle a support call has, and the
@@ -157,17 +154,17 @@ class RunUploadRepository(
      * The uuid and the digest are printed in 4-character groups on purpose: the diagnostics store
      * masks every digit run of 7 or more (`DiagnosticsStore.LONG_DIGITS`), which would turn a
      * contiguous 16-hex digest into `***` about a third of the time and make two attempts
-     * incomparable. Grouping changes nothing about the values — [RunReportBuilder.signMaterialDigest]
+     * incomparable. Grouping changes nothing about the values — [SavedRunPackets.signMaterialDigest]
      * still returns the contiguous hex.
      */
     private fun traceBuild(report: RunReport) {
         val keyCount = runCatching {
-            JsonParser.parseString(report.bodyJson).asJsonObject.size()
+            SavedRunPackets.bodyKeyCount(report.bodyJson)
         }.getOrDefault(0)
         trace(
             "build uuid=${grouped(inputUuid(report))} ok=true bodyKeys=$keyCount" +
                 " bodyLen=${report.bodyJson.toByteArray(Charsets.UTF_8).size}" +
-                " signDigest=${grouped(RunReportBuilder.signMaterialDigest(report.signFields))}",
+                " signDigest=${grouped(SavedRunPackets.signMaterialDigest(report.signFields))}",
         )
     }
 

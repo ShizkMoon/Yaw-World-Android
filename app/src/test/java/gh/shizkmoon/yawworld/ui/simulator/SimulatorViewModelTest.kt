@@ -16,7 +16,7 @@ import gh.shizkmoon.yawworld.data.profile.ProfileUser
 import gh.shizkmoon.yawworld.data.run.RunMode
 import gh.shizkmoon.yawworld.data.run.RunPolicy
 import gh.shizkmoon.yawworld.data.run.track.UploadState
-import gh.shizkmoon.yawworld.data.run.upload.RunReportInput
+import gh.shizkmoon.yawworld.data.run.upload.RunReport
 import gh.shizkmoon.yawworld.data.run.upload.RunUploader
 import gh.shizkmoon.yawworld.data.run.upload.SimulatorUpload
 import gh.shizkmoon.yawworld.data.run.upload.UploadResult
@@ -344,11 +344,12 @@ class SimulatorViewModelTest {
             val preview = state.preview!!
             assertEquals(5, preview.track.size)
             assertEquals(1348L, preview.durationSeconds)
-            // The preview carries the sim's own numbers, and the qualification verdict with them.
+            // The preview carries the sim's own numbers, and the qualification verdict with them
+            // (the verdict is the simPreview door's canned answer here; the real arithmetic is
+            // the sim crate's `sim_preview_json` tests).
             assertEquals(2_247, preview.distanceMeters)
             assertEquals(143, preview.cadenceSpm) // fixture's mean moving cadence
-            val qualification = state.qualification!!
-            assertTrue(qualification.qualified)
+            assertTrue(preview.qualified)
         }
 
     @Test
@@ -464,9 +465,17 @@ class SimulatorViewModelTest {
     @Test
     fun aRefusedPlanStaysOffTheMap() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val viewModel = viewModel(simulate = {
-                """{"error":"target mileage 9000 m outside the rules' bounds [1500, 8000] m"}"""
-            })
+            // The door passes the record's own refusal through verbatim — the page then fails the
+            // same way a simRun refusal would.
+            val viewModel = viewModel(
+                simulate = {
+                    """{"error":"target mileage 9000 m outside the rules' bounds [1500, 8000] m"}"""
+                },
+                simPreview = { request ->
+                    com.google.gson.JsonParser.parseString(request).asJsonObject
+                        .get("raw")?.asString ?: "{}"
+                },
+            )
             advanceUntilIdle()
             viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
@@ -582,8 +591,12 @@ class SimulatorViewModelTest {
     fun anUnqualifiedPreviewGreysTheUploadGate() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             // A record whose pace is slower than the rule band: the preview shows, the upload
-            // button greys out, and tapping upload does nothing.
-            val viewModel = viewModel(simulate = { SLOW_ANSWER })
+            // button greys out, and tapping upload does nothing. The verdict is the door's canned
+            // answer for the slow fixture (the arithmetic lives in the sim crate's tests).
+            val viewModel = viewModel(
+                simulate = { SLOW_ANSWER },
+                simPreview = { if (it.contains("2500")) SLOW_PREVIEW_ANSWER else SIM_PREVIEW_ANSWER },
+            )
             advanceUntilIdle()
             viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
 
@@ -592,9 +605,9 @@ class SimulatorViewModelTest {
 
             val state = viewModel.uiState.value
             assertEquals(SimulatorPhase.PREVIEWED, state.phase)
-            val qualification = state.qualification!!
-            assertTrue(qualification.paceTooSlow)
-            assertFalse(qualification.qualified)
+            val preview = state.preview!!
+            assertTrue(preview.paceTooSlow)
+            assertFalse(preview.qualified)
             // The gate is the page's own rule: 上传 does not send an unqualified record.
             viewModel.upload()
             advanceUntilIdle()
@@ -627,6 +640,7 @@ class SimulatorViewModelTest {
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val viewModel = viewModel(
                 simulate = { SIM_ANSWER },
+                simPreview = { CAPPED_PREVIEW_ANSWER },
                 creditedToday = { 8000 },
             )
             advanceUntilIdle()
@@ -636,7 +650,7 @@ class SimulatorViewModelTest {
             advanceUntilIdle()
 
             assertEquals(SimulatorPhase.PREVIEWED, viewModel.uiState.value.phase)
-            assertEquals(0, viewModel.uiState.value.qualification!!.creditedMeters)
+            assertEquals(0, viewModel.uiState.value.preview!!.creditedMeters)
             assertFalse(viewModel.uiState.value.canUpload)
             viewModel.upload()
             advanceUntilIdle()
@@ -671,20 +685,23 @@ class SimulatorViewModelTest {
             assertFalse(state.canUpload)
             assertEquals(UploadState.PENDING, state.uploadState)
 
-            val input = uploader.inputs.single()
-            assertEquals(preview.distanceMeters, input.distanceMeters.roundToInt())
-            assertEquals(preview.track.size, input.samples.size)
-            assertEquals(preview.track.map { it.latitude }, input.samples.map { it.point.latitude })
-            assertTrue(input.samples.first().point.isValid)
-            assertEquals(1_348_000L, input.runDurationMillis)
-            assertEquals(3001, input.unid)
-            assertEquals(5, input.samples.first().rowType)
-            assertEquals(6, input.samples.last().rowType)
+            val report = uploader.reports.single()
+            val input = report.reportInput!!
+            assertEquals(preview.distanceMeters, report.distanceMeters.roundToInt())
+            val samples = input.getAsJsonArray("samples")
+            val fivePoints = input.getAsJsonArray("fivePoints")
+            assertEquals(preview.track.size, samples.size())
+            assertEquals(preview.track.map { it.latitude }, samples.map { it.asJsonObject.get("lat").asDouble })
+            assertEquals(1_348_000L, input.get("runDurationMillis")?.takeIf { it.isJsonPrimitive }?.asLong)
+            assertEquals(3001, input.get("unid").asInt)
+            // 起跑/收尾两行由报文层覆盖为 5/6；门输入侧读存档形状，这里钉门把存档点带全。
+            assertEquals(5, samples.first().asJsonObject.get("rowType").asInt)
+            assertEquals(6, samples.last().asJsonObject.get("rowType").asInt)
             // Every mandatory point was visited, in the server's order.
-            assertEquals(2, input.fivePoints.size)
-            assertEquals(listOf(0, 1), input.fivePoints.map { it.position })
-            assertTrue(input.fivePoints.all { it.isPass })
-            assertEquals(listOf(11, 12), input.fivePoints.map { it.id })
+            assertEquals(2, fivePoints.size())
+            assertEquals(listOf(0, 1), fivePoints.map { it.asJsonObject.get("position").asInt })
+            assertTrue(fivePoints.all { it.asJsonObject.get("passed").asBoolean })
+            assertEquals(listOf(11, 12), fivePoints.map { it.asJsonObject.get("id").asInt })
 
             uploader.gate.complete(UploadResult.Uploaded())
             advanceUntilIdle()
@@ -746,7 +763,7 @@ class SimulatorViewModelTest {
             assertEquals(SimulatorPhase.SENDING, viewModel.uiState.value.phase)
             assertEquals(UploadState.PENDING, viewModel.uiState.value.uploadState)
             assertEquals(1, uploader.calls)
-            assertEquals(3001, uploader.inputs.single().unid)
+            assertEquals(3001, uploader.reports.single().reportInput?.get("unid")?.asInt)
 
             uploader.gate.complete(UploadResult.Uploaded())
             advanceUntilIdle()
@@ -799,7 +816,7 @@ class SimulatorViewModelTest {
             // 重发是同一条记录：同一个 uuid，服务端的去重键不变；这条又失败了，
             // 弹窗随之再置一次。
             assertEquals(2, uploader.calls)
-            assertEquals(1, uploader.inputs.map { it.uuid }.distinct().size)
+            assertEquals(1, uploader.reports.map { it.reportInput?.get("uuid")?.asString }.distinct().size)
             assertEquals("timeout", viewModel.uiState.value.uploadDialog)
         }
 
@@ -838,7 +855,7 @@ class SimulatorViewModelTest {
             viewModel.retryUpload()
             runCurrent()
             assertEquals(2, uploader.calls)
-            assertEquals(1, uploader.inputs.map { it.uuid }.distinct().size)
+            assertEquals(1, uploader.reports.map { it.reportInput?.get("uuid")?.asString }.distinct().size)
         }
 
     @Test
@@ -1064,6 +1081,9 @@ class SimulatorViewModelTest {
         upload: SimulatorUpload? = null,
         session: UserSession? = null,
         simulate: (String) -> String = { error("the sim must not be called") },
+        simPreview: (String) -> String = { SIM_PREVIEW_ANSWER },
+        modCovers: (String) -> String = { NO_THRESHOLD_ANSWER },
+        simRecord: (String) -> String = { SIM_RECORD_ANSWER },
         school: String? = null,
         schoolRoads: FakeSchoolRoads? = null,
         mods: SchoolModRepository? = null,
@@ -1091,6 +1111,9 @@ class SimulatorViewModelTest {
         nowMillis = { now },
         computeDispatcher = mainDispatcherRule.dispatcher,
         simulate = simulate,
+        simPreview = simPreview,
+        modCovers = modCovers,
+        simRecord = simRecord,
         // What `SimulatorScreen`'s LaunchedEffect does on the page's first composition.
     ).also {
         it.ensureZone()
@@ -1150,13 +1173,13 @@ class SimulatorViewModelTest {
 
     private class GatedUploader : RunUploader {
         val gate = CompletableDeferred<UploadResult>()
-        val inputs = mutableListOf<RunReportInput>()
+        val reports = mutableListOf<RunReport>()
         var calls = 0
             private set
 
-        override suspend fun upload(input: RunReportInput): UploadResult {
+        override suspend fun upload(report: RunReport): UploadResult {
             calls++
-            inputs += input
+            reports += report
             return gate.await()
         }
     }
@@ -1164,13 +1187,13 @@ class SimulatorViewModelTest {
     /** Answers the script in order; the last answer repeats once the list is exhausted. */
     private class ScriptedUploader(vararg answers: UploadResult) : RunUploader {
         private val answers = ArrayDeque(answers.toList())
-        val inputs = mutableListOf<RunReportInput>()
+        val reports = mutableListOf<RunReport>()
         var calls = 0
             private set
 
-        override suspend fun upload(input: RunReportInput): UploadResult {
+        override suspend fun upload(report: RunReport): UploadResult {
             calls++
-            inputs += input
+            reports += report
             return if (answers.size > 1) answers.removeFirst() else answers.first()
         }
     }
@@ -1216,6 +1239,49 @@ class SimulatorViewModelTest {
             "\"total_sec\": 1348.0",
             "\"total_sec\": 2500.0",
         )
+
+        /**
+         * The `simPreview` answer for [SIM_ANSWER]: the six cells and their verdicts. The real
+         * arithmetic lives in the sim crate's `sim_preview_json` tests; here the door is canned.
+         */
+        val SIM_PREVIEW_ANSWER = """
+            {"distanceMeters":2247,"durationSeconds":1348,"paceSecondsPerKm":600,"cadenceSpm":143,
+             "creditedMeters":2247,"startEpochMillis":1759998652000,
+             "paceTooSlow":false,"paceTooFast":false,"cadenceTooLow":false,"cadenceTooHigh":false,
+             "outsideValidTime":false,"outsideValidDate":false,"qualified":true}
+        """.trimIndent()
+
+        /** The same, for [SLOW_ANSWER]: 2500 s over 2246.9 m ≈ 1113 s/km, slower than the band. */
+        val SLOW_PREVIEW_ANSWER = """
+            {"distanceMeters":2247,"durationSeconds":2500,"paceSecondsPerKm":1113,"cadenceSpm":143,
+             "creditedMeters":0,"startEpochMillis":1759997500000,
+             "paceTooSlow":true,"paceTooFast":false,"cadenceTooLow":false,"cadenceTooHigh":false,
+             "outsideValidTime":false,"outsideValidDate":false,"qualified":false}
+        """.trimIndent()
+
+        /** [SIM_PREVIEW_ANSWER] with the day's budget spent: the same run, credited 0. */
+        val CAPPED_PREVIEW_ANSWER = SIM_PREVIEW_ANSWER.replace("\"creditedMeters\":2247", "\"creditedMeters\":0")
+
+        /**
+         * `modCovers` 的「无阈值」应答：两个判定都是 null（规则没带 validTime/validDate），
+         * 键省略即与「判定缺席」同形，由 [NO_THRESHOLD_ANSWER] 以显式 null 摆出来。
+         */
+        val NO_THRESHOLD_ANSWER = """{"inValidTime":null,"inValidDate":null}"""
+
+        /**
+         * `simRecord` 的 canned 应答：与 [SIM_ANSWER] 同一条 2247 m 记录的 app 形状（fixes 5 s
+         * 网格、累计步数），供 [gh.shizkmoon.yawworld.data.run.track.SimRecordBuilder] 读回。
+         */
+        val SIM_RECORD_ANSWER = """
+            {"samples":[
+              {"latitude":30.5000,"longitude":114.4000,"timestampMillis":1759998652000,"accuracyMeters":null,"altitudeMeters":null,"satellites":0,"provider":"gps","speedMetersPerSecond":0.0,"rowType":0,"locType":1,"rowState":1,"stepDistanceMeters":0.0},
+              {"latitude":30.5009,"longitude":114.4009,"timestampMillis":1759998655000,"accuracyMeters":5.0,"altitudeMeters":11.0,"satellites":18,"provider":"gps","speedMetersPerSecond":1.9,"rowType":0,"locType":1,"rowState":1,"stepDistanceMeters":0.0}
+            ],
+             "stepsPerTenSec":[{"avgDiff":0.0,"beginTime":1759998652000,"endTime":1759998662000,"flag":1759998652000,"id":1,"maxDiff":0.0,"minDiff":1000.0,"queueNum":0,"state":0,"stepsNum":39}],
+             "speedPerTenSec":[{"beginTime":1759998652000,"distance":2247.0,"endTime":1759998662000,"flag":1759998652000,"id":1,"queueNum":0,"state":0}],
+             "totalSteps":39,"distanceMeters":2247,"durationSeconds":1348,"paceSecondsPerKm":600,"avgCadenceSpm":143,
+             "startPoint":{"latitude":30.5,"longitude":114.4}}
+        """.trimIndent()
 
         /** The mod the fake repository hands the page; its rules are the rule band the verdict reads. */
         val MOD_JSON = """

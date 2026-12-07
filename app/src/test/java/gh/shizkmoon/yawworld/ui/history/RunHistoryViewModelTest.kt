@@ -87,6 +87,7 @@ class RunHistoryViewModelTest {
         val viewModel = RunHistoryViewModel(
             repository = RunHistoryRepository(TwoRowGateway()),
             semesterSpans = { listOf(span2025, span2026) },
+            historyForm = emptyDoor(),
         )
         viewModel.refresh()
         advanceUntilIdle()
@@ -103,6 +104,7 @@ class RunHistoryViewModelTest {
             val viewModel = RunHistoryViewModel(
                 repository = RunHistoryRepository(TwoRowGateway()),
                 semesterSpans = { error("home/page 挂了") },
+                historyForm = emptyDoor(),
             )
             viewModel.refresh()
             advanceUntilIdle()
@@ -118,14 +120,15 @@ class RunHistoryViewModelTest {
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val span2025 = RunHistoryViewModel.SemesterSpan(9500, "2025-2026-2", 1_740_000_000_000, 1_750_000_000_000)
             val span2026 = RunHistoryViewModel.SemesterSpan(9617, "2026-2027-1", 1_760_000_000_000, 1_770_000_000_000)
-            val viewModel = RunHistoryViewModel(
-                repository = RunHistoryRepository(TwoRowGateway()),
-                semesterSpans = { listOf(span2025, span2026) },
-            )
-            viewModel.refresh()
-            advanceUntilIdle()
+        val viewModel = RunHistoryViewModel(
+            repository = RunHistoryRepository(TwoRowGateway()),
+            semesterSpans = { listOf(span2025, span2026) },
+            historyForm = emptyDoor(),
+        )
+        viewModel.refresh()
+        advanceUntilIdle()
 
-            assertEquals("最新学期默认展开", setOf(9617), viewModel.list.value.expandedSemesters)
+        assertEquals("最新学期默认展开", setOf(9617), viewModel.list.value.expandedSemesters)
 
             viewModel.toggleSemester(9617)
             assertEquals("点 header 收起", emptySet<Int>(), viewModel.list.value.expandedSemesters)
@@ -151,6 +154,14 @@ class RunHistoryViewModelTest {
             val viewModel = RunHistoryViewModel(
                 repository = RunHistoryRepository(ThreeRunGateway()),
                 modState = modState,
+                // The core door's canned answers, keyed on whether the mod text has arrived:
+                // without a mod only `complete == false` is invalid; with it the 03:30 start
+                // (outside 06:00..21:00) is too. The real window arithmetic is ywp 的 credited 测试.
+                historyForm = { request ->
+                    val text = com.google.gson.JsonParser.parseString(request).asJsonObject
+                        .get("mod")?.asString.orEmpty()
+                    if (text.isBlank()) NO_MOD_ANSWER else WITH_MOD_ANSWER
+                },
             )
             viewModel.refresh()
             advanceUntilIdle()
@@ -168,6 +179,8 @@ class RunHistoryViewModelTest {
             val modState = schoolModStateOf(
                 doc = docWithWindows("06:00:00" to "21:00:00"),
                 dispatcher = mainDispatcherRule.dispatcher,
+                // 详情页的无效口径要走真判定门：mod 原文由 fixtures 生成，core 读窗口。
+                covers = { input -> gh.shizkmoon.yawworld.data.api.NativeCore.modCovers(input) },
             )
             modState.load("Demo University")
             advanceUntilIdle()
@@ -233,6 +246,9 @@ class RunHistoryViewModelTest {
             val viewModel = RunHistoryViewModel(
                 repository = RunHistoryRepository(SameDayGateway()),
                 modState = modState,
+                // The cap arithmetic itself is ywp 的 credited 测试（6760/1240/合计 8000 一条
+                // 不差地平移了过去）；这里钉的是接线：请求带 mod 文本、应答按 id 落进状态。
+                historyForm = { SAME_DAY_ANSWER },
             )
             viewModel.refresh()
             advanceUntilIdle()
@@ -249,6 +265,65 @@ class RunHistoryViewModelTest {
               {"minDistance":1000,"dayGoal":5000.0},
               {"minDistance":1500,"dayGoal":8000.0}
             ]}
+        """.trimIndent()
+
+        /**
+         * The core door's stand-in: it maps the request's raw bean rows into the history rows the
+         * page renders (the same `id`/`startedAtMillis`/`validDistanceMeters`/`complete` contract
+         * the real door answers), with no window to invalidate on.
+         */
+        private fun emptyDoor(): (String) -> String = { request ->
+            val records = com.google.gson.JsonParser.parseString(request).asJsonObject
+                .get("records")?.takeIf { it.isJsonArray }?.asJsonArray
+                ?: com.google.gson.JsonArray()
+            val rows = records.mapNotNull { element ->
+                val bean = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                val start = bean.get("startTime")?.takeIf { it.isJsonPrimitive }?.asLong ?: return@mapNotNull null
+                val uuid = bean.get("uuid")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asString
+                val rrid = bean.get("rrid")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
+                val totalDis = bean.get("totalDis")?.takeIf { it.isJsonPrimitive }?.asDouble?.toInt() ?: 0
+                """{"id":"${uuid ?: "remote-$rrid"}","startedAtMillis":${if (start > 100_000_000_000L) start else start * 1000},""" +
+                    """"distanceMeters":$totalDis,"validDistanceMeters":$totalDis,""" +
+                    """"durationMillis":${(bean.get("totalTime")?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L) * 1000},""" +
+                    """"complete":${bean.get("complete")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false},"rrid":$rrid,""" +
+                    """"credited":$totalDis,"invalid":false}"""
+            }
+            """{"rows":[${rows.joinToString(",")}],"creditedTotal":${records.size() * 2100}}"""
+        }
+
+        /**
+         * 门答的行形状（`historyForm`：成表 + 逐条 credited/invalid 一起回）。时刻与 ThreeRunGateway
+         * 的行一致（03:30 / 08:00 / 08:00，设备时区），机器在哪个时区都成立。
+         */
+        private fun rowOf(id: String, rrid: Int, time: String, credited: Int, invalid: Boolean, complete: Boolean) =
+            """{"id":"$id","startedAtMillis":${LocalDateTime.parse("2026-03-10T$time").atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()},""" +
+                """"distanceMeters":2100,"validDistanceMeters":2100,"durationMillis":${1_200_000L},""" +
+                """"complete":$complete,"rrid":$rrid,"credited":$credited,"invalid":$invalid}"""
+
+        /** The door's answer while the mod is still loading: only `complete == false` is invalid. */
+        private val NO_MOD_ANSWER = """
+            {"rows":[
+              ${rowOf("u-21", 21, "03:30:00", 2100, false, true)},
+              ${rowOf("u-22", 22, "08:00:00", 2100, false, true)},
+              ${rowOf("u-23", 23, "08:00:00", 0, true, false)}
+            ],"creditedTotal":4200}
+        """.trimIndent()
+
+        /** The same list with the mod in: the 03:30 start sits outside 06:00..21:00. */
+        private val WITH_MOD_ANSWER = """
+            {"rows":[
+              ${rowOf("u-21", 21, "03:30:00", 2100, true, true)},
+              ${rowOf("u-22", 22, "08:00:00", 2100, false, true)},
+              ${rowOf("u-23", 23, "08:00:00", 0, true, false)}
+            ],"creditedTotal":4200}
+        """.trimIndent()
+
+        /** 2026-12-06 同日两跑：6.76 km 与 5.10 km，同上限分摊后的计入值。 */
+        private val SAME_DAY_ANSWER = """
+            {"rows":[
+              {"id":"u-31","startedAtMillis":${LocalDateTime.parse("2026-12-06T13:36:00").atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()},"distanceMeters":6760,"validDistanceMeters":6760,"durationMillis":3150000,"complete":true,"rrid":31,"credited":6760,"invalid":false},
+              {"id":"u-32","startedAtMillis":${LocalDateTime.parse("2026-12-06T15:55:00").atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()},"distanceMeters":5100,"validDistanceMeters":5100,"durationMillis":2865000,"complete":true,"rrid":32,"credited":1240,"invalid":false}
+            ],"creditedTotal":8000}
         """.trimIndent()
 
         /** 2026-12-06 同日两跑：13:36 的 6.76 km 与 15:55 的 5.10 km，都 complete。 */

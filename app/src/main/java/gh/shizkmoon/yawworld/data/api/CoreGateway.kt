@@ -74,18 +74,11 @@ class CoreGateway(
 
     override suspend fun runRecord(body: String): ApiReply = call("recordDetail", params = body)
 
-    override suspend fun runModePolicy(body: String): ApiReply = call("runModePolicy", params = body)
-
+    
     override suspend fun runGeoFences(body: String): ApiReply = call("geofence", params = body)
 
     /** The row's path is `api/v560/get/{key}/distance/{distance}`; `key` is the dex's `1`. */
-    override suspend fun runDistancePoints(distance: Int, body: String): ApiReply =
-        call(
-            "fivePoint",
-            params = body,
-            vars = mapOf("key" to "1", "distance" to distance.toString()),
-        )
-
+    
     override suspend fun destinationRunPoints(body: String): ApiReply =
         call("destinationRunPoints", params = body)
 
@@ -267,6 +260,12 @@ class CoreGateway(
      * from their body (`semesterSummary` sends `{sid}`). Logged out, this is the anonymous session
      * core expects for `checkGeeUse`/`geevalidate`: `uid` -1, empty token.
      */
+    /**
+     * 点位门等「core 内自拼请求」的入口需要的会话文档原文；网关调用自己用的是 [sessionDocument]
+     * 的私有同体。token 会换，所以这是按次现取的。
+     */
+    fun sessionDocumentFor(): String = sessionDocument(anonymous = false)
+
     private fun sessionDocument(anonymous: Boolean = false): String {
         val current = sessions.session.value
         val request = JsonObject().apply {

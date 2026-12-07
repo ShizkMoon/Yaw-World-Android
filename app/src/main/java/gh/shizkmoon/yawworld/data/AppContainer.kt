@@ -6,6 +6,10 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import gh.shizkmoon.yawworld.data.api.ApiEnvelopes
 import gh.shizkmoon.yawworld.data.api.EntityCodec
+import gh.shizkmoon.yawworld.data.api.coreAnswer
+import gh.shizkmoon.yawworld.data.api.coreRequest
+import gh.shizkmoon.yawworld.data.api.textAt
+import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsStore
 import gh.shizkmoon.yawworld.data.model.entity.HomePageInfo
 import gh.shizkmoon.yawworld.data.schoolroads.RemoteSchoolModRepository
@@ -53,7 +57,6 @@ import gh.shizkmoon.yawworld.data.profile.ProfileSnapshot
 import gh.shizkmoon.yawworld.data.profile.ProfileUser
 import gh.shizkmoon.yawworld.data.profile.RemoteProfileRepository
 import gh.shizkmoon.yawworld.data.profile.TeacherCount
-import gh.shizkmoon.yawworld.data.run.CreditedMileage
 import gh.shizkmoon.yawworld.data.run.RemoteRunPolicyRepository
 import gh.shizkmoon.yawworld.data.run.RunPolicyRepository
 import gh.shizkmoon.yawworld.data.run.sensor.AndroidRunSensorRecorder
@@ -72,12 +75,15 @@ import gh.shizkmoon.yawworld.data.run.upload.UploadPermissions
 import gh.shizkmoon.yawworld.data.session.SessionStore
 import gh.shizkmoon.yawworld.data.teacher.RemoteTeacherRepository
 import gh.shizkmoon.yawworld.data.teacher.TeacherRepository
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -149,28 +155,39 @@ class AppContainer(context: Context) {
     /**
      * 今天已经被服务端计入的里程（米），模拟页预览据此扣每日上限。
      *
-     * 读不到历史或 mod 时按 0 处理：规则无从截断时如实按单条显示，预览照常可用。
+     * 截断与封顶的口径在 core（[NativeCore.creditedToday]，`data/credited.rs`）：这里只把
+     * 今天的记录递进去。读不到历史或 mod 时按 0 处理：规则无从截断时如实按单条显示，预览照常可用。
      */
+    /** 历史列表成表门（[NativeCore.historyForm]），今天的计入从这里读。 */
+    private val historyForm: (String) -> String = { input -> NativeCore.historyForm(input) }
+
     suspend fun creditedTodayMeters(): Int {
-        val bounds = CreditedMileage.boundsOf(
-            schoolModState.state.value.text,
-            accountDomain.profile?.sex?.takeIf { it == 0 || it == 1 } ?: 1,
-        )
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
-        val rows = runHistoryRepository.loadAll().getOrNull().orEmpty()
-            .filter { it.startedAt.toLocalDate() == today }
-            .map { record ->
-                val startedMillis = record.startedAt.atZone(zone).toInstant().toEpochMilli()
-                CreditedMileage.Row(
-                    id = record.id,
-                    startedAtMillis = startedMillis,
-                    // 与服务端的单条口径对齐（validDis），日上限仍在这里按天分配。
-                    distanceMeters = record.validDistanceMeters,
-                    invalid = schoolModState.isInvalidRun(record.complete, startedMillis),
-                )
-            }
-        return CreditedMileage.ofDays(rows, bounds).values.sum()
+        // 一次 historyForm 拿全（成表 + 逐条计入，计入引擎按日分桶封顶——今天行的 credited
+        // 就是服务端今天已经付出的那部分）。读不到历史或 mod 时按 0 处理。
+        val rows = runHistoryRepository.loadAll().getOrNull()?.rawRecords ?: JsonArray()
+        val answer = coreAnswer(
+            historyForm(
+                coreRequest {
+                    add("records", rows)
+                    addProperty("mod", schoolModState.state.value.text)
+                    addProperty("sex", accountDomain.profile?.sex?.takeIf { it == 0 || it == 1 } ?: 1)
+                    addProperty("zoneOffsetSeconds", zone.rules.getOffset(Instant.now()).totalSeconds)
+                },
+            ),
+        )
+        if (answer.has("error")) {
+            DiagnosticsLog.w("CreditedToday", "history form refused: ${answer.textAt("error")}")
+            return 0
+        }
+        val table = answer.getAsJsonArray("rows") ?: return 0
+        return table.sumOf { row ->
+            val obj = row.takeIf { it.isJsonObject }?.asJsonObject ?: return@sumOf 0
+            val startMillis = obj.get("startedAtMillis")?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L
+            val isToday = Instant.ofEpochMilli(startMillis).atZone(zone).toLocalDate() == today
+            if (isToday) obj.get("credited")?.takeIf { it.isJsonPrimitive }?.asLong ?: 0 else 0
+        }.toInt()
     }
 
     /**
@@ -420,6 +437,8 @@ class AppContainer(context: Context) {
             document.toJson() to sex
         },
         modZoneSource = ModRunZoneSource { text, sex -> ModRunZoneParser.parse(text, sex) },
+        fivePoint = { input -> NativeCore.fivePoint(input) },
+        session = { api.sessionDocumentFor() },
     )
 
     /**

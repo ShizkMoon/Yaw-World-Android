@@ -1,15 +1,16 @@
 package gh.shizkmoon.yawworld.data.runarea
 
 import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
-import gh.shizkmoon.yawworld.data.geo.CoordinateTransforms
-import gh.shizkmoon.yawworld.data.geo.GeoMath
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 
 import android.content.Context
-import gh.shizkmoon.yawworld.data.api.ApiEnvelopes
 import gh.shizkmoon.yawworld.data.api.ApiErrorText
 import gh.shizkmoon.yawworld.data.api.ApiException
+import gh.shizkmoon.yawworld.data.api.NativeCore
 import gh.shizkmoon.yawworld.data.api.SportsWorldApi
+import gh.shizkmoon.yawworld.data.api.coreAnswer
+import gh.shizkmoon.yawworld.data.api.coreRequest
+import gh.shizkmoon.yawworld.data.api.textAt
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import gh.shizkmoon.yawworld.data.run.RunMode
 import gh.shizkmoon.yawworld.data.run.RunPolicy
@@ -128,6 +129,10 @@ class RemoteCheckpointRepository(
      */
     private val modZone: (suspend () -> Pair<String, Int>?)? = null,
     private val modZoneSource: ModRunZoneSource? = null,
+    /** 点位门（[NativeCore.fivePoint]），注入以便 JVM 单测喂 canned 应答。 */
+    internal val fivePoint: (String) -> String = { input -> NativeCore.fivePoint(input) },
+    /** 会话文档按次现取（`CoreGateway.sessionDocumentFor`）；缺省时点位请求无法成形，由 [load] 报出。 */
+    internal val session: (() -> String?)? = null,
 ) : CheckpointRepository {
     override var policy: RunPolicy? = null
         private set
@@ -248,38 +253,105 @@ class RemoteCheckpointRepository(
         anchor: GeoPoint?,
         unid: Int,
     ): List<RunCheckpoint> {
+        // 点位请求整个在 core 成形（body、`sign` 与占位符替换），应答直接成表——这是最后一个
+        // 还在 Kotlin 拼 body 的请求（2026-12-07 收编）。错误沿用链上自己的话术。
         val origin = anchor?.asSystem(CoordinateSystem.GCJ02) ?: fence.centroid()
-        val path = "api/v560/get/1/distance/${policy.minDistance}"
-        // `sign` is core's `md5((origin + path).replace("https","http") + salt5)`; the field
-        // belongs to this body, so it is asked for here rather than added by the row.
-        val sign = api.pathSign(path)
-        val body = JsonObject().apply {
-            addProperty("longitude", origin.longitude)
-            addProperty("latitude", origin.latitude)
-            addProperty("selectedUnid", unid)
-            addProperty("uuid", UUID.randomUUID().toString())
-            addProperty("runec", "")
-            addProperty("runAreaId", policy.runAreaId)
-            addProperty("sign", sign)
-        }.toString()
-
-        val reply = try {
-            api.runDistancePoints(policy.minDistance, body)
+        val session = session?.invoke() ?: throw RunChainUnavailable("会话不可用，暂取不到点位", RunChainStage.POINTS)
+        val answer = try {
+            coreAnswer(
+                fivePoint(
+                    coreRequest {
+                        add("session", JsonParser.parseString(session))
+                        addProperty("longitude", origin.longitude)
+                        addProperty("latitude", origin.latitude)
+                        addProperty("selectedUnid", unid)
+                        addProperty("runAreaId", policy.runAreaId)
+                        addProperty("distance", policy.minDistance)
+                        addProperty("uuid", UUID.randomUUID().toString())
+                    },
+                ),
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             throw RunChainUnavailable(ApiErrorText.forDisplay(error, "点位"), RunChainStage.POINTS, error)
         }
-        val envelope = try {
-            ApiEnvelopes.read(reply)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: ApiException) {
-            // A business error (e.g. 10137 请求不合法) keeps the server's own wording.
-            throw RunChainUnavailable(ApiErrorText.forDisplay(error, "点位"), RunChainStage.POINTS, error)
+        // 结果文档的两层拒绝：`error`（业务错误码）带 `message`（服务端原话），`ok=false` 是
+        // 传输失败。原话优先，与链上其它步骤同读法。
+        answer.get("error")?.takeIf { it.isJsonPrimitive }?.takeIf { it.asString.isNotBlank() }?.let { error ->
+            throw RunChainUnavailable(
+                answer.textAt("message").ifBlank { error.asString },
+                RunChainStage.POINTS,
+            )
         }
-        val data = envelope.data ?: return emptyList()
-        return CheckpointParser.parseEnvelope(data.toString())
+        if (answer.get("ok")?.takeIf { it.isJsonPrimitive }?.asBoolean == false) {
+            throw RunChainUnavailable(
+                answer.textAt("message").ifBlank { "点位请求被拒" },
+                RunChainStage.POINTS,
+            )
+        }
+        val points = answer.getAsJsonArray("points") ?: return emptyList()
+        return points.mapNotNull { element ->
+            val row = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val gcj = row.get("gcj02")?.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            RunCheckpoint(
+                id = row.get("id")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+                name = row.get("name")?.takeIf { it.isJsonPrimitive }?.takeIf { !it.isJsonNull }?.asString ?: "打卡点",
+                gcj02 = GeoPoint(gcj.get("latitude").asDouble, gcj.get("longitude").asDouble, CoordinateSystem.GCJ02),
+                radiusMeters = row.get("radiusMeters")?.takeIf { it.isJsonPrimitive }?.asDouble ?: CHECKPOINT_RADIUS_METERS,
+                isFixed = row.get("isFixed")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false,
+            )
+        }
+    }
+
+    /**
+     * `SportRecord.geoFencesJson` 的 blob，经 [NativeCore.geoFencesJson]（拼装在 core：
+     * 顶点带双基准，服务端自带的裸对原样引用）。
+     */
+    private fun geoFencesBlob(fences: List<RunFence>): String {
+        val fencesJson = com.google.gson.JsonArray().apply {
+            fences.forEach { fence ->
+                add(
+                    com.google.gson.JsonObject().apply {
+                        addProperty("id", fence.id)
+                        addProperty("name", fence.name)
+                        add(
+                            "points",
+                            com.google.gson.JsonArray().apply {
+                                fence.boundary.forEach { point ->
+                                    add(
+                                        com.google.gson.JsonObject().apply {
+                                            addProperty("latitude", point.asSystem(CoordinateSystem.GCJ02).latitude)
+                                            addProperty("longitude", point.asSystem(CoordinateSystem.GCJ02).longitude)
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                        fence.bareBoundary?.let { bare ->
+                            add(
+                                "barePoints",
+                                com.google.gson.JsonArray().apply {
+                                    bare.forEach { point ->
+                                        add(
+                                            com.google.gson.JsonObject().apply {
+                                                addProperty("latitude", point.asSystem(CoordinateSystem.BD09).latitude)
+                                                addProperty("longitude", point.asSystem(CoordinateSystem.BD09).longitude)
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    },
+                )
+            }
+        }
+        return coreAnswer(
+            NativeCore.geoFencesJson(
+                coreRequest { add("fences", fencesJson) },
+            ),
+        ).textAt("geoFencesJson")
     }
 
     /**
@@ -300,7 +372,7 @@ class RemoteCheckpointRepository(
         checkpoints = checkpoints,
         policy = policy,
         fence = fence,
-        geoFencesJson = RunGeoFences.json(listOf(fence)),
+        geoFencesJson = geoFencesBlob(listOf(fence)),
     )
 
     /**
@@ -320,107 +392,5 @@ class RemoteCheckpointRepository(
 
     private companion object {
         const val TAG = "RunChain"
-    }
-}
-
-
-/**
- * `POST api/v560/get/1/distance/{d}` → checkpoints.
- *
- * The live object is `{pointsResModels[], prizeResModel, sportStartTime}` (captured 2026-10-30).
- * The parser used to accept only candidate shapes (`pointList`, `points`, …) and therefore read
- * zero points out of a perfectly good 200 — which silently disabled the start button. The live
- * key now comes first; the older spellings stay for the destination-run endpoint and fixtures.
- *
- * Coordinates: every element carries a bare `lon/lat` **and** `glon/glat` (GCJ-02). The fence,
- * the device fixes and the map are GCJ-02, so `glon/glat` is read first. The bare pair is not
- * WGS-84 — it sits ~962 m from the GCJ pair in BD-09 magnitude — so a point carrying only it goes
- * through the BD-09 inverse rather than being copied as GCJ-02 (see [CheckpointParser.gcj02]).
- *
- * An empty result is *not* filled in from anywhere: the caller reports it.
- */
-object CheckpointParser {
-    private val listKeys = listOf(
-        "pointsResModels",
-        "pointList", "points", "runPointList", "fixedPoints", "destinationRunPoints", "list", "records",
-    )
-
-    fun parseEnvelope(text: String): List<RunCheckpoint> {
-        if (text.isBlank()) return emptyList()
-        val root = runCatching { JsonParser.parseString(text) }.getOrNull() ?: return emptyList()
-        return parseElement(root)
-    }
-
-    private fun parseElement(element: JsonElement): List<RunCheckpoint> = when {
-        element.isJsonArray -> parseArray(element.asJsonArray)
-
-        element.isJsonObject -> {
-            val obj = element.asJsonObject
-            val nested: JsonArray? = listKeys.firstNotNullOfOrNull { key ->
-                obj.get(key)?.takeIf { it.isJsonArray }?.asJsonArray
-            }
-            when {
-                nested != null -> parseArray(nested)
-                obj.has("data") -> obj.get("data").let { data ->
-                    if (data.isJsonNull) emptyList() else parseElement(data)
-                }
-
-                obj.has("point") -> parsePoint(obj.get("point"))?.let(::listOf).orEmpty()
-                else -> emptyList()
-            }
-        }
-
-        else -> emptyList()
-    }
-
-    private fun parseArray(array: JsonArray): List<RunCheckpoint> =
-        array.mapNotNull(::parsePoint)
-
-    private fun parsePoint(element: JsonElement): RunCheckpoint? {
-        if (!element.isJsonObject) return null
-        val obj = element.asJsonObject
-        val point = gcj02(obj) ?: return null
-        if (!GeoMath.isPlausible(point.latitude, point.longitude)) return null
-        return RunCheckpoint(
-            id = obj.int("id", "pointId", "checkpointId", "fpid") ?: (point.latitude * 1e5).toInt(),
-            name = obj.string("name", "pointName", "checkpointName", "address") ?: "打卡点",
-            gcj02 = point,
-            // A server radius wins; today the server never sends one (every live `pointsResModels[]`
-            // is `{lon,lat,isFixed,pointName,glon,glat}`), so this default is the value that judges.
-            radiusMeters = obj.double("radius", "radiusMeters", "range")
-                ?: CHECKPOINT_RADIUS_METERS,
-            isFixed = (obj.int("isFixed", "fixed") ?: 0) == 1,
-        )
-    }
-
-    /**
-     * `glon/glat` first (GCJ-02, the live pair). A point carrying only `lon/lat` is **not** WGS-84:
-     * measured over 109 live points the bare pair sits a steady `+0.00647°` lon / `+0.00625°` lat
-     * from `glon/glat` (~962 m, bearing 169–171°), which is BD-09 magnitude — running it through
-     * the WGS-84 transform would land 1289 m off, worse than copying it untouched
-     * (`.agents/knowledge/geo-datums.md`). Mixed or missing halves fall
-     * through to the next pair, not to a guess.
-     */
-    private fun gcj02(obj: JsonObject): GeoPoint? {
-        val gcjLat = obj.double("glat", "gLat")
-        val gcjLon = obj.double("glon", "gLng")
-        if (gcjLat != null && gcjLon != null) return GeoPoint(gcjLat, gcjLon, CoordinateSystem.GCJ02)
-
-        val bdLat = obj.double("lat", "latitude", "latituDe")
-        val bdLon = obj.double("lon", "lng", "longitude", "longituDe")
-        if (bdLat == null || bdLon == null) return null
-        return CoordinateTransforms.bd09ToGcj02(GeoPoint(bdLat, bdLon, CoordinateSystem.BD09))
-    }
-
-    private fun JsonObject.string(vararg keys: String): String? = keys.firstNotNullOfOrNull { key ->
-        get(key)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf(String::isNotBlank)
-    }
-
-    private fun JsonObject.int(vararg keys: String): Int? = keys.firstNotNullOfOrNull { key ->
-        get(key)?.takeIf { it.isJsonPrimitive }?.runCatching { asInt }?.getOrNull()
-    }
-
-    private fun JsonObject.double(vararg keys: String): Double? = keys.firstNotNullOfOrNull { key ->
-        get(key)?.takeIf { it.isJsonPrimitive }?.runCatching { asDouble }?.getOrNull()
     }
 }

@@ -1,7 +1,7 @@
 ---
 name: api-endpoint-contracts
 description: 89 条端点全景表（分级/域/路径）、逐端点实测字段表（类型/单位/陷阱）、跨端点关系、absent 端点、写操作禁令
-updated: 2026-12-01
+updated: 2026-12-07
 ---
 
 # 端点契约（全景表 + 逐端点实测字段表）
@@ -48,6 +48,10 @@ updated: 2026-12-01
 ### `GET api/v76/user/homePageBaseUserInfo?uid=`（confirmed，9 键）
 
 user/info 的回退。9 键：`gender/name/perSign/campusName/departmentName/enrollmentYear/icon/uid/bicon`，全部同一轮形状：gender(int)、name/perSign/campusName/departmentName/icon/bicon(string)、enrollmentYear(int)、uid(**string** 8 位)。实体 `authorType` 线上不返回。`?uid=` 传整数形字符串服务端接受。历史上出现过的一次 401 是旧会话 token 过期，不是契约失败。
+
+**头像两键的行为（2026-12-07 实测，uid=14859797 未设过头像）**：`icon` 与 `bicon` 同步返回**空串**——默认头像没有占位 URL，客户端必须自己渲染占位（现有昵称尾字做法仍然必要）。设置过头像的用户两键的值是**头像仓库的完整 URL**（同一仓库 `swapp-image.gxapp.iydsj.com/user-head-img/<日期>/<hash>.<jpg|jpeg|png>` 的实证见 home/page 的 `todayRunner.avatarUrls`；设头像后 user/info 两键的具体值未直接实测，是同仓库 URL 属推断）。
+
+**头像仓库可下载性（同轮实测）**：`https://swapp-image.gxapp.iydsj.com/user-head-img/…` GET 200、`image/jpeg`（65 KB 样本）；**老域名 `http://swapp-images.iydsj.com`（无 gxapp，2019 年存量 URL）GET 404**——存量头像 URL 会失效，头像显示必须有加载失败回退。`avatarUrls` 里 http/https 混杂、三个域名并存（swapp-image.gxapp.iydsj.com / swapp-images.iydsj.com）。`GET api/v70300/message/{commentList,likeList}`（discovery 域）响应形状 `data:{hasMore,lastId,list:[]}`（本账号无人互动，列表空，未见作者头像形状）。
 
 ### `GET api/v70103/university/getUserInformation`（static）
 

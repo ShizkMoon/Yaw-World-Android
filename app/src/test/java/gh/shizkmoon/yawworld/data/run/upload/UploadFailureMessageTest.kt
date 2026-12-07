@@ -110,42 +110,22 @@ class UploadFailureMessageTest {
     fun aRefusalKeepsTheServersOwnSentence() = runTest {
         val result = RunUploadRepository(
             HappyGateway(save = SaveResult.Refused(10021, "当前时间段不允许跑步")),
-        ).upload(input())
+        ).upload(report())
 
         assertEquals("当前时间段不允许跑步", (result as UploadResult.Refused).message)
         assertFalse(result.message.contains("error="))
     }
 
-    private fun input() = RunReportInput(
-        uuid = "0b7c1f7e-8a2b-4c1d-9e3f-2a5b6c7d8e9f",
-        uid = 42,
-        unid = 3001,
-        startMillis = 1_792_000_000_000L,
-        stopMillis = 1_792_002_000_000L,
-        samples = listOf(
-            gh.shizkmoon.yawworld.data.run.track.TrackSample(
-                point = gh.shizkmoon.yawworld.data.geo.GeoPoint(
-                    30.5,
-                    114.4,
-                    gh.shizkmoon.yawworld.data.geo.CoordinateSystem.GCJ02,
-                ),
-                timestampMillis = 1_792_000_000_000L,
-                accuracyMeters = 5f,
-            ),
-            gh.shizkmoon.yawworld.data.run.track.TrackSample(
-                point = gh.shizkmoon.yawworld.data.geo.GeoPoint(
-                    30.501,
-                    114.402,
-                    gh.shizkmoon.yawworld.data.geo.CoordinateSystem.GCJ02,
-                ),
-                timestampMillis = 1_792_002_000_000L,
-                accuracyMeters = 5f,
-            ),
-        ),
+    private fun report() = RunReport(
+        bodyJson = "{}",
+        envelopeJson = "{}",
+        objectKey = "run_data/x/y.json",
+        signFields = mapOf("uuid" to "0b7c1f7e-8a2b-4c1d-9e3f-2a5b6c7d8e9f"),
+        originalSign = "o",
+        signature = "s",
+        locJson = "[]",
         distanceMeters = 2_000.0,
-        totalSteps = 2_100,
-        selDistance = 2_000,
-        policy = 1,
+        durationSeconds = 2_000,
     )
 
     /** Answers the OBS endpoints; everything else throws if touched. */

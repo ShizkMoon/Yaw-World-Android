@@ -1,11 +1,17 @@
 package gh.shizkmoon.yawworld.data.run
 
-import gh.shizkmoon.yawworld.data.api.ApiEnvelopes
 import gh.shizkmoon.yawworld.data.api.ApiException
+import gh.shizkmoon.yawworld.data.api.NativeCore
 import gh.shizkmoon.yawworld.data.api.SportsWorldApi
+import gh.shizkmoon.yawworld.data.api.bool
+import gh.shizkmoon.yawworld.data.api.coreAnswer
+import gh.shizkmoon.yawworld.data.api.coreRequest
+import gh.shizkmoon.yawworld.data.api.double
+import gh.shizkmoon.yawworld.data.api.int
+import gh.shizkmoon.yawworld.data.api.long
+import gh.shizkmoon.yawworld.data.api.string
+import gh.shizkmoon.yawworld.data.api.textAt
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
-import com.google.gson.JsonArray
-import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
@@ -156,36 +162,76 @@ data class RunPolicy(
     }
 }
 
+
 /**
- * `POST api/v70103/runModePolicy`.
- *
- * Body is the five fields `RunPolicyViewModel.getPolicy` sends (``.agents/knowledge/client-architecture.md` §1.2`); the two version
- * fields are 0 because this client keeps no rule/fence cache yet, which asks the server for the
- * full rules.
+ * `POST api/v70103/runModePolicy`. Body is the five fields `RunPolicyViewModel.getPolicy` sends;
+ * the two version fields are 0 because this client keeps no rule/fence cache yet.
  */
 interface RunPolicyRepository {
     /** [selectUnid] mirrors `Utils.Oooo000()`: the chosen campus, else the account's own unid. */
     suspend fun fetch(selectUnid: Int): Result<RunPolicy>
 }
 
+/**
+ * `POST api/v70103/runModePolicy` 的门读取：解析在 core（`NativeCore.runPolicy` →
+ * `yaw-world-protocol/src/api/points.rs` 的规则表），这里把表拼回 [RunPolicy]。业务错误码
+ * （除 0/10000）与缺 `policy` 的应答由门报错，走调用方的失败分支。
+ */
 class RemoteRunPolicyRepository(
     private val api: SportsWorldApi,
+    /** 会话文档按次现取（`CoreGateway.sessionDocumentFor`）；门调用签名用。 */
+    private val sessionDocument: () -> String = { "" },
 ) : RunPolicyRepository {
+    /** 规则表门，注入以便 JVM 单测喂 canned 应答（与 [NativeCore.runPolicy] 同一契约）。 */
+    internal var door: (String) -> String = { input -> NativeCore.runPolicy(input) }
+
     override suspend fun fetch(selectUnid: Int): Result<RunPolicy> = try {
-        val body = JsonObject().apply {
-            addProperty("runMode", RUN_MODE_SCORED)
-            addProperty("ruleUpdateTime", 0L)
-            addProperty("geoFenceUpdateTime", 0L)
-            addProperty("selectUnid", selectUnid)
-            addProperty("operateType", OPERATE_TYPE_CONFIG)
-        }.toString()
-        val reply = api.runModePolicy(body)
-        val envelope = ApiEnvelopes.read(reply)
-        val data = envelope.data
-            ?: throw ApiException(
-                envelope.message?.takeIf(String::isNotBlank) ?: "跑法配置返回为空",
-            )
-        val policy = RunPolicyParser.parse(data)
+        val session = sessionDocument()
+        val answer = coreAnswer(
+            door(
+                coreRequest {
+                    add("session", JsonParser.parseString(session))
+                    addProperty("selectUnid", selectUnid)
+                },
+            ),
+        )
+        answer.get("error")?.takeIf { it.isJsonPrimitive }?.let { error ->
+            throw ApiException(error.asString)
+        }
+        if (answer.get("ok")?.takeIf { it.isJsonPrimitive }?.asBoolean == false) {
+            throw ApiException(answer.textAt("message").ifBlank { "跑法配置被拒" })
+        }
+        val table = answer.get("policy")?.takeIf { it.isJsonObject }?.asJsonObject
+            ?: throw ApiException("跑法配置返回为空")
+        val policy = RunPolicy(
+            policy = table.int("policy") ?: throw ApiException("跑法配置缺少 policy 字段"),
+            mode = RunMode.fromPolicy(table.int("policy") ?: -1),
+            minDistance = table.int("minDistance") ?: 0,
+            dayGoal = table.double("dayGoal") ?: 0.0,
+            minRunTime = table.int("minRunTime") ?: 0,
+            timeInterval = table.int("timeInterval") ?: 0,
+            unqualifiedRate = table.int("unqualifiedRate") ?: 0,
+            stepBottom = table.double("stepBottom") ?: 0.0,
+            intervalStepModel = table.int("intervalStepModel") ?: 0,
+            speedStandard = table.int("speedStandard") ?: 0,
+            speedTop = table.double("speedTop") ?: 0.0,
+            stepTop = table.int("stepTop") ?: 0,
+            freedomElectronicFence = table.int("freedomElectronicFence") == 1,
+            areas = (table.getAsJsonArray("areas") ?: com.google.gson.JsonArray()).mapNotNull { element ->
+                val area = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                val id = area.int("id") ?: return@mapNotNull null
+                RunArea(
+                    id = id,
+                    name = area.string("name") ?: "区域 $id",
+                    valid = area.bool("valid") ?: true,
+                    select = area.bool("select") ?: false,
+                    fenceIds = (area.getAsJsonArray("fenceIds") ?: com.google.gson.JsonArray())
+                        .mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.let { r -> runCatching { r.asInt }.getOrNull() } },
+                )
+            },
+            geoFenceUpdateTime = table.long("geoFenceUpdateTime") ?: 0L,
+            message = table.string("message"),
+        )
         // The daily bounds are school/account configuration (`minDistance` lower, `dayGoal`
         // upper); one line here is what a field session needs to quote them without a body dump.
         DiagnosticsLog.i(
@@ -199,102 +245,4 @@ class RemoteRunPolicyRepository(
     } catch (error: Exception) {
         Result.failure(error)
     }
-
-    private companion object {
-        /** `runMode=1` is the scored run; 4 free run, 5 indoor. */
-        const val RUN_MODE_SCORED = 1
-
-        /** `operateType=0` reads the configuration. */
-        const val OPERATE_TYPE_CONFIG = 0
-
-    }
-}
-
-
-/**
- * `data` of `runModePolicy` → [RunPolicy].
- *
- * `minDistance` and the area list are the two values the rest of the chain cannot proceed
- * without, so a payload missing them is reported instead of silently becoming defaults.
- */
-object RunPolicyParser {
-    fun parseEnvelope(text: String): RunPolicy {
-        val root = runCatching { JsonParser.parseString(text) }.getOrNull()
-            ?: throw ApiException("跑法配置不是合法 JSON")
-        val obj = root as? JsonObject ?: throw ApiException("跑法配置不是 JSON 对象")
-        val code = obj.get("error")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() }
-        val message = obj.get("message")?.takeIf { it.isJsonPrimitive }?.asString
-        if (code != null && code != 0 && code != 10000) {
-            throw ApiException(message?.takeIf(String::isNotBlank) ?: "跑法配置返回错误码 $code", code = code)
-        }
-        val data = obj.get("data")?.takeUnless { it.isJsonNull }
-            ?: throw ApiException(message?.takeIf(String::isNotBlank) ?: "跑法配置返回为空")
-        return parse(data)
-    }
-
-    fun parse(data: JsonElement): RunPolicy {
-        val obj = data as? JsonObject ?: throw ApiException("跑法配置的 data 不是 JSON 对象")
-        val policy = obj.intOrNull("policy") ?: throw ApiException("跑法配置缺少 policy 字段")
-        val rules = obj.get("runRuleModel")?.takeIf { it.isJsonObject }?.asJsonObject
-        val areas = parseAreas(obj.get("runAreaModels"))
-        val geoFence = obj.get("geoFence")?.takeIf { it.isJsonObject }?.asJsonObject
-        return RunPolicy(
-            policy = policy,
-            mode = RunMode.fromPolicy(policy),
-            minDistance = rules?.intOrNull("minDistance") ?: 0,
-            dayGoal = rules?.doubleOrNull("dayGoal") ?: 0.0,
-            minRunTime = rules?.intOrNull("minRunTime") ?: 0,
-            // `RunRuleModel.timeInterval`: same object the two rule fields above come from. A rule
-            // without the key reads as 0, which the official record also carries when it has none.
-            timeInterval = rules?.intOrNull("timeInterval") ?: 0,
-            // 分析分段行需要的四个规则值（`entity/RunRuleModel.java` 的 getter 顺序：
-            // `OooOOo`=unqualifiedRate、`OooOOOO`=stepBottom、`OooO0Oo`=intervalStepModel、
-            // `OooOOO0`=speedStandard）。缺失一律 0，不猜。
-            unqualifiedRate = rules?.intOrNull("unqualifiedRate") ?: 0,
-            stepBottom = rules?.doubleOrNull("stepBottom") ?: 0.0,
-            intervalStepModel = rules?.intOrNull("intervalStepModel") ?: 0,
-            speedStandard = rules?.intOrNull("speedStandard") ?: 0,
-            // 分段状态位的两个门限（`OooOOO()`=speedTop、`OooOOOo()`=stepTop）。
-            speedTop = rules?.doubleOrNull("speedTop") ?: 0.0,
-            stepTop = rules?.intOrNull("stepTop") ?: 0,
-            areas = areas,
-            geoFenceUpdateTime = geoFence?.longOrNull("updateTime") ?: 0L,
-            freedomElectronicFence = rules?.intOrNull("freedomElectronicFence") == 1,
-            message = obj.stringOrNull("message"),
-        )
-    }
-
-    private fun parseAreas(element: JsonElement?): List<RunArea> {
-        val array = element as? JsonArray ?: return emptyList()
-        return array.mapNotNull { item ->
-            val obj = item as? JsonObject ?: return@mapNotNull null
-            val id = obj.intOrNull("id") ?: return@mapNotNull null
-            RunArea(
-                id = id,
-                name = obj.stringOrNull("name") ?: "区域 $id",
-                valid = obj.boolOrNull("valid") ?: true,
-                select = obj.boolOrNull("select") ?: false,
-                fenceIds = (obj.get("fenceIds") as? JsonArray)
-                    ?.mapNotNull { element ->
-                        element.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() }
-                    }
-                    .orEmpty(),
-            )
-        }
-    }
-
-    private fun JsonObject.intOrNull(key: String): Int? =
-        get(key)?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asInt }.getOrNull() }
-
-    private fun JsonObject.doubleOrNull(key: String): Double? =
-        get(key)?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asDouble }.getOrNull() }
-
-    private fun JsonObject.longOrNull(key: String): Long? =
-        get(key)?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asLong }.getOrNull() }
-
-    private fun JsonObject.boolOrNull(key: String): Boolean? =
-        get(key)?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asBoolean }.getOrNull() }
-
-    private fun JsonObject.stringOrNull(key: String): String? =
-        get(key)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf(String::isNotBlank)
 }

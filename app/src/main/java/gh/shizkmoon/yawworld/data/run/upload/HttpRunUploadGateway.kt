@@ -1,11 +1,15 @@
 package gh.shizkmoon.yawworld.data.run.upload
 
-import gh.shizkmoon.yawworld.data.api.ApiEnvelope
 import gh.shizkmoon.yawworld.data.api.ApiEnvelopes
+import gh.shizkmoon.yawworld.data.api.ApiEnvelope
 import gh.shizkmoon.yawworld.data.api.ApiException
 import gh.shizkmoon.yawworld.data.api.ApiReply
+import gh.shizkmoon.yawworld.data.api.NativeCore
 import gh.shizkmoon.yawworld.data.api.SportsWorldApi
 import gh.shizkmoon.yawworld.data.api.WireLog
+import gh.shizkmoon.yawworld.data.api.coreAnswer
+import gh.shizkmoon.yawworld.data.api.coreRequest
+import gh.shizkmoon.yawworld.data.api.textAt
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
 
@@ -31,12 +35,14 @@ class HttpRunUploadGateway(
     }
 
     override suspend fun fetchPutTicket(objectKey: String): ObsTicket? {
-        val body = JsonObject().apply {
-            addProperty("bucketName", ObsUpload.BUCKET)
-            addProperty("objectKey", objectKey)
-            addProperty("method", "Put")
-            addProperty("contentType", ObsUpload.CONTENT_TYPE)
-        }.toString()
+        // 请求体与票据解析都在 core（`obsPutTicketBody` / `obsTicketParse`）：两种 `data` 形状
+        // 的判读规则（对象带头 / 裸 URL 无查询串）与官方逐字同源。
+        val body = coreAnswer(NativeCore.obsPutTicketBody(coreRequest { addProperty("objectKey", objectKey) }))
+            .textAt("body")
+        if (body.isBlank()) {
+            UploadTrace.record(UploadTrace.STEP_TICKET, UploadFailure(serverMessage = "obsPutTicketBody 没有给出请求体"))
+            return null
+        }
         val envelope = try {
             ApiEnvelopes.read(api.obsTemporaryUrl(body))
         } catch (cancelled: CancellationException) {
@@ -56,11 +62,21 @@ class HttpRunUploadGateway(
             return null
         }
         val raw = if (data.isJsonPrimitive) data.asString else data.toString()
-        val parsed = ObsTicketCodec.parse(raw)
-        if (parsed.ticket == null) {
-            UploadTrace.record(UploadTrace.STEP_TICKET, UploadFailure(serverMessage = parsed.note))
+        val parsed = coreAnswer(NativeCore.obsTicketParse(coreRequest { addProperty("data", raw) }))
+        val ticket = parsed.get("ticket")?.takeIf { it.isJsonObject }?.asJsonObject
+        if (ticket == null) {
+            UploadTrace.record(UploadTrace.STEP_TICKET, UploadFailure(serverMessage = parsed.textAt("note")))
+            return null
         }
-        return parsed.ticket
+        val headerRows = ticket.getAsJsonArray("headers") ?: com.google.gson.JsonArray()
+        val headers = headerRows.mapNotNull { header ->
+            val row = header.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            (row.textAt("name")) to (row.textAt("value"))
+        }
+        return ObsTicket(
+            signedUrl = ticket.textAt("signedUrl"),
+            headers = headers.filter { (name, _) -> name.isNotBlank() }.toMap(),
+        )
     }
 
     override suspend fun put(
