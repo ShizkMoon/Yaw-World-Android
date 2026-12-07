@@ -69,7 +69,6 @@ import gh.shizkmoon.yawworld.ui.profile.ProfileViewModel
 import gh.shizkmoon.yawworld.data.profile.SemesterSummary
 import gh.shizkmoon.yawworld.data.profile.SemesterWindow
 import gh.shizkmoon.yawworld.data.profile.TeacherCount
-import gh.shizkmoon.yawworld.ui.components.Avatar
 import gh.shizkmoon.yawworld.ui.components.InlineLoading
 import gh.shizkmoon.yawworld.ui.components.InlineRetry
 import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
@@ -272,13 +271,6 @@ private fun IdentityPanel(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(
-                    name = user.displayName,
-                    size = 58.dp,
-                    background = MaterialTheme.colorScheme.primary,
-                    foreground = MaterialTheme.colorScheme.onPrimary,
-                )
-                Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = user.displayName,
