@@ -55,7 +55,6 @@ import gh.shizkmoon.yawworld.data.profile.ProfileRepository
 import gh.shizkmoon.yawworld.data.profile.ProfileSnapshot
 import gh.shizkmoon.yawworld.data.profile.ProfileUser
 import gh.shizkmoon.yawworld.data.profile.RemoteProfileRepository
-import gh.shizkmoon.yawworld.data.profile.TeacherCount
 import gh.shizkmoon.yawworld.data.run.RemoteRunPolicyRepository
 import gh.shizkmoon.yawworld.data.run.RunPolicyRepository
 import gh.shizkmoon.yawworld.data.run.sensor.AndroidRunSensorRecorder
@@ -550,17 +549,6 @@ class AppContainer(context: Context) {
             api = api,
             uid = { sessionStore.session.value?.uid?.toString() },
             fallback = fallback,
-            // The same `student/get/class` read the 老师 page makes, so the profile refresh does
-            // not issue a second, possibly divergent one.
-            teacherCount = {
-                val teachers = teacherRepository.search("").getOrThrow()
-                Result.success(
-                    TeacherCount(
-                        total = teachers.size,
-                        bound = teachers.count { it.isBound },
-                    ),
-                )
-            },
             // The session's mod window judges which complete runs the server credits (有效次数)
             // and carries the `validDate` span the semester card measures against.
             modState = schoolModState,

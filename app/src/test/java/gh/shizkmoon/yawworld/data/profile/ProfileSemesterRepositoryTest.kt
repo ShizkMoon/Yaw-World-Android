@@ -31,14 +31,10 @@ class ProfileSemesterRepositoryTest {
         user = ProfileUser(displayName = "登录名", campusName = "登录校区", username = ""),
     )
 
-    private fun repository(
-        api: SportsWorldApi,
-        teacherCount: (suspend () -> Result<TeacherCount>)? = null,
-    ) = RemoteProfileRepository(
+    private fun repository(api: SportsWorldApi) = RemoteProfileRepository(
         api = api,
         uid = { "14865409" },
         fallback = fallback,
-        teacherCount = teacherCount,
     )
 
     @Test

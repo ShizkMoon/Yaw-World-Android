@@ -19,16 +19,12 @@ import kotlinx.coroutines.CancellationException
  * [semester] is null until `api/v55/runnings/recordssummary/semester` answers, and [semesterError]
  * carries the reason when it does not — the profile never invents a mileage number. [userError]
  * is set when both user endpoints failed and [user] is the signed-in identity from this launch.
- * [teacherCount] / [teacherError] are the `student/get/class` read the snapshot carries; the two
- * are mutually exclusive (a count with no error, or an error with no count).
  */
 data class ProfileSnapshot(
     val user: ProfileUser,
     val semester: SemesterSummary? = null,
     val semesterError: String? = null,
     val userError: String? = null,
-    val teacherCount: TeacherCount? = null,
-    val teacherError: String? = null,
     /**
      * The mod's `validDate` as the semester's calendar span, the date bar's denominator. Null
      * when the mod is not loaded or predates the field; the card then omits the bar.
@@ -95,12 +91,6 @@ data class ProfileUser(
         const val SEX_UNSET = -1
     }
 }
-
-/** `teacherResModels` as the tab quotes it: how many teachers offer classes, how many are bound. */
-data class TeacherCount(
-    val total: Int,
-    val bound: Int,
-)
 
 data class SemesterSummary(
     /**
@@ -229,16 +219,11 @@ interface ProfileRepository {
  *  3. `POST api/v55/runnings/recordssummary/semester {"sid":<sid>}` → the mileage. `sid = 0` is
  *     not a "whole school" view: the live server answers it with an all-zero object, so a missing
  *     `sid` is reported as such instead of being sent as 0.
- *
- * Teachers: the `student/get/class` read is delegated to [teacherCount] (the container's
- * `TeacherRepository`) so the refresh reuses the read the 老师 page makes instead of issuing a
- * second, divergent call.
  */
 class RemoteProfileRepository(
     private val api: SportsWorldApi,
     private val uid: () -> String?,
     private val fallback: ProfileSnapshot,
-    private val teacherCount: (suspend () -> Result<TeacherCount>)? = null,
     /**
      * The session's school mod: its `validTime` window decides which complete runs the server
      * actually credits, so the 有效次数 derivation reads it. Null (tests) = complete-only.
@@ -258,8 +243,7 @@ class RemoteProfileRepository(
     override suspend fun load(): Result<ProfileSnapshot> = runCatching {
         val userResult = fetchUser()
         val semesterResult = fetchSemester()
-        val teacherResult = fetchTeacherCount()
-        abortOnSessionRejection(listOfNotNull(userResult, semesterResult, teacherResult))
+        abortOnSessionRejection(listOfNotNull(userResult, semesterResult))
         // The session's account id is a valid fallback: the tab only ever shows it masked, and
         // "uid 无处展示" was one of the acceptance's complaints even when user/info failed.
         val user = (userResult.getOrNull() ?: fallback.user)
@@ -270,15 +254,7 @@ class RemoteProfileRepository(
             semester = semesterResult.getOrNull(),
             semesterError = semesterResult.exceptionOrNull()?.message,
             userError = userResult.exceptionOrNull()?.message,
-            teacherCount = teacherResult?.getOrNull(),
             semesterWindow = semesterWindowOf(),
-            // The tab renders `message`; the cause is the real error (HTTP status / text).
-            teacherError = teacherResult?.exceptionOrNull()?.let { error ->
-                SemesterMessages.describeFailure(
-                    "老师门数",
-                    error.cause ?: error,
-                ) + "。点「刷新」重试。"
-            },
         )
         }.recoverCatching { error ->
             if (error is CancellationException) throw error
@@ -359,23 +335,6 @@ class RemoteProfileRepository(
                     cause = error,
                 ),
             )
-        }
-    }
-
-    /**
-     * `student/get/class` through the container's cached teacher repository.
-     *
-     * A missing lambda means "this build has no teacher source" (a composition without one) and
-     * yields `null` here — the tab then omits the row entirely rather than printing "0 位".
-     */
-    private suspend fun fetchTeacherCount(): Result<TeacherCount>? {
-        val counter = teacherCount ?: return null
-        return try {
-            counter()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            Result.failure(ApiException(TEACHER_FAILED, cause = error))
         }
     }
 
@@ -573,7 +532,6 @@ class RemoteProfileRepository(
 
     private companion object {
         const val USER_INFO_ENDPOINT = "v70400/user/info"
-        const val TEACHER_FAILED = "老师数据读取失败"
         const val BASE_USER_ENDPOINT = "v76/user/homePageBaseUserInfo"
 
         /** The records page size the counts read uses; the history page keeps the original's 20. */
