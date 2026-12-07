@@ -493,15 +493,12 @@ class AppContainer(context: Context) {
     )
 
     /**
-     * The school's own routing network, parsed from the campus document's roads segment — the
-     * overlay and the record generator read the same document, so a school is added by a pull
-     * request in the mods repository and nothing here goes stale. A school whose document carries
-     * no roads reports that plainly and the page keeps working on the basemap alone.
+     * The school's own routing network, parsed from the mod's roads segment — the overlay and the
+     * record generator read the same document, so a school is added by a pull request in the mods
+     * repository and nothing here goes stale. A school whose document carries no roads reports
+     * that plainly and the page keeps working on the basemap alone.
      */
     val schoolRoadsRepository: RemoteSchoolRoadsRepository = RemoteSchoolRoadsRepository(
-        cache = gh.shizkmoon.yawworld.data.schoolroads.FileSchoolRoadsCache(
-            java.io.File(appContext.filesDir, "school-roads"),
-        ),
         mods = schoolModRepository,
         debugDocument = {
             if (BuildConfig.DEBUG) {

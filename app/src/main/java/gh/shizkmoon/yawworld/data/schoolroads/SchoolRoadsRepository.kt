@@ -1,11 +1,7 @@
 package gh.shizkmoon.yawworld.data.schoolroads
 
-import gh.shizkmoon.yawworld.data.campus.KeyedFileCache
-import gh.shizkmoon.yawworld.data.campus.KeyPolicy
-
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import com.google.gson.JsonParser
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,17 +12,19 @@ import kotlinx.coroutines.withContext
  * The record page draws the school's road network over the basemap. The source is the school **mod**
  * ([SchoolModRepository]): its `roads` segment is the overlay's FeatureCollection, published by
  * `yaw-world-school-modules` — the very document the record generator simulates against, so the
- * map layer and the generated route can never disagree about which campus draws what. This class
- * caches the mod's own text per school and hands core the `roads` segment to parse; a school with
- * no published mod is "not published yet", not an error to retry forever.
+ * map layer and the generated route can never disagree about which campus draws what. There is no
+ * second cache here: the mod repository's own copy is the stored truth, and a second shadow of it
+ * once served a stale pre-mod snapshot for weeks ([force] never reached it and the mod and the
+ * map drifted apart). A school with no published mod is "not published yet", not an error to
+ * retry forever.
  */
 interface SchoolRoadsRepository {
     /**
      * The network for [school] (the `campusName` the profile shows), or a failure whose message is
      * safe to display.
      *
-     * A cached copy is returned without touching the network. [force] is the 「重新加载路网」 tap
-     * and is the only thing that re-fetches.
+     * [force] re-downloads the mod at the newest ref (the 我的 page's 重新下载); otherwise the
+     * mod repository's cached copy is served without touching the network.
      */
     suspend fun load(school: String, force: Boolean = false): Result<SchoolRoads>
 
@@ -34,45 +32,11 @@ interface SchoolRoadsRepository {
     fun digestOf(school: String): String = SchoolKey.digestOf(school)
 }
 
-/** Where a fetched network lives between launches. One file per school digest. */
-interface SchoolRoadsCache {
-    fun read(digest: String): String?
-    fun write(digest: String, json: String)
-    fun delete(digest: String)
-
-    companion object {
-        /** A mod document is ~45 KB; anything near this bound is not that document. */
-        const val MAX_BYTES = 512 * 1024
-    }
-}
-
-class FileSchoolRoadsCache(directory: File) : SchoolRoadsCache {
-
-    private val files = KeyedFileCache(
-        directory = directory,
-        maxBytes = SchoolRoadsCache.MAX_BYTES,
-        maxEntries = MAX_SCHOOLS,
-        // Only a hex digest reaches the filesystem; anything else is a miss, never a path.
-        policy = KeyPolicy.Digest,
-    )
-
-    override fun read(digest: String): String? = files.read(digest)
-
-    override fun write(digest: String, json: String) = files.write(digest, json)
-
-    override fun delete(digest: String) = files.delete(digest)
-
-    private companion object {
-        const val MAX_SCHOOLS = 16
-    }
-}
-
 /**
- * mod 文档 → 解析 → 缓存。取文与限速都在 [SchoolModRepository]（它自带一层 mod 缓存）；这里只负责
- * 把 roads 段交给 core、按校区 digest 落盘，以及把失败翻译成一句话。
+ * mod 文档 → 解析。取文与缓存都在 [SchoolModRepository]；这里只负责把 roads 段交给 core 并把失败
+ * 翻译成一句话。
  */
 class RemoteSchoolRoadsRepository(
-    private val cache: SchoolRoadsCache,
     /** The mod document the overlay rides; see [SchoolRoadsRepository] for why it is the source. */
     private val mods: SchoolModRepository,
     /**
@@ -103,23 +67,12 @@ class RemoteSchoolRoadsRepository(
                     IllegalStateException("个人信息里没有学校，拿不到校内路网"),
                 )
             }
-            if (!force) {
-                cache.read(digest)?.let { text ->
-                    parseCached(text, digest)?.let { cached ->
-                        DiagnosticsLog.i(TAG, "road network for ${cached.label.ifBlank { digest }} read from cache")
-                        return@withContext Result.success(cached)
-                    }
-                    // A blob that no longer parses is not drawn and not kept.
-                    cache.delete(digest)
-                }
-            }
             try {
-                // The mod repository owns the fetch, its own cache and the "not published" verdict;
-                // its failure message is exactly what the overlay wants to say, so it passes through.
+                // The mod repository owns the fetch and its cache; its failure message is exactly
+                // what the overlay wants to say, so it passes through.
                 val mod = mods.load(school, force).getOrThrow().text
                 val parsed = parseMod(mod, digest)
                     ?: return@withContext Result.failure(IllegalStateException("校内路网文件无法解析"))
-                cache.write(digest, mod)
                 DiagnosticsLog.i(
                     TAG,
                     "road network for ${parsed.label}: ${parsed.roads.size} roads, " +
@@ -151,25 +104,6 @@ class RemoteSchoolRoadsRepository(
         val body = root.get("roads")?.takeIf { it.isJsonObject }?.toString()
             ?: return null
         return SchoolRoadsParser.parse(body, digest, label)
-    }
-
-    /**
-     * A cached document → the network. The current cache holds the **mod's own text** (label and
-     * roads both recoverable); the pre-mod cache held the bare FeatureCollection, which still
-     * parses — only its label comes back empty, and an unparsable blob is a miss.
-     */
-    private fun parseCached(text: String, digest: String): SchoolRoads? {
-        val root = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
-            ?: return null
-        if (root.get("roads")?.isJsonObject == true) {
-            val label = root.get("school")?.takeIf { it.isJsonPrimitive }?.asString ?: ""
-            return SchoolRoadsParser.parse(root.getAsJsonObject("roads").toString(), digest, label)
-        }
-        // The legacy blob is the FeatureCollection itself.
-        if (root.has("features")) {
-            return SchoolRoadsParser.parse(text, digest, "")
-        }
-        return null
     }
 
     private companion object {
