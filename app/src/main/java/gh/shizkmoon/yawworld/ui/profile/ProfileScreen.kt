@@ -24,7 +24,6 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -37,7 +36,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -56,7 +54,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import gh.shizkmoon.yawworld.data.auth.GeeTestSettings
 import gh.shizkmoon.yawworld.data.api.NativeCore
 import gh.shizkmoon.yawworld.data.api.coreAnswer
 import gh.shizkmoon.yawworld.data.api.coreRequest
@@ -94,7 +91,6 @@ private const val INK_DIVIDER = 0.14f
 fun ProfileScreen(
     user: CampusUser,
     profileViewModel: ProfileViewModel,
-    geeTestSettings: GeeTestSettings,
     selectedTeacher: Teacher?,
     modState: SchoolModState,
     onChooseTeacher: () -> Unit,
@@ -174,7 +170,6 @@ fun ProfileScreen(
                     teacherError = snapshot?.teacherError,
                     onChooseTeacher = onChooseTeacher,
                     onSignOut = { showSignOutDialog = true },
-                    geeTestSettings = geeTestSettings,
                     modState = modState,
                     school = user.school,
                     onOpenModDialog = { showModDialog = true },
@@ -400,7 +395,6 @@ private fun ProfileActions(
     teacherError: String?,
     onChooseTeacher: () -> Unit,
     onSignOut: () -> Unit,
-    geeTestSettings: GeeTestSettings,
     modState: SchoolModState,
     school: String,
     onOpenModDialog: () -> Unit,
@@ -445,10 +439,6 @@ private fun ProfileActions(
                 onClick = if (mod.ref.isNotBlank()) onOpenModDialog else null,
                 modifier = Modifier.testTag("school_mod_row"),
             )
-            if (geeTestSettings.automationAvailable) {
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                GeeTestAutomationRow(settings = geeTestSettings)
-            }
             HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             ProfileActionRow(
                 icon = Icons.Rounded.Logout,
@@ -668,65 +658,6 @@ private fun SchoolModDialog(
             TextButton(onClick = onDismiss) { Text("关闭") }
         },
     )
-}
-
-/**
- * The slider-automation switch, one row of the actions card between 跑步记录 and 退出登录.
- * Debug builds only: a release build never offers automation, so the row would be a switch that
- * does nothing. The Beta badge quotes the history page's 达标 tag style.
- */
-@Composable
-private fun GeeTestAutomationRow(settings: GeeTestSettings) {
-    val autoSolve by settings.autoSolve.collectAsStateWithLifecycle()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 60.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .testTag("geetest_automation_row"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Tune,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.width(13.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "自动验证",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                ) {
-                    Text(
-                        text = "Beta",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "登录尝试极验求解，三次失败交人工",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Switch(
-            checked = autoSolve,
-            onCheckedChange = { settings.setAutoSolve(it) },
-            modifier = Modifier.testTag("geetest_auto_switch"),
-        )
-    }
 }
 
 @Composable
