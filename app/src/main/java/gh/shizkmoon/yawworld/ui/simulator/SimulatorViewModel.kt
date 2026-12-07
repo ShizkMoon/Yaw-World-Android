@@ -257,10 +257,13 @@ data class SimulatorUiState(
      * The pick is required (2026-12-06 用户口径：起点自己选): without one the plan's origin is
      * implicit — the sim would fall back to the server's first checkpoint — and a record whose
      * starting place the runner never chose is exactly the kind the page refuses to plan.
+     *
+     * 「非计分时段」与「规则未就绪」同属一个可得性门，写成一个 OR：11016 拒绝时官方 policy
+     * 拿不到，规则状态无从谈起，时段门先行（按钮同序）；时段没拒而两边都没规则才轮到规则门。
      */
     val canGenerate: Boolean
         get() = startPoint != null && !loading && checkpoints.isNotEmpty() &&
-            !outsideScoringWindow && !(rulesResolved && !rulesReady) &&
+            !(outsideScoringWindow || (rulesResolved && !rulesReady)) &&
             phase != SimulatorPhase.GENERATING && phase != SimulatorPhase.SAVING
 
     /**
@@ -310,6 +313,11 @@ data class RecordQualification(
      */
     val insideValidTime: Boolean?,
     /**
+     * 学期窗判定：开跑日期是否落在 mod 规则的 `validDate` 区间内（与 [insideValidTime] 同为
+     * 只审开跑）。mod 没带学期窗时是 null（不拦）；窗外是 false——学期外的记录服务端不认。
+     */
+    val insideValidDate: Boolean? = null,
+    /**
      * 计入里程，米：实跑里程按规则上下限截断后的那部分（低于下限记 0，超出日目标封顶）。
      * 任一判定（配速、步频、有效时段）不合规时也是 0——服务端对不合规记录不给里程。规则
      * 值缺失（下限/上限为 0 或 null）时如实按实跑里程计，无上下限可截。
@@ -329,8 +337,13 @@ data class RecordQualification(
     val outsideValidTime: Boolean
         get() = insideValidTime == false
 
+    /** 学期窗没判定出来（mod 没带 `validDate`）不拦；判出来了开跑日就必须在区间内。 */
+    val outsideValidDate: Boolean
+        get() = insideValidDate == false
+
     val qualified: Boolean
-        get() = !paceTooSlow && !paceTooFast && !cadenceTooLow && !cadenceTooHigh && !outsideValidTime
+        get() = !paceTooSlow && !paceTooFast && !cadenceTooLow && !cadenceTooHigh &&
+            !outsideValidTime && !outsideValidDate
 }
 
 /**
@@ -941,7 +954,7 @@ class SimulatorViewModel(
 
     /**
      * 计入里程：实跑里程按起计线截断，再扣掉今天已经计入的部分后受每日上限封顶；配速、
-     * 步频、有效时段任一不合规直接记 0。规则值缺失（0）时那一级截断不存在。
+     * 步频、有效时段、学期窗任一不合规直接记 0。规则值缺失（0）时那一级截断不存在。
      */
     private fun creditedMeters(
         distanceMeters: Int,
@@ -953,8 +966,13 @@ class SimulatorViewModel(
         cadenceTooLow: Boolean,
         cadenceTooHigh: Boolean,
         outsideValidTime: Boolean,
+        outsideValidDate: Boolean,
     ): Int {
-        if (paceTooSlow || paceTooFast || cadenceTooLow || cadenceTooHigh || outsideValidTime) return 0
+        if (paceTooSlow || paceTooFast || cadenceTooLow || cadenceTooHigh ||
+            outsideValidTime || outsideValidDate
+        ) {
+            return 0
+        }
         if (minMeters > 0 && distanceMeters < minMeters) return 0
         if (capMeters <= 0) return distanceMeters
         val remaining = (capMeters - alreadyToday).coerceAtLeast(0)
@@ -996,11 +1014,13 @@ class SimulatorViewModel(
         val paceTooFast = paceTopSecondsPerKm?.let { record.paceSecondsPerKm < it } == true
         val cadenceTooLow = cadenceBottomSpm?.let { record.avgCadenceSpm < it } == true
         val cadenceTooHigh = cadenceTopSpm?.let { record.avgCadenceSpm > it } == true
-        // 只审开跑时刻（2026-12-05 用户口径：拟真链的开始时间 = 当前时刻 − 总用时，开跑在
-        // 窗内即有效；服务端 11016 同口径）。
-        val inside = modState?.state?.value?.doc?.coversStart(
-            startMillis = record.samples.firstOrNull()?.timestampMillis ?: nowMillis(),
-        )
+        // 只审开跑（2026-12-05 用户口径：拟真链的开始时间 = 当前时刻 − 总用时，开跑在窗内
+        // 即有效；服务端 11016 同口径）。时段（validTime）与学期窗（validDate）双判，各有
+        // 缺省不拦的语义。
+        val doc = modState?.state?.value?.doc
+        val startMillis = record.samples.firstOrNull()?.timestampMillis ?: nowMillis()
+        val inside = doc?.coversStart(startMillis)
+        val insideSeason = doc?.coversSeason(startMillis)
         val qualification = RecordQualification(
             paceSecondsPerKm = record.paceSecondsPerKm,
             cadenceSpm = record.avgCadenceSpm,
@@ -1015,6 +1035,7 @@ class SimulatorViewModel(
             cadenceBottomSpm = cadenceBottomSpm,
             cadenceTopSpm = cadenceTopSpm,
             insideValidTime = inside,
+            insideValidDate = insideSeason,
             creditedMeters = creditedMeters(
                 distanceMeters = record.distanceMeters,
                 minMeters = rule?.minDistance?.takeIf { it > 0 } ?: 0,
@@ -1025,6 +1046,7 @@ class SimulatorViewModel(
                 cadenceTooLow = cadenceTooLow,
                 cadenceTooHigh = cadenceTooHigh,
                 outsideValidTime = inside == false,
+                outsideValidDate = insideSeason == false,
             ),
         )
         _uiState.update {
@@ -1036,7 +1058,7 @@ class SimulatorViewModel(
                     durationSeconds = record.durationSeconds,
                     paceSecondsPerKm = record.paceSecondsPerKm,
                     cadenceSpm = record.avgCadenceSpm,
-                    startEpochMillis = record.samples.firstOrNull()?.timestampMillis ?: nowMillis(),
+                    startEpochMillis = startMillis,
                 ),
                 qualification = qualification,
                 message = null,
@@ -1047,7 +1069,7 @@ class SimulatorViewModel(
             "previewed distance=${record.distanceMeters} duration=${record.durationSeconds}s " +
                 "pace=${record.paceSecondsPerKm}s/km cadence=${record.avgCadenceSpm}spm " +
                 "samples=${record.samples.size} qualified=${qualification.qualified} " +
-                "insideValidTime=$inside",
+                "insideValidTime=$inside insideValidDate=$insideSeason",
         )
     }
 

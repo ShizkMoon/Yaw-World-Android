@@ -290,7 +290,8 @@ private fun ActionButtons(
                 text = when {
                     state.phase == SimulatorPhase.GENERATING -> "生成中…"
                     // 非计分时段是整条链路的拒绝，与起点选没选无关：排在「先选起点」前面，
-                    // 免得用户白选一次起点才看到真正的原因。
+                    // 免得用户白选一次起点才看到真正的原因。它与「规则未就绪」同一可得性门，
+                    // 时段被拒时规则状态无从谈起，这里先行（见 canGenerate）。
                     state.outsideScoringWindow -> "非计分时段"
                     state.startPoint == null -> "先选起点"
                     state.rulesResolved && !state.rulesReady -> "规则未就绪"
@@ -314,10 +315,9 @@ private fun ActionButtons(
                 text = when {
                     state.phase == SimulatorPhase.SAVING -> "上传中…"
                     state.canRetryUpload -> "重试上传"
-                    state.qualification?.outsideValidTime == true -> "不在有效时段，不可上传"
-                    state.qualification?.qualified == false -> "不达标，不可上传"
-                    state.preview != null && state.qualification?.creditedMeters == 0 ->
-                        "计入为 0，不可上传"
+                    // 计入为 0 涵盖全部不合规（配速、步频、时段、学期窗）：服务端对这样的记录
+                    // 不给里程。按钮只说「不可上传」，具体原因在预览卡的红字上。
+                    state.preview != null && state.qualification?.creditedMeters == 0 -> "不可上传"
                     else -> "上传"
                 },
                 style = MaterialTheme.typography.titleMedium,
@@ -330,10 +330,11 @@ private fun ActionButtons(
  * The preview numbers, always on the page (zeros before the first 生成): 横三纵二 six cells.
  *
  * 实跑/配速/步频/用时 are the sim's own numbers; 计入 is the credited mileage after the rule's
- * lower bound and daily cap (a failing pace, cadence or start time reads red 0 — the server gives
- * such a record no mileage); 始时 is the wall-clock start the submission chain back-dated the run
- * to. A cell whose fact disqualifies the record turns red on its own — the same facts the upload
- * button greys out on, shown where the runner is looking.
+ * lower bound and daily cap (a failing pace, cadence, start time or season reads red 0 — the
+ * server gives such a record no mileage); 始时 is the wall-clock start the submission chain
+ * back-dated the run to, red when the start sits outside the rule's `validTime` windows or the
+ * `validDate` season. A cell whose fact disqualifies the record turns red on its own — the same
+ * facts the upload button greys out on, shown where the runner is looking.
  */
 @Composable
 private fun PreviewCard(preview: RecordPreview?, qualification: RecordQualification?) {
@@ -347,12 +348,17 @@ private fun PreviewCard(preview: RecordPreview?, qualification: RecordQualificat
         qualification?.cadenceTooLow == true || qualification?.cadenceTooHigh == true -> errorInk
         else -> ink
     }
-    // 计入随三项判定走：任一不合规就是红色的 0；判定不出（没有规则带）按如实截断显示。
+    // 计入随判定走：任一不合规就是红色的 0；判定不出（没有规则带）按如实截断显示。
     val creditedColor = when {
         preview != null && qualification != null && qualification.creditedMeters == 0 &&
             (qualification.paceTooSlow || qualification.paceTooFast ||
                 qualification.cadenceTooLow || qualification.cadenceTooHigh ||
-                qualification.outsideValidTime) -> errorInk
+                qualification.outsideValidTime || qualification.outsideValidDate) -> errorInk
+        else -> ink
+    }
+    // 始时红不红只看时段与学期窗：开跑时刻落在这两个窗外，记录就不被认。
+    val startColor = when {
+        qualification?.outsideValidTime == true || qualification?.outsideValidDate == true -> errorInk
         else -> ink
     }
     val startText = preview?.startEpochMillis?.let { millis ->
@@ -394,7 +400,7 @@ private fun PreviewCard(preview: RecordPreview?, qualification: RecordQualificat
                 ink,
                 Modifier.weight(1f),
             )
-            PreviewMetric("始时", startText, ink, Modifier.weight(1f))
+            PreviewMetric("始时", startText, startColor, Modifier.weight(1f))
         }
     }
 }

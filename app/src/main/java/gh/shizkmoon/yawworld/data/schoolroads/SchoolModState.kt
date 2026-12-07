@@ -6,6 +6,7 @@ import gh.shizkmoon.yawworld.data.api.coreRequest
 import gh.shizkmoon.yawworld.data.api.textAt
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
@@ -83,6 +84,21 @@ class SchoolModState(
             return validTime.any { span ->
                 !start.isBefore(LocalTime.parse(span.start)) && !start.isAfter(LocalTime.parse(span.end))
             }
+        }
+
+        /** The season window of the first band that carries one; null when the rule predates the field. */
+        val season: ValidDateSpan?
+            get() = policy.firstNotNullOfOrNull { it.validDate }
+
+        /**
+         * Does the run's start date fall inside the scored-run season (`validDate`)? Both date
+         * edges inclusive. Null when the rule carries no season: no threshold to fail on, the
+         * same reading [coversStart] gives a missing window.
+         */
+        fun coversSeason(startMillis: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean? {
+            val span = season ?: return null
+            val day = Instant.ofEpochMilli(startMillis).atZone(zone).toLocalDate()
+            return !day.isBefore(LocalDate.parse(span.start)) && !day.isAfter(LocalDate.parse(span.end))
         }
     }
 
