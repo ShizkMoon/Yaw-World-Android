@@ -14,11 +14,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import gh.shizkmoon.yawworld.util.initialsOf
 
+/** A round badge holding one short label: a person's initial, or a count. */
 @Composable
 fun Avatar(
-    name: String,
+    text: String,
     size: Dp = 44.dp,
     background: Color = MaterialTheme.colorScheme.primaryContainer,
     foreground: Color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -31,7 +31,7 @@ fun Avatar(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = initialsOf(name),
+            text = text,
             style = if (size >= 64.dp) {
                 MaterialTheme.typography.headlineMedium
             } else {

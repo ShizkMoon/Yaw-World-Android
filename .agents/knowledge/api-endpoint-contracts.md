@@ -65,7 +65,7 @@ user/info 的回退。9 键：`gender/name/perSign/campusName/departmentName/enr
 
 ### `GET api/v69/student/get/class`（confirmed）
 
-无参数（按 token 认人）。响应 `TeaClassResModel`：`{startTime, endTime, systemTime（**Long?，实测整轮 null**—— lateinit 未填充，别用原生 long 接）, semesterName, quitClass, teacherResModels[]}`。每老师 5 键 `mid`(int 老师主键)/`teacherName`/`campusId`(string)/`myTeacher`(bool)/`classResModels[]`；每班 5 键 `cid/className/myClass/maxStudent(-1=不限)/studentCount`。
+无参数（按 token 认人）。响应 `TeaClassResModel`：`{startTime, endTime, systemTime（**Long?，实测整轮 null**—— lateinit 未填充，别用原生 long 接）, semesterName, quitClass, teacherResModels[]}`。每老师 5 键 `mid`(int 老师主键)/`teacherName`/`campusId`(string，**实为教职工号**——官方「选择授课老师」页姓名下方那串数字，2026-12-08 现网逐行比对一致，不是校区 id)/`myTeacher`(bool)/`classResModels[]`；每班 5 键 `cid/className/myClass/maxStudent(-1=不限)/studentCount`。
 
 **这是全校目录不是「我的课」**：实测 36 个老师全 `myTeacher=false`。绑定态唯一可靠来源是这里的 `myTeacher`/`myClass` 布尔（见 [[run-gate-and-abandon]]）。绑定只有选老师 + 选课：实体没有职称/评分字段，也没有院系这一项，不要编造。没有独立的搜索老师接口。**绑定后的回读形状变化**（解析必须容错）：绑定老师的 `classResModels` 只剩 `myClass:true` 的班，且 `maxStudent`/`studentCount` 从数值变 **null**。`quitClass:1` **不挡服务端绑定**（回读恒 1 但 choose/class 照样成功）——退出标记与能否重选不是同一门禁。
 

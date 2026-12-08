@@ -61,6 +61,7 @@ class RemoteTeacherRepositoryTest {
         val lin = teachers.single()
         assertEquals("api-9001", lin.id)
         assertEquals("林知夏", lin.name)
+        assertEquals("C-01", lin.staffNo)
         assertEquals(9001, lin.teacherMid)
         assertEquals(401, lin.classId)
         assertTrue(lin.isBound)
@@ -167,7 +168,7 @@ class RemoteTeacherRepositoryTest {
 
         assertTrue(status.quitClass)
         assertEquals("2026-2027-1", status.semesterName)
-        assertEquals("本学期课程已退出（2026-2027-1），成绩不会记录", status.sentence())
+        assertEquals("本学期课程已退出（2026-2027-1）", status.sentence())
         // Every myTeacher is false: nothing is the current binding, and that is not an error.
         assertNull(binding)
         assertEquals(2, repository.search("").getOrThrow().size)

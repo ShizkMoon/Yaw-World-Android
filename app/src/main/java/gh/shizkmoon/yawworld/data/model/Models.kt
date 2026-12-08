@@ -27,7 +27,7 @@ sealed interface AuthState {
  * A teacher row for the binding screen.
  *
  * Every field here comes from the server (`entity.TeacherResModel` + `ClassResModel`); there is
- * **no** rating, session-count or campus field on the wire, so the client keeps none. The binding
+ * **no** rating or session-count field on the wire, so the client keeps none. The binding
  * is 选老师 + 选课 and nothing else: [className] is the primary class (course) the teacher runs,
  * and [tags] carries every class name the search filters on.
  */
@@ -36,6 +36,11 @@ data class Teacher(
     val name: String,
     val title: String,
     val className: String,
+    /**
+     * 教职工号，官方「选择授课老师」列表里姓名下方的那串数字。服务端把它放在老师行的
+     * `campusId` 键里（2026-12-08 现网核对：号码与官方界面逐行一致）。
+     */
+    val staffNo: String? = null,
     /** The class names this teacher runs; the search haystack and the card's chips. */
     val tags: List<String> = emptyList(),
     val classId: Int? = null,
@@ -62,12 +67,12 @@ data class TeacherBindingStatus(
     val quitClass: Boolean = false,
     val semesterName: String? = null,
 ) {
-    /** The sentence to show next to the start button; null when there is nothing to say. */
+    /** The note beside 「尚未绑定老师」; null when there is nothing to say. */
     fun sentence(): String? = if (quitClass) {
         if (semesterName.isNullOrBlank()) {
-            "本学期课程已退出，成绩不会记录"
+            "本学期课程已退出"
         } else {
-            "本学期课程已退出（$semesterName），成绩不会记录"
+            "本学期课程已退出（$semesterName）"
         }
     } else {
         null

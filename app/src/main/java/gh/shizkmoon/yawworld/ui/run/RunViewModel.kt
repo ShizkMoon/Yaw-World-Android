@@ -283,7 +283,7 @@ class RunViewModel(
     }
 
     /**
-     * Loads the semester flags for the note line ("本学期课程已退出，成绩不会记录").
+     * Loads the semester flags for the quit note ("本学期课程已退出（…）").
      *
      * Deliberately independent of [selectedTeacher]: a missing binding does not stop a run, it only
      * means the record is not credited to a course. run-start e2e round 2 found the opposite rule

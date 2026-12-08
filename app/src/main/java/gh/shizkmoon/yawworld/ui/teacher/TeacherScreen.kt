@@ -20,7 +20,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Search
@@ -63,6 +62,7 @@ import gh.shizkmoon.yawworld.ui.components.ErrorState
 import gh.shizkmoon.yawworld.ui.components.LoadingState
 import gh.shizkmoon.yawworld.ui.components.SectionHeading
 import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
+import gh.shizkmoon.yawworld.util.initialsOf
 
 /**
  * Second-level 老师绑定 page: the existing teacher surface with a back affordance. The teacher
@@ -138,16 +138,6 @@ fun TeacherScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Text(text = "老师绑定", style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "绑定老师决定成绩记到哪位老师名下，不影响能否跑步。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            item {
                 SectionHeading(title = "当前绑定")
                 Spacer(Modifier.height(8.dp))
                 val bound = uiState.boundTeacher
@@ -195,70 +185,73 @@ fun TeacherScreen(
                 }
             }
 
-            item {
-                SectionHeading(title = "选择老师")
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = uiState.query,
-                    onValueChange = viewModel::onQueryChange,
-                    modifier = Modifier.fillMaxWidth().testTag("teacher_search"),
-                    placeholder = { Text("搜索姓名或课程") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (uiState.query.isNotEmpty()) {
-                            IconButton(
-                                onClick = { viewModel.onQueryChange("") },
-                                modifier = Modifier.testTag("clear_search"),
-                            ) {
-                                Icon(Icons.Rounded.Clear, contentDescription = "清空搜索")
+            // Bound = done: the list has nothing to offer until the student unbinds, so the
+            // heading, search and grid only exist while `boundTeacher` is null. The row that
+            // flips it back is 解绑 on the bound card above.
+            if (uiState.boundTeacher == null) {
+                item {
+                    SectionHeading(title = "选择老师")
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = uiState.query,
+                        onValueChange = viewModel::onQueryChange,
+                        modifier = Modifier.fillMaxWidth().testTag("teacher_search"),
+                        placeholder = { Text("搜索姓名或课程") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (uiState.query.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { viewModel.onQueryChange("") },
+                                    modifier = Modifier.testTag("clear_search"),
+                                ) {
+                                    Icon(Icons.Rounded.Clear, contentDescription = "清空搜索")
+                                }
                             }
-                        }
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    ),
-                )
-            }
-
-            when {
-                uiState.isLoading -> item { LoadingState(label = "正在读取老师列表") }
-
-                uiState.error != null -> item {
-                    ErrorState(message = uiState.error.orEmpty(), onRetry = viewModel::reload)
-                }
-
-                uiState.candidates.isEmpty() -> item {
-                    EmptyState(
-                        title = "没有找到匹配的老师",
-                        description = "换个姓名或课程试试。",
-                        icon = Icons.Rounded.PersonSearch,
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        ),
                     )
                 }
 
-                // Two columns, filled left→right then top→down, so the eye scans name pairs the
-                // way the list loads. `animateItem()` moves cards that already exist instead of
-                // hard-cutting them when the candidate list changes.
-                else -> {
-                    val rows = uiState.candidates.chunked(2)
-                    items(rows, key = { it[0].id }) { row ->
-                        Row(modifier = Modifier.animateItem()) {
-                            TeacherCard(
-                                teacher = row[0],
-                                isBound = uiState.boundTeacher?.id == row[0].id,
-                                onClick = { viewModel.selectPending(row[0]) },
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (row.size > 1) {
-                                Spacer(Modifier.width(10.dp))
+                when {
+                    uiState.isLoading -> item { LoadingState(label = "正在读取老师列表") }
+
+                    uiState.error != null -> item {
+                        ErrorState(message = uiState.error.orEmpty(), onRetry = viewModel::reload)
+                    }
+
+                    uiState.candidates.isEmpty() -> item {
+                        EmptyState(
+                            title = "没有找到匹配的老师",
+                            description = "换个姓名或课程试试。",
+                            icon = Icons.Rounded.PersonSearch,
+                        )
+                    }
+
+                    // Two columns, filled left→right then top→down, so the eye scans name pairs the
+                    // way the list loads. `animateItem()` moves cards that already exist instead of
+                    // hard-cutting them when the candidate list changes.
+                    else -> {
+                        val rows = uiState.candidates.chunked(2)
+                        items(rows, key = { it[0].id }) { row ->
+                            Row(modifier = Modifier.animateItem()) {
                                 TeacherCard(
-                                    teacher = row[1],
-                                    isBound = uiState.boundTeacher?.id == row[1].id,
-                                    onClick = { viewModel.selectPending(row[1]) },
+                                    teacher = row[0],
+                                    onClick = { viewModel.selectPending(row[0]) },
                                     modifier = Modifier.weight(1f),
                                 )
+                                if (row.size > 1) {
+                                    Spacer(Modifier.width(10.dp))
+                                    TeacherCard(
+                                        teacher = row[1],
+                                        onClick = { viewModel.selectPending(row[1]) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
                             }
                         }
                     }
@@ -326,7 +319,7 @@ private fun BoundTeacherCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Avatar(
-                name = teacher.name,
+                text = initialsOf(teacher.name),
                 size = 44.dp,
                 background = MaterialTheme.colorScheme.primary,
                 foreground = MaterialTheme.colorScheme.onPrimary,
@@ -481,63 +474,46 @@ private const val PENDING_CONTAINER_ALPHA = 0.24f
 @Composable
 private fun TeacherCard(
     teacher: Teacher,
-    isBound: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    // Selection has moved into the class dialog; the only edge a candidate still draws is the
-    // bound one, a half-strength primary that reads as "this is taken" without shouting.
-    val border: BorderStroke? = if (isBound) {
-        BorderStroke(1.dp, colors.primary.copy(alpha = 0.5f))
-    } else {
-        null
-    }
     Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().testTag("teacher_item_${teacher.id}"),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),
-        border = border,
     ) {
         Row(
             modifier = Modifier.padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(name = teacher.name, size = 34.dp)
+            // The circle carries how many classes this teacher runs; the class names themselves
+            // live one tap away in the picker dialog.
+            Avatar(
+                text = teacher.classes.size.toString(),
+                size = 34.dp,
+            )
             Spacer(Modifier.width(9.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = teacher.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (isBound) {
-                        Spacer(Modifier.width(5.dp))
-                        Icon(
-                            Icons.Rounded.CheckCircle,
-                            contentDescription = "当前绑定",
-                            modifier = Modifier.size(15.dp),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-                // The full class list lives one tap away in the dialog; the card only says how
-                // many so the grid stays two lines tall.
                 Text(
-                    text = when (val count = teacher.classes.size) {
-                        0 -> "暂无班级"
-                        1 -> teacher.classes.first().className.orEmpty().ifBlank { "1 个班" }
-                        else -> "$count 个班"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = teacher.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // 官方「选择授课老师」把教职工号印在姓名下一行，这里沿用同一个读法。
+                val staffNo = teacher.staffNo
+                if (staffNo != null) {
+                    Text(
+                        text = "教职工号 $staffNo",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

@@ -33,13 +33,14 @@ updated: 2026-12-08
 | --- | --- |
 | `id` | `"api-" + mid` |
 | `name` | `teacherName`（空行整行丢弃） |
+| `staffNo` | `campusId`（教职工号，官方选老师页姓名下方的数字；见 [[api-endpoint-contracts]]） |
 | `teacherMid` | `mid`（==0 丢弃） |
 | `classId` | 优先 `myClass==true` 的 `cid`，否则第一个 class 的 `cid`；无 class → null 阻止提交 |
 | `className` | 同上那个 class 的 `className`，其次任一，最后「未提供课程」 |
 | `tags` | 该老师名下所有 className（去重） |
 | `isBound` | `myTeacher`（绑定态唯一可靠来源，[[run-gate-and-abandon]]） |
 
-不编造的：实体没有职称/评分字段，UI 不显示编造的分数；绑定只有选老师 + 选课，没有院系这一项。`campusId` 是 id 不是名字，不冒充校区名。`teacherResModels` 缺失抛错，不返回空列表冒充「没有老师」。`choose/class` body `{cid, mid}`：缺任一键**不提交**直接报错。
+不编造的：实体没有职称/评分字段，UI 不显示编造的分数；绑定只有选老师 + 选课，没有院系这一项。`campusId` 不是校区 id，实际装的是教职工号，只当号码展示。`teacherResModels` 缺失抛错，不返回空列表冒充「没有老师」。`choose/class` body `{cid, mid}`：缺任一键**不提交**直接报错。
 
 ## 跑步记录映射（`RunHistoryMapping`）
 

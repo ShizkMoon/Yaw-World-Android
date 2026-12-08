@@ -51,6 +51,7 @@ interface TeacherRepository {
  *
  * What the entity actually offers (`.agents/knowledge/api-endpoint-contracts.md` §9, `entity.TeacherResModel`):
  * `mid`, `teacherName`, `campusId`, `myTeacher`, `classResModels[]`.
+ * `campusId` is the 教职工号 the official binding page prints under the name, not a campus id.
  * There is **no** title, rating, session-count or tag field: the binding is 选老师 + 选课, so
  * [Teacher.className] is the class name (the only human-readable grouping the wire carries), title
  * is a constant, and [Teacher.tags] carries the class names rather than invented labels.
@@ -77,6 +78,7 @@ object TeacherMapping {
             name = name,
             title = UNKNOWN_TITLE,
             className = className,
+            staffNo = row.campusId?.takeIf(String::isNotBlank),
             tags = classNames.distinct(),
             classId = primaryClass?.cid,
             teacherMid = row.mid,

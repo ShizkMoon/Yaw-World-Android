@@ -191,7 +191,7 @@ class TeacherViewModelTest {
             val state = viewModel.uiState.value
             assertNull("every myTeacher is false: nothing is bound", state.boundTeacher)
             assertTrue(state.binding.quitClass)
-            assertEquals("本学期课程已退出（2026-2027-1），成绩不会记录", state.binding.sentence())
+            assertEquals("本学期课程已退出（2026-2027-1）", state.binding.sentence())
         }
 
     /** A failed status read must not turn the teacher list into an error screen. */
