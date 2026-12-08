@@ -1,7 +1,7 @@
 ---
 name: school-roads-manifest
 description: 校内路网数据源 = yaw-world-school-modules 的 mod 文件（roads 段即 FeatureCollection），campus-nav 清单已退役；modHash 与 SchoolKey 是两套键
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # 校内路网数据源：mod 文件
@@ -13,18 +13,18 @@ updated: 2026-12-06
 ## 两套键，不能混用
 
 - **modHash**：SHA-256(school 原文 UTF-8) 前 7 位 hex，**不归一化**——mod 文件名与清单键的口径（`RemoteSchoolModRepository.modHash`）。
-- **SchoolKey.digestOf**：归一化（NFKC → 去空白标点 → 小写）后 SHA-256 全 64 位——跑区缓存、路网 overlay 磁盘缓存的键口径。
+- **SchoolKey.digestOf**：归一化（NFKC → 去空白标点 → 小写）后 SHA-256 全 64 位——跑区缓存（campus 文件）的键口径；`SchoolRoads.digest` 元数据同口径。
 
-2026-12-06 校级合并后（[[campus-cache-account-domain]]）：文档正文存 campus 文件 `files/campus/<digest>.json`（digest = SchoolKey 口径）；modHash 只用于下载寻址，不再有独立的 mod 文本缓存与 overlay 缓存目录。
+2026-12-06 校级合并后（[[campus-cache-account-domain]]）：文档段存 campus 文件 `files/campus/<digest>.json`（digest = SchoolKey 口径）；modHash 只用于下载寻址。**overlay 没有自己的磁盘缓存**（2026-12-07 修订）：`RemoteSchoolRoadsRepository` 直接解析 `SchoolModRepository.load` 的文档正文，缓存只在 mod 仓库一层——曾经并存的两层各存一份且 overlay 层无 force 入口，一份 2026-11-30 的 pre-mod 旧快照因此在地图上活到 2026-12-07（28 条 vs mod 34 条），删层前设备上只能手动 `run-as` 清 `files/school-roads/` 恢复。
 
 ## 取数链（overlay）
 
-`校名 → digest →（debug 文件? 优先）→ 磁盘缓存 → SchoolModRepository.load（缓存 → mod 清单 → mod 文件）→ 取 roads 段交 core 解析 → 写缓存`：
+`校名 → digest →（debug 文件? 优先）→ SchoolModRepository.load（文本缓存 → mod 清单 → mod 文件）→ 取 roads 段交 core 解析`：
 
-- mod 的 `roads` 段本身就是 `FeatureCollection`（`{type, features}`），core 的 `data/school_roads.rs` 零改动解析；Point 要素自动忽略，`traverse: ring/area/fence` 语义见下表。缓存里存的是 **mod 全文**（label 从 `school` 字段回读）；旧版裸 FeatureCollection 缓存仍可解析（label 为空），不兼容时删除重取。
+- mod 的 `roads` 段本身就是 `FeatureCollection`（`{type, features}`），core 的 `data/school_roads.rs` 零改动解析；Point 要素自动忽略，`traverse: ring/area/fence` 语义见下表。overlay 不落盘、不写缓存。
 - mod 清单 `{"<hash7>": ["<ref1>", …]}`，**最后一个 ref 为默认版本**；取数走 [[core-migration-target]] 的 mod 三方法（`schoolModManifest` 检查清单 / `schoolModParse` 读取 / `schoolModDownload` 下载并自动读取），文档原文在回答的 `text` 字段。
 - 解析失败不缓存；「学校未发布」（`SchoolModNotPublishedException`）与网络失败分开说。`force` 参数仍在 `SchoolRoadsRepository.load` 签名上，但「重新加载路网」按钮已随模拟页改版删除（三个刷新按钮并成「刷新打卡点」），当前没有调用者传 `true`——mod 刷新走我的页「学校模组」的 ref 切换。
-- **debug 逃生口**：`Android/data/<pkg>/files/school-roads.geojson` 存在且可解析时优先于 mod 与缓存；release 传 null 根本不读。
+- **debug 逃生口**：`Android/data/<pkg>/files/school-roads.geojson` 存在且可解析时优先于 mod；release 传 null 根本不读。
 
 ## `traverse` 语义（mod 与 campus-nav 同约定）
 
