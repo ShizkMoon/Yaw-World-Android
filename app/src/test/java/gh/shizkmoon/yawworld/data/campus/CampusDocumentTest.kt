@@ -270,4 +270,56 @@ class CampusRepositoryTest {
         assertTrue(document.fence.isNotEmpty())
         assertTrue("points never enter the campus document", document.roads == null)
     }
+
+    /** 显式切换/重下的 mod 文本盖掉存量里它带着的段，ref 骑在 roads 的戳上。 */
+    @Test
+    fun anAppliedModReplacesEverySegmentItCarries() = runTest {
+        val store = MemoryStore()
+        val repository = CampusRepository(
+            store = store,
+            mods = FakeMods(modText()),
+            runPolicyRepository = FakePolicy(policy),
+            runFenceRepository = FakeFences(listOf(fence)),
+            wallClock = { 1L },
+        )
+        repository.load(SCHOOL)
+
+        val updated = com.google.gson.JsonParser.parseString(modText()).asJsonObject
+        updated.getAsJsonObject("roads").getAsJsonArray("features").add(
+            com.google.gson.JsonObject().apply { addProperty("type", "Feature") },
+        )
+        repository.applyModDocument(SCHOOL, updated.toString(), "ref2")
+
+        val document = store.read(store.files.keys.single())!!
+        assertEquals(2, document.roads!!.getAsJsonArray("features").size())
+        assertEquals("ref2", document.roadsStamp?.from)
+        assertEquals(CampusDocument.FROM_MOD, document.policyStamp?.from)
+        assertEquals(CampusDocument.FROM_MOD, document.fenceStamp?.from)
+    }
+
+    /** mod 没带的段（这里去掉 policy/fence）原样留在存量里。 */
+    @Test
+    fun anAppliedRoadsOnlyModLeavesTheStoredRulesAndFence() = runTest {
+        val store = MemoryStore()
+        val repository = CampusRepository(
+            store = store,
+            mods = FakeMods(modText()),
+            runPolicyRepository = FakePolicy(policy),
+            runFenceRepository = FakeFences(listOf(fence)),
+            wallClock = { 1L },
+        )
+        repository.load(SCHOOL)
+        val before = store.read(store.files.keys.single())!!
+
+        val roadsOnly = com.google.gson.JsonParser.parseString(modText()).asJsonObject
+        roadsOnly.remove("policy")
+        roadsOnly.remove("fence")
+        repository.applyModDocument(SCHOOL, roadsOnly.toString(), "ref2")
+
+        val after = store.read(store.files.keys.single())!!
+        assertEquals(before.policy, after.policy)
+        assertEquals(before.fenceId, after.fenceId)
+        assertEquals(before.fenceStamp?.from, after.fenceStamp?.from)
+        assertEquals("ref2", after.roadsStamp?.from)
+    }
 }

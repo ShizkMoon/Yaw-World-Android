@@ -206,6 +206,57 @@ class CampusRepository(
         store.write(updated)
     }
 
+    /**
+     * Applies one freshly downloaded mod document to the stored campus file.
+     *
+     * This is the explicit version switch (and the same-ref re-download): the runner chose that
+     * document, so the segments the mod carries replace the stored ones — roads always (the mod
+     * is their only source), policy and fence when the mod has a usable segment. A segment the
+     * mod does not carry is left as stored. No network is touched: the caller already holds the
+     * text.
+     *
+     * Without this write the 我的 dialog would update the mod cache while the campus file the map
+     * and the record generator read kept the previous version's roads.
+     */
+    suspend fun applyModDocument(school: String, text: String, ref: String) {
+        val digest = SchoolKey.digestOf(school)
+        if (digest.isBlank()) return
+        val mod = CampusDocument.fromJson(text, digest, school) ?: return
+        val existing = store.read(digest) ?: CampusDocument(
+            school = school,
+            digest = digest,
+            savedAtMillis = wallClock(),
+        )
+        val now = wallClock()
+        var document = existing.copy(
+            school = existing.school.ifBlank { school },
+            savedAtMillis = now,
+        )
+        mod.roads?.let { roads ->
+            document = document.copy(
+                roads = roads,
+                roadsStamp = CampusDocument.Stamp(
+                    at = now,
+                    from = ref.ifBlank { CampusDocument.FROM_MOD },
+                ),
+            )
+        }
+        if (mod.hasPolicy) {
+            document = document.copy(
+                policy = mod.policy,
+                policyStamp = CampusDocument.Stamp(at = now, from = CampusDocument.FROM_MOD),
+            )
+        }
+        if (mod.hasFence) {
+            document = document.copy(
+                fenceId = mod.fenceId,
+                fence = mod.fence,
+                fenceStamp = CampusDocument.Stamp(at = now, from = CampusDocument.FROM_MOD),
+            )
+        }
+        store.write(document)
+    }
+
     private fun stale(stamp: CampusDocument.Stamp): Boolean {
         if (stamp.from == CampusDocument.FROM_MOD) return false
         return wallClock() - stamp.at >= MAX_AGE_MILLIS

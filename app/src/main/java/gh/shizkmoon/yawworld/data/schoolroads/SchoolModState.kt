@@ -7,6 +7,7 @@ import gh.shizkmoon.yawworld.data.api.textAt
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,11 @@ class SchoolModState(
     private val parse: (String) -> SchoolModDoc? = Companion::parseWithCore,
     /** 窗口/学期判定门（[NativeCore.modCovers]），注入以便 JVM 单测喂 canned 应答。 */
     internal val covers: (String) -> String = { input -> NativeSession.modCovers(input) },
+    /**
+     * 显式下载（ref 切换或重新下载）成功后把新文档写进校级缓存，地图与生成器读的
+     * campus 文件才跟着选中的版本走。缓存优先的读取不触发：内容没有变。
+     */
+    private val onDownloaded: suspend (String, SchoolModPick) -> Unit = { _, _ -> },
 ) {
     /** One gender's rule band, in the rule's own units (min/km floats, spm). */
     data class RuleBand(
@@ -143,6 +149,15 @@ class SchoolModState(
                             text = if (doc != null) pick.text else "",
                             doc = doc,
                         )
+                    }
+                    if (force || atRef != null) {
+                        try {
+                            onDownloaded(name, pick)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            DiagnosticsLog.w(TAG, "campus document sync failed: ${error.message}")
+                        }
                     }
                 }
                 .onFailure { error ->
