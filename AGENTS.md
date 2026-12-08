@@ -152,8 +152,8 @@ app/   Android 客户端（Kotlin + Compose + 纯 Canvas 自绘地图），仓�
 | 项 | 值 |
 | --- | --- |
 | JDK | `D:\Program Files\Java\jdk-21.0.13+9`（**不在 PATH，要显式设 `JAVA_HOME`**） |
-| Gradle | `D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat` |
-| Android SDK | `C:\Users\Administrator\AppData\Local\Android\Sdk`（见根目录 `local.properties`） |
+| Gradle | 仓库 wrapper（**9.9.3**，2026-12-08 工具链升级后；不再使用本机独立安装的 8.14.4——AGP 9 最低要求 Gradle 9.6） |
+| Android SDK | `C:\Users\Administrator\AppData\Local\Android\Sdk`（见根目录 `local.properties`；compileSdk 37.1 需要平台 `platforms;android-37.1`，本机已装） |
 | adb | `<SDK>\platform-tools\adb.exe`（裸 `adb` 在本机解析不到，用绝对路径） |
 | AVD | `yaw-world-test`（Pixel 7 / API 36 / x86_64） |
 
@@ -175,13 +175,14 @@ app/   Android 客户端（Kotlin + Compose + 纯 Canvas 自绘地图），仓�
 
 ```bash
 export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
-'D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat' :app:testDebugUnitTest --offline
-'D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat' :app:assembleDebug --offline
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleDebug
 ```
 
-- **首次**拉依赖需要代理：`-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897`（https 同理）。依赖进缓存后 `--offline` 可用。
+- **首次**拉依赖需要代理：`-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897`（https 同理，经 `GRADLE_OPTS` 传给 wrapper）。依赖进缓存后可加 `--offline`。
+- **JVM 测试打真 core / simulator 的环境变量必须用 Windows 风格路径**：`YAW_WORLD_PROTOCOL_HOME='D:\Projects\SportsWorldCrack\yaw-world-protocol'`、`YAW_WORLD_SIMULATOR_HOME` 同理。Git Bash 的 `/d/...` 写法会被 Gradle `file()` 当成相对路径解析失败，`java.library.path` 不注入，涉及真 core 的用例大片失败（2026-12-08 实测 162 项，全部因 `UnsatisfiedLinkError: no protocol`）——这不是回归，是路径写法问题。
 - 服务域名内置为 Kotlin 常量（`AppContainer.kt` 的 `SERVER_BASE_URL`），构建不需要域名参数。
-- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。基线（demoliisher 的机器，2026-12-08 实测）**672 项 / 76 个类**，0 失败，2 跳过——基线成立的前提是环境变量 `YAW_WORLD_PROTOCOL_HOME` 指向 yaw-world-protocol 的 checkout（JVM 测试打真 protocol），没设时涉及真 protocol 的 upload 用例会失败，这是有意设计（见 [[client-build-constraints]]）。
+- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。基线（demoliisher 的机器，2026-12-08 实测，AGP 9.5.3 + Gradle 9.9.3 + Kotlin 2.5.0 工具链）**676 项 / 77 个类**，0 失败，2 跳过——基线成立的前提是上面两个 `YAW_WORLD_*` 环境变量指向各自仓库的 checkout 且 `target/debug/` 下有 DLL（JVM 测试打真 protocol），没设时涉及真 protocol 的 upload 用例会失败，这是有意设计（见 [[client-build-constraints]]）。
 
 ### 3.3 重编 `.so`（跨仓库操作，两个产物各编各的）
 
@@ -214,8 +215,8 @@ Gradle 与 Kotlin 构建守护进程空闲时也常驻内存（实测各 ~1.4GB 
 
 ```bash
 export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
-"/d/Program Files/Gradle/gradle-8.14.4/bin/gradle.bat" --status   # 只读探测，不会拉起 daemon，安全
-"/d/Program Files/Gradle/gradle-8.14.4/bin/gradle.bat" --stop     # 只杀与当前版本匹配的 daemon
+./gradlew.bat --status   # 只读探测，不会拉起 daemon，安全
+./gradlew.bat --stop     # 只杀与当前版本匹配的 daemon
 ```
 
 Kotlin daemon 不归 `--stop` 管，按 PID 杀（进程名都是 java，认命令行里含 `KotlinCompileDaemon` 的那几个）。

@@ -43,7 +43,7 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a \
 | 项 | `demoliisher` 的机器 | `ShizkMoon` 的机器 |
 | --- | --- | --- |
 | JDK | `D:\Program Files\Java\jdk-21.0.13+9`，不在 PATH | `JAVA_HOME=C:\Users\Administrator\agent-src\tools\jdk21`，`java` 在 PATH |
-| Gradle | `D:\Program Files\Gradle\gradle-8.14.4\bin\gradle.bat` | 用 `gradlew`（wrapper dists 已有 8.14.4，`--offline` 可用） |
+| Gradle | 仓库 wrapper（**9.9.3**，2026-12-08 工具链升级；wrapper dists 已下载，新机器首次需代理） | 用 `gradlew`（AGP 9.5.3 最低 Gradle 9.6，旧的本机独立安装 8.14.4 已编不动此仓库） |
 | Android SDK | `C:\Users\Administrator\AppData\Local\Android\Sdk` | `local.properties` 指向 `C:/Users/Administrator/agent-src/tools/android-sdk` |
 | cargo / cargo-ndk | `D:\Program Files\rust`，不在 PATH，只能 GNU 目标 | 在 PATH，默认目标即可 |
 
