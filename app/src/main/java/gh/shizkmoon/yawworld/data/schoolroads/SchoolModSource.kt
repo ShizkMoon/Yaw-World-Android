@@ -69,8 +69,10 @@ class RemoteSchoolModRepository(
                 throw cancelled
             } catch (error: Exception) {
                 // A download that failed but a cached copy exists: the cached mod is still the
-                // truth this phone has, and the page keeps working with it.
-                val cached = cachedPick(school)
+                // truth this phone has, and the page keeps working with it. An explicit ref is
+                // the exception: the runner asked for that version, so answering with another
+                // one would silently ignore the switch — the failure is reported instead.
+                val cached = if (atRef == null) cachedPick(school) else null
                 if (cached != null) {
                     DiagnosticsLog.w(TAG, "download failed (${error.message}); using the cached mod")
                     return@withContext Result.success(cached)

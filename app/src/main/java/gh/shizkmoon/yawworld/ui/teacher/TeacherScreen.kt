@@ -62,6 +62,7 @@ import gh.shizkmoon.yawworld.ui.components.ErrorState
 import gh.shizkmoon.yawworld.ui.components.LoadingState
 import gh.shizkmoon.yawworld.ui.components.SectionHeading
 import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
+import gh.shizkmoon.yawworld.ui.theme.SELECTED_CONTAINER_ALPHA
 import gh.shizkmoon.yawworld.util.initialsOf
 
 /**
@@ -414,7 +415,7 @@ private fun ClassPickDialog(
                                 null
                             },
                             color = if (selected) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = PENDING_CONTAINER_ALPHA)
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = SELECTED_CONTAINER_ALPHA)
                             } else {
                                 MaterialTheme.colorScheme.surface
                             },
@@ -461,15 +462,6 @@ private fun ClassPickDialog(
         }
     }
 }
-
-/**
- * How much of the primary container a chosen class row carries.
- *
- * A quarter: enough to see which row is armed, light enough that the name keeps its contrast.
- * The bound card is solid `primaryContainer`, so "chosen" is one fill and "about to be chosen" is
- * a tint of it.
- */
-private const val PENDING_CONTAINER_ALPHA = 0.24f
 
 @Composable
 private fun TeacherCard(

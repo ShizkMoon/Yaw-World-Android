@@ -107,6 +107,23 @@ class SchoolModState(
         load(name)
     }
 
+    /**
+     * 重新下载当前选中的版本并写回缓存（我的页刷新的模组部分）。
+     *
+     * ref 保持选手选定的那个：刷新只取该版本在仓库里的最新内容，不会自己跳到「最新」。
+     * 还没有加载过任何版本时没有选中项，退回清单的默认版本（最后一个 ref）。
+     */
+    fun reDownload(school: String?) {
+        val current = _state.value
+        val name = school?.takeIf(String::isNotBlank) ?: current.school
+        if (name.isBlank()) return
+        load(
+            school = name,
+            force = true,
+            atRef = current.ref.takeIf { it.isNotBlank() && current.school == name },
+        )
+    }
+
     /** Reads or downloads the mod for [school]; [atRef] switches the version. */
     fun load(school: String?, force: Boolean = false, atRef: String? = null) {
         if (job?.isActive == true) return

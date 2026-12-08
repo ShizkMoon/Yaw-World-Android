@@ -1,5 +1,6 @@
 package gh.shizkmoon.yawworld.ui.profile
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.LaunchedEffect
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Extension
@@ -52,6 +54,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import gh.shizkmoon.yawworld.data.api.NativeSession
 import gh.shizkmoon.yawworld.data.api.coreAnswer
@@ -68,6 +71,7 @@ import gh.shizkmoon.yawworld.data.teacher.TeacherMapping
 import gh.shizkmoon.yawworld.ui.components.InlineLoading
 import gh.shizkmoon.yawworld.ui.components.InlineRetry
 import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
+import gh.shizkmoon.yawworld.ui.theme.SELECTED_CONTAINER_ALPHA
 import java.time.LocalDate
 import java.util.Locale
 
@@ -96,8 +100,15 @@ fun ProfileScreen(
     onSignOut: () -> Unit,
 ) {
     val state by profileViewModel.uiState.collectAsStateWithLifecycle()
+    val mod by modState.state.collectAsStateWithLifecycle()
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showModDialog by remember { mutableStateOf(false) }
+    // 页级刷新：资料快照（用户、学期、老师与每日上限）＋ 已选中学校模组的重新下载（写回
+    // 缓存）。卡片内的重试仍只重读资料——那是那一块数据自己的重试，不是整页刷新按钮。
+    val refreshAll: () -> Unit = {
+        profileViewModel.refresh()
+        modState.reDownload(user.school)
+    }
     // One profile value for the whole page. The snapshot used to be read for the user and again
     // for the semester, so a refresh that landed between the two composed a card from one response
     // and a progress bar from another. `ProfileViewModel` pairs them; this reads the pair once.
@@ -109,7 +120,7 @@ fun ProfileScreen(
     )
 
     Column(modifier = Modifier.fillMaxSize()) {
-        ProfileTopBar(isRefreshing = state.isLoading, onRefresh = profileViewModel::refresh)
+        ProfileTopBar(isRefreshing = state.isLoading || mod.loading, onRefresh = refreshAll)
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f).testTag("profile_screen"),
             contentPadding = PaddingValues(
@@ -166,6 +177,7 @@ fun ProfileScreen(
                 ProfileActions(
                     onSignOut = { showSignOutDialog = true },
                     modState = modState,
+                    mod = mod,
                     school = user.school,
                     onOpenModDialog = { showModDialog = true },
                 )
@@ -216,8 +228,10 @@ fun ProfileScreen(
  *
  * The refresh lives here rather than inside the identity card (its home until 2026-11-26): the
  * action has always refreshed the whole snapshot — user, semester, teacher read and daily bounds —
- * but a button inside the teal card read as a card-scoped one. Up here it reads as what it is, and
- * the card drops a row it did not need. While a load is in flight it disables instead of hiding:
+ * but a button inside the teal card read as a card-scoped one. It now also re-downloads the
+ * selected school mod and rewrites the mod cache; the mod dialog only switches versions, so a
+ * same-ref content refresh has this one entry. Up here it reads as what it is, and the card drops
+ * a row it did not need. While a load is in flight (either half) it disables instead of hiding:
  * the card already shows InlineLoading, and a spinning icon plus a vanishing button would both be
  * noise for one request.
  */
@@ -387,10 +401,10 @@ private fun ProfileDetails(
 private fun ProfileActions(
     onSignOut: () -> Unit,
     modState: SchoolModState,
+    mod: SchoolModState.UiState,
     school: String,
     onOpenModDialog: () -> Unit,
 ) {
-    val mod by modState.state.collectAsStateWithLifecycle()
     // 进入我的页时确保 mod 已加载（缓存优先）；已加载且无错就不再触发。
     LaunchedEffect(school) { modState.ensure(school) }
     Card(
@@ -507,9 +521,17 @@ private fun ProfileActionRow(
 }
 
 /**
- * 学校模组的 ref 切换弹窗：标题是校名，纵向列出 manifest 的全部 ref（**上新下旧**），当前
- * 加载的 ref 标出，每项带一个切换按钮——点了经 [SchoolModState.load] 下载该 ref 并自动读取。
- * 列表来自 core 的 `schoolModManifest`（检查清单），进入弹窗时现查一次。
+ * 学校模组的版本切换弹窗：标题是校名，纵向列出 manifest 的全部 ref（**上新下旧**），
+ * 选中样式就是「当前加载」的标注，不另写一行文字；点一行选出待切换的版本，右下角「切换」
+ * 经 [SchoolModState.load] 下载并自动读取，左下角「取消」关闭。同 ref 的重新下载不在这里
+ * ——我的页顶栏的刷新按钮承担。
+ *
+ * 列表来自 core 的 `schoolModManifest`（检查清单），进入弹窗时现查一次。manifest 的 ref
+ * 文档序是**老在前、新在后**（最后一个 ref 是默认版本，见 core 的 `manifest_refs`），界面
+ * 要求上新下旧，所以读入时倒一次序，此后首项就是「最新」。
+ *
+ * 样式随老师页的「选课」弹窗（`ClassPickDialog`）：同一个圆角容器、同一套可选中行与底部
+ * 按钮排布。
  */
 @Composable
 private fun SchoolModDialog(
@@ -520,6 +542,7 @@ private fun SchoolModDialog(
     val mod by modState.state.collectAsStateWithLifecycle()
     var refs by remember { mutableStateOf<List<String>?>(null) }
     var manifestError by remember { mutableStateOf<String?>(null) }
+    var pendingRef by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(school) {
         val answer = coreAnswer(
             NativeSession.schoolModManifest(coreRequest { addProperty("school", school) }),
@@ -527,28 +550,34 @@ private fun SchoolModDialog(
         if (answer.get("ok")?.takeIf { it.isJsonPrimitive }?.asBoolean == true) {
             refs = answer.getAsJsonArray("refs")?.mapNotNull { element ->
                 element.takeIf { it.isJsonPrimitive }?.asString
-            }.orEmpty()
+            }.orEmpty().asReversed()
         } else {
             manifestError = answer.textAt("failure").ifBlank { "清单检查失败" }
         }
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = mod.school.ifBlank { school },
-                style = MaterialTheme.typography.titleMedium,
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // 一次下载结束（成功或失败）把待切换选择交还给当前 ref：成功时高亮落在新版本上，
+    // 失败时回到真正加载着的那个。
+    LaunchedEffect(mod.loading) {
+        if (!mod.loading) pendingRef = null
+    }
+    val selectedRef = pendingRef ?: mod.ref
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = PAGE_GUTTER)
+                .testTag("school_mod_dialog"),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "选择 ${mod.school.ifBlank { school }} 的模组",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(12.dp))
                 when {
-                    mod.loading -> Text(
-                        text = "正在下载并读取…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
                     refs == null && manifestError == null -> Text(
                         text = "正在检查清单…",
                         style = MaterialTheme.typography.bodyMedium,
@@ -567,73 +596,98 @@ private fun SchoolModDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    else -> Column {
-                        refs!!.forEachIndexed { index, ref ->
-                            val newest = index == 0
-                            val current = ref == mod.ref
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = ref,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
-                                        )
-                                        if (newest) {
-                                            Spacer(Modifier.width(8.dp))
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = MaterialTheme.colorScheme.primaryContainer,
-                                            ) {
-                                                Text(
-                                                    text = "最新",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-                                    if (current) {
-                                        Text(
-                                            text = "当前加载",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                                if (!current) {
-                                    TextButton(
-                                        onClick = { modState.load(school, atRef = ref) },
-                                        modifier = Modifier.testTag("school_mod_switch_$ref"),
-                                    ) {
-                                        Text("切换")
-                                    }
-                                }
-                            }
+                    else -> LazyColumn(
+                        modifier = Modifier.weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        itemsIndexed(refs!!, key = { _, ref -> ref }) { index, ref ->
+                            ModRefRow(
+                                ref = ref,
+                                newest = index == 0,
+                                selected = ref == selectedRef,
+                                enabled = !mod.loading,
+                                onClick = { pendingRef = ref },
+                            )
                         }
                     }
                 }
-                // 同 ref 强制重下的入口：清单上的 ref 没变不代表文件没变，缓存优先链永远
-                // 不会自己走到网络。模拟页的「刷新打卡点」只管点位，mod 的刷新归这里。
-                if (!mod.loading && refs?.isNotEmpty() == true && manifestError == null) {
-                    TextButton(
-                        onClick = { modState.load(school, force = true) },
-                        modifier = Modifier.testTag("school_mod_redownload"),
+                if (!mod.loading) {
+                    mod.error?.let { error ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
+                        Text("取消")
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Button(
+                        onClick = { modState.load(school, atRef = selectedRef) },
+                        enabled = !mod.loading && selectedRef != mod.ref,
+                        modifier = Modifier.testTag("school_mod_switch"),
                     ) {
-                        Text("重新下载")
+                        Text(if (mod.loading) "切换中" else "切换")
                     }
                 }
             }
+        }
+    }
+}
+
+/** One manifest ref as a selectable row, the same material as the class picker's rows. */
+@Composable
+private fun ModRefRow(
+    ref: String,
+    newest: Boolean,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().testTag("school_mod_option_$ref"),
+        shape = MaterialTheme.shapes.medium,
+        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = SELECTED_CONTAINER_ALPHA)
+        } else {
+            MaterialTheme.colorScheme.surface
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
-        },
-    )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = ref,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (newest) {
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = "最新",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
