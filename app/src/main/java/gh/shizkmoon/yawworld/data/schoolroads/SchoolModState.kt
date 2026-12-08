@@ -226,7 +226,10 @@ class SchoolModState(
                 policy = listOf(band(0), band(1)),
                 validTime = validTime,
                 fencePoints = fence,
-                addressCity = doc.getAsJsonObject("address")?.textAt("city") ?: "",
+                // 旧 mod 没有 meta.address；serde 对 None 也不产出这个键（双保险），所以这里
+                // 必须先 takeIf { isJsonObject }——`getAsJsonObject` 碰到 JsonNull 会抛异常。
+                addressCity = doc.get("address")?.takeIf { it.isJsonObject }?.asJsonObject
+                    ?.textAt("city") ?: "",
             )
         }
     }
