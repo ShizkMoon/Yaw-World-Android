@@ -1,7 +1,7 @@
 ---
 name: sensitive-data-hygiene
 description: 敏感数据卫生：真实围栏坐标+点名是位置指纹、凭据文件不进仓库、错误文案不吃响应体、提交前看 git status
-updated: 2026-11-29
+updated: 2026-12-08
 ---
 
 # 敏感数据卫生
@@ -20,7 +20,7 @@ updated: 2026-11-29
 
 ## 客户端运行时日志自带脱敏
 
-`WireLogInterceptor` 响应体**不打印**（只打长度 + 信封 `error`/`message` 截 60 字）、URL 只打参数名不打值；`SensitiveLog.sensitiveKeys` 含 `name/teacherName/studentName/className/telephone/psign/alias`。写联调脚本时沿用这套口径，不要把响应体贴进日志或导出。
+`WireLog`（`data/api/WireLog.kt`，记录 core 调用的出入；网络本体在 Rust core，Kotlin 侧已无 HTTP 拦截器）的口径：响应体与 `data` **永不打印**（只打长度 + 信封 `error`/`message` 截 60 字）、端点只打参数名不打值、业务失败的请求侧只打白名单数字/标志摘要（`REQUEST_WHITELIST`，不含 uuid/uid/坐标/token）；`SensitiveLog.redactJson` 的键清单含 `name/teacherName/studentName/className/telephone/psign/alias`。写联调脚本时沿用这套口径，不要把响应体贴进日志或导出。
 
 ## 提交前看 `git status`，按路径 add
 
