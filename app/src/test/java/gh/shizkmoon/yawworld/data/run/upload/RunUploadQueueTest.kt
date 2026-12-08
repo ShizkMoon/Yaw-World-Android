@@ -98,7 +98,7 @@ class RunUploadQueueTest {
     }
 
     /**
-     * `SportRecord.address` 自 2026-12-14 起随快照走：入队时把 mod 的 `meta.address.city`
+     * `SportRecord.address` 自 2026-12-14 起随快照走：入队时把 mod 的 `meta.address` 字符串
      * 铸进快照，重试链里每次构包引用同一个值——重试引用的是跑步当时的 mod 事实。
      */
     @Test

@@ -142,7 +142,7 @@ data class RunUiState(
  * mirrors that queue's state instead of claiming the record never leaves the device.
  */
 class RunViewModel(
-    /** 开跑时 mod 的 `meta.address.city`，铸进 [RunLaunch]；空串 = mod 没带或还没加载。 */
+    /** 开跑时 mod 的 `meta.address` 字符串，铸进 [RunLaunch]；空串 = mod 没带或还没加载。 */
     private val modAddressCity: () -> String = { "" },
     private val trackStore: RunTrackStore,
     private val checkpointRepository: CheckpointRepository,

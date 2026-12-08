@@ -194,7 +194,7 @@ class RunUploadQueue(
             val result = try {
                 // The packet is core's door now: the stored run as it sits on disk in, the
                 // finished packet out. `addressCity` is the snapshot's pinned fact — the mod's
-                // meta.address.city as it was when the run was minted — so a retry signs the
+                // meta.address string as it was when the run was minted — so a retry signs the
                 // same address the first attempt did, even if the mod has since been replaced.
                 val packet = SavedRunPackets.build(
                     run,

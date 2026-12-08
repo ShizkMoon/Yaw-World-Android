@@ -120,7 +120,7 @@ object SavedRunPackets {
             return null
         }
         val reportInput = answer.getAsJsonObject("reportInput") ?: return null
-        // 铸造的快照钉住本次入队的 address（mod 的 meta.address.city）：重试引用跑步当时的事实。
+        // 铸造的快照钉住本次入队的 address（mod 的 meta.address 字符串）：重试引用跑步当时的事实。
         val minted = answer.get("snapshot")?.takeIf { it.isJsonObject }?.asJsonObject?.let { snapshotOf(it, context) }
         return SavedPacket(reportOf(answer, run.distanceMeters.toDouble()), reportInput, minted)
     }

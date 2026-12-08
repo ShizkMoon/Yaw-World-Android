@@ -209,7 +209,7 @@ data class RunUploadSnapshot(
     /** The bound teacher's name at record time (the server stores the snapshot too). */
     val teacherName: String? = null,
     /**
-     * `SportRecord.address` 的来源：开跑时 mod 的 `meta.address.city`，随快照落盘——重试引用
+     * `SportRecord.address` 的来源：开跑时 mod 的 `meta.address`，随快照落盘——重试引用
      * 跑步当时的 mod 事实，与 [timeInterval] 同一理由。空串 = 旧记录或 mod 没带 `meta.address`，
      * 即官方的空地址失败态。
      */

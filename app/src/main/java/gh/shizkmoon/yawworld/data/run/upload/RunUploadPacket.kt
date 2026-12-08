@@ -45,9 +45,9 @@ data class UploadContext(
     /** `UserInfo.sex == 1`; picks the 67 kg vs 54 kg fallback. */
     val male: Boolean = false,
     /**
-     * `SportRecord.address` 的来源：开跑时 mod 的 `meta.address.city`（2026-12-14 起；此前由
+     * `SportRecord.address` 的来源：开跑时 mod 的 `meta.address` 字符串（2026-12-14 起；此前由
      * ReverseGeocoder 轨迹起点逆地理现算，官方的定位回调逆地理被 mod 常量替换——校区跑步的
-     * 答案就是校区所在市，比 policy/fence 还常量）。空串 = mod 没有 `meta.address`（旧 mod），
+     * 答案就是校区地址原文，比 policy/fence 还常量）。空串 = mod 没有 `meta.address`（旧 mod），
      * 落官方的空地址失败态。
      */
     val addressCity: String = "",

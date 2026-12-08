@@ -42,7 +42,7 @@ object NativeCore {
      * 「APK 里的 core 是哪份源码编出来的」只能靠这个常量钉住：只重编 `.so` 而不改这里，或者改了
      * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
      */
-    const val expectedCoreVersion = "0.1.0+0bc7d53408b8"
+    const val expectedCoreVersion = "0.1.0+4012821712c6"
 
     /**
      * 断言当前加载的 core 就是本仓库编出来的那一份。
@@ -310,7 +310,7 @@ object NativeData {
 /**
  * 第三方 HTTP（`yaw-world-protocol/src/source/`）：**只发一个请求**，预算由调用方传
  * （`timeoutMillis`）。运行时逆地理（高德/Nominatim）自 2026-12-14 退役：上传 `address` 读
- * mod 的 `meta.address.city`，不再有每次跑步的第三方调用。
+ * mod 的 `meta.address`（官方记录页地址原文），不再有每次跑步的第三方调用。
  */
 object NativeSource {
     init {

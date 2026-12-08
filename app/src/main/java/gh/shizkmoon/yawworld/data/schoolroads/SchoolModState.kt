@@ -68,8 +68,9 @@ class SchoolModState(
         val validTime: List<ValidTimeSpan>,
         val fencePoints: List<Pair<Double, Double>>,
         /**
-         * `meta.address.city`：校区所在市（上传 `address` 字段的来源；直筒子市如中山没有县级
-         * 区划，`district` 是空串，这里只取市段）。空串 = mod 没带 `meta.address`（旧 mod）。
+         * `meta.address`：校区地址字符串，官方记录页原文（上传 `address` 字段的来源——服务端
+         * 对成功跑步存的就是官方客户端自己写的那串，本校是「中山市」三字）。空串 = mod 没带
+         * `meta.address`（旧 mod），落官方的空地址失败态（服务端 null/""/市名都收）。
          */
         val addressCity: String = "",
     ) {
@@ -207,10 +208,10 @@ class SchoolModState(
                 policy = listOf(band(0), band(1)),
                 validTime = validTime,
                 fencePoints = fence,
-                // 旧 mod 没有 meta.address；serde 对 None 也不产出这个键（双保险），所以这里
-                // 必须先 takeIf { isJsonObject }——`getAsJsonObject` 碰到 JsonNull 会抛异常。
-                addressCity = doc.get("address")?.takeIf { it.isJsonObject }?.asJsonObject
-                    ?.textAt("city") ?: "",
+                // 旧 mod 没有 meta.address；serde 对 None 也不产出这个键（双保险）。字段本身是
+                // 一个字符串（官方记录页原文），不是对象——结构化的三段形状是 2026-12-08 前
+                // 的旧契约。
+                addressCity = doc.get("address")?.takeIf { it.isJsonPrimitive }?.asString ?: "",
             )
         }
     }
