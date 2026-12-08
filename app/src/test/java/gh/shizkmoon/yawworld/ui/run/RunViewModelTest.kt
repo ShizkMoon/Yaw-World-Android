@@ -1861,10 +1861,11 @@ internal class FakeCampusRepository(
                 school = RUN_TEST_SCHOOL,
                 digest = gh.shizkmoon.yawworld.data.schoolroads.SchoolKey.digestOf(RUN_TEST_SCHOOL),
                 savedAtMillis = savedAtMillis,
-                policy = listOf(
-                    mapOf("minDistance" to com.google.gson.JsonPrimitive(2_000), "dayGoal" to com.google.gson.JsonPrimitive(8_000.0)),
-                    mapOf("minDistance" to com.google.gson.JsonPrimitive(2_000), "dayGoal" to com.google.gson.JsonPrimitive(8_000.0)),
-                ),
+                policy = com.google.gson.JsonParser.parseString(
+                    """{"paceBand":[2.0,9.0],"cadenceBand":[70,280],
+                       "distanceBandBySex":[[2000,8000.0],[2000,8000.0]],
+                       "minRunSeconds":360,"runMode":1,"allowOutsideFence":false}""",
+                ).asJsonObject,
                 fenceId = 1,
                 fence = TestGeo.zone.boundary,
                 fenceStamp = CampusDocument.Stamp(at = savedAtMillis, from = CampusDocument.FROM_SERVER),

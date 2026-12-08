@@ -11,13 +11,13 @@ import com.google.gson.JsonParser
  * can skip the official policy/geofence steps when the mod carries them (2026-12-05 用户口径：
  * 无缓存先 mod 后官方——fence/rules 是准常量，官方链路只保打卡点这一步）。
  *
- * The mod's rule object is the same shape the official `runRuleModel` carries (the mod was
- * authored from a capture of it), so every `RunPolicy` rule field maps 1:1. What the mod does not
- * carry is `runAreaModels` — there is no server-side area list — so the built policy has none and
- * the point request rides `runAreaId = -1`, a value the capture proves the server accepts
+ * The mod's policy is the folded consumer-shaped object the mods repository publishes (see its
+ * README); `distanceBandBySex` is the only per-sex read. What the mod does not carry is
+ * `runAreaModels` — there is no server-side area list — so the built policy has none and the
+ * point request rides `runAreaId = -1`, a value the capture proves the server accepts
  * (`.agents/knowledge/run-session-contract.md`: sign 是唯一变量).
  *
- * `null` on every refusal (no document, no gender side, no fence): the caller falls back to the
+ * `null` on every refusal (no document, no policy band, no fence): the caller falls back to the
  * official chain, the same as when this source is absent entirely.
  */
 fun interface ModRunZoneSource {
@@ -30,9 +30,24 @@ object ModRunZoneParser {
 
     fun parse(modJson: String, sex: Int): Pair<RunFence, RunPolicy>? = runCatching {
         val root = JsonParser.parseString(modJson).asJsonObject
-        val rules = root.getAsJsonArray("policy")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
-            ?: return null
-        val minDistance = rules.intOf("minDistance")
+        val policy = root.getAsJsonObject("policy")?.takeIf { it.isJsonObject } ?: return null
+        val bands = policy.getAsJsonArray("distanceBandBySex")
+            ?.takeIf { it.isJsonArray && it.size() == 2 } ?: return null
+        val band = bands[sex.takeIf { it == 0 || it == 1 } ?: 1]
+            ?.takeIf { it.isJsonArray && it.asJsonArray.size() >= 2 }?.asJsonArray ?: return null
+        fun scalarOf(key: String): Double {
+            val element = policy.get(key) ?: return 0.0
+            if (!element.isJsonPrimitive) return 0.0
+            return runCatching { element.asDouble }.getOrNull() ?: 0.0
+        }
+        fun bandOf(key: String, at: Int): Double {
+            val array = policy.get(key)?.takeIf { it.isJsonArray }?.asJsonArray ?: return 0.0
+            val element = if (at < array.size()) array[at] else return 0.0
+            if (!element.isJsonPrimitive) return 0.0
+            return runCatching { element.asDouble }.getOrNull() ?: 0.0
+        }
+        val minDistance = band[0].takeIf { it.isJsonPrimitive }
+            ?.let { runCatching { it.asDouble }.getOrNull() }?.toInt() ?: 0
         if (minDistance <= 0) return null
         val fencePoints = root.getAsJsonObject("fence")?.getAsJsonArray("points")
             ?.mapNotNull { pair ->
@@ -51,27 +66,29 @@ object ModRunZoneParser {
                 ?: root.textOf("school"),
             boundary = fencePoints,
         )
-        // `sequenceRule` 1 = 顺序跑；0/缺失 = 随机跑。上传包体的 `policy` 字段如实引用它。
-        val policyValue = rules.intOf("sequenceRule").let { if (it == 1) 1 else 0 }
-        val policy = RunPolicy(
+        // `runMode` 1 = 顺序跑；0 = 随机跑。上传包体的 `policy` 字段如实引用它。
+        val policyValue = scalarOf("runMode").toInt().let { if (it == 1) 1 else 0 }
+        val runPolicy = RunPolicy(
             policy = policyValue,
             mode = RunMode.fromPolicy(policyValue),
             minDistance = minDistance,
             // The mod carries no runAreaModels — there is no server-side area list — so the
             // point request rides runAreaId = -1 (proven acceptable, see the class KDoc).
             areas = emptyList(),
-            minRunTime = rules.intOf("minRunTime"),
-            dayGoal = rules.doubleOf("dayGoal"),
-            timeInterval = rules.intOf("timeInterval"),
-            unqualifiedRate = rules.intOf("unqualifiedRate"),
-            stepBottom = rules.doubleOf("stepBottom"),
-            intervalStepModel = rules.intOf("intervalStepModel"),
-            speedStandard = rules.intOf("speedStandard"),
-            speedTop = rules.doubleOf("speedTop"),
-            stepTop = rules.intOf("stepTop"),
-            freedomElectronicFence = rules.intOf("freedomElectronicFence") == 1,
+            minRunTime = scalarOf("minRunSeconds").toInt(),
+            dayGoal = band[1].takeIf { it.isJsonPrimitive }
+                ?.let { runCatching { it.asDouble }.getOrNull() } ?: 0.0,
+            timeInterval = scalarOf("segmentSeconds").toInt(),
+            unqualifiedRate = scalarOf("unqualifiedRate").toInt(),
+            stepBottom = bandOf("cadenceBand", 0),
+            intervalStepModel = scalarOf("intervalStepModel").toInt(),
+            speedStandard = scalarOf("speedStandard").toInt(),
+            speedTop = bandOf("paceBand", 0),
+            stepTop = bandOf("cadenceBand", 1).toInt(),
+            freedomElectronicFence = policy.get("allowOutsideFence")
+                ?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false,
         )
-        fence to policy
+        fence to runPolicy
     }.getOrNull()
 
     private fun com.google.gson.JsonObject.intOf(key: String): Int =

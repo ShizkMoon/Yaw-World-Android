@@ -1034,25 +1034,28 @@ class SimulatorViewModelTest {
     /** The parser core would run, in Gson form — enough for the fixture the tests use. */
     private fun parseModForTest(text: String): SchoolModState.SchoolModDoc? = runCatching {
         val root = com.google.gson.JsonParser.parseString(text).asJsonObject
+        val policy = root.getAsJsonObject("policy")?.takeIf { it.isJsonObject }
         fun band(sex: Int): SchoolModState.RuleBand {
-            val rules = root.getAsJsonArray("policy")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
+            val band = policy?.getAsJsonArray("distanceBandBySex")
+                ?.get(sex)?.takeIf { it.isJsonArray }?.asJsonArray
+            fun bandAt(key: String, at: Int): Double =
+                policy?.getAsJsonArray(key)?.get(at)?.asDouble ?: 0.0
             return SchoolModState.RuleBand(
-                speedTop = rules?.get("speedTop")?.asDouble ?: 0.0,
-                speedBottom = rules?.get("speedBottom")?.asDouble ?: 0.0,
-                stepTop = rules?.get("stepTop")?.asInt ?: 0,
-                stepBottom = rules?.get("stepBottom")?.asDouble ?: 0.0,
-                minRunTime = rules?.get("minRunTime")?.asInt ?: 0,
-                dayGoal = rules?.get("dayGoal")?.asDouble ?: 0.0,
+                speedTop = bandAt("paceBand", 0),
+                speedBottom = bandAt("paceBand", 1),
+                stepTop = bandAt("cadenceBand", 1).toInt(),
+                stepBottom = bandAt("cadenceBand", 0),
+                minRunTime = policy?.get("minRunSeconds")?.asInt ?: 0,
+                dayGoal = band?.get(1)?.asDouble ?: 0.0,
             )
         }
-        val validTime = root.getAsJsonArray("policy")?.get(1)?.takeIf { it.isJsonObject }?.asJsonObject
-            ?.getAsJsonArray("validTime")?.mapNotNull { span ->
-                val obj = span.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
-                SchoolModState.ValidTimeSpan(
-                    start = obj.get("start")?.asString ?: "",
-                    end = obj.get("end")?.asString ?: "",
-                )
-            }.orEmpty()
+        val validTime = policy?.getAsJsonArray("timeWindows")?.mapNotNull { span ->
+            val pair = span.takeIf { it.isJsonArray }?.asJsonArray ?: return@mapNotNull null
+            SchoolModState.ValidTimeSpan(
+                start = pair[0].asString ?: "",
+                end = pair[1].asString ?: "",
+            )
+        }.orEmpty()
         SchoolModState.SchoolModDoc(
             school = root.getAsJsonObject("meta")?.get("school")?.asString ?: "",
             policy = listOf(band(0), band(1)),
@@ -1170,10 +1173,11 @@ class SimulatorViewModelTest {
                 school = "江城大学",
                 digest = gh.shizkmoon.yawworld.data.schoolroads.SchoolKey.digestOf("江城大学"),
                 savedAtMillis = savedAtMillis,
-                policy = listOf(
-                    mapOf("minDistance" to com.google.gson.JsonPrimitive(2_000), "dayGoal" to com.google.gson.JsonPrimitive(5_000.0)),
-                    mapOf("minDistance" to com.google.gson.JsonPrimitive(2_000), "dayGoal" to com.google.gson.JsonPrimitive(8_000.0)),
-                ),
+                policy = com.google.gson.JsonParser.parseString(
+                    """{"paceBand":[2.17,10.0],"cadenceBand":[60,300],
+                       "distanceBandBySex":[[2000,5000.0],[2000,8000.0]],
+                       "minRunSeconds":360,"runMode":1,"allowOutsideFence":false}""",
+                ).asJsonObject,
                 fenceId = 1,
                 fence = TestGeo.zone.boundary,
                 fenceStamp = CampusDocument.Stamp(at = savedAtMillis, from = CampusDocument.FROM_SERVER),
@@ -1309,12 +1313,10 @@ class SimulatorViewModelTest {
         /** The mod the fake repository hands the page; its rules are the rule band the verdict reads. */
         val MOD_JSON = """
             {"meta": {"school": "Demo University"},
-             "policy": [
-               {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
-                "dayGoal": 5000.0, "minDistance": 1000},
-               {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
-                "dayGoal": 8000.0, "minDistance": 1500}
-             ],
+             "policy": {
+               "paceBand": [2.17, 10.0], "cadenceBand": [60, 300],
+               "distanceBandBySex": [[1000, 5000.0], [1500, 8000.0]]
+             },
              "fence": {"points": [[30.0, 120.0], [30.1, 120.0], [30.1, 120.1]]},
              "roads": {"type": "FeatureCollection", "features": [{"type": "Feature",
                "geometry": {"type": "LineString", "coordinates": [[120.0, 30.0], [120.01, 30.01]]}}]}}
@@ -1323,12 +1325,10 @@ class SimulatorViewModelTest {
         /** The same mod with no `roads` segment: the campus has no network to plan through. */
         val ROADLESS_MOD_JSON = """
             {"meta": {"school": "Demo University"},
-             "policy": [
-               {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
-                "dayGoal": 5000.0, "minDistance": 1000},
-               {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
-                "dayGoal": 8000.0, "minDistance": 1500}
-             ],
+             "policy": {
+               "paceBand": [2.17, 10.0], "cadenceBand": [60, 300],
+               "distanceBandBySex": [[1000, 5000.0], [1500, 8000.0]]
+             },
              "fence": {"points": [[30.0, 120.0], [30.1, 120.0], [30.1, 120.1]]}}
         """.trimIndent()
     }

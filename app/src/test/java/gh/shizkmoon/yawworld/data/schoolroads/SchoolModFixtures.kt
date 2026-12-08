@@ -20,14 +20,14 @@ internal class FakeSchoolMods(
     override suspend fun load(school: String, force: Boolean, atRef: String?): Result<SchoolModPick> {
         gate?.await()
         // text 是消费方（core 判定门）要再解析的 mod 原文：从 doc 的窗口/学期生成一份
-        // 合法 JSON，让「text 里带窗口」这一语义成立（判定门的读法）。
+        // 合法 JSON（折叠形状），让「text 里带窗口」这一语义成立（判定门的读法）。
         val windows = doc?.validTime.orEmpty().joinToString(",") { span ->
-            """{"start":"${span.start}","end":"${span.end}"}"""
+            """["${span.start}","${span.end}"]"""
         }
         val validDate = doc?.policy?.firstNotNullOfOrNull { it.validDate }
-        val text = """{"policy":[{"validTime":[$windows]${
-            validDate?.let { span -> ""","validDate":{"start":"${span.start}","end":"${span.end}"}""" } ?: ""
-        }}]}"""
+        val text = """{"policy":{"timeWindows":[$windows]${
+            validDate?.let { span -> ""","semesterWindows":[["${span.start}","${span.end}"]]""" } ?: ""
+        }}}"""
         return Result.success(SchoolModPick(text, "testref"))
     }
 }

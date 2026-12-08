@@ -348,8 +348,8 @@ object NativeSession {
     /**
      * 下载 mod 文件并**自动读取**：清单查最新 ref（或按 `"ref"` 指定，供切换），下载后解析，
      * 两个结果一起回。`requestJson` 是 `{"school":"..","ref"?:"..","timeoutMillis"?}`，返回
-     * `{"ok":true,"hash","ref","text":"<文档原文>","doc":{school,maleRules,femaleRules,
-     * validTime,fencePoints,roads,updatedAt,address{province,city,district}}}`——调用方缓存 `text`，属性直接读 `doc`；
+     * `{"ok":true,"hash","ref","text":"<文档原文>","doc":{school,policy:[两槽展开的规则带],
+     * validTime,fencePoints,roads,updatedAt,address}}`——调用方缓存 `text`，属性直接读 `doc`；
      * `{"ok":false,"notPublished":true}`、`{"ok":false,"parseFailed":true,"failure":<缺哪段>}`
      * 或 `{"ok":false,"failure":..}`。
      */
@@ -362,8 +362,8 @@ object NativeSession {
      */
     external fun schoolModParse(requestJson: String): String
     /**
-     * mod 的两个准入判定：一次开跑时刻是否落在 `validTime` 窗内、是否落在 `validDate` 学期内。
-     * `requestJson` 是 `{"text":<mod 原文>,"startMillis":<开跑时刻>,"zoneOffsetSeconds":<UTC 偏移秒>}`，
+     * mod 的两个准入判定：一次开跑时刻是否落在 `timeWindows` 窗内、是否落在 `semesterWindows[0]`
+     * 学期内。`requestJson` 是 `{"text":<mod 原文>,"startMillis":<开跑时刻>,"zoneOffsetSeconds":<UTC 偏移秒>}`，
      * 返回 `{"inValidTime":<bool|null>,"inValidDate":<bool|null>}`（`null` = 规则没带该阈值）
      * 或 `{"error":".."}`（窗口或学期字段残缺，与客户端原读法一致）。
      *

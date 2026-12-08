@@ -202,14 +202,14 @@ class RemoteCheckpointRepositoryTest {
 
     // ---- the mod prefix (2026-12-05: 无缓存先 mod 后官方) -------------------
 
-    /** The mod document the prefix reads: official wire field names, one fence, male rules. */
+    /** The mod document the prefix reads: the folded policy object, one fence, male rules. */
     private val modJson = """
         {"meta": {"school": "示例大学"},
-         "policy": [{"dayGoal": 5000.0, "minDistance": 1000},
-                   {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
-                    "minRunTime": 360, "timeInterval": 30, "unqualifiedRate": 30,
-                    "intervalStepModel": 0, "speedStandard": 900, "sequenceRule": 1,
-                    "freedomElectronicFence": 0, "dayGoal": 8000.0, "minDistance": 1500}],
+         "policy": {"paceBand": [2.17, 10.0], "cadenceBand": [60, 300],
+                   "distanceBandBySex": [[1000, 5000.0], [1500, 8000.0]],
+                   "minRunSeconds": 360, "segmentSeconds": 30, "unqualifiedRate": 30,
+                   "intervalStepModel": 0, "speedStandard": 900, "runMode": 1,
+                   "allowOutsideFence": false},
          "fence": {"id": 1421, "points": [[22.47, 113.41], [22.47, 113.43], [22.49, 113.43], [22.49, 113.41]]},
          "roads": {"features": []}}
     """.trimIndent()
@@ -239,11 +239,11 @@ class RemoteCheckpointRepositoryTest {
 
     @Test
     fun aModWithoutTheGenderSideFallsBackToTheOfficialChain() = runTest {
-        // The mod's sex-0 slot carries no `minDistance` — the parser refuses it, and the
+        // The mod's sex-0 band carries a zero `minDistance` — the parser refuses it, and the
         // official chain answers everything.
         val femaleLess = modJson.replace(
-            """"policy": [{"dayGoal": 5000.0, "minDistance": 1000},""",
-            """"policy": [{"dayGoal": 5000.0},""",
+            """"distanceBandBySex": [[1000, 5000.0], [1500, 8000.0]],""",
+            """"distanceBandBySex": [[0, 5000.0], [1500, 8000.0]],""",
         )
         val api = FakeApi(policyBody = policyOne, pointBody = POINTS_BODY)
 

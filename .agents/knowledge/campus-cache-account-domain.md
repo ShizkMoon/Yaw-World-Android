@@ -1,7 +1,7 @@
 ---
 name: campus-cache-account-domain
 description: 2026-12-06 缓存大合并：校级三份缓存并成 files/campus/<digest>.json（mod 形状 + yaw 记账键）；账号级个人资料 files/account/<uid>.json（选课与老师绑定一起缓存）；SavedRun.ownerUid 按记录主人上传；SelectedTeacherStore/RunProfileRepository/RunZoneCache 一族/老师仓库缓存退役
-updated: 2026-12-07
+updated: 2026-12-09
 ---
 
 # 校级缓存与账号域（2026-12-06 大合并）
@@ -9,7 +9,7 @@ updated: 2026-12-07
 ## 校级：`data/campus/`
 
 - 一校区一文件 `files/campus/<digest>.json`，键 = `SchoolKey.digestOf`（归一化折叠摘要，全长 64 hex；与退役的 run-zones / school-roads 缓存同口径，**与 mod 文件名的原文 SHA-256 前 7 位是两套键，不能混**）。
-- 文件形状 = **mod 四键**（`meta.school / policy[2] / fence{points} / roads`）+ 客户端自有记账键 `yaw`（`schemaVersion / savedAt / policy|fence|roads 的 {at, from}`；from = `mod` / `server` / debug / roads 的 ref）。mod 仓库与两个解析器（ywp `session/school.rs`、simulator `moddata.rs`）都逐键取值、未知键忽略 → **整份文件可以直接当 mod 喂 `NativeSimulator.simRun`，不需要拼接**。
+- 文件形状 = **mod 四键**（`meta.school / policy / fence{points} / roads`）+ 客户端自有记账键 `yaw`（`schemaVersion / savedAt / policy|fence|roads 的 {at, from}`；from = `mod` / `server` / debug / roads 的 ref）。mod 仓库与两个解析器（ywp `session/school.rs`、simulator `moddata.rs`）都逐键取值、未知键忽略 → **整份文件可以直接当 mod 喂 `NativeSimulator.simRun`，不需要拼接**。`policy` 是 mods 仓库 9b916cf 起的**折叠单对象**（`paceBand/cadenceBand/distanceBandBySex/…`，消费方视图形状，见 mods 仓库 README）；旧两槽数组形状的磁盘文件读回 `policy=null`，调度器自动从 mod/官方重填。官方链写回也折成同一形状（`CampusRepository.policyFold`，`distanceBandBySex` 两槽镜像——官方只答账号自己的性别，与旧两槽镜像同语义；官方不带的字段如 paceBand 下限留 0=无阈值）。
 - 段缺哪补哪：roads 只能来自 mod（缺席或 features 空 = 退化模式判据）；policy/fence 存量优先，过期（120 天，2026-12-05 口径）或缺席才问官方链。fence 只存 GCJ-02 一份（用户口径：fence 不上传则无需两份坐标——实际上 fence 要上传（`geoFencesJson`），BD-09 裸对由 `RunGeoFences` 现算兜底，不落盘）。
 - 类：`CampusDocument`（模型 + JSON 往返 + `toRunFence`/`toRunPolicy`）、`CampusStore`/`FileCampusStore`（digest 键磁盘）、`CampusRepository`（调度：load 补段并写回、`store(zone, digest, at)` 收活链答案的 fence/policy、`document(digest)` 只读存量）。`KeyedFileCache`/`KeyPolicy` 从 `data/geocode/` 挪进 `data/campus/`。
 - 退役：`RunZoneCache`/`FileRunZoneCache`/`RunZoneCodec`/`CachedRunZone`、`FileSchoolRoadsCache`（2026-12-06 先退役过一轮，但 overlay 实际仍在经由它读 mod 并自我缓存，且无任何 force 入口，一份 2026-11-30 的 pre-mod 旧快照因此在地图上活了三周；2026-12-07 落实：overlay 直接解析 `SchoolModRepository.load` 的文档，不再有第二层缓存）。**`RemoteSchoolModRepository` 的文本缓存没有退役**（2026-12-07 实测核对：`AppContainer` 仍传 `files/school-mods/`，正文与 `<hash>.ref` 侧车由下载/读缓存两面读写；上面「文档正文进 campus 文件」的规划没有发生——campus 文件只存 mod 四键段与 yaw 记账）。

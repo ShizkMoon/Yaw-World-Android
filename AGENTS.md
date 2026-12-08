@@ -152,7 +152,7 @@ app/   Android 客户端（Kotlin + Compose + 纯 Canvas 自绘地图），仓�
 | 项 | 值 |
 | --- | --- |
 | JDK | `D:\Program Files\Java\jdk-21.0.13+9`（**不在 PATH，要显式设 `JAVA_HOME`**） |
-| Gradle | 仓库 wrapper（**9.9.3**，2026-12-08 工具链升级后；不再使用本机独立安装的 8.14.4——AGP 9 最低要求 Gradle 9.6） |
+| Gradle | 仓库 wrapper（**9.9.3**，2026-12-08 工具链升级后；本机独立安装的 8.14.4 已于同日清理删除——AGP 9 最低要求 Gradle 9.6） |
 | Android SDK | `C:\Users\Administrator\AppData\Local\Android\Sdk`（见根目录 `local.properties`；compileSdk 37.1 需要平台 `platforms;android-37.1`，本机已装） |
 | adb | `<SDK>\platform-tools\adb.exe`（裸 `adb` 在本机解析不到，用绝对路径） |
 | AVD | `yaw-world-test`（Pixel 7 / API 36 / x86_64） |

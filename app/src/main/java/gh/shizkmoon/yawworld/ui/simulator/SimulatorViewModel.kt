@@ -506,10 +506,10 @@ class SimulatorViewModel(
         }
     }
 
-    /** Whether the mod text carries a non-empty `policy` array (either sex's band counts). */
+    /** Whether the mod text carries the folded `policy` object at all. */
     private fun modHasPolicy(modJson: String): Boolean = runCatching {
         com.google.gson.JsonParser.parseString(modJson).asJsonObject
-            .getAsJsonArray("policy")?.size() ?: 0 > 0
+            .get("policy")?.isJsonObject == true
     }.getOrDefault(false)
 
     /** Whether the mod text carries a non-empty `roads.features` array. */
@@ -527,14 +527,18 @@ class SimulatorViewModel(
         val dayGoal: Double,
     )
 
-    /** The rule band out of the mod's `policy[gender]`; null when the mod does not carry it. */
+    /** The distance band out of the mod's `distanceBandBySex[gender]`; null when the mod does not carry it. */
     private fun modRules(modJson: String, sex: Int): ModRuleBand? = runCatching {
-        val policy = com.google.gson.JsonParser.parseString(modJson).asJsonObject
-            .getAsJsonArray("policy")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
-            ?: return null
+        val bands = com.google.gson.JsonParser.parseString(modJson).asJsonObject
+            .getAsJsonObject("policy")?.getAsJsonArray("distanceBandBySex")
+            ?.takeIf { it.isJsonArray && it.size() == 2 } ?: return null
+        val band = bands[sex.takeIf { it == 0 || it == 1 } ?: 1]
+            ?.takeIf { it.isJsonArray && it.asJsonArray.size() >= 2 }?.asJsonArray ?: return null
         ModRuleBand(
-            minDistance = policy.get("minDistance")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
-            dayGoal = policy.get("dayGoal")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
+            minDistance = band[0].takeIf { it.isJsonPrimitive }
+                ?.let { runCatching { it.asDouble }.getOrNull() }?.toInt() ?: 0,
+            dayGoal = band[1].takeIf { it.isJsonPrimitive }
+                ?.let { runCatching { it.asDouble }.getOrNull() } ?: 0.0,
         )
     }.getOrNull()
 

@@ -36,8 +36,13 @@ data class CampusDocument(
     val digest: String,
     /** When the document as a whole was last written; drives the policy/fence staleness rule. */
     val savedAtMillis: Long,
-    /** Both sexes' rule objects, verbatim; index = the server's sex value. Empty when unknown. */
-    val policy: List<Map<String, com.google.gson.JsonElement>>? = null,
+    /**
+     * The mod's folded policy object, verbatim (`paceBand` / `cadenceBand` /
+     * `distanceBandBySex` / … — the shape the mods repository publishes; see its README).
+     * Null when unknown. The server chain writes the same shape ([CampusRepository]'s fold of
+     * the official rule), so one reader serves both sources.
+     */
+    val policy: com.google.gson.JsonObject? = null,
     /** The fence id the server or the mod carries; -1 when unknown. */
     val fenceId: Int = -1,
     /** The fence ring, GCJ-02 [lat, lng] as `GeoPoint`s. Empty when the chain never got one. */
@@ -63,7 +68,7 @@ data class CampusDocument(
     )
 
     /** `policy` was never filled: the chain has not answered and no mod carries one. */
-    val hasPolicy: Boolean get() = !policy.isNullOrEmpty()
+    val hasPolicy: Boolean get() = policy != null && policy.entrySet().isNotEmpty()
 
     /** The fence ring has a usable polygon. */
     val hasFence: Boolean get() = fence.size >= 3
@@ -84,9 +89,7 @@ data class CampusDocument(
             addProperty("school", school)
         })
         if (policy != null) {
-            val array = com.google.gson.JsonArray()
-            policy.forEach { array.add(com.google.gson.Gson().toJsonTree(it)) }
-            root.add("policy", array)
+            root.add("policy", policy)
         }
         if (fence.size >= 3) {
             root.add("fence", com.google.gson.JsonObject().apply {
@@ -135,39 +138,47 @@ data class CampusDocument(
         fence.takeIf { it.size >= 3 }?.let { RunFence(id = fenceId, name = school, boundary = it) }
 
     /**
-     * The policy as a [RunPolicy] for [sex]. The rule fields map 1:1 off the wire shapes, the
-     * same mapping [gh.shizkmoon.yawworld.data.runarea.ModRunZoneParser] does; fields the rule
+     * The policy as a [RunPolicy] for [sex]. The folded object's bands map 1:1 onto the run
+     * chain's fields (`distanceBandBySex[sex]` is the only per-sex read); fields the policy
      * does not carry read as their zero values, which is how the official entity defaults.
      */
     fun toRunPolicy(sex: Int): RunPolicy? {
-        val slot = policy?.getOrNull(sex.takeIf { it == 0 || it == 1 } ?: 1) ?: return null
-        fun intOf(key: String): Int {
-            val element = slot[key] ?: return 0
-            if (!element.isJsonPrimitive) return 0
-            return runCatching { element.asInt }.getOrNull() ?: 0
-        }
-        fun doubleOf(key: String): Double {
-            val element = slot[key] ?: return 0.0
+        val policy = this.policy ?: return null
+        val bands = policy.get("distanceBandBySex")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?.takeIf { it.size() == 2 } ?: return null
+        val band = bands[sex.takeIf { it == 0 || it == 1 } ?: 1]
+            ?.takeIf { it.isJsonArray && it.asJsonArray.size() >= 2 }?.asJsonArray ?: return null
+        fun scalarOf(key: String): Double {
+            val element = policy.get(key) ?: return 0.0
             if (!element.isJsonPrimitive) return 0.0
             return runCatching { element.asDouble }.getOrNull() ?: 0.0
         }
-        val minDistance = intOf("minDistance")
-        val policyValue = intOf("sequenceRule").let { if (it == 1) 1 else 0 }
+        fun bandOf(key: String, at: Int): Double {
+            val array = policy.get(key)?.takeIf { it.isJsonArray }?.asJsonArray ?: return 0.0
+            val element = if (at < array.size()) array[at] else return 0.0
+            if (!element.isJsonPrimitive) return 0.0
+            return runCatching { element.asDouble }.getOrNull() ?: 0.0
+        }
+        val minDistance = band[0].takeIf { it.isJsonPrimitive }
+            ?.let { runCatching { it.asDouble }.getOrNull() }?.toInt() ?: 0
+        val policyValue = scalarOf("runMode").toInt().let { if (it == 1) 1 else 0 }
         return RunPolicy(
             policy = policyValue,
             mode = RunMode.fromPolicy(policyValue),
             minDistance = minDistance,
             areas = emptyList(),
-            minRunTime = intOf("minRunTime"),
-            dayGoal = doubleOf("dayGoal"),
-            timeInterval = intOf("timeInterval"),
-            unqualifiedRate = intOf("unqualifiedRate"),
-            stepBottom = doubleOf("stepBottom"),
-            intervalStepModel = intOf("intervalStepModel"),
-            speedStandard = intOf("speedStandard"),
-            speedTop = doubleOf("speedTop"),
-            stepTop = intOf("stepTop"),
-            freedomElectronicFence = intOf("freedomElectronicFence") == 1,
+            minRunTime = scalarOf("minRunSeconds").toInt(),
+            dayGoal = band[1].takeIf { it.isJsonPrimitive }
+                ?.let { runCatching { it.asDouble }.getOrNull() } ?: 0.0,
+            timeInterval = scalarOf("segmentSeconds").toInt(),
+            unqualifiedRate = scalarOf("unqualifiedRate").toInt(),
+            stepBottom = bandOf("cadenceBand", 0),
+            intervalStepModel = scalarOf("intervalStepModel").toInt(),
+            speedStandard = scalarOf("speedStandard").toInt(),
+            speedTop = bandOf("paceBand", 0),
+            stepTop = bandOf("cadenceBand", 1).toInt(),
+            freedomElectronicFence = policy.get("allowOutsideFence")
+                ?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false,
         )
     }
 
@@ -198,12 +209,10 @@ data class CampusDocument(
             val school = meta.get("school")?.takeIf { it.isJsonPrimitive }?.asString
                 ?.takeIf(String::isNotBlank) ?: fallbackSchool.takeIf(String::isNotBlank)
                 ?: return null
-            val policy = root.getAsJsonArray("policy")?.takeIf { it.size() == 2 }?.map { slot ->
-                val obj = slot.takeIf { it.isJsonObject }?.asJsonObject
-                // A rule slot that is not an object is not storable; the map keeps the slot's
-                // own keys so nothing else is lost.
-                obj?.entrySet()?.associate { it.key to it.value } ?: emptyMap()
-            }
+            // The folded policy object, verbatim. The old two-slot array shape (the pre-fold
+            // mod shape, still in old disk files) reads as absent: the scheduler refills it
+            // from the mod or the server.
+            val policy = root.get("policy")?.takeIf { it.isJsonObject }?.asJsonObject
             val fencePoints = root.getAsJsonObject("fence")?.getAsJsonArray("points")
                 ?.mapNotNull { pair ->
                     val arr = pair.takeIf { it.isJsonArray && it.asJsonArray.size() >= 2 }?.asJsonArray
@@ -237,7 +246,7 @@ data class CampusDocument(
                 school = school,
                 digest = digest,
                 savedAtMillis = longOf("savedAt"),
-                policy = policy?.takeIf { list -> list.any { it.isNotEmpty() } },
+                policy = policy,
                 fenceId = intOf("id"),
                 fence = fencePoints,
                 roads = root.getAsJsonObject("roads")?.takeIf { it.get("features")?.isJsonArray == true },

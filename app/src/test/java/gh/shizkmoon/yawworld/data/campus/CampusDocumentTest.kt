@@ -20,21 +20,20 @@ import org.junit.Test
 
 private const val SCHOOL = "Demo University Main Campus"
 
-private fun ruleSlot(minDistance: Int, dayGoal: Double) = mapOf<String, com.google.gson.JsonElement>(
-    "minDistance" to com.google.gson.JsonPrimitive(minDistance),
-    "dayGoal" to com.google.gson.JsonPrimitive(dayGoal),
-    "minRunTime" to com.google.gson.JsonPrimitive(360),
-    "sequenceRule" to com.google.gson.JsonPrimitive(1),
-)
+/** The mod's folded policy object, as the mods repository publishes it. */
+private fun policyFold(minDistance: Int, dayGoal: Double) =
+    com.google.gson.JsonParser.parseString(
+        """{"paceBand":[2.0,9.0],"cadenceBand":[70,280],
+           "distanceBandBySex":[[$minDistance,$dayGoal],[1500,8000.0]],
+           "minRunSeconds":360,"segmentSeconds":30,"runMode":1,
+           "allowOutsideFence":false}""",
+    ).asJsonObject
 
-/** A mod document text whose roads carry one feature; the fence/policy slots ride too. */
+/** A mod document text whose roads carry one feature; the fence/policy ride too. */
 private fun modText(school: String = SCHOOL): String {
     val root = com.google.gson.JsonObject()
     root.add("meta", com.google.gson.JsonObject().apply { addProperty("school", school) })
-    root.add("policy", com.google.gson.JsonArray().apply {
-        add(com.google.gson.Gson().toJsonTree(ruleSlot(1_000, 5_000.0)))
-        add(com.google.gson.Gson().toJsonTree(ruleSlot(1_500, 8_000.0)))
-    })
+    root.add("policy", policyFold(1_000, 5_000.0))
     root.add("fence", com.google.gson.JsonObject().apply {
         addProperty("id", 1421)
         add("points", com.google.gson.JsonArray().apply {
@@ -93,7 +92,7 @@ class CampusDocumentTest {
             school = SCHOOL,
             digest = digest,
             savedAtMillis = 42L,
-            policy = listOf(ruleSlot(1_000, 5_000.0), ruleSlot(1_500, 8_000.0)),
+            policy = policyFold(1_000, 5_000.0),
             fenceId = 1421,
             fence = listOf(
                 GeoPoint(30.0, 120.0, CoordinateSystem.GCJ02),
@@ -147,7 +146,7 @@ class CampusDocumentTest {
 
     @Test
     fun aDocumentWithoutMetaSchoolIsNotOurs() {
-        assertNull(CampusDocument.fromJson("""{"policy":[{},{}]}""", "d".repeat(64), fallbackSchool = ""))
+        assertNull(CampusDocument.fromJson("""{"policy":{}}""", "d".repeat(64), fallbackSchool = ""))
     }
 }
 

@@ -109,12 +109,8 @@ class CampusRepository(
             } else {
                 runPolicyRepository.fetch(selectUnid = selectUnid())
                     .onSuccess { policy ->
-                        val slots = listOf(
-                            ruleSlot(policy, female = true),
-                            ruleSlot(policy, female = false),
-                        )
                         document = document.copy(
-                            policy = slots,
+                            policy = policyFold(policy),
                             policyStamp = CampusDocument.Stamp(at = wallClock(), from = CampusDocument.FROM_SERVER),
                         )
                     }
@@ -197,10 +193,7 @@ class CampusRepository(
             fenceId = fence.id,
             fence = fence.boundary,
             fenceStamp = CampusDocument.Stamp(at = atMillis, from = CampusDocument.FROM_SERVER),
-            policy = listOf(
-                ruleSlot(policy, female = true),
-                ruleSlot(policy, female = false),
-            ),
+            policy = policyFold(policy),
             policyStamp = CampusDocument.Stamp(at = atMillis, from = CampusDocument.FROM_SERVER),
         )
         store.write(updated)
@@ -263,37 +256,32 @@ class CampusRepository(
     }
 
     /**
-     * The official [RunPolicy]'s rule values as one mod-shape slot. The official wire keys are
-     * kept (AGENTS.md §2.5), so a slot written here parses back through the same code a mod slot
-     * does.
+     * The official [RunPolicy] as the mod's folded policy object (the same shape a mod writes,
+     * so one reader serves both sources). One fetched policy serves both sexes: the official
+     * chain answers the account's own rule, and the two distance bands mirror it until a mod
+     * replaces the policy — the same reading the old two-slot write had. The fields the
+     * official chain does not carry (a pace floor, windows, the season) stay absent, which
+     * every reader treats as "no threshold".
      */
-    private fun ruleSlot(policy: RunPolicy, female: Boolean): Map<String, com.google.gson.JsonElement> {
-        // One fetched policy serves both slots: the fields that differ per sex (dayGoal,
-        // minDistance) are scaled by the school's measured ratio when both sexes are wanted and
-        // only one was fetched — otherwise the slot is left with what the fetch actually said.
-        val slot = linkedMapOf<String, com.google.gson.JsonElement>()
-        fun put(key: String, value: com.google.gson.JsonElement) {
-            slot[key] = value
-        }
+    private fun policyFold(policy: RunPolicy): com.google.gson.JsonObject {
         fun num(value: Number) = com.google.gson.JsonPrimitive(value)
-        fun bool(value: Boolean) = com.google.gson.JsonPrimitive(value)
-        put("policy", num(policy.policy))
-        put("minDistance", num(policy.minDistance))
-        put("dayGoal", num(policy.dayGoal))
-        put("minRunTime", num(policy.minRunTime))
-        put("timeInterval", num(policy.timeInterval))
-        put("unqualifiedRate", num(policy.unqualifiedRate))
-        put("stepBottom", num(policy.stepBottom))
-        put("intervalStepModel", num(policy.intervalStepModel))
-        put("speedStandard", num(policy.speedStandard))
-        put("speedTop", num(policy.speedTop))
-        put("stepTop", num(policy.stepTop))
-        put("freedomElectronicFence", bool(policy.freedomElectronicFence))
-        put("sequenceRule", num(policy.policy))
-        if (!female) {
-            // The two slots carry the same campus-level fields; the fetched rule is whichever sex
-            // the account is, so the other slot mirrors it until a mod replaces it.
+        fun band(first: Number, second: Number) = com.google.gson.JsonArray().apply {
+            add(num(first)); add(num(second))
         }
+        val slot = com.google.gson.JsonObject()
+        slot.add("paceBand", band(policy.speedTop, 0))
+        slot.add("cadenceBand", band(policy.stepBottom, policy.stepTop))
+        val band = band(policy.minDistance, policy.dayGoal)
+        slot.add("distanceBandBySex", com.google.gson.JsonArray().apply {
+            add(band); add(band.deepCopy())
+        })
+        slot.addProperty("minRunSeconds", policy.minRunTime)
+        slot.addProperty("segmentSeconds", policy.timeInterval)
+        slot.addProperty("unqualifiedRate", policy.unqualifiedRate)
+        slot.addProperty("intervalStepModel", policy.intervalStepModel)
+        slot.addProperty("speedStandard", policy.speedStandard)
+        slot.addProperty("runMode", policy.policy)
+        slot.addProperty("allowOutsideFence", policy.freedomElectronicFence)
         return slot
     }
 

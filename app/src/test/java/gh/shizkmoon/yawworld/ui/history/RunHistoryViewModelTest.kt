@@ -261,10 +261,9 @@ class RunHistoryViewModelTest {
 
     companion object {
         private val POLICY_MOD_JSON = """
-            {"policy":[
-              {"minDistance":1000,"dayGoal":5000.0},
-              {"minDistance":1500,"dayGoal":8000.0}
-            ]}
+            {"policy":{
+              "distanceBandBySex":[[1000,5000.0],[1500,8000.0]]
+            }}
         """.trimIndent()
 
         /**
