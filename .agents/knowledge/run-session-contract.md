@@ -4,6 +4,11 @@ description: 跑步会话契约：policy 链、取点七字段与离线 sign、i
 updated: 2026-12-03
 ---
 
+## 服务端冻结态（2026-12-08 实测）
+
+月度人工巡查期间服务端冻结跑链：`runModePolicy` 照常 200/error=10000，但 `policy=0`、`runRuleModel=null`、`runAreaModels=null`、`geoFence=null`，外带新字段 `freezeRunTime`（秒）。登录、homePage、records 链不受影响。客户端既有口径把这个状态报成「服务端没有下发最小距离」——判定链（usesDistanceChain/minDistance<=0）如实拒了，没有 bug。巡查结束后 `policy`/`runRuleModel` 恢复即自然解锁。
+
+
 # 跑步会话契约（起跑 → 取点 → 判定 → 结束 → 上传）
 
 ## policy：唯一来源 `POST api/v70103/runModePolicy`
