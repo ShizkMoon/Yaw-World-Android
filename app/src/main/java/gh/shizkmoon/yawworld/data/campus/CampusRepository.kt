@@ -17,8 +17,8 @@ import gh.shizkmoon.yawworld.data.runarea.RunFenceRepository
  * Fill order per segment, cheapest first:
  *
  * - **roads** — the school mod ([SchoolModRepository]) is the only source; a school with no
- *   published mod simply has no roads segment (the simulator's degenerate-mode cue, 2026-12-06
- *   用户口径：roads 有无决定模拟走 mod 还是退化). The mod's ref rides the stamp.
+ *   published mod simply has no roads segment, and the simulation page then has no network to
+ *   plan through. The mod's ref rides the stamp.
  * - **policy / fence** — stored first; a stale or missing segment comes from the school mod
  *   (stamped `"mod"`); only when the mod carries no usable segment does the official chain
  *   ([RunPolicyRepository] / [RunFenceRepository]) answer, stamped `"server"` (2026-12-07 用户

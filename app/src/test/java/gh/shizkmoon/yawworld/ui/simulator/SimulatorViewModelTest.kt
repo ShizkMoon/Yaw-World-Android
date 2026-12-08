@@ -536,6 +536,29 @@ class SimulatorViewModelTest {
         }
 
     @Test
+    fun aModWithoutRoadsCannotPlanAndSaysSo() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // 2026-12-08 用户口径：退化路线彻底废弃，模拟只走路网。没有 roads 的 mod 不生成轨迹，
+            // 页面把按钮显示成「无路网」，与选没选起点无关。
+            val roadLess = object : SchoolModRepository {
+                override suspend fun load(school: String, force: Boolean, atRef: String?): Result<SchoolModPick> =
+                    Result.success(SchoolModPick(ROADLESS_MOD_JSON, "testref"))
+            }
+            val viewModel = viewModel(
+                mods = roadLess,
+                simulate = { error("the sim must not be called") },
+            )
+            advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.value.noRoads)
+            assertFalse(viewModel.uiState.value.canGenerate)
+
+            // A start point does not lift the gate: there is nothing to plan a route on.
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+            assertFalse(viewModel.uiState.value.canGenerate)
+        }
+
+    @Test
     fun aLengthNoRunnerCanChooseIsClamped() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val viewModel = viewModel()
@@ -1295,6 +1318,18 @@ class SimulatorViewModelTest {
              "fence": {"points": [[30.0, 120.0], [30.1, 120.0], [30.1, 120.1]]},
              "roads": {"type": "FeatureCollection", "features": [{"type": "Feature",
                "geometry": {"type": "LineString", "coordinates": [[120.0, 30.0], [120.01, 30.01]]}}]}}
+        """.trimIndent()
+
+        /** The same mod with no `roads` segment: the campus has no network to plan through. */
+        val ROADLESS_MOD_JSON = """
+            {"meta": {"school": "Demo University"},
+             "policy": [
+               {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
+                "dayGoal": 5000.0, "minDistance": 1000},
+               {"speedTop": 2.17, "speedBottom": 10.0, "stepTop": 300, "stepBottom": 60,
+                "dayGoal": 8000.0, "minDistance": 1500}
+             ],
+             "fence": {"points": [[30.0, 120.0], [30.1, 120.0], [30.1, 120.1]]}}
         """.trimIndent()
     }
 }

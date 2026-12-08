@@ -59,10 +59,10 @@ import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
  * would reject never leaves the phone on the runner's tap.
  *
  * The buttons carry everything the page says: the generate button names the blocker (加载中…,
- * 非计分时段, 先选起点, …), the preview's failing numbers turn red, and the upload button reads
- * 上传中… / 不可上传 / 重新上传 / 上传成功 / 上传. There is no status or error line anywhere —
- * the one exception is the failed send, which gets a dialog with the reason (the server's own
- * sentence for a refusal) (2026-12-07 用户口径：底部 Outcome 整块退役，失败弹窗报错).
+ * 非计分时段, 无路网, 先选起点, …), the preview's failing numbers turn red, and the upload button
+ * reads 上传中… / 不可上传 / 重新上传 / 上传成功 / 上传. There is no status or error line
+ * anywhere — the one exception is the failed send, which gets a dialog with the reason (the
+ * server's own sentence for a refusal) (2026-12-07 用户口径：底部 Outcome 整块退役，失败弹窗报错).
  *
  * The map is 300 dp rather than the run console's full-height card: this page's job is the plan,
  * and a plan wants its parameters visible without scrolling past a map.
@@ -326,6 +326,9 @@ private fun ActionButtons(
                     // 免得用户白选一次起点才看到真正的原因。它与「规则未就绪」同一可得性门，
                     // 时段被拒时规则状态无从谈起，这里先行（见 canGenerate）。
                     state.outsideScoringWindow -> "非计分时段"
+                    // 无路网是整校级事实：模拟走校内路网，没有路网就没法规划，与选点无关，
+                    // 所以排在「先选起点」前面，免得用户白选一次起点才看到真正的原因。
+                    state.noRoads -> "无路网"
                     state.startPoint == null -> "先选起点"
                     state.rulesResolved && !state.rulesReady -> "规则未就绪"
                     state.checkpoints.isEmpty() -> "无打卡点"

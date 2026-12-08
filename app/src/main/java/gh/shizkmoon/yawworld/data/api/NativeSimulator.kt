@@ -61,7 +61,7 @@ object NativeSimulator {
     external fun version(): String
 
     /**
-     * 入库的 `libsimulator.so` 应当报告的 simulator 版本，形如 `0.1.0+709542eb3d15`：crate 包版本
+     * 入库的 `libsimulator.so` 应当报告的 simulator 版本，形如 `0.1.0+4794f52c9890`：crate 包版本
      * 拼上库源文件集的 sha256 前 12 位，由 simulator 仓库（crate 名 `simulator`，仓库
      * yaw-world-running-simulator）的 `build.rs` 在编译期注入（其 `src/ffi.rs` 的
      * `SIMULATOR_VERSION`，JNI 的 `version()` 读的就是这个常量）。
@@ -70,7 +70,7 @@ object NativeSimulator {
      * 源码编出来的」只能靠这个常量固定：只重编 `.so` 而不改这里，或者改了 simulator 源码却没重编，
      * [assertSimulatorVersion] 都会在启动时报出来。做法与 [NativeCore.expectedCoreVersion] 相同。
      */
-    const val expectedSimulatorVersion = "0.1.0+709542eb3d15"
+    const val expectedSimulatorVersion = "0.1.0+4794f52c9890"
 
     /**
      * 断言当前加载的 simulator 就是本仓库编出来的那一份。

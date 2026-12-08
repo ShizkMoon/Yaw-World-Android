@@ -90,6 +90,10 @@ git push --force-with-lease=main:<远端当前SHA> origin main
 
 用户交代过跑步页那次只要求「在跑圈上叠加线路网」，**明确禁止**顺手加「路线规划」（沿路网寻路）功能，连预留入口都不行。接到这类任务时，先在计划里写清楚边界，做完汇报时也点明「没有做什么」。
 
+### 1.5 agent 不得主动上传真实记录（硬性要求）
+
+**不得主动点「上传」，也不得用脚本或接口把记录发到服务端。** 上传只能由用户本人操作，且只在用户口头明确要求之后。验证上传链时把记录构造到可上传为止，把手机交给用户自己点，再听用户口头反馈结果。理由与完整口径见工作区根 `AGENTS.md`「agent 不得主动上传真实记录」一节。
+
 ---
 
 ## 2. 架构速查
@@ -177,7 +181,7 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
 
 - **首次**拉依赖需要代理：`-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897`（https 同理）。依赖进缓存后 `--offline` 可用。
 - 服务域名内置为 Kotlin 常量（`AppContainer.kt` 的 `SERVER_BASE_URL`），构建不需要域名参数。
-- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。基线（demoliisher 的机器）目前约 **764 项 / 85 个类**，0 失败，2 跳过——基线成立的前提是环境变量 `YAW_WORLD_PROTOCOL_HOME` 指向 yaw-world-protocol 的 checkout（JVM 测试打真 protocol），没设时涉及真 protocol 的 upload 用例会失败，这是有意设计（见 [[client-build-constraints]]）。
+- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。基线（demoliisher 的机器，2026-12-08 实测）**672 项 / 76 个类**，0 失败，2 跳过——基线成立的前提是环境变量 `YAW_WORLD_PROTOCOL_HOME` 指向 yaw-world-protocol 的 checkout（JVM 测试打真 protocol），没设时涉及真 protocol 的 upload 用例会失败，这是有意设计（见 [[client-build-constraints]]）。
 
 ### 3.3 重编 `.so`（跨仓库操作，两个产物各编各的）
 

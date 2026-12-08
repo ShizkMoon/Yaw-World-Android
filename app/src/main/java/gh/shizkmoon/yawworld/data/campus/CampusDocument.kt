@@ -15,8 +15,8 @@ import com.google.gson.JsonParser
  * The four mod keys are the mods repository's own file shape ([meta][school] / [policy] /
  * [fence] / [roads]); when a segment came from the mod it is stored verbatim. A segment the mod
  * does not carry (roads, today) is simply absent: `policy`/`fence` then come from the official
- * chain and `roads` missing or empty is the simulator's degenerate-mode cue (2026-12-06
- * 用户口径：roads 有无决定模拟走 mod 还是退化).
+ * chain, and `roads` missing or empty means the simulation page cannot plan for this campus —
+ * the record generator walks the road network and refuses a mod without one.
  *
  * The fence is stored **GCJ-02 only** (2026-12-06 用户口径：不需要上传两份坐标). The upload's
  * `geoFencesJson` quotes the BD-09 pair from a conversion, which core's `geoFencesJson` 门
@@ -43,9 +43,9 @@ data class CampusDocument(
     /** The fence ring, GCJ-02 [lat, lng] as `GeoPoint`s. Empty when the chain never got one. */
     val fence: List<GeoPoint> = emptyList(),
     /**
-     * The road segment, verbatim from the mod. Null = the campus has no published mod roads —
-     * the degenerate-mode cue. A document with the key but an empty `features` array is treated
-     * the same way.
+     * The road segment, verbatim from the mod. Null = the campus has no published mod roads, so
+     * the simulation page has nothing to plan a run through. A document with the key but an
+     * empty `features` array is treated the same way.
      */
     val roads: com.google.gson.JsonObject? = null,
     /** Where the policy came from and when; null before the first write. */
@@ -69,8 +69,8 @@ data class CampusDocument(
     val hasFence: Boolean get() = fence.size >= 3
 
     /**
-     * Whether the sim can run this campus in mod mode: the roads segment exists and carries at
-     * least one feature. False = the simulator's degenerate mode (fence + checkpoints only).
+     * Whether the record generator can plan for this campus: the roads segment exists and
+     * carries at least one feature. False = no run can be simulated here.
      */
     val hasRoads: Boolean get() = roads?.get("features")?.takeIf { it.isJsonArray }?.asJsonArray?.size() ?: 0 > 0
 

@@ -277,6 +277,12 @@ data class SimulatorUiState(
      * Both missing leaves the page unable to pace a record against the rules it will be judged by.
      */
     val rulesReady: Boolean = false,
+    /**
+     * The campus's mod carries no road network. The record generator walks the roads and refuses
+     * a mod without them (`mod: mod has no roads`), so this page cannot plan here until someone
+     * publishes a mod with `roads` for the campus.
+     */
+    val noRoads: Boolean = false,
     /** The physiological parameter sliders, each at the model default until moved. */
     val physio: List<PhysioParam> = PhysioParams.DEFAULTS,
 ) {
@@ -298,7 +304,7 @@ data class SimulatorUiState(
      * 拿不到，规则状态无从谈起，时段门先行（按钮同序）；时段没拒而两边都没规则才轮到规则门。
      */
     val canGenerate: Boolean
-        get() = startPoint != null && !loading && checkpoints.isNotEmpty() &&
+        get() = startPoint != null && !loading && checkpoints.isNotEmpty() && !noRoads &&
             !(outsideScoringWindow || (rulesResolved && !rulesReady)) &&
             phase != SimulatorPhase.GENERATING && phase != SimulatorPhase.SENDING
 
@@ -493,6 +499,7 @@ class SimulatorViewModel(
                         modLoading = mod.loading,
                         modRef = mod.ref,
                         rulesReady = it.rulesReady || modHasPolicy(mod.text),
+                        noRoads = if (mod.doc != null && !mod.loading) !hasRoads(mod.text) else it.noRoads,
                     )
                 }
             }
@@ -503,6 +510,12 @@ class SimulatorViewModel(
     private fun modHasPolicy(modJson: String): Boolean = runCatching {
         com.google.gson.JsonParser.parseString(modJson).asJsonObject
             .getAsJsonArray("policy")?.size() ?: 0 > 0
+    }.getOrDefault(false)
+
+    /** Whether the mod text carries a non-empty `roads.features` array. */
+    private fun hasRoads(modJson: String): Boolean = runCatching {
+        com.google.gson.JsonParser.parseString(modJson).asJsonObject
+            .getAsJsonObject("roads")?.getAsJsonArray("features")?.size() ?: 0 > 0
     }.getOrDefault(false)
 
     /** The rule-band values the slider's distance band reads, in the rule's units. (判定与计入已归
@@ -655,6 +668,9 @@ class SimulatorViewModel(
             // stored fence/policy.
             val document = campusRepository?.load(school().orEmpty())
             if (document != null) {
+                // A stored file with roads settles the question early; the mod observer stays
+                // the authority on the live text, so an absent segment here does not latch.
+                if (document.hasRoads) _uiState.update { it.copy(noRoads = false) }
                 val fence = document.toRunFence()
                 val policy = document.toRunPolicy(1)
                 if (fence != null && policy != null && policy.minDistance > 0 &&
