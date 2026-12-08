@@ -31,6 +31,8 @@ data class RunRecordDetail(
     val averagePowerWatts: Int = 0,
     /** 达标（complete），详情键 complete(bool)；历史页的徽章判据。 */
     val complete: Boolean = false,
+    /** 服务端复查判定的可疑标记（详情键 `isCheat`，列表侧对应 `status != 0`）。 */
+    val isCheat: Boolean = false,
 )
 
 /** core 的表行 → 详情页的结构；`null` = 服务端没给 startTime（调用方按「没有详情」渲染）。 */
@@ -56,5 +58,6 @@ fun detailOf(record: com.google.gson.JsonObject): RunRecordDetail? {
         totalAscentMeters = intAt("totalAscentMeters"),
         averagePowerWatts = intAt("averagePowerWatts"),
         complete = record.get("complete")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false,
+        isCheat = record.get("cheat")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false,
     )
 }

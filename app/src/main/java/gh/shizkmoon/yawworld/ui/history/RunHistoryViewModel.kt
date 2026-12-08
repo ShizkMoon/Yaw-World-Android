@@ -255,8 +255,12 @@ class RunHistoryViewModel(
     )
 
     /** 开跑时刻交给 mod 的 validTime 判定（拟真链的开始时间就是倒推出的那一刻）。 */
-    private fun isInvalid(detail: RunRecordDetail): Boolean =
-        modState?.isInvalidRun(detail.complete, detail.startedAt.toEpochMillisHere()) ?: false
+    private fun isInvalid(detail: RunRecordDetail): Boolean {
+        // 服务端的复查结论与「达标」无关：2026-12-08 月巡样本 complete=true，而 isCheat=1、
+        // appealStatus=4（申诉未通过），官方列表以 status=2 标为无效。
+        if (detail.isCheat || detail.appealStatus == APPEAL_REJECTED) return true
+        return modState?.isInvalidRun(detail.complete, detail.startedAt.toEpochMillisHere()) ?: false
+    }
 
     /** Scroll-past-the-end load: one more page, appended. */
     fun loadMore() {
@@ -384,6 +388,9 @@ class RunHistoryViewModel(
     companion object {
         private const val TAG = "RunHistory"
         private const val TRACK_ABSENT = "这条记录没有存储轨迹"
+
+        /** 服务端申诉状态里「申诉未通过」的值（详情 `appealStatus`，2026-12-08 现网核对）。 */
+        private const val APPEAL_REJECTED = 4
 
         fun factory(
             repository: RunHistoryRepository,
