@@ -3,26 +3,13 @@ package gh.shizkmoon.yawworld.data.runarea
 import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 
-import android.content.Context
 import gh.shizkmoon.yawworld.data.api.ApiErrorText
-import gh.shizkmoon.yawworld.data.api.ApiException
-import gh.shizkmoon.yawworld.data.api.NativeCore
 import gh.shizkmoon.yawworld.data.api.NativeSession
-import gh.shizkmoon.yawworld.data.api.SportsWorldApi
-import gh.shizkmoon.yawworld.data.api.coreAnswer
-import gh.shizkmoon.yawworld.data.api.coreRequest
-import gh.shizkmoon.yawworld.data.api.textAt
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import gh.shizkmoon.yawworld.data.run.RunMode
 import gh.shizkmoon.yawworld.data.run.RunPolicy
 import gh.shizkmoon.yawworld.data.run.RunPolicyRepository
-import gh.shizkmoon.yawworld.data.run.track.CHECKPOINT_RADIUS_METERS
-import com.google.gson.JsonArray
-import com.google.gson.JsonElement
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import java.io.IOException
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -117,7 +104,6 @@ interface CheckpointRepository {
  * Until a session proves it, treat a 10137 here as "not verified yet", not as a client bug.
  */
 class RemoteCheckpointRepository(
-    private val api: SportsWorldApi,
     private val policyRepository: RunPolicyRepository,
     private val fenceRepository: RunFenceRepository,
     /** `selectedUnid` as an int: `sp_key_run_unid`, else the account's unid; -1 when unknown. */
@@ -130,11 +116,14 @@ class RemoteCheckpointRepository(
      */
     private val modZone: (suspend () -> Pair<String, Int>?)? = null,
     private val modZoneSource: ModRunZoneSource? = null,
-    /** 点位门（[NativeCore.fivePoint]），注入以便 JVM 单测喂 canned 应答。 */
+    /** 点位门（[gh.shizkmoon.yawworld.data.api.NativeCore.fivePoint]），注入以便 JVM 单测喂 canned 应答。 */
     internal val fivePoint: (String) -> String = { input -> NativeSession.fivePoint(input) },
     /** 会话文档按次现取（`CoreGateway.sessionDocumentFor`）；缺省时点位请求无法成形，由 [load] 报出。 */
     internal val session: (() -> String?)? = null,
 ) : CheckpointRepository {
+    /** The point leg, shared with the simulator's document-backed request ([PointChain]). */
+    private val chain = PointChain(fivePoint, session)
+
     override var policy: RunPolicy? = null
         private set
 
@@ -151,7 +140,7 @@ class RemoteCheckpointRepository(
                 val (fence, policy) = fromMod
                 this.policy = policy
                 val points = try {
-                    fetchPoints(policy, fence, anchor, selectedUnid())
+                    chain.points(policy, fence, anchor, selectedUnid())
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -161,13 +150,13 @@ class RemoteCheckpointRepository(
                 when {
                     // The whole mod path answered: fence, policy and points, no policy/geofence
                     // round-trips spent.
-                    !points.isNullOrEmpty() -> return Result.success(zoneData(policy, fence, points))
+                    !points.isNullOrEmpty() -> return Result.success(chain.zoneData(policy, fence, points))
                     // The point request answered but empty: that is the chain's own verdict, the
                     // fence the mod delivered stays on the map.
                     points != null -> throw RunChainUnavailable(
                         "服务端没有返回可用点位",
                         RunChainStage.POINTS,
-                        partial = zoneData(policy, fence, checkpoints = emptyList()),
+                        partial = chain.zoneData(policy, fence, checkpoints = emptyList()),
                     )
                     // The request blew up: fall through to the official chain and let it try.
                     else -> Unit
@@ -216,24 +205,9 @@ class RemoteCheckpointRepository(
             ?: throw RunChainUnavailable("这个区域没有可用的围栏", RunChainStage.FENCE)
 
         // From here on the fence is a fact the server delivered. A point failure must not erase
-        // it: the map draws what was received and the card says only the points are missing.
-        val fenceOnly = zoneData(policy, fence, checkpoints = emptyList())
-
-        val points = try {
-            fetchPoints(policy, fence, anchor, unid)
-        } catch (chain: RunChainUnavailable) {
-            throw RunChainUnavailable(
-                chain.message.orEmpty(),
-                chain.stage,
-                chain.cause,
-                partial = fenceOnly,
-            )
-        }
-        if (points.isEmpty()) {
-            throw RunChainUnavailable("服务端没有返回可用点位", RunChainStage.POINTS, partial = fenceOnly)
-        }
-
-        Result.success(zoneData(policy, fence, points))
+        // it: the map draws what was received and the card says only the points are missing —
+        // [PointChain.zone] carries the fence as `partial` on every refusal.
+        Result.success(chain.zone(policy, fence, anchor, unid))
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (chain: RunChainUnavailable) {
@@ -247,134 +221,6 @@ class RemoteCheckpointRepository(
             ),
         )
     }
-
-    private suspend fun fetchPoints(
-        policy: RunPolicy,
-        fence: RunFence,
-        anchor: GeoPoint?,
-        unid: Int,
-    ): List<RunCheckpoint> {
-        // 点位请求整个在 core 成形（body、`sign` 与占位符替换），应答直接成表——这是最后一个
-        // 还在 Kotlin 拼 body 的请求（2026-12-07 收编）。错误沿用链上自己的话术。
-        val origin = anchor?.asSystem(CoordinateSystem.GCJ02) ?: fence.centroid()
-        val session = session?.invoke() ?: throw RunChainUnavailable("会话不可用，暂取不到点位", RunChainStage.POINTS)
-        val answer = try {
-            coreAnswer(
-                fivePoint(
-                    coreRequest {
-                        add("session", JsonParser.parseString(session))
-                        addProperty("longitude", origin.longitude)
-                        addProperty("latitude", origin.latitude)
-                        addProperty("selectedUnid", unid)
-                        addProperty("runAreaId", policy.runAreaId)
-                        addProperty("distance", policy.minDistance)
-                        addProperty("uuid", UUID.randomUUID().toString())
-                    },
-                ),
-            )
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            throw RunChainUnavailable(ApiErrorText.forDisplay(error, "点位"), RunChainStage.POINTS, error)
-        }
-        // 结果文档的两层拒绝：`error`（业务错误码）带 `message`（服务端原话），`ok=false` 是
-        // 传输失败。原话优先，与链上其它步骤同读法。
-        answer.get("error")?.takeIf { it.isJsonPrimitive }?.takeIf { it.asString.isNotBlank() }?.let { error ->
-            throw RunChainUnavailable(
-                answer.textAt("message").ifBlank { error.asString },
-                RunChainStage.POINTS,
-            )
-        }
-        if (answer.get("ok")?.takeIf { it.isJsonPrimitive }?.asBoolean == false) {
-            throw RunChainUnavailable(
-                answer.textAt("message").ifBlank { "点位请求被拒" },
-                RunChainStage.POINTS,
-            )
-        }
-        val points = answer.getAsJsonArray("points") ?: return emptyList()
-        return points.mapNotNull { element ->
-            val row = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
-            val gcj = row.get("gcj02")?.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
-            RunCheckpoint(
-                id = row.get("id")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
-                name = row.get("name")?.takeIf { it.isJsonPrimitive }?.takeIf { !it.isJsonNull }?.asString ?: "打卡点",
-                gcj02 = GeoPoint(gcj.get("latitude").asDouble, gcj.get("longitude").asDouble, CoordinateSystem.GCJ02),
-                radiusMeters = row.get("radiusMeters")?.takeIf { it.isJsonPrimitive }?.asDouble ?: CHECKPOINT_RADIUS_METERS,
-                isFixed = row.get("isFixed")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false,
-            )
-        }
-    }
-
-    /**
-     * `SportRecord.geoFencesJson` 的 blob，经 [NativeCore.geoFencesJson]（拼装在 core：
-     * 顶点带双基准，服务端自带的裸对原样引用）。
-     */
-    private fun geoFencesBlob(fences: List<RunFence>): String {
-        val fencesJson = com.google.gson.JsonArray().apply {
-            fences.forEach { fence ->
-                add(
-                    com.google.gson.JsonObject().apply {
-                        addProperty("id", fence.id)
-                        addProperty("name", fence.name)
-                        add(
-                            "points",
-                            com.google.gson.JsonArray().apply {
-                                fence.boundary.forEach { point ->
-                                    add(
-                                        com.google.gson.JsonObject().apply {
-                                            addProperty("latitude", point.asSystem(CoordinateSystem.GCJ02).latitude)
-                                            addProperty("longitude", point.asSystem(CoordinateSystem.GCJ02).longitude)
-                                        },
-                                    )
-                                }
-                            },
-                        )
-                        fence.bareBoundary?.let { bare ->
-                            add(
-                                "barePoints",
-                                com.google.gson.JsonArray().apply {
-                                    bare.forEach { point ->
-                                        add(
-                                            com.google.gson.JsonObject().apply {
-                                                addProperty("latitude", point.asSystem(CoordinateSystem.BD09).latitude)
-                                                addProperty("longitude", point.asSystem(CoordinateSystem.BD09).longitude)
-                                            },
-                                        )
-                                    }
-                                },
-                            )
-                        }
-                    },
-                )
-            }
-        }
-        return coreAnswer(
-            NativeSession.geoFencesJson(
-                coreRequest { add("fences", fencesJson) },
-            ),
-        ).textAt("geoFencesJson")
-    }
-
-    /**
-     * The zone the map draws: the fence ring plus whatever points are known (none when the point
-     * request failed). The fence and the points have separate lifespans — see [RunZoneData].
-     */
-    private fun zoneData(
-        policy: RunPolicy,
-        fence: RunFence,
-        checkpoints: List<RunCheckpoint>,
-    ): RunZoneData = RunZoneData(
-        zone = CampusZone(
-            id = policy.selectedArea?.id ?: fence.id,
-            name = policy.selectedArea?.name?.takeIf(String::isNotBlank) ?: fence.name,
-            boundary = fence.boundary,
-            checkpoints = checkpoints,
-        ),
-        checkpoints = checkpoints,
-        policy = policy,
-        fence = fence,
-        geoFencesJson = geoFencesBlob(listOf(fence)),
-    )
 
     /**
      * The polygon of the selected area: an area names its fences by id. Without ids the whole set

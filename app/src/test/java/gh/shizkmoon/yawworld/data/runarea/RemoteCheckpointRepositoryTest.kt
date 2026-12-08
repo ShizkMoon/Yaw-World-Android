@@ -279,7 +279,6 @@ class RemoteCheckpointRepositoryTest {
         sex: Int? = null,
         pointFailure: Exception? = null,
     ): RemoteCheckpointRepository = RemoteCheckpointRepository(
-        api = api,
         policyRepository = FakePolicyRepository(api),
         fenceRepository = FakeFenceRepository(api),
         selectedUnid = { 18401 },

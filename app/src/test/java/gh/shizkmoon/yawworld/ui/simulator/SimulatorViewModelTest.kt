@@ -2,7 +2,8 @@ package gh.shizkmoon.yawworld.ui.simulator
 
 import gh.shizkmoon.yawworld.MainDispatcherRule
 import gh.shizkmoon.yawworld.data.runarea.CheckpointBoard
-import gh.shizkmoon.yawworld.data.runarea.CheckpointRepository
+import gh.shizkmoon.yawworld.data.runarea.SimulatorPointSource
+import gh.shizkmoon.yawworld.data.runarea.RunFence
 import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.runarea.RunZoneData
@@ -86,14 +87,17 @@ class SimulatorViewModelTest {
         }
 
     @Test
-    fun anEmptyCacheAsksTheRepositoryOnceAndKeepsItsAnswer() =
+    fun aMissingCampusDocumentRefusesWithoutAskingTheServer() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // 官方退化链退役（2026-12-09 用户口径）：没有可用文档（fence/policy 缺失）就无法
+            // 规划——页面不问官方链，点位请求一次也不发，checkpoints 留空。
             val points = FakePoints(Result.success(zoneData()))
             val viewModel = viewModel(points = points, cache = null)
             advanceUntilIdle()
 
-            assertEquals(1, points.loads)
-            assertEquals(2, viewModel.uiState.value.checkpoints.size)
+            assertEquals(0, points.loads)
+            assertTrue(viewModel.uiState.value.checkpoints.isEmpty())
+            assertFalse(viewModel.uiState.value.loading)
         }
 
     /**
@@ -103,7 +107,7 @@ class SimulatorViewModelTest {
     fun thePagesPointListKeepsTheServersFixedFlag() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val points = FakePoints(Result.success(zoneDataWithAFixedPoint()))
-            val viewModel = viewModel(points = points, cache = null)
+            val viewModel = viewModel(points = points)
             advanceUntilIdle()
 
             assertEquals(
@@ -129,7 +133,7 @@ class SimulatorViewModelTest {
     fun thePageAsksForTheRunAreaOnceHoweverOftenItIsComposed() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val points = FakePoints(Result.success(zoneData()))
-            val viewModel = viewModel(points = points, cache = null)
+            val viewModel = viewModel(points = points)
             advanceUntilIdle()
             assertEquals(1, points.loads)
 
@@ -148,7 +152,7 @@ class SimulatorViewModelTest {
             // A failed load already spent its point request; re-asking on every entry would spend
             // the whole quota. Only 重新加载 does that.
             val points = FakePoints(Result.failure(IllegalStateException("校园区接口超时")))
-            val viewModel = viewModel(points = points, cache = null)
+            val viewModel = viewModel(points = points)
             advanceUntilIdle()
 
             viewModel.ensureZone()
@@ -165,7 +169,9 @@ class SimulatorViewModelTest {
             val board = CheckpointBoard()
             board.publish(zoneData(), schoolDigest = "", requestedAtMillis = now, anchor = null)
             val points = FakePoints(Result.success(zoneData()))
-            val viewModel = viewModel(points = points, board = board)
+            // school=null → digest 也是 blank：白板契约「blank digest 只匹配 blank」，模拟页
+            // 继承不要求本地文档可用。
+            val viewModel = viewModel(points = points, board = board, school = null)
             advanceUntilIdle()
 
             assertEquals(0, points.loads)
@@ -191,6 +197,7 @@ class SimulatorViewModelTest {
     fun aPageFetchedAnswerIsPublishedBackToTheBoard() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             // 本页先进了 App、自己发的请求：答案回写白板，下一次进页（或别的页面）继承它。
+            val digest = gh.shizkmoon.yawworld.data.schoolroads.SchoolKey.digestOf("江城大学")
             val board = CheckpointBoard()
             val anchor = GeoPoint(30.0030, 120.0030, CoordinateSystem.GCJ02)
             val points = FakePoints(Result.success(zoneData()))
@@ -198,7 +205,7 @@ class SimulatorViewModelTest {
             advanceUntilIdle()
 
             assertEquals(1, points.loads)
-            val entry = board.entryFor("")!!
+            val entry = board.entryFor(digest)!!
             assertEquals(2, entry.data.checkpoints.size)
             assertEquals(anchor, entry.anchor)
         }
@@ -207,8 +214,9 @@ class SimulatorViewModelTest {
     fun aForceReloadSpendsARequestEvenWithABoardHit() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             // 重新加载是用户点名要花的那一次请求：白板命中也不拦。
+            val digest = gh.shizkmoon.yawworld.data.schoolroads.SchoolKey.digestOf("江城大学")
             val board = CheckpointBoard()
-            board.publish(zoneData(), schoolDigest = "", requestedAtMillis = now, anchor = null)
+            board.publish(zoneData(), schoolDigest = digest, requestedAtMillis = now, anchor = null)
             val points = FakePoints(Result.success(zoneData()))
             val viewModel = viewModel(points = points, board = board)
             advanceUntilIdle()
@@ -219,7 +227,7 @@ class SimulatorViewModelTest {
 
             assertEquals(1, points.loads)
             // And the forced answer replaces the board's, since this page asked again.
-            assertEquals(now, board.entryFor("")!!.requestedAtMillis)
+            assertEquals(now, board.entryFor(digest)!!.requestedAtMillis)
         }
 
     // ---- start point prefill ----------------------------------------------
@@ -232,7 +240,7 @@ class SimulatorViewModelTest {
             val board = CheckpointBoard()
             val anchor = GeoPoint(30.0030, 120.0030, CoordinateSystem.GCJ02)
             board.publish(zoneData(), schoolDigest = "", requestedAtMillis = now, anchor = anchor)
-            val viewModel = viewModel(points = FakePoints(Result.success(zoneData())), board = board)
+            val viewModel = viewModel(points = FakePoints(Result.success(zoneData())), board = board, school = null)
             advanceUntilIdle()
 
             assertEquals(anchor, viewModel.uiState.value.startPoint)
@@ -252,7 +260,7 @@ class SimulatorViewModelTest {
             val board = CheckpointBoard()
             val anchor = GeoPoint(30.0030, 120.0030, CoordinateSystem.GCJ02)
             board.publish(zoneData(), schoolDigest = "", requestedAtMillis = now, anchor = anchor)
-            val viewModel = viewModel(points = FakePoints(Result.success(zoneData())), board = board)
+            val viewModel = viewModel(points = FakePoints(Result.success(zoneData())), board = board, school = null)
             val picked = GeoPoint(30.0050, 120.0050, CoordinateSystem.GCJ02)
             viewModel.setStartPoint(picked)
             advanceUntilIdle()
@@ -269,7 +277,7 @@ class SimulatorViewModelTest {
             // 没有定位（实跑页没拿到 fix 就取了点）：预填没有原料，图钉留空等用户自己选。
             val board = CheckpointBoard()
             board.publish(zoneData(), schoolDigest = "", requestedAtMillis = now, anchor = null)
-            val viewModel = viewModel(points = FakePoints(Result.success(zoneData())), board = board)
+            val viewModel = viewModel(points = FakePoints(Result.success(zoneData())), board = board, school = null)
             advanceUntilIdle()
 
             assertNull(viewModel.uiState.value.startPoint)
@@ -516,6 +524,7 @@ class SimulatorViewModelTest {
             var seenMod = ""
             val viewModel = viewModel(
                 school = "Demo University Main Campus",
+                cache = fakeCampusRepository(savedAtMillis = now, school = "Demo University Main Campus"),
                 mods = mods,
                 simulate = { request ->
                     seenMod = request
@@ -529,8 +538,9 @@ class SimulatorViewModelTest {
             viewModel.generate()
             advanceUntilIdle()
 
-            // The sim's request carries the loaded mod document and the sex the profile said.
-            assertTrue(seenMod.contains("\"school\":\"Demo University\""))
+            // The sim's request carries the campus document (the mod text of record now) and the
+            // sex the profile said.
+            assertTrue(seenMod.contains("\"school\":\"Demo University Main Campus\""))
             assertTrue(seenMod.contains("\"sex\":1"))
             assertEquals(SimulatorPhase.PREVIEWED, viewModel.uiState.value.phase)
         }
@@ -949,7 +959,11 @@ class SimulatorViewModelTest {
             val roads = FakeSchoolRoads(
                 Result.failure(SchoolModNotPublishedException("abc")),
             )
-            val viewModel = viewModel(school = "不存在大学", schoolRoads = roads)
+            val viewModel = viewModel(
+                school = "不存在大学",
+                cache = fakeCampusRepository(savedAtMillis = now, school = "不存在大学"),
+                schoolRoads = roads,
+            )
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
@@ -1102,7 +1116,7 @@ class SimulatorViewModelTest {
 
     private fun viewModel(
         points: FakePoints = FakePoints(Result.success(zoneData())),
-        cache: CampusRepository? = null,
+        cache: CampusRepository? = fakeCampusRepository(savedAtMillis = now),
         board: CheckpointBoard? = null,
         upload: SimulatorUpload? = null,
         session: UserSession? = null,
@@ -1110,14 +1124,14 @@ class SimulatorViewModelTest {
         simPreview: (String) -> String = { SIM_PREVIEW_ANSWER },
         modCovers: (String) -> String = { NO_THRESHOLD_ANSWER },
         simRecord: (String) -> String = { SIM_RECORD_ANSWER },
-        school: String? = null,
+        school: String? = "江城大学",
         schoolRoads: FakeSchoolRoads? = null,
         mods: SchoolModRepository? = null,
         profile: SimulatorViewModel.GenderSource? = null,
         creditedToday: suspend () -> Int = { 0 },
         anchor: GeoPoint? = null,
     ) = SimulatorViewModel(
-        checkpointRepository = points,
+        pointSource = points,
         checkpointBoard = board,
         accountDomain = AccountDomain(
             sessionRepository = FakeSessionRepository(),
@@ -1154,24 +1168,25 @@ class SimulatorViewModelTest {
             clock = { now },
         )
 
-    private class FakePoints(private val data: Result<RunZoneData>) : CheckpointRepository {
+    private class FakePoints(private val data: Result<RunZoneData>) : SimulatorPointSource {
         var loads = 0
             private set
 
-        override val policy: RunPolicy? = null
-
-        override suspend fun load(anchor: GeoPoint?): Result<RunZoneData> {
+        override suspend fun load(policy: RunPolicy, fence: RunFence, anchor: GeoPoint?): Result<RunZoneData> {
             loads++
             return data
         }
     }
 
     /** A [CampusRepository] over one stored fence/policy document (no sources at all). */
-    private fun fakeCampusRepository(savedAtMillis: Long): CampusRepository = CampusRepository(
+    private fun fakeCampusRepository(
+        savedAtMillis: Long,
+        school: String = "江城大学",
+    ): CampusRepository = CampusRepository(
         store = MemoryCampusStore(
             CampusDocument(
-                school = "江城大学",
-                digest = gh.shizkmoon.yawworld.data.schoolroads.SchoolKey.digestOf("江城大学"),
+                school = school,
+                digest = gh.shizkmoon.yawworld.data.schoolroads.SchoolKey.digestOf(school),
                 savedAtMillis = savedAtMillis,
                 policy = com.google.gson.JsonParser.parseString(
                     """{"paceBand":[2.17,10.0],"cadenceBand":[60,300],

@@ -18,7 +18,7 @@ import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import gh.shizkmoon.yawworld.data.campus.CampusDocument
 import gh.shizkmoon.yawworld.data.campus.CampusRepository
 import gh.shizkmoon.yawworld.data.runarea.CheckpointBoard
-import gh.shizkmoon.yawworld.data.runarea.CheckpointRepository
+import gh.shizkmoon.yawworld.data.runarea.SimulatorPointSource
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.runarea.RunZoneData
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolKey
@@ -348,11 +348,18 @@ data class SimulatorUiState(
  * semester card read the server's own endpoints, and a failed upload is one 重新上传 tap — or one
  * more 生成 — away.
  *
- * The run area is read cache-first for the reason the run page is: the server allows three point
- * requests per five minutes, and opening a second page must not spend one of them.
+ * The run area is read document-first for the reason the run page is: the server allows three point
+ * requests per five minutes, and opening a second page must not spend one of them. 官方退化链
+ * 退役后（2026-12-09）fence/policy 只来自 campus 文档，只有打卡点仍向官方现取。
  */
 class SimulatorViewModel(
-    private val checkpointRepository: CheckpointRepository,
+    /**
+     * 模拟页的点-only 现取面（2026-12-09 官方退化链退役）：zone 的 fence/policy 来自 campus
+     * 文档，打卡点单独向官方 v560 现取；模拟页不再问 `runModePolicy`/`getGeoFenceForRun`，
+     * 文档不可用即无法规划，没有官方链兜底。Null in tests that build the view model without a
+     * point path.
+     */
+    private val pointSource: SimulatorPointSource? = null,
     private val accountDomain: AccountDomain,
     /**
      * The process-wide board of the latest live checkpoint answer; null (tests) skips it. Read
@@ -636,19 +643,22 @@ class SimulatorViewModel(
     }
 
     /**
-     * Paints the stored fence/policy first, then the board's live answer if one exists for this
+     * Paints the document's fence/policy first, then the board's live answer if one exists for this
      * campus, and only asks the point route when neither did.
      *
      * Sources, in order:
      *
-     * 1. the disk cache's fence/policy — a frame for the map while anything else loads;
+     * 1. the campus document's fence/policy — a frame for the map while anything else loads;
      * 2. the process-wide [checkpointBoard] — the 实跑 page's latest live answer, points
      *    included. This is the inheritance contract (2026-12-06 用户口径：跑步页请求到的打卡点
      *    由模拟页继承): a board hit means the page spends none of the throttle's three requests.
      *    The board is memory-only and holds exactly one campus, so a digest match is the whole
      *    check — no staleness rule here, the reader decides (2026-12-06 用户口径：「新鲜」暂不设
      *    短时限，补交窗口以天计).
-     * 3. the server — when no board entry matches, as before.
+     * 3. the server — the points alone ([SimulatorPointSource]), when no board entry matches.
+     *    官方退化链退役（2026-12-09 用户口径）：模拟页不再问 `runModePolicy`/`getGeoFenceForRun`
+     *    ——fence/policy 只从 campus 文档来，文档不可用即无法规划（点位留空，不问官方）；
+     *    打卡点仍单独现取。
      *
      * A page-fetched answer is published back to the board (this page entered the app first, so
      * the next entry inherits it); a board hit is not re-published, the entry is already there.
@@ -658,7 +668,7 @@ class SimulatorViewModel(
      *
      * The simulator ignores location when picking the disk entry (2026-12-05 用户口径：模拟页面
      * 的地图组件应该忽视定位的): the entry is picked by the account's campus digest alone. The
-     * server request still passes the anchor, whose null leads the chain to the fence's centroid.
+     * point request still passes the anchor, whose null leads it to the fence's centroid.
      */
     fun loadZone(force: Boolean = false) {
         if (zoneJob?.isActive == true) return
@@ -675,15 +685,15 @@ class SimulatorViewModel(
                 // A stored file with roads settles the question early; the mod observer stays
                 // the authority on the live text, so an absent segment here does not latch.
                 if (document.hasRoads) _uiState.update { it.copy(noRoads = false) }
-                val fence = document.toRunFence()
-                val policy = document.toRunPolicy(1)
-                if (fence != null && policy != null && policy.minDistance > 0 &&
-                    !staleCampus(document.fenceStamp ?: document.policyStamp)
-                ) {
-                    applyZone(
-                        RunZoneData(zone = null, checkpoints = emptyList(), policy = policy, fence = fence),
-                    )
-                }
+            }
+            val fence = document?.toRunFence()
+            val policy = document?.toRunPolicy(1)
+            val usable = fence != null && policy != null && policy.minDistance > 0 &&
+                document != null && !staleCampus(document.fenceStamp ?: document.policyStamp)
+            if (usable) {
+                applyZone(
+                    RunZoneData(zone = null, checkpoints = emptyList(), policy = policy, fence = fence),
+                )
             }
             val boarded = checkpointBoard?.entryFor(digest)?.takeIf { !force }
             if (boarded != null) {
@@ -694,23 +704,32 @@ class SimulatorViewModel(
                 _uiState.update { it.copy(loading = false) }
                 return@launch
             }
-            checkpointRepository.load(anchor)
+            if (!usable) {
+                // 文档不可用（无 fence/policy 或过期）＝这所学校的模拟无法规划。官方退化链已
+                // 退役：这里不再问 runModePolicy/getGeoFenceForRun，点位留空，页面按「无打卡
+                // 点」灰掉生成（roads 缺失的「无路网」由 mod observer 单独表达）。
+                DiagnosticsLog.w(TAG, "run area unavailable: the campus document carries no usable fence/policy")
+                _uiState.update { it.copy(loading = false) }
+                return@launch
+            }
+            val source = pointSource
+            if (source == null) {
+                _uiState.update { it.copy(loading = false) }
+                return@launch
+            }
+            source.load(policy!!, fence!!, anchor)
                 .onSuccess { data ->
                     applyZone(data)
                     prefillStartPoint(anchor)
                     _uiState.update { it.copy(loading = false) }
-                    // Refresh the stored fence/policy with what the live chain answered.
-                    if (force || document?.fenceStamp == null || staleCampus(document.fenceStamp)) {
-                        campusRepository?.store(data, digest, nowMillis())
-                    }
                     // This page asked first, so its answer becomes the board's: the next page
                     // entry inherits it instead of spending another request.
                     checkpointBoard?.publish(data, digest, nowMillis(), anchor)
                 }
                 .onFailure { error ->
                     DiagnosticsLog.w(TAG, "run area load failed: ${error.message}")
-                    // A cache hit keeps the fence drawn. 11016 is the one refusal the page names
-                    // itself: the chain cannot answer because scoring is closed right now.
+                    // A document hit keeps the fence drawn. 11016 is the one refusal the page names
+                    // itself: the point request cannot answer because scoring is closed right now.
                     _uiState.update {
                         it.copy(
                             loading = false,
@@ -1423,7 +1442,7 @@ class SimulatorViewModel(
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SimulatorViewModel(
-                    checkpointRepository = container.checkpointRepository,
+                    pointSource = container.simulatorPoints,
                     checkpointBoard = container.checkpointBoard,
                     accountDomain = container.accountDomain,
                     campusRepository = container.campusRepository,

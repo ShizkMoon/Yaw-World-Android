@@ -1,7 +1,7 @@
 ---
 name: api-endpoint-contracts
 description: 89 条端点全景表（分级/域/路径）、逐端点实测字段表（类型/单位/陷阱）、跨端点关系、absent 端点、写操作禁令
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 # 端点契约（全景表 + 逐端点实测字段表）
@@ -36,7 +36,7 @@ updated: 2026-12-08
 | 话题（6） | `POST api/topic/v70300/choose/list`、`v70320/random/list`、`v70380/{home/hot/board, list}`、`api/v70380/topic/{details, status}` |
 | 收货地址（6） | `api/v70310/user/deliveryAddress/{default(GET), delete, list(GET), regions(GET), save, setDefault}` |
 | 用户关系（8） | `POST api/user/interest/v70300/{edit(body targetUid/editType), list(body uid/lastInterestTime/pageSize:40/queryType/nickName…)}`、`v70320/suggest/{close, list}(body {type})`、`api/user/mention/v70320/{list, search/list}`、`api/v70370/user/block/{edit(body uid/operateType), list(body pageNum/pageSize:40)}` |
-| Flutter 侧用户资料（3） | `GET api/v70300/user/homePageBaseUserInfo`（run 域 v76 已 confirmed，见下；discovery 域同代是 Flutter 主路径，query uid 省略时取缓存自己）、`GET api/v70300/user/isUserBanned`（封禁守卫）、`GET api/v70380/user/homePageExtendedInfo`（扩展统计/邀请/特权字段） |
+| Flutter 侧用户资料（3） | `GET api/v70300/user/homePageBaseUserInfo`（run 域 v76 已 confirmed，见下；discovery 域同代是 Flutter 主路径，query uid 省略时取缓存自己）、`GET api/v70300/user/isUserBanned`（封禁守卫；2026-12-09 已实测 confirmed，见「用户与个人信息」专属小节）、`GET api/v70380/user/homePageExtendedInfo`（扩展统计/邀请/特权字段） |
 | 其余散条（7） | `POST api/v70260/runnings/get_one_record`（run 域，Dart 侧详情，body `{rrid, uuid(空串截尾), calculateBadge:false}`，响应 `Map<String,dynamic>`）、`POST api/obs/temporary/url`（run 域，见「OBS 与上传」）、`POST api/v70100/run/calendar/add`（run 域，**写操作**，body 在 dex 不可见且 opaque——只读客户端不要调）、`POST api/v43/teacher/get/student`（run 域，教师点名册，body `{cid}` 唯一键）、`GET api/v70390/shareTemplate/list`、`POST api/v70340/resource/slot/list`、`POST api/v4/upload/image/2`（明文豁免名单成员） |
 
 ## 用户与个人信息
@@ -52,6 +52,10 @@ user/info 的回退。9 键：`gender/name/perSign/campusName/departmentName/enr
 **头像两键的行为（2026-12-07 实测，uid=14859797 未设过头像）**：`icon` 与 `bicon` 同步返回**空串**——默认头像没有占位 URL，客户端必须自己渲染占位（现有昵称尾字做法仍然必要）。设置过头像的用户两键的值是**头像仓库的完整 URL**（同一仓库 `swapp-image.gxapp.iydsj.com/user-head-img/<日期>/<hash>.<jpg|jpeg|png>` 的实证见 home/page 的 `todayRunner.avatarUrls`；设头像后 user/info 两键的具体值未直接实测，是同仓库 URL 属推断）。
 
 **头像仓库可下载性（同轮实测）**：`https://swapp-image.gxapp.iydsj.com/user-head-img/…` GET 200、`image/jpeg`（65 KB 样本）；**老域名 `http://swapp-images.iydsj.com`（无 gxapp，2019 年存量 URL）GET 404**——存量头像 URL 会失效，头像显示必须有加载失败回退。`avatarUrls` 里 http/https 混杂、三个域名并存（swapp-image.gxapp.iydsj.com / swapp-images.iydsj.com）。`GET api/v70300/message/{commentList,likeList}`（discovery 域）响应形状 `data:{hasMore,lastId,list:[]}`（本账号无人互动，列表空，未见作者头像形状）。
+
+### `GET api/v70300/user/isUserBanned`（confirmed，2026-12-09）
+
+裸 bool：`data` 是 `false`/`true` 字面量（无对象包裹，实测 5 字节）。run 域与 discovery 域两基址同秒实测均 200/10000（uid 14859797，解封后状态 `false`）。冻结期间（`true` 侧）的形状与解封时间字段未实测——官方跑步页 GO 按钮上方的红色实时倒计时（2026-12-08 月巡冻结现场，用户目击）数据源不在本端点；候选是 user/info 的 `startTime`/`endTime`（该两键解封后线上恒 null，冻结时可能被填上，置信级：推断），下次冻结发生时以 user/info + 本端点同刻对拍定谳。
 
 ### `GET api/v70103/university/getUserInformation`（static）
 

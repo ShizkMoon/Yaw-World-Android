@@ -46,6 +46,8 @@ import gh.shizkmoon.yawworld.data.runarea.CheckpointBoard
 import gh.shizkmoon.yawworld.data.runarea.CheckpointRepository
 import gh.shizkmoon.yawworld.data.runarea.ModRunZoneParser
 import gh.shizkmoon.yawworld.data.runarea.ModRunZoneSource
+import gh.shizkmoon.yawworld.data.runarea.PointChain
+import gh.shizkmoon.yawworld.data.runarea.SimulatorPointSource
 import gh.shizkmoon.yawworld.data.location.DefaultLocationProvider
 import gh.shizkmoon.yawworld.data.runarea.RemoteCampusZoneRepository
 import gh.shizkmoon.yawworld.data.runarea.RemoteCheckpointRepository
@@ -406,9 +408,11 @@ class AppContainer(context: Context) {
      * (policy → fence → points), which also owns every error sentence. There is no bundled
      * fallback: a failed chain is an error the screen states, because fake points made a run look
      * recorded when it never left the device.
+     *
+     * 实跑页专用：a school without a published mod must still run, so the official chain stays.
+     * The 模拟 page retired it (2026-12-09，见 [simulatorPoints]).
      */
     val checkpointRepository: CheckpointRepository = RemoteCheckpointRepository(
-        api = api,
         policyRepository = runPolicyRepository,
         fenceRepository = runFenceRepository,
         selectedUnid = selectedUnid,
@@ -423,6 +427,26 @@ class AppContainer(context: Context) {
         fivePoint = { input -> NativeSession.fivePoint(input) },
         session = { api.sessionDocumentFor() },
     )
+
+    /**
+     * 模拟页的点链（2026-12-09 官方退化链退役）：fence/policy 已由 campus 文档给出，这里只向
+     * 官方 v560 现取打卡点——模拟页不再有 runModePolicy/getGeoFenceForRun 的退化路径。失败
+     * 原样交给页面（11016 的业务码在 cause 链上），没有任何兜底。
+     */
+    private val simulatorPointChain = PointChain(
+        fivePoint = { input -> NativeSession.fivePoint(input) },
+        session = { api.sessionDocumentFor() },
+    )
+
+    val simulatorPoints: SimulatorPointSource = SimulatorPointSource { policy, fence, anchor ->
+        try {
+            Result.success(simulatorPointChain.zone(policy, fence, anchor, selectedUnid()))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
 
     /**
      * The run pages' shared in-process board of the latest live checkpoint answer (see
