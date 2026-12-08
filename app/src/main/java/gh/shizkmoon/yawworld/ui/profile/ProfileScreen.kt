@@ -43,6 +43,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,6 +61,7 @@ import gh.shizkmoon.yawworld.data.api.NativeSession
 import gh.shizkmoon.yawworld.data.api.coreAnswer
 import gh.shizkmoon.yawworld.data.api.coreRequest
 import gh.shizkmoon.yawworld.data.api.textAt
+import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import gh.shizkmoon.yawworld.data.model.CampusUser
 import gh.shizkmoon.yawworld.data.model.Teacher
 import gh.shizkmoon.yawworld.data.profile.ProfileUser
@@ -543,7 +545,14 @@ private fun SchoolModDialog(
     var refs by remember { mutableStateOf<List<String>?>(null) }
     var manifestError by remember { mutableStateOf<String?>(null) }
     var pendingRef by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(school) {
+    // 清单检查偶发被 CDN 的 TLS 连接提前关闭打断。检查失败时弹窗给一句中文与「重试」，原始
+    // 错误全文只写日志——rustls 的报错带一段文档 URL，铺在弹窗里会占满整块面板。
+    var checkAttempt by remember { mutableIntStateOf(0) }
+    var checking by remember { mutableStateOf(true) }
+    LaunchedEffect(school, checkAttempt) {
+        checking = true
+        manifestError = null
+        refs = null
         val answer = coreAnswer(
             NativeSession.schoolModManifest(coreRequest { addProperty("school", school) }),
         )
@@ -552,8 +561,17 @@ private fun SchoolModDialog(
                 element.takeIf { it.isJsonPrimitive }?.asString
             }.orEmpty().asReversed()
         } else {
-            manifestError = answer.textAt("failure").ifBlank { "清单检查失败" }
+            val detail = answer.textAt("failure").ifBlank { "清单检查失败" }
+            DiagnosticsLog.w("SchoolModDialog", "manifest check failed: $detail")
+            manifestError = if (detail.contains("peer closed connection", ignoreCase = true) ||
+                detail.contains("unexpected EOF", ignoreCase = true)
+            ) {
+                "清单检查被连接中断，请重试"
+            } else {
+                "清单检查失败，请重试"
+            }
         }
+        checking = false
     }
     // 一次下载结束（成功或失败）把待切换选择交还给当前 ref：成功时高亮落在新版本上，
     // 失败时回到真正加载着的那个。
@@ -578,7 +596,7 @@ private fun SchoolModDialog(
                 )
                 Spacer(Modifier.height(12.dp))
                 when {
-                    refs == null && manifestError == null -> Text(
+                    checking -> Text(
                         text = "正在检查清单…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -588,6 +606,7 @@ private fun SchoolModDialog(
                         text = manifestError!!,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("school_mod_manifest_error"),
                     )
 
                     refs!!.isEmpty() -> Text(
@@ -623,13 +642,20 @@ private fun SchoolModDialog(
                 }
                 Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-                        Text("取消")
+                    TextButton(
+                        onClick = if (manifestError != null && !checking) {
+                            { checkAttempt += 1; Unit }
+                        } else {
+                            onDismiss
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(if (manifestError != null && !checking) "重试" else "取消")
                     }
                     Spacer(Modifier.width(10.dp))
                     Button(
                         onClick = { modState.load(school, atRef = selectedRef) },
-                        enabled = !mod.loading && selectedRef != mod.ref,
+                        enabled = !checking && refs != null && !mod.loading && selectedRef != mod.ref,
                         modifier = Modifier.testTag("school_mod_switch"),
                     ) {
                         Text(if (mod.loading) "切换中" else "切换")
