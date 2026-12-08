@@ -30,9 +30,19 @@ class SimulatorUpload(
      * second attempt the *same* record to the server rather than a new one.
      */
     fun prepared(run: SavedRun, context: UploadContext): SavedRun? {
-        val snapshot = RunUploadPacket.snapshotOf(run, context, uuid = uuid, now = clock())
-            ?: return null
-        return if (run.upload == null) run.copy(upload = snapshot) else run
+        if (run.samples.isEmpty()) return null
+        if (run.upload != null) return run
+        // 铸造在门里：与队列同一条路径（`SavedRunPackets` → `NativeCore.savedRunPacket`）。
+        // 铸造在门里：与队列同一条路径。address 随门进包体；上下文钉住本次生成的事实。
+        val packet = SavedRunPackets.build(
+            run,
+            context,
+            RunUploadRepository.PRE_UPLOAD_RRID,
+            uuid(),
+            clock(),
+            address = context.addressCity,
+        ) ?: return null
+        return run.copy(upload = packet.mintedSnapshot ?: return null)
     }
 
     /**
@@ -51,15 +61,16 @@ class SimulatorUpload(
             null
         }
         val runToSend = prepared
-        return uploader.upload(
-            RunUploadPacket.inputOf(
-                runToSend,
-                snapshot,
-                uid = context.uid,
-                weightKg = profile?.weightKg ?: 0.0,
-                male = profile?.male == true,
-                unauthorized = context.unauthorized,
-            ),
-        )
+        val packet = SavedRunPackets.build(
+            runToSend,
+            context,
+            RunUploadRepository.PRE_UPLOAD_RRID,
+            snapshot.uuid,
+            clock(),
+            weightKg = profile?.weightKg ?: 0.0,
+            male = profile?.male == true,
+            address = context.addressCity,
+        ) ?: return UploadResult.Failed("上传包体构建失败：core 不可用或输入被拒")
+        return uploader.upload(packet.report)
     }
 }

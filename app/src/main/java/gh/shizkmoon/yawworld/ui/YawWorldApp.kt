@@ -81,7 +81,7 @@ fun YawWorldApp(
 ) {
     val authState by authViewModel.authState.collectAsStateWithLifecycle()
     val authError by authViewModel.error.collectAsStateWithLifecycle()
-    val geeTestSolver = rememberGeeTestSolver(container.geeTestSettings)
+    val geeTestSolver = rememberGeeTestSolver()
 
     when (val state = authState) {
         is AuthState.SignedIn -> SignedInApp(
@@ -269,14 +269,8 @@ private fun SignedInApp(
                     ProfileScreen(
                         user = user,
                         profileViewModel = profileViewModel,
-                        geeTestSettings = container.geeTestSettings,
                         selectedTeacher = selectedTeacher,
                         modState = container.schoolModState,
-                        onChooseTeacher = {
-                            navController.navigate(Routes.TEACHER) {
-                                launchSingleTop = true
-                            }
-                        },
                         onOpenHistory = {
                             navController.navigate(Routes.HISTORY) {
                                 launchSingleTop = true
@@ -305,6 +299,12 @@ private fun SignedInApp(
                         onOpenRecord = { uuid, rrid ->
                             historyViewModel.open(uuid, rrid)
                             navController.navigate(Routes.HISTORY_DETAIL) {
+                                launchSingleTop = true
+                            }
+                        },
+                        // 成绩归属的改绑入口：从记录页进老师页，返回落在记录页。
+                        onBindTeacher = {
+                            navController.navigate(Routes.TEACHER) {
                                 launchSingleTop = true
                             }
                         },

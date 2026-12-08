@@ -39,14 +39,16 @@ class RunHistoryExportTool3 {
         outDir.mkdirs()
 
         runBlocking {
-            // 1. every record row
+            // 1. every record row — `loadAll` answers the raw `records` array the server sent
             val records = repository.loadAll()
                 .getOrElse { error("records load failed: $it") }
-            println("records: ${records.size} (skip newest $skip)")
+                .rawRecords ?: error("records load answered nothing")
+            println("records: ${records.size()} (skip newest $skip)")
 
             val summary = mutableListOf<Map<String, Any?>>()
             records.drop(skip).forEachIndexed { index, record ->
-                val rrid = record.rrid ?: 0
+                val row = record.asJsonObject
+                val rrid = row.get("rrid")?.takeIf { !it.isJsonNull }?.asInt ?: 0
                 // 2. detail raw — the list row carries no uuid; rrid alone is accepted
                 // (2026-11-30 acceptance), uuid comes back inside the detail document.
                 val detailRaw = try {

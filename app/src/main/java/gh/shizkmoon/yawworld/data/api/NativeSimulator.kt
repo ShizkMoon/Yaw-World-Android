@@ -27,11 +27,41 @@ object NativeSimulator {
      */
     external fun simRun(requestJson: String): String
 
+    /**
+     * 模拟页预览卡的六格数值与红态：生成完成的记录（[simRun] 的应答原文）自己报数。
+     * `requestJson` 是 `{"raw":<simRun 应答原文>,"mod":<school mod 原文 JSON>,"sex":<0|1>,
+     * "nowMillis":<墙钟 ms>,"alreadyToday":<今天已计入米数>,"zoneOffsetSeconds":<UTC 偏移秒>}`。
+     *
+     * 返回 `{"distanceMeters","durationSeconds","paceSecondsPerKm","cadenceSpm","creditedMeters",
+     * "startEpochMillis","paceTooSlow","paceTooFast","cadenceTooLow","cadenceTooHigh",
+     * "outsideValidTime","outsideValidDate","qualified"}`：四个红态格（配速、步频、时段、
+     * 学期窗）各给一枚布尔，计入按起计线截断再扣今日已计入后受 `dayGoal` 封顶，任一不合规
+     * 直接记 0。`alreadyToday` 是 ywp 侧 [NativeCore.creditedToday] 的产出，经调用方递进来
+     * ——两个库互不依赖，这一手是它们的唯一接点。`raw` 本身是 `{"error":..}` 时原样透传。
+     * 口径与 `SimRecordBuilder`/`SimulatorViewModel` 逐字一致，规则在 simulator 仓库
+     * `src/ffi.rs` 的 `sim_preview_json`。
+     */
+    external fun simPreview(requestJson: String): String
+
+    /**
+     * 生成完成的记录 → 客户端记录形状（采样点 + 两列 10 秒行 + 汇总值），一次转换。
+     * `requestJson` 是 `{"raw":<simRun 应答原文>,"startEpochMillis":<盖上的墙钟>,
+     * "timeIntervalSeconds"?:<跑步当时的 timeInterval，0 = 规则没给>}`。返回
+     * `{"samples":[{latitude,longitude,timestampMillis,accuracyMeters,altitudeMeters,satellites,
+     * provider,speedMetersPerSecond,rowType,locType,rowState,stepDistanceMeters}…],
+     * "stepsPerTenSec":[…],"speedPerTenSec":[…],"totalSteps","distanceMeters","durationSeconds",
+     * "paceSecondsPerKm","avgCadenceSpm","startPoint"}`，或 `{"error":..}`（`raw` 本身是拒绝时
+     * 原样透传）。`accuracyMeters`/`altitudeMeters` 的 `null` 是「平台没报」（Kotlin 的 NaN）。
+     * 口径在 simulator 仓库 `src/record.rs`（窗口归属、累计步数差分、`queueNum` 全部与
+     * `SimRecordBuilder` 逐字同源）。
+     */
+    external fun simRecord(requestJson: String): String
+
     /** Simulator library version: `<crate 版本>+<库源文件集 sha256 前 12 位>`，见 [expectedSimulatorVersion]。 */
     external fun version(): String
 
     /**
-     * 入库的 `libsimulator.so` 应当报告的 simulator 版本，形如 `0.1.0+072794dc0d90`：crate 包版本
+     * 入库的 `libsimulator.so` 应当报告的 simulator 版本，形如 `0.1.0+709542eb3d15`：crate 包版本
      * 拼上库源文件集的 sha256 前 12 位，由 simulator 仓库（crate 名 `simulator`，仓库
      * yaw-world-running-simulator）的 `build.rs` 在编译期注入（其 `src/ffi.rs` 的
      * `SIMULATOR_VERSION`，JNI 的 `version()` 读的就是这个常量）。
@@ -40,7 +70,7 @@ object NativeSimulator {
      * 源码编出来的」只能靠这个常量固定：只重编 `.so` 而不改这里，或者改了 simulator 源码却没重编，
      * [assertSimulatorVersion] 都会在启动时报出来。做法与 [NativeCore.expectedCoreVersion] 相同。
      */
-    const val expectedSimulatorVersion = "0.1.0+fd3cfe2caece"
+    const val expectedSimulatorVersion = "0.1.0+709542eb3d15"
 
     /**
      * 断言当前加载的 simulator 就是本仓库编出来的那一份。

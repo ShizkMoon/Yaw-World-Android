@@ -19,7 +19,7 @@ import com.google.gson.JsonParser
  * 用户口径：roads 有无决定模拟走 mod 还是退化).
  *
  * The fence is stored **GCJ-02 only** (2026-12-06 用户口径：不需要上传两份坐标). The upload's
- * `geoFencesJson` quotes the BD-09 pair from a conversion, which is what [RunGeoFences] already
+ * `geoFencesJson` quotes the BD-09 pair from a conversion, which core's `geoFencesJson` 门
  * does for a fence that arrived without one.
  *
  * `yaw` is this client's own ledger; neither the mods repository nor any parser of the mod shape

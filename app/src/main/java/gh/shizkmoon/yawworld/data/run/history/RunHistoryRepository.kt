@@ -6,8 +6,6 @@ import gh.shizkmoon.yawworld.data.api.ApiReply
 import gh.shizkmoon.yawworld.data.api.EntityCodec
 import gh.shizkmoon.yawworld.data.api.SportsWorldApi
 import gh.shizkmoon.yawworld.data.model.RunRecord
-import gh.shizkmoon.yawworld.data.model.entity.RunHistoryBean
-import gh.shizkmoon.yawworld.data.run.upload.ObsTicketCodec
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
 
@@ -28,8 +26,8 @@ import kotlinx.coroutines.CancellationException
  */
 class RunHistoryRepository(private val api: SportsWorldApi) {
 
-    /** One list page, as the server returned it. */
-    data class Page(val records: List<RunRecord>, val hasMore: Boolean)
+    /** One list page: the raw bean array the server answered with, plus the short-page rule. */
+    data class Page(val rawRecords: com.google.gson.JsonArray?, val hasMore: Boolean)
 
     /**
      * `POST api/v70230/runnings/records`, one page. `sid: 0` = all semesters (the client's only
@@ -44,15 +42,14 @@ class RunHistoryRepository(private val api: SportsWorldApi) {
             addProperty("type", 1)
         }.toString()
         val envelope = ApiEnvelopes.read(api.runHistory(body))
-        val beans: List<RunHistoryBean> = EntityCodec.decodeArray(
-            envelope.data,
-            RunHistoryBean::class.java,
-            "records",
-        )
-        val mapped = beans.mapNotNull(RunHistoryMapping::toRecord)
+        // 成表与逐条判定都在 core（`historyForm`）：bean 原样进，显示形状 + credited/invalid 出，
+        // 页序原样；`startTime` 缺失的行被门丢弃（与 `toRecord` 的 null 同义）。
+        val rawRecords = envelope.data?.takeIf { it.isJsonArray }?.asJsonArray
         // A short page is the end, the same rule the original's list adapter uses. An empty
         // first page is a real answer (no runs), not an error.
-        Result.success(Page(mapped, hasMore = beans.size >= pageSize))
+        Result.success(
+            Page(rawRecords, hasMore = (rawRecords ?: com.google.gson.JsonArray()).size() >= pageSize),
+        )
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: ApiException) {
@@ -65,18 +62,20 @@ class RunHistoryRepository(private val api: SportsWorldApi) {
      * Every page from [pageNum] until the server says stop. The list screen calls the paged
      * form while scrolling; this is the "read everything" convenience for tests and exports.
      */
-    suspend fun loadAll(fromPage: Int = 1): Result<List<RunRecord>> {
-        val accumulated = mutableListOf<RunRecord>()
+    suspend fun loadAll(fromPage: Int = 1): Result<Page> {
+        val accumulated = mutableListOf<com.google.gson.JsonElement>()
         var page = fromPage
         while (true) {
             val one = loadPage(page).getOrElse { return Result.failure(it) }
-            accumulated += one.records
-            if (!one.hasMore) return Result.success(accumulated)
+            (one.rawRecords ?: com.google.gson.JsonArray()).forEach { accumulated.add(it) }
+            if (!one.hasMore) {
+                return Result.success(Page(com.google.gson.JsonArray().apply { accumulated.forEach { add(it) } }, hasMore = false))
+            }
             page += 1
         }
     }
 
-    /** Summary for one row (`POST api/v70320/runnings/get_one_record`). */
+    /** Summary for one row (`POST api/v70320/runnings/get_one_record`)，成表在 core（`recordDetailForm`）。 */
     suspend fun loadDetail(uuid: String?, rrid: Int): Result<RunRecordDetail?> = try {
         if (uuid.isNullOrBlank() && rrid == 0) {
             Result.failure(ApiException("缺少 uuid 和 rrid，无法请求跑步详情"))
@@ -87,12 +86,14 @@ class RunHistoryRepository(private val api: SportsWorldApi) {
                 addProperty("calculateBadge", false)
             }.toString()
             val envelope = ApiEnvelopes.read(api.runRecord(body))
-            val detail = EntityCodec.decodeObject(
-                envelope.data,
-                gh.shizkmoon.yawworld.data.model.entity.RunHistoryDetailBean::class.java,
-                "recordDetail",
+            val detail = envelope.data ?: return Result.success(null)
+            val answer = gh.shizkmoon.yawworld.data.api.coreAnswer(
+                gh.shizkmoon.yawworld.data.api.NativeData.recordDetailForm(
+                    gh.shizkmoon.yawworld.data.api.coreRequest { add("detail", detail) },
+                ),
             )
-            Result.success(RunHistoryMapping.toDetail(detail))
+            val record = answer.getAsJsonObject("record")
+            Result.success(record?.let(::detailOf))
         }
     } catch (cancelled: CancellationException) {
         throw cancelled

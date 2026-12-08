@@ -194,6 +194,7 @@ internal data class SecondaryNotice(
         const val UNBOUND = "未绑定老师，本次成绩不计入课程"
         const val PERMISSION = "需要定位权限"
         const val PERMISSION_SETTINGS = "定位权限已被永久拒绝"
+        const val COARSE_ONLY = "只有大致位置，记不了轨迹"
         const val SERVICE_OFF = "系统定位已关闭"
         const val HOLD_HINT = "按住「暂停」可结束本次跑步"
     }
@@ -222,6 +223,10 @@ internal fun secondaryNotice(state: RunUiState, teacher: Teacher?): SecondaryNot
     state.status != RunStatus.IDLE -> null
     state.permission == LocationPermission.DENIED_PERMANENTLY ->
         SecondaryNotice(SecondaryNotice.Kind.PERMISSION, SecondaryNotice.PERMISSION_SETTINGS, "去设置")
+    // 权限给了，但只给了「大致位置」：应用内再弹窗也改不了档位，只能去系统设置。文案短，因为「去设置」
+    // 已经说了一半；详细说法在 `RunViewModel.COARSE_ONLY_MESSAGE`。
+    state.permission == LocationPermission.GRANTED_COARSE ->
+        SecondaryNotice(SecondaryNotice.Kind.PERMISSION, SecondaryNotice.COARSE_ONLY, "去设置")
     !state.permission.granted ->
         SecondaryNotice(SecondaryNotice.Kind.PERMISSION, SecondaryNotice.PERMISSION, "去允许")
     state.locationState == LocationState.ServiceDisabled ->

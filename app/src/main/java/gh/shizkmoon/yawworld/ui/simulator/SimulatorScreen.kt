@@ -4,7 +4,9 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -100,7 +102,7 @@ fun SimulatorScreen(viewModel: SimulatorViewModel) {
                 state = state,
                 onMapTap = viewModel::setStartPoint,
             )
-            PreviewCard(state.preview, state.qualification)
+            PreviewCard(state.preview)
             ControlsCard(
                 state = state,
                 onDistanceChange = viewModel::setDistanceKm,
@@ -351,7 +353,7 @@ private fun ActionButtons(
                     state.uploadState == UploadState.UPLOADED -> "上传成功"
                     // 计入为 0 涵盖全部不合规（配速、步频、时段、学期窗）：服务端对这样的记录
                     // 不给里程。按钮只说「不可上传」，具体原因在预览卡的红字上。
-                    state.preview != null && state.qualification?.creditedMeters == 0 -> "不可上传"
+                    state.preview != null && state.preview.creditedMeters == 0 -> "不可上传"
                     else -> "上传"
                 },
                 style = MaterialTheme.typography.titleMedium,
@@ -368,31 +370,32 @@ private fun ActionButtons(
  * server gives such a record no mileage); 始时 is the wall-clock start the submission chain
  * back-dated the run to, red when the start sits outside the rule's `validTime` windows or the
  * `validDate` season. A cell whose fact disqualifies the record turns red on its own — the same
- * facts the upload button greys out on, shown where the runner is looking.
+ * facts the upload button greys out on, shown where the runner is looking. 数值与红态全部由
+ * yws 的 `simPreview` 报出，这里只读和渲染。
  */
 @Composable
-private fun PreviewCard(preview: RecordPreview?, qualification: RecordQualification?) {
+private fun PreviewCard(preview: RecordPreview?) {
     val ink = MaterialTheme.colorScheme.onSurface
     val errorInk = MaterialTheme.colorScheme.error
     val paceColor = when {
-        qualification?.paceTooSlow == true || qualification?.paceTooFast == true -> errorInk
+        preview?.paceTooSlow == true || preview?.paceTooFast == true -> errorInk
         else -> ink
     }
     val cadenceColor = when {
-        qualification?.cadenceTooLow == true || qualification?.cadenceTooHigh == true -> errorInk
+        preview?.cadenceTooLow == true || preview?.cadenceTooHigh == true -> errorInk
         else -> ink
     }
     // 计入随判定走：任一不合规就是红色的 0；判定不出（没有规则带）按如实截断显示。
     val creditedColor = when {
-        preview != null && qualification != null && qualification.creditedMeters == 0 &&
-            (qualification.paceTooSlow || qualification.paceTooFast ||
-                qualification.cadenceTooLow || qualification.cadenceTooHigh ||
-                qualification.outsideValidTime || qualification.outsideValidDate) -> errorInk
+        preview != null && preview.creditedMeters == 0 &&
+            (preview.paceTooSlow || preview.paceTooFast ||
+                preview.cadenceTooLow || preview.cadenceTooHigh ||
+                preview.outsideValidTime || preview.outsideValidDate) -> errorInk
         else -> ink
     }
     // 始时红不红只看时段与学期窗：开跑时刻落在这两个窗外，记录就不被认。
     val startColor = when {
-        qualification?.outsideValidTime == true || qualification?.outsideValidDate == true -> errorInk
+        preview?.outsideValidTime == true || preview?.outsideValidDate == true -> errorInk
         else -> ink
     }
     val startText = preview?.startEpochMillis?.let { millis ->
@@ -406,7 +409,10 @@ private fun PreviewCard(preview: RecordPreview?, qualification: RecordQualificat
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
     ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             PreviewMetric(
                 "实跑",
                 preview?.let { formatMeters(it.distanceMeters) } ?: "0",
@@ -421,10 +427,14 @@ private fun PreviewCard(preview: RecordPreview?, qualification: RecordQualificat
                 Modifier.weight(1f),
             )
         }
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                .padding(top = 10.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             PreviewMetric(
                 "计入",
-                preview?.let { formatMeters(qualification!!.creditedMeters) } ?: "0",
+                preview?.let { formatMeters(it.creditedMeters) } ?: "0",
                 creditedColor,
                 Modifier.weight(1f),
             )
@@ -442,7 +452,11 @@ private fun PreviewCard(preview: RecordPreview?, qualification: RecordQualificat
 /** One equal cell of the preview grid: value above, label below, both centred. */
 @Composable
 private fun PreviewMetric(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier = modifier.fillMaxHeight(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium,

@@ -10,7 +10,7 @@ import gh.shizkmoon.yawworld.data.api.FakeGateway
 import gh.shizkmoon.yawworld.data.api.SportsWorldApi
 import gh.shizkmoon.yawworld.data.api.replyOf
 import gh.shizkmoon.yawworld.data.run.RunPolicy
-import gh.shizkmoon.yawworld.data.run.RunPolicyParser
+import gh.shizkmoon.yawworld.data.run.RunArea
 import gh.shizkmoon.yawworld.data.run.RunPolicyRepository
 import com.google.gson.JsonParser
 import kotlinx.coroutines.test.runTest
@@ -54,12 +54,9 @@ class RemoteCheckpointRepositoryTest {
 
     @Test
     fun a404OnThePointRouteIsAReadableFailureAndNotBundledPoints() = runTest {
-        val api = FakeApi(
-            policyBody = policyOne,
-            pointResponse = replyOf("", status = 404),
-        )
+        val api = FakeApi(policyBody = policyOne)
 
-        val result = repository(api).load(anchor)
+        val result = repository(api, pointFailure = ApiException("HTTP 404", code = 404)).load(anchor)
 
         assertTrue("no fallback zone may be returned", result.isFailure)
         val message = result.exceptionOrNull()?.message.orEmpty()
@@ -151,17 +148,16 @@ class RemoteCheckpointRepositoryTest {
 
         val data = repository(api).load(anchor).getOrThrow()
 
-        // Route: v560/get/1/distance/{minDistance}, and the sign is of exactly that path.
-        assertEquals(1500, api.requestedDistance)
-        assertEquals("api/v560/get/1/distance/1500", api.signedPath)
-        assertEquals(SIGN_1500, api.body["sign"])
-
-        assertEquals(113.4200, api.bodyAsDouble("longitude"), 1e-9)
-        assertEquals(22.4800, api.bodyAsDouble("latitude"), 1e-9)
-        assertEquals(18401, api.bodyAsInt("selectedUnid"))
-        assertEquals(36, api.bodyString("uuid").length)
-        assertEquals("", api.bodyString("runec"))
-        assertEquals(77, api.bodyAsInt("runAreaId"))
+        // The door request carries every documented field; path 与 `sign` 的口径由 core 的
+        // `five_point_body` 测试钉住（sign 是 core 内算的，这里观察不到 wire）。
+        val sent = JsonParser.parseString(api.doorInputs.single()).asJsonObject
+        assertEquals(113.4200, sent.get("longitude").asDouble, 1e-9)
+        assertEquals(22.4800, sent.get("latitude").asDouble, 1e-9)
+        assertEquals(18401, sent.get("selectedUnid").asInt)
+        assertEquals(36, sent.get("uuid").asString.length)
+        assertEquals(77, sent.get("runAreaId").asInt)
+        assertEquals(1500.0, sent.get("distance").asDouble, 1e-9)
+        assertNotNull(sent.get("session"))
 
         // Policy + fence + points all made it through to the model.
         assertEquals(3, data.checkpoints.size)
@@ -201,7 +197,7 @@ class RemoteCheckpointRepositoryTest {
 
         // The captured ring is a square around (22.48, 113.42); the anchor is inside it.
         assertTrue(data.zone!!.contains(anchor))
-        assertEquals(4, data.zone!!.boundary.size)
+        assertEquals(4, data.zone.boundary.size)
     }
 
     // ---- the mod prefix (2026-12-05: 无缓存先 mod 后官方) -------------------
@@ -227,10 +223,9 @@ class RemoteCheckpointRepositoryTest {
         // No policy, no geofence round-trip: the mod delivered both.
         assertEquals(0, api.policyCalls)
         assertEquals(0, api.geoFenceCalls)
-        assertEquals(1, api.pointCalls)
-        assertEquals(1500, api.requestedDistance)
+        assertEquals(1, api.doorInputs.size)
         // runAreaId -1: the mod carries no area list, and the capture proves the server takes it.
-        assertEquals(-1, api.bodyAsInt("runAreaId"))
+        assertEquals(-1, api.doorInputs.single().let { JsonParser.parseString(it).asJsonObject.get("runAreaId").asInt })
         // The mod's fence and rules are the ones the answer carries.
         assertEquals(1421, data.fence?.id)
         assertEquals(4, data.fence?.boundary?.size)
@@ -256,7 +251,7 @@ class RemoteCheckpointRepositoryTest {
 
         assertEquals(1, api.policyCalls)
         assertEquals(1, api.geoFenceCalls)
-        assertEquals(77, api.bodyAsInt("runAreaId"))
+        assertEquals(77, api.doorInputs.last().let { JsonParser.parseString(it).asJsonObject.get("runAreaId").asInt })
         assertEquals(1500, data.policy.minDistance)
     }
 
@@ -272,9 +267,9 @@ class RemoteCheckpointRepositoryTest {
 
         val data = repository(api, modJson = modJson, sex = 1).load(anchor).getOrThrow()
 
-        assertEquals(2, api.pointCalls)
+        assertEquals(2, api.doorInputs.size)
         assertEquals(1, api.policyCalls)
-        assertEquals(77, api.bodyAsInt("runAreaId"))
+        assertEquals(77, api.doorInputs.last().let { JsonParser.parseString(it).asJsonObject.get("runAreaId").asInt })
         assertEquals(3, data.checkpoints.size)
     }
 
@@ -282,13 +277,70 @@ class RemoteCheckpointRepositoryTest {
         api: FakeApi,
         modJson: String? = null,
         sex: Int? = null,
+        pointFailure: Exception? = null,
     ): RemoteCheckpointRepository = RemoteCheckpointRepository(
         api = api,
         policyRepository = FakePolicyRepository(api),
         fenceRepository = FakeFenceRepository(api),
         selectedUnid = { 18401 },
+        session = { "{}" },
         modZone = modJson?.let { text -> { text to sex!! } },
         modZoneSource = ModRunZoneSource { text, g -> ModRunZoneParser.parse(text, g) },
+        // 点位门 canned：core 的门答 {ok,status,…,points}——fake 把 pointBody 的 data 原文搬进
+        // dataJson，根上的 error/message（10137 等业务拒绝）按门读法带过来；点表直译夹具
+        // （宽容口径在 core 测试钉住，这里只钉接线与失败语义）。
+        fivePoint = { input ->
+            api.doorInputs += input
+            // 传输层失败（404、断网）在门调用处抛出，与真门的 JNI/HTTP 异常同一路径。
+            pointFailure?.let { throw it }
+            val body = runCatching {
+                com.google.gson.JsonParser.parseString(api.pointBody).asJsonObject
+            }.getOrNull()
+            val data = api.pointData
+            val rootError = body?.get("error")?.takeIf { it.isJsonPrimitive }?.asInt ?: 10000
+            val rootMessage = body?.get("message")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+            // failFirstPointCall：mod 路径的点请求第一次死，链落回官方——同一失败语义。
+            val firstAttemptDies = api.failFirstPointCall && api.doorInputs.size == 1
+            val root = com.google.gson.JsonObject()
+            root.addProperty("endpoint", "fivePoint")
+            root.addProperty("ok", !firstAttemptDies && rootError in listOf(0, 10000))
+            root.addProperty("status", if (firstAttemptDies) 0 else 200)
+            root.addProperty("error", if (rootError == 10000) "" else rootError.toString())
+            root.addProperty("message", if (firstAttemptDies) "模拟器断网" else rootMessage)
+            root.add("dataJson", data ?: com.google.gson.JsonNull.INSTANCE)
+            root.add("raw", com.google.gson.JsonNull.INSTANCE)
+            root.add("decrypted", com.google.gson.JsonNull.INSTANCE)
+            val points = com.google.gson.JsonArray()
+            val rows = data as? com.google.gson.JsonArray
+                ?: (data as? com.google.gson.JsonObject)?.let { obj ->
+                    listOf("pointsResModels", "pointList", "points").firstNotNullOfOrNull { key ->
+                        obj.getAsJsonArray(key)
+                    }
+                }
+            rows?.forEach { element ->
+                val obj = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEach
+                val lat = obj.get("lat")?.takeIf { it.isJsonPrimitive }?.asDouble
+                val lng = obj.get("lng")?.takeIf { it.isJsonPrimitive }?.asDouble
+                if (lat == null || lng == null) return@forEach
+                points.add(
+                    com.google.gson.JsonObject().apply {
+                        addProperty("id", obj.get("id")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0)
+                        addProperty("name", obj.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: "打卡点")
+                        add(
+                            "gcj02",
+                            com.google.gson.JsonObject().apply {
+                                addProperty("latitude", lat)
+                                addProperty("longitude", lng)
+                            },
+                        )
+                        addProperty("radiusMeters", 25.0)
+                        addProperty("isFixed", false)
+                    },
+                )
+            }
+            root.add("points", points)
+            root.toString()
+        },
     )
 
     private val anchor = GeoPoint(22.4800, 113.4200, CoordinateSystem.GCJ02)
@@ -299,8 +351,29 @@ class RemoteCheckpointRepositoryTest {
             val response = api.runModePolicy("{}")
             return try {
                 val envelope = ApiEnvelopes.read(response)
-                val data = envelope.data ?: return Result.failure(ApiException("empty"))
-                Result.success(RunPolicyParser.parse(data))
+                val data = envelope.data as? com.google.gson.JsonObject ?: return Result.failure(ApiException("empty"))
+                val policy = data.get("policy")?.takeIf { it.isJsonPrimitive }?.asInt ?: -1
+                val minDistance = data.getAsJsonObject("runRuleModel")
+                    ?.get("minDistance")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
+                val areas = (data.getAsJsonArray("runAreaModels") ?: com.google.gson.JsonArray()).mapNotNull { element ->
+                    val obj = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                    RunArea(
+                        id = obj.get("id")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+                        name = obj.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: "",
+                        valid = obj.get("valid")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: true,
+                        select = obj.get("select")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false,
+                        fenceIds = (obj.getAsJsonArray("fenceIds") ?: com.google.gson.JsonArray())
+                            .mapNotNull { f -> f.takeIf { it.isJsonPrimitive }?.asInt },
+                    )
+                }
+                Result.success(
+                    RunPolicy(
+                        policy = policy,
+                        mode = gh.shizkmoon.yawworld.data.run.RunMode.fromPolicy(policy),
+                        minDistance = minDistance,
+                        areas = areas,
+                    ),
+                )
             } catch (error: Exception) {
                 Result.failure(error)
             }
@@ -318,27 +391,29 @@ class RemoteCheckpointRepositoryTest {
     }
 
     private class FakeApi(
+        /** canned 点应答原文；点位门 fake 从这里搬 data 与业务错误语义。 */
+        val pointBody: String = """{"error":10000,"data":{"pointList":[]}}""",
+        /** 门输入的采集面（canned fivePoint 记录）。 */
+        val doorInputs: MutableList<String> = mutableListOf(),
         private val policyBody: String? = null,
         private val policyResponse: ApiReply? = null,
         private val fenceResponse: ApiReply? = null,
-        private val pointResponse: ApiReply? = null,
-        private val pointBody: String = """{"error":10000,"data":{"pointList":[]}}""",
         private val policyError: Exception? = null,
-        private val failFirstPointCall: Boolean = false,
+        val failFirstPointCall: Boolean = false,
     ) : FakeGateway() {
         var geoFenceCalls = 0
         var pointCalls = 0
         var policyCalls = 0
-        var requestedDistance: Int? = null
-        var signedPath: String? = null
-        var body: Map<String, Any?> = emptyMap()
 
-        override suspend fun pathSign(path: String): String {
-            signedPath = path
-            return SIGN_1500
+        /** 点位门的 canned `dataJson`（[fivePoint] fake 从这里搬原文），取自 [pointBody] 的 data。 */
+        val pointData: com.google.gson.JsonElement? by lazy {
+            runCatching {
+                com.google.gson.JsonParser.parseString(pointBody).asJsonObject.get("data")
+            }.getOrNull()
         }
 
-        override suspend fun runModePolicy(body: String): ApiReply {
+        /** FakePolicyRepository 的 canned 读取（原 SportsWorldApi 行已收编进 core 门，fake 直接给回执）。 */
+        suspend fun runModePolicy(body: String): ApiReply {
             policyCalls += 1
             policyError?.let { throw it }
             return policyResponse ?: replyOf(
@@ -351,18 +426,6 @@ class RemoteCheckpointRepositoryTest {
             return fenceResponse ?: replyOf(GEOFENCE_BODY)
         }
 
-        override suspend fun runDistancePoints(distance: Int, body: String): ApiReply {
-            val call = ++pointCalls
-            if (failFirstPointCall && call == 1) throw java.io.IOException("模拟器断网")
-            requestedDistance = distance
-            this.body = JsonParser.parseString(body).asJsonObject.entrySet()
-                .associate { (key, value) -> key to value.asString }
-            return pointResponse ?: replyOf(pointBody)
-        }
-
-        fun bodyAsDouble(key: String): Double = bodyString(key).toDouble()
-        fun bodyAsInt(key: String): Int = bodyString(key).toInt()
-        fun bodyString(key: String): String = body[key] as String
     }
 
     private companion object {

@@ -254,11 +254,11 @@ class TeacherViewModelTest {
         scope = CoroutineScope(SupervisorJob() + mainDispatcherRule.dispatcher),
     )
 
-    private fun teacher(id: String, name: String, department: String) = Teacher(
+    private fun teacher(id: String, name: String, className: String) = Teacher(
         id = id,
         name = name,
         title = "讲师",
-        department = department,
+        className = className,
         tags = emptyList(),
     )
 
@@ -298,7 +298,7 @@ class TeacherViewModelTest {
             return Result.success(
                 teachers.filter { teacher ->
                     teacher.name.contains(query, ignoreCase = true) ||
-                        teacher.department.contains(query, ignoreCase = true)
+                        teacher.className.contains(query, ignoreCase = true)
                 },
             )
         }

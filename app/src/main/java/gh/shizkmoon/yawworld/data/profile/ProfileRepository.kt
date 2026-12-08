@@ -7,7 +7,6 @@ import gh.shizkmoon.yawworld.data.api.EntityCodec
 import gh.shizkmoon.yawworld.data.api.SportsWorldApi
 import gh.shizkmoon.yawworld.data.model.entity.BaseUserInfoEntity
 import gh.shizkmoon.yawworld.data.model.entity.HomePageInfo
-import gh.shizkmoon.yawworld.data.model.entity.SingleSemesterRunInfo
 import gh.shizkmoon.yawworld.data.model.entity.UserInfo
 import com.google.gson.JsonObject
 import java.time.LocalDate
@@ -20,16 +19,12 @@ import kotlinx.coroutines.CancellationException
  * [semester] is null until `api/v55/runnings/recordssummary/semester` answers, and [semesterError]
  * carries the reason when it does not — the profile never invents a mileage number. [userError]
  * is set when both user endpoints failed and [user] is the signed-in identity from this launch.
- * [teacherCount] / [teacherError] are the `student/get/class` read that the tab quotes; the two
- * are mutually exclusive (a count with no error, or an error with no count).
  */
 data class ProfileSnapshot(
     val user: ProfileUser,
     val semester: SemesterSummary? = null,
     val semesterError: String? = null,
     val userError: String? = null,
-    val teacherCount: TeacherCount? = null,
-    val teacherError: String? = null,
     /**
      * The mod's `validDate` as the semester's calendar span, the date bar's denominator. Null
      * when the mod is not loaded or predates the field; the card then omits the bar.
@@ -96,12 +91,6 @@ data class ProfileUser(
         const val SEX_UNSET = -1
     }
 }
-
-/** `teacherResModels` as the tab quotes it: how many teachers offer classes, how many are bound. */
-data class TeacherCount(
-    val total: Int,
-    val bound: Int,
-)
 
 data class SemesterSummary(
     /**
@@ -180,55 +169,9 @@ object ProfileMapping {
         sex = fallback.sex,
     )
 
-    /**
-     * `SingleSemesterRunInfo` holds four ints; the two distances (`semesterDis`, `semesterValidDis`)
-     * are metres.
-     *
-     * The card counts the graded distance only: `distanceKm` and `validKm` both come from
-     * `semesterValidDis / 1000.0`, and the progress bar divides that by the goal. `semesterDis` (all
-     * kilometres this semester, valid or not) is deliberately dropped. `.agents/knowledge/api-endpoint-contracts.md` §3.2 and `.agents/knowledge/api-endpoint-contracts.md`
-     * `recordssummary/semester` agree on the two fields, and the graded one is what the school
-     * scores.
-     *
-     * Unit caveat: `.agents/knowledge/api-endpoint-contracts.md` §3.2 records the field names as static-only, so "metres" rests on the
-     * sibling convention (`semesterValidDis` ≤ `semesterDis`, same as `RunHistoryBean.totalDis`
-     * which the adapter renders as a distance). A km-scale value would render 60 000 km instead of
-     * 60 km — visible, not silent, and listed as unconfirmed in `.agents/knowledge/client-data-mappings.md`.
-     */
-    fun semester(
-        info: SingleSemesterRunInfo,
-        goalKm: Double? = null,
-        semesterName: String? = null,
-    ): SemesterSummary = SemesterSummary(
-        distanceKm = info.semesterValidDis / 1000.0,
-        goalKm = goalKm,
-        semesterCount = info.semesterCount,
-        semesterValidCount = info.semesterValidCount,
-        progressPercent = goalKm
-            ?.takeIf { it > 0.0 }
-            ?.let { goal -> ((info.semesterValidDis / 1000.0 / goal) * 100).toInt().coerceIn(0, 100) },
-        validKm = info.semesterValidDis / 1000.0,
-        sname = info.sname?.takeIf(String::isNotBlank)
-            ?: semesterName?.takeIf(String::isNotBlank),
-    )
-
-    /**
-     * The "no data for this semester" object: every counter 0 and no semester name. The live
-     * server returns exactly this for `{"sid":0}`, and it says nothing about the contract — the
-     * caller must have sent the wrong `sid` (or the semester is genuinely empty).
-     */
-    fun isAllZero(info: SingleSemesterRunInfo): Boolean =
-        info.semesterDis <= 0 &&
-            info.semesterCount <= 0 &&
-            info.semesterValidDis <= 0 &&
-            info.semesterValidCount <= 0 &&
-            info.sname.isNullOrBlank()
-
     private fun firstNonBlank(vararg values: String?): String? =
         values.firstOrNull { !it.isNullOrBlank() }
 }
-
-private fun SingleSemesterRunInfo.isAllZero(): Boolean = ProfileMapping.isAllZero(this)
 
 /**
  * One-line, user-facing reasons for the semester card. Kept as an object so the wording that the
@@ -276,16 +219,11 @@ interface ProfileRepository {
  *  3. `POST api/v55/runnings/recordssummary/semester {"sid":<sid>}` → the mileage. `sid = 0` is
  *     not a "whole school" view: the live server answers it with an all-zero object, so a missing
  *     `sid` is reported as such instead of being sent as 0.
- *
- * Teachers: the `student/get/class` read is delegated to [teacherCount] (the container's cached
- * `TeacherRepository`) so the tab quotes the same 36 rows the 老师 page shows instead of issuing a
- * second, divergent call.
  */
 class RemoteProfileRepository(
     private val api: SportsWorldApi,
     private val uid: () -> String?,
     private val fallback: ProfileSnapshot,
-    private val teacherCount: (suspend () -> Result<TeacherCount>)? = null,
     /**
      * The session's school mod: its `validTime` window decides which complete runs the server
      * actually credits, so the 有效次数 derivation reads it. Null (tests) = complete-only.
@@ -297,12 +235,15 @@ class RemoteProfileRepository(
      * 整改). Null (tests) = no persistence, the read stands alone as before.
      */
     private val accountStore: gh.shizkmoon.yawworld.data.account.AccountDomain? = null,
+    /** 学期卡成表门（[gh.shizkmoon.yawworld.data.api.NativeCore.semesterCard]），单测注入 canned 应答。 */
+    internal val semesterCard: (String) -> String = { input ->
+        gh.shizkmoon.yawworld.data.api.NativeData.semesterCard(input)
+    },
 ) : ProfileRepository {
     override suspend fun load(): Result<ProfileSnapshot> = runCatching {
         val userResult = fetchUser()
         val semesterResult = fetchSemester()
-        val teacherResult = fetchTeacherCount()
-        abortOnSessionRejection(listOfNotNull(userResult, semesterResult, teacherResult))
+        abortOnSessionRejection(listOfNotNull(userResult, semesterResult))
         // The session's account id is a valid fallback: the tab only ever shows it masked, and
         // "uid 无处展示" was one of the acceptance's complaints even when user/info failed.
         val user = (userResult.getOrNull() ?: fallback.user)
@@ -313,15 +254,7 @@ class RemoteProfileRepository(
             semester = semesterResult.getOrNull(),
             semesterError = semesterResult.exceptionOrNull()?.message,
             userError = userResult.exceptionOrNull()?.message,
-            teacherCount = teacherResult?.getOrNull(),
-            semesterWindow = semesterWindow(),
-            // The tab renders `message`; the cause is the real error (HTTP status / text).
-            teacherError = teacherResult?.exceptionOrNull()?.let { error ->
-                SemesterMessages.describeFailure(
-                    "老师门数",
-                    error.cause ?: error,
-                ) + "。点「刷新」重试。"
-            },
+            semesterWindow = semesterWindowOf(),
         )
         }.recoverCatching { error ->
             if (error is CancellationException) throw error
@@ -405,134 +338,43 @@ class RemoteProfileRepository(
         }
     }
 
-    /**
-     * `student/get/class` through the container's cached teacher repository.
-     *
-     * A missing lambda means "this build has no teacher source" (a composition without one) and
-     * yields `null` here — the tab then omits the row entirely rather than printing "0 位".
-     */
-    private suspend fun fetchTeacherCount(): Result<TeacherCount>? {
-        val counter = teacherCount ?: return null
-        return try {
-            counter()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            Result.failure(ApiException(TEACHER_FAILED, cause = error))
-        }
-    }
-
-    /**
-     * The mod's `validDate` as a calendar span for the semester card's date bar. Null when the
-     * mod is not loaded or carries no `validDate`; the card then omits the bar rather than
-     * inventing a span. Both slots carry the same campus-level field, so either sex answers.
-     */
-    private fun semesterWindow(): SemesterWindow? {
-        val span = modState?.state?.value?.doc?.policy?.firstNotNullOfOrNull { it.validDate }
-            ?: return null
-        val start = runCatching { LocalDate.parse(span.start) }.getOrNull() ?: return null
-        val end = runCatching { LocalDate.parse(span.end) }.getOrNull() ?: return null
-        if (!start.isBefore(end)) return null
-        return SemesterWindow(start = start, end = end)
-    }
-
     /** The current semester as `home/page` (or, failing that, `v41`) reports it. */
+    /** 门读出的学期上下文：两侧来源分开记，`sid` 的取舍在门判定后由调用方合并。 */
     internal data class SemesterContext(
-        val sid: Int,
-        val goalKm: Double?,
+        val homeSid: Int?,
+        val personalSid: Int?,
+        val homeNote: List<String>?,
+        val personalNote: List<String>?,
         val sname: String?,
-    ) {
-        val label: String get() = sname?.takeIf(String::isNotBlank) ?: "sid=$sid"
-    }
+    )
 
     private suspend fun fetchSemester(): Result<SemesterSummary> = try {
-        val context = fetchSemesterContext()
-        val info = fetchRunSummary(context.sid, context.label)
-            ?: throw ApiException(SemesterMessages.noRecords(context.label))
-        // 服务器自己的两个计数键恒 0（死字段，2026-11-30 实测有 1 次有效跑仍 0），条数只能
-        // 从 records 自己数。推导失败不挡里程显示——次数是补充，不是门槛。
-        val counts = fetchSemesterCounts(context.sid, context.label)
-        Result.success(
-            ProfileMapping.semester(info, context.goalKm, context.sname)
-                .copy(
-                    semesterCount = counts?.semesterCount ?: info.semesterCount.takeIf { it > 0 },
-                    semesterValidCount = counts?.semesterValidCount ?: info.semesterValidCount.takeIf { it > 0 },
-                ),
-        )
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (error: ApiException) {
-        Result.failure(error)
-    } catch (error: Exception) {
-        Result.failure(ApiException(error.message ?: "学期里程读取失败", cause = error))
-    }
-
-    /**
-     * 本学期的次数，从 `records` 自己数（`{"sid":<current>}`）。
-     *
-     * `semesterCount/semesterValidCount` 是服务端死字段恒 0（[[api-endpoint-contracts]] §3.2 实测），
-     * 「跑了几次」只能按列表条数与 `complete` 旗标推导。有效次数另减开跑时刻在 mod `validTime`
-     * 窗口外的记录——`complete` 只审跑本身，窗外开跑的记录服务端收了却不计里程（11016 语义，
-     * 2026-12-05 凌晨那条记录的实证）；mod 未加载时只有 `complete` 可读。读满所有页（短页即止，
-     * 与历史页同一规则）；次数读不出来时返回 null，卡片里程照常、次数回落到服务端字段。
-     */
-    private suspend fun fetchSemesterCounts(sid: Int, label: String): SemesterCounts? {
-        var runCount = 0
-        var validCount = 0
-        var page = 1
-        while (true) {
-            val body = JsonObject().apply {
-                addProperty("pageNum", page)
-                addProperty("pageSize", COUNT_PAGE_SIZE)
-                addProperty("sid", sid)
-                addProperty("type", 1)
-            }.toString()
-            val envelope = try {
-                ApiEnvelopes.read(api.runHistory(body))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                // 次数是补充数据：读失败不值得让整张学期卡报错，null 让里程与上限照常显示。
-                return null
-            }
-            val rows = envelope.data?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
-            runCount += rows.size()
-            rows.forEach { row ->
-                val obj = row.asJsonObject
-                val complete = obj.get("complete")?.takeIf { it.isJsonPrimitive }?.asBoolean
-                val valid = complete == true && startedOutsideWindow(obj) != true
-                if (valid) validCount += 1
-            }
-            if (rows.size() < COUNT_PAGE_SIZE) break
-            page += 1
+        val notes = mutableListOf<String>()
+        // 编排留在 Kotlin（哪个端点、要不要 v41 兜底、翻页），成表一次进门：home/page 的
+        // semesterInfoModel 解析、v41 的 sid、汇总的映射、records 自己数出的次数、mod 的
+        // validDate 进度条——全部在 [gh.shizkmoon.yawworld.data.api.NativeCore.semesterCard]。
+        val homeData = runCatching { homePageData() }
+            .getOrElse { error -> notes += SemesterMessages.describeFailure(SemesterMessages.HOME_PAGE, error); null }
+        var context = semesterContextOf(homeData, null)
+        var personalData: com.google.gson.JsonElement? = null
+        if ((context.homeSid ?: 0) <= 0) {
+            personalData = runCatching { personalSemesterData() }
+                .getOrElse { error -> notes += SemesterMessages.describeFailure(SemesterMessages.SEMESTER_INFO, error); null }
+            context = semesterContextOf(homeData, personalData)
         }
-        return SemesterCounts(runCount, validCount)
-    }
-
-    /** 一条 records 行的开跑时刻（epoch 毫秒）；缺失时返回 null（无从判定，不减）。 */
-    private fun startedOutsideWindow(row: JsonObject): Boolean? {
-        val raw = row.get("startTime")?.takeIf { it.isJsonPrimitive }?.asLong ?: return null
-        if (raw <= 0L) return null
-        val startMillis = if (raw > 100_000_000_000L) raw else raw * 1000L
-        val doc = modState?.state?.value?.doc ?: return null
-        // window 判定 absent（规则没带 validTime）与「在窗内」都不减；只有明确判 false 才减。
-        return doc.coversStart(startMillis) == false
-    }
-
-    /** The two counts the tab quotes, derived from the records list itself. */
-    private data class SemesterCounts(val semesterCount: Int, val semesterValidCount: Int)
-
-    /**
-     * `POST api/v55/runnings/recordssummary/semester {"sid":<current>}`.
-     *
-     * Returns `null` when the server answered with the all-zero object — that is what it does
-     * for a semester it has no data for, and the caller turns it into "this semester has no
-     * mileage", not "the contract changed".
-     */
-    private suspend fun fetchRunSummary(sid: Int, label: String): SingleSemesterRunInfo? {
-        val envelope = try {
-            ApiEnvelopes.read(api.semesterRunSummary(sidBody(sid)))
-        } catch (cancelled: CancellationException) {
+        val sid = context.homeSid ?: context.personalSid
+            ?: throw ApiException(
+                SemesterMessages.noSemesterId(
+                    (notes + (context.homeNote ?: emptyList()) + (context.personalNote ?: emptyList()))
+                        .joinToString("；").ifBlank {
+                            "${SemesterMessages.HOME_PAGE} 与 ${SemesterMessages.SEMESTER_INFO} 都没有返回学期号"
+                        },
+                ),
+            )
+        val label = context.sname?.takeIf(String::isNotBlank) ?: "sid=$sid"
+        val summaryData = try {
+            summaryData(sid)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             throw ApiException(
@@ -543,119 +385,145 @@ class RemoteProfileRepository(
                 cause = error,
             )
         }
-        val info = EntityCodec.decodeObject(
-            envelope.data,
-            SingleSemesterRunInfo::class.java,
-            "semesterSummary",
-        )
-        return info.takeUnless { it.isAllZero() }
-    }
-
-    /**
-     * Current semester id, plus the goal when it came from `home/page`.
-     *
-     * `home/page.semesterInfoModel` is authoritative: it carries the semester the goal belongs to
-     * and a non-zero goal (metres). `v41` is only asked when `home/page` yielded no `sid`; its
-     * `semesterGoal` is ignored because the live account sends 0 there.
-     *
-     * Every failure is recorded in [notes] so the thrown message names the endpoint that failed —
-     * the live acceptance's complaint was a card that said nothing usable at all.
-     */
-    private suspend fun fetchSemesterContext(): SemesterContext {
-        val notes = mutableListOf<String>()
-        val fromHomePage = fetchHomeSemester(notes)
-        if (fromHomePage?.sid?.let { it > 0 } == true) return fromHomePage
-
-        // home/page did not name a semester: ask v41 for the id, but keep any goal home/page did
-        // send so the progress bar does not disappear for want of an id.
-        val fromPersonal = fetchPersonalSemester(notes)
-        if (fromPersonal != null) {
-            return SemesterContext(
-                sid = fromPersonal.sid,
-                goalKm = fromHomePage?.goalKm,
-                sname = fromHomePage?.sname ?: fromPersonal.sname,
-            )
-        }
-        throw ApiException(
-            SemesterMessages.noSemesterId(
-                notes.joinToString("；").ifBlank {
-                    "${SemesterMessages.HOME_PAGE} 与 ${SemesterMessages.SEMESTER_INFO} 都没有返回学期号"
+        // 服务器自己的两个计数键恒 0（死字段），条数从 records 自己数：翻页留 Kotlin（网络），
+        // 数数进门；读失败不挡里程，门收不到 records 时回落到服务端字段。
+        val records = runCatching { semesterRecords(sid) }.getOrNull()
+        val answer = gh.shizkmoon.yawworld.data.api.coreAnswer(
+            semesterCard(
+                gh.shizkmoon.yawworld.data.api.coreRequest {
+                    add("homePageData", homeData ?: com.google.gson.JsonNull.INSTANCE)
+                    add("personalData", personalData ?: com.google.gson.JsonNull.INSTANCE)
+                    add("summaryData", summaryData ?: com.google.gson.JsonNull.INSTANCE)
+                    add("records", records)
+                    addProperty("mod", modState?.state?.value?.text.orEmpty())
+                    addProperty("sex", 1)
+                    addProperty(
+                        "zoneOffsetSeconds",
+                        java.time.ZoneId.systemDefault().rules.getOffset(java.time.Instant.now()).totalSeconds,
+                    )
+                    addProperty("nowMillis", System.currentTimeMillis())
                 },
             ),
         )
+        answer.get("error")?.takeIf { it.isJsonPrimitive }?.let { error ->
+            throw ApiException(error.asString)
+        }
+        val summary = answer.get("summary")?.takeIf { it.isJsonObject }?.asJsonObject
+        if (summary == null) {
+            throw ApiException(SemesterMessages.noRecords(label))
+        }
+        val goalKm = summary.get("goalKm")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asDouble
+        val semesterCounts = summary.get("semesterCount")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asInt
+        val semesterValid = summary.get("semesterValidCount")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asInt
+        Result.success(
+            SemesterSummary(
+                distanceKm = summary.get("distanceKm")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asDouble ?: 0.0,
+                goalKm = goalKm,
+                semesterCount = semesterCounts,
+                semesterValidCount = semesterValid,
+                progressPercent = summary.get("progressPercent")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asInt,
+                validKm = summary.get("validKm")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asDouble,
+                sname = summary.get("sname")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString,
+            ),
+        )
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (error: ApiException) {
+        Result.failure(error)
+    } catch (error: Exception) {
+        Result.failure(ApiException(error.message ?: "学期里程读取失败", cause = error))
     }
 
-    /** `POST api/v77/home/page {}` → `semesterInfoModel`. Any failure is "no context" + a note. */
-    private suspend fun fetchHomeSemester(notes: MutableList<String>): SemesterContext? = try {
-        val envelope = ApiEnvelopes.read(api.homePage(emptyBody()))
-        val page = EntityCodec.decodeObject(
-            envelope.data,
-            HomePageInfo::class.java,
-            "homePage",
+    /** 门第一次过：home/page 与（可选）v41 的学期上下文解析（sid、目标、学期名、说明）。 */
+    private fun semesterContextOf(
+        homeData: com.google.gson.JsonElement?,
+        personalData: com.google.gson.JsonElement?,
+    ): SemesterContext {
+        val answer = gh.shizkmoon.yawworld.data.api.coreAnswer(
+            semesterCard(
+                gh.shizkmoon.yawworld.data.api.coreRequest {
+                    add("homePageData", homeData ?: com.google.gson.JsonNull.INSTANCE)
+                    add("personalData", personalData ?: com.google.gson.JsonNull.INSTANCE)
+                    add("summaryData", com.google.gson.JsonNull.INSTANCE)
+                    addProperty("nowMillis", System.currentTimeMillis())
+                },
+            ),
         )
-        val model = page.semesterInfoModel
-        if (model == null) {
-                notes += "${SemesterMessages.HOME_PAGE}没有返回学期数据"
-            null
-        } else {
-            val goalMetres = model.semesterGoal.takeIf { it > 0.0 }
-            val hasAnyUsefulField = model.sid > 0 || goalMetres != null || !model.sname.isNullOrBlank()
-            if (!hasAnyUsefulField) {
-                notes += "${SemesterMessages.HOME_PAGE}没有学期号（也没有目标或学期名）"
-                null
-            } else {
-                if (model.sid <= 0) {
-                    notes += "${SemesterMessages.HOME_PAGE}没有学期号"
-                }
-                SemesterContext(
-                    sid = model.sid,
-                    goalKm = goalMetres?.let { it / 1000.0 },
-                    sname = model.sname?.takeIf(String::isNotBlank),
-                )
-            }
-        }
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (error: Exception) {
-        notes += SemesterMessages.describeFailure(SemesterMessages.HOME_PAGE, error)
-        null
+        fun member(name: String): com.google.gson.JsonObject? =
+            answer.get(name)?.takeIf { it.isJsonObject }?.asJsonObject
+        fun sidOf(name: String): Int? =
+            member(name)?.get("sid")?.takeIf { it.isJsonPrimitive }?.asInt?.takeIf { it > 0 }
+        return SemesterContext(
+            homeSid = sidOf("homePage"),
+            personalSid = sidOf("personal"),
+            homeNote = answer.get("homeNote")?.takeIf { it.isJsonPrimitive }?.asString?.let { listOf(it) },
+            personalNote = answer.get("personalNote")?.takeIf { it.isJsonPrimitive }?.asString?.let { listOf(it) },
+            sname = member("homePage")?.get("sname")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString
+                ?: member("personal")?.get("sname")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString,
+        )
+    }
+
+    /** 门里 window 的学期窗（mod `validDate`），给学期卡的日期条。 */
+    private fun semesterWindowOf(): gh.shizkmoon.yawworld.data.profile.SemesterWindow? {
+        val span = modState?.state?.value?.doc?.policy?.firstNotNullOfOrNull { it.validDate } ?: return null
+        val start = runCatching { java.time.LocalDate.parse(span.start) }.getOrNull() ?: return null
+        val end = runCatching { java.time.LocalDate.parse(span.end) }.getOrNull() ?: return null
+        if (!start.isBefore(end)) return null
+        return SemesterWindow(start = start, end = end)
+    }
+
+    /** `POST api/v77/home/page` 的 data 原文。 */
+    private suspend fun homePageData(): com.google.gson.JsonElement {
+        val envelope = ApiEnvelopes.read(api.homePage(emptyBody()))
+        return envelope.data ?: com.google.gson.JsonNull.INSTANCE
+    }
+
+    /** `POST api/v41/running/getPersonalSemesterInfo {"sid":0}` 的 data 原文。 */
+    private suspend fun personalSemesterData(): com.google.gson.JsonElement {
+        val envelope = ApiEnvelopes.read(api.semesterInfo(sidBody(0)))
+        return envelope.data ?: com.google.gson.JsonNull.INSTANCE
     }
 
     /**
-     * Second-choice `sid` source: `POST api/v41/running/getPersonalSemesterInfo {"sid":0}`.
-     * Body `{}`/`{"sid":0}` are byte-identical on the live server (live probe §7).
+     * `POST api/v55/runnings/recordssummary/semester {"sid":<current>}` 的 data 原文。
+     * 全零对象原样交给门（门的 `summaryAllZero` 说「这学期没有数据」），调用方折成
+     * 「没有跑步记录」。
      */
-    private suspend fun fetchPersonalSemester(notes: MutableList<String>): SemesterContext? = try {
-        val envelope = ApiEnvelopes.read(api.semesterInfo(sidBody(0)))
-        val obj = envelope.data as? JsonObject
-        if (obj == null) {
-            notes += "${SemesterMessages.SEMESTER_INFO}返回的格式不对"
-            null
-        } else {
-            val sid = obj.get("sid")
-                ?.takeIf { it.isJsonPrimitive }
-                ?.let { runCatching { it.asInt }.getOrNull() }
-            if (sid == null || sid <= 0) {
-                notes += "${SemesterMessages.SEMESTER_INFO}没有给出学期号"
-                null
-            } else {
-                SemesterContext(
-                    sid = sid,
-                    // `semesterGoal` here is 0 on the live account; not read on purpose.
-                    goalKm = null,
-                    sname = obj.get("sname")
-                        ?.takeIf { it.isJsonPrimitive }
-                        ?.asString
-                        ?.takeIf(String::isNotBlank),
-                )
-            }
-        }
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (error: Exception) {
-        notes += SemesterMessages.describeFailure(SemesterMessages.SEMESTER_INFO, error)
-        null
+    private suspend fun summaryData(sid: Int): com.google.gson.JsonElement {
+        val envelope = ApiEnvelopes.read(api.semesterRunSummary(sidBody(sid)))
+        return envelope.data ?: com.google.gson.JsonNull.INSTANCE
     }
+
+    /**
+     * 本学期的 records 行，读满所有页（短页即止，与历史页同一规则）。读失败返回 null——
+     * 次数是补充数据，不值得让整张学期卡报错。
+     */
+    private suspend fun semesterRecords(sid: Int): com.google.gson.JsonArray? {
+        val rows = com.google.gson.JsonArray()
+        var page = 1
+        while (true) {
+            val envelope = try {
+                ApiEnvelopes.read(api.runHistory(recordsBody(page, sid)))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                return null
+            }
+            val pageRows = envelope.data?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
+            pageRows.forEach { rows.add(it) }
+            if (pageRows.size() < COUNT_PAGE_SIZE) break
+            page += 1
+        }
+        return rows
+    }
+
+    private fun recordsBody(page: Int, sid: Int): String =
+        JsonObject().apply {
+            addProperty("pageNum", page)
+            addProperty("pageSize", COUNT_PAGE_SIZE)
+            addProperty("sid", sid)
+            addProperty("type", 1)
+        }.toString()
 
     private fun sidBody(sid: Int): String =
         JsonObject().apply { addProperty("sid", sid) }.toString()
@@ -664,7 +532,6 @@ class RemoteProfileRepository(
 
     private companion object {
         const val USER_INFO_ENDPOINT = "v70400/user/info"
-        const val TEACHER_FAILED = "老师数据读取失败"
         const val BASE_USER_ENDPOINT = "v76/user/homePageBaseUserInfo"
 
         /** The records page size the counts read uses; the history page keeps the original's 20. */

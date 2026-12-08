@@ -290,7 +290,7 @@ fun RunScreen(
 
             // 2. The bottom panel: the numbers, the one button, and at most one line. An
             //    `ElevatedCard`, the same control family as the map card above and the teacher
-            //    bind bar on 我的老师: 12 dp of page colour to the map, `PANEL_FLOAT_GAP` under it,
+            //    bind bar on 老师绑定: 12 dp of page colour to the map, `PANEL_FLOAT_GAP` under it,
             //    and `shapes.large` on all four corners. Scaffold has already reserved the
             //    gesture inset in its bottom bar slot, so nothing here claims it a second time.
             ElevatedCard(
@@ -392,7 +392,7 @@ fun RunScreen(
 /**
  * The gap between two cards on the console: the app bar to the map, the map to the panel.
  *
- * One number, because the two have to agree; 12 dp matches the list spacing on 我的 and 我的老师.
+ * One number, because the two have to agree; 12 dp matches the list spacing on 我的 and 老师绑定.
  */
 internal val CARD_GAP = 12.dp
 

@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import gh.shizkmoon.yawworld.data.auth.GeeTestOutcome
-import gh.shizkmoon.yawworld.data.auth.GeeTestSettings
 import gh.shizkmoon.yawworld.data.auth.GeeTestSolver
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import kotlinx.coroutines.CompletableDeferred
@@ -23,7 +22,7 @@ import kotlinx.coroutines.withContext
  * what the old activity launch did to a pending wait.
  */
 @Composable
-fun rememberGeeTestSolver(settings: GeeTestSettings): GeeTestSolver {
+fun rememberGeeTestSolver(): GeeTestSolver {
     var captchaRequested by remember { mutableStateOf(false) }
     val pending = remember { mutableStateOf<CompletableDeferred<GeeTestOutcome>?>(null) }
 
@@ -43,7 +42,6 @@ fun rememberGeeTestSolver(settings: GeeTestSettings): GeeTestSolver {
 
     if (captchaRequested) {
         GeeTestPanel(
-            settings = settings,
             onOutcome = { outcome ->
                 DiagnosticsLog.i("GeeTestPanel", "outcome=$outcome")
                 complete(outcome)

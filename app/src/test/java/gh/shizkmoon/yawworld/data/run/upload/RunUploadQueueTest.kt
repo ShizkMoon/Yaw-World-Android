@@ -77,14 +77,14 @@ class RunUploadQueueTest {
         queue.enqueue(run(samples = emptyList()), context)
         advanceUntilIdle()
 
-        assertEquals(0, uploader.inputs.size)
+        assertEquals(0, uploader.reports.size)
         assertTrue(store.runs.isEmpty())
         assertNull(queue.taskOf("run-1"))
     }
 
     /**
      * `SportRecord.unauthorized` 是 `UploadContext` 上的设备事实（`OooOo.java:448`），队列构包
-     * 时必须把它带进 [RunReportInput]；漏传就退回 0，正文与签名会一起撒谎。
+     * 时必须把它带进 [RunReport]；漏传就退回 0，正文与签名会一起撒谎。
      */
     @Test
     fun thePermissionVerdictReachesTheBuiltPacket() = runTest {
@@ -94,7 +94,7 @@ class RunUploadQueueTest {
         queue.enqueue(run(), context.copy(unauthorized = 1))
         advanceUntilIdle()
 
-        assertEquals(1, uploader.inputs.single().unauthorized)
+        assertEquals(1, uploader.reports.single().reportInput?.get("unauthorized")?.asInt)
     }
 
     /**
@@ -111,8 +111,10 @@ class RunUploadQueueTest {
         queue.enqueue(run(), context.copy(addressCity = "广东省中山市"))
         advanceUntilIdle()
 
-        assertEquals(2, uploader.inputs.size)
-        assertTrue(uploader.inputs.all { it.address == "广东省中山市" })
+        assertEquals(2, uploader.reports.size)
+        assertTrue(
+            uploader.reports.all { it.reportInput?.get("address")?.asString == "广东省中山市" },
+        )
     }
 
     @Test
@@ -123,7 +125,7 @@ class RunUploadQueueTest {
         queue.enqueue(run(), context)
         advanceUntilIdle()
 
-        assertEquals("", uploader.inputs.single().address)
+        assertEquals("", uploader.reports.single().reportInput?.get("address")?.asString)
         assertEquals(UploadState.UPLOADED, queue.taskOf("run-1")?.state)
     }
 
@@ -146,11 +148,12 @@ class RunUploadQueueTest {
         assertNotNull(store.readRun("run-1")?.upload)
         advanceUntilIdle()
 
-        assertEquals(2, uploader.inputs.size)
+        assertEquals(2, uploader.reports.size)
         assertEquals(1, minted)
-        assertEquals("uuid-1", uploader.inputs.first().uuid)
-        assertTrue(uploader.inputs.all { it.uuid == "uuid-1" })
-        assertEquals(uploader.inputs[0].uuid, uploader.inputs[1].uuid)
+        val uuidOf = { report: RunReport -> report.reportInput?.get("uuid")?.asString }
+        assertEquals("uuid-1", uuidOf(uploader.reports.first()))
+        assertTrue(uploader.reports.all { uuidOf(it) == "uuid-1" })
+        assertEquals(uuidOf(uploader.reports[0]), uuidOf(uploader.reports[1]))
         assertEquals("uuid-1", store.readRun("run-1")?.upload?.uuid)
         assertEquals(UploadState.UPLOADED, queue.taskOf("run-1")?.state)
     }
@@ -165,7 +168,7 @@ class RunUploadQueueTest {
         queue.enqueue(run(), context)
         advanceUntilIdle()
 
-        assertEquals(1, uploader.inputs.size)
+        assertEquals(1, uploader.reports.size)
         assertTrue(delays.isEmpty())
         assertEquals(UploadState.REFUSED, store.readRun("run-1")?.upload?.state)
         assertEquals("当前时间段不允许跑步", queue.taskOf("run-1")?.message)
@@ -189,7 +192,7 @@ class RunUploadQueueTest {
         advanceUntilIdle()
 
         assertEquals(RunUploadQueue.DEFAULT_BACKOFF_MILLIS, delays)
-        assertEquals(6, uploader.inputs.size)
+        assertEquals(6, uploader.reports.size)
         val row = store.readRun("run-1")!!
         // Still PENDING, so a process that dies mid-backoff re-sends on the next launch.
         assertEquals(UploadState.PENDING, row.upload?.state)
@@ -213,7 +216,7 @@ class RunUploadQueueTest {
         queue.enqueue(run(), context)
         advanceUntilIdle()
 
-        assertEquals(2, uploader.inputs.size)
+        assertEquals(2, uploader.reports.size)
         assertEquals(UploadState.UPLOADED, store.readRun("run-1")?.upload?.state)
     }
 
@@ -229,7 +232,7 @@ class RunUploadQueueTest {
         queue.enqueue(run, context)
         advanceUntilIdle()
 
-        assertEquals(1, uploader.inputs.size)
+        assertEquals(1, uploader.reports.size)
     }
 
     @Test
@@ -243,7 +246,7 @@ class RunUploadQueueTest {
         queue.enqueue(run, context)
         advanceUntilIdle()
 
-        assertEquals(1, uploader.inputs.size)
+        assertEquals(1, uploader.reports.size)
         assertEquals(1, store.runs.size)
     }
 
@@ -259,7 +262,7 @@ class RunUploadQueueTest {
 
         assertEquals(RunUploadQueue.DEFAULT_BACKOFF_MILLIS, delays)
         // One immediate attempt plus one after each of the five waits.
-        assertEquals(6, uploader.inputs.size)
+        assertEquals(6, uploader.reports.size)
         val row = store.readRun("run-1")!!
         assertEquals(UploadState.PENDING, row.upload?.state)
         assertEquals("网络中断", row.upload?.message)
@@ -277,15 +280,15 @@ class RunUploadQueueTest {
 
         first.enqueue(run(), context)
         advanceUntilIdle()
-        assertEquals(6, uploader.inputs.size)
+        assertEquals(6, uploader.reports.size)
 
         // A fresh queue stands in for the process that owns the row after a restart.
         val second = queue(uploader, store, scope = this)
         second.retry("run-1")
         advanceUntilIdle()
 
-        assertEquals(12, uploader.inputs.size)
-        assertEquals(uuid, uploader.inputs.last().uuid)
+        assertEquals(12, uploader.reports.size)
+        assertEquals(uuid, uploader.reports.last().reportInput?.get("uuid")?.asString)
         assertEquals(uuid, store.readRun("run-1")?.upload?.uuid)
     }
 
@@ -300,7 +303,7 @@ class RunUploadQueueTest {
         queue.retry("run-1")
         advanceUntilIdle()
 
-        assertEquals(1, uploader.inputs.size)
+        assertEquals(1, uploader.reports.size)
     }
 
     @Test
@@ -326,8 +329,8 @@ class RunUploadQueueTest {
         queue.retry("run-1", force = true, context = context)
         advanceUntilIdle()
 
-        assertEquals(1, uploader.inputs.size)
-        assertEquals(uuid, uploader.inputs.single().uuid)
+        assertEquals(1, uploader.reports.size)
+        assertEquals(uuid, uploader.reports.single().reportInput?.get("uuid")?.asString)
         assertEquals(UploadState.UPLOADED, store.readRun("run-1")?.upload?.state)
     }
 
@@ -347,7 +350,7 @@ class RunUploadQueueTest {
         queue(firstUploader, firstStore, scope = this).enqueue(short, context)
         advanceUntilIdle()
 
-        assertEquals(0, firstUploader.inputs.size)
+        assertEquals(0, firstUploader.reports.size)
         assertTrue(firstStore.runs.isEmpty())
 
         // Already enqueued by an older build: a hand retry still sends nothing, and the row ends
@@ -368,7 +371,7 @@ class RunUploadQueueTest {
         second.retry("run-1", force = true, context = context)
         advanceUntilIdle()
 
-        assertEquals(0, secondUploader.inputs.size)
+        assertEquals(0, secondUploader.reports.size)
         assertEquals(UploadState.REFUSED, secondStore.readRun("run-1")?.upload?.state)
         assertNull(secondStore.readRun("run-1")?.upload?.message)
     }
@@ -376,10 +379,10 @@ class RunUploadQueueTest {
     private class FakeUploader(
         private val results: MutableList<UploadResult> = mutableListOf(UploadResult.Uploaded()),
     ) : RunUploader {
-        val inputs = mutableListOf<RunReportInput>()
+        val reports = mutableListOf<RunReport>()
 
-        override suspend fun upload(input: RunReportInput): UploadResult {
-            inputs += input
+        override suspend fun upload(report: RunReport): UploadResult {
+            reports += report
             return if (results.size > 1) results.removeAt(0) else results.first()
         }
     }

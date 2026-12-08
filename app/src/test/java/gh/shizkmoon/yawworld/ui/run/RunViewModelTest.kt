@@ -83,7 +83,7 @@ class RunViewModelTest {
         id = "t1",
         name = "林知夏",
         title = "副教授",
-        department = "体育学院",
+        className = "篮球1班",
         tags = listOf("夜跑"),
     )
 
@@ -813,6 +813,40 @@ class RunViewModelTest {
         }
 
     /**
+     * 只剩「大致位置」时不许起跑：GPS provider 注册不上、网络点全被判 -1，整场拿不到一帧可用轨迹，
+     * 而计时照走，服务端必拒。这不是「等定位成功」：权限已经给了，要给的是精确那一档，入口只在
+     * 系统设置里，所以文案要说清原因并指向那里。
+     */
+    @Test
+    fun aCoarseOnlyGrantBlocksTheStartAndSaysWhereToFixIt() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val source = FakeLocationSource()
+            val viewModel = newViewModel(now = { 0L }, source = source)
+            advanceUntilIdle()
+
+            viewModel.onPermissionResult(LocationPermission.GRANTED_COARSE)
+            viewModel.ensureLocationUpdates()
+            source.emit(fixAt(GeoPoint(30.0000, 120.0000, CoordinateSystem.GCJ02), atMillis = 0L))
+            runCurrent()
+
+            val state = viewModel.uiState.value
+            assertFalse("只有大致位置时起不来", RunViewModel.canStart(state))
+            assertEquals(RunViewModel.COARSE_ONLY_MESSAGE, RunViewModel.noLocationMessage(state))
+
+            val events = mutableListOf<String>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.events.collect(events::add)
+            }
+            runCurrent()
+
+            viewModel.startRun()
+            runCurrent()
+
+            assertEquals("不肯起跑", RunStatus.IDLE, viewModel.uiState.value.status)
+            assertEquals(listOf(RunViewModel.COARSE_ONLY_MESSAGE), events)
+        }
+
+    /**
      * P1 (run-start e2e round 3, 2026-10-30): a mis-tapped start had no exit that did not write a
      * record — `finishRun` always appends, and `resetToIdle` only accepts FINISHED. Abandoning a
      * paused run now returns the page to a clean IDLE without ever touching the store.
@@ -1035,6 +1069,30 @@ class RunViewModelTest {
             // Point 2 is done; the only point left is 东门, whichever the server listed first.
             assertEquals(11, state.nextCheckpoint?.id)
             assertEquals(listOf(false, true), state.checkpointStates.map { it.passed })
+        }
+
+    /**
+     * 必经点（`isFixed`）跟到屏上的 `checkpointStates`：地图拿区分它与普通点，官方 App 也这么画。
+     */
+    @Test
+    fun theScreensCheckpointListKeepsTheServersFixedFlag() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val viewModel = newViewModel(
+                now = { 0L },
+                source = FakeLocationSource(),
+                pointSets = listOf(
+                    listOf(
+                        TestGeo.zone.checkpoints[0].copy(isFixed = true),
+                        TestGeo.zone.checkpoints[1],
+                    ),
+                ),
+            )
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(true, false),
+                viewModel.uiState.value.checkpointStates.map { it.isFixed },
+            )
         }
 
     /**
@@ -1768,7 +1826,7 @@ internal fun profileOf(teacher: Teacher?): AccountProfile? = teacher?.let {
             mid = it.teacherMid ?: 0,
             cid = it.classId ?: 0,
             teacherName = it.name,
-            className = it.department,
+            className = it.className,
         ),
     )
 }

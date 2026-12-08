@@ -21,16 +21,14 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * "每个端点失败时页面要能说清哪个接口失败、可重试" — the 我的 tab reads three things (user info,
- * the semester chain, the class list) and any one of them can fail on its own.
+ * "每个端点失败时页面要能说清哪个接口失败、可重试" — the 我的 tab reads two things (user info and
+ * the semester chain) and either one can fail on its own.
  *
  * What these pin:
  *  - a failure names the **endpoint** and never a distance / count it did not receive;
  *  - the other cards survive (one failed read is not an error screen);
  *  - an HTTP error is quoted as its status, never as its body (an error body can echo account
- *    fields, and this tab's output goes straight to the screen);
- *  - the teacher count comes from the same cached `student/get/class` read the 老师 page shows,
- *    and a failed one says so instead of printing "0 位".
+ *    fields, and this tab's output goes straight to the screen).
  */
 class ProfileDegradationTest {
     @get:Rule
@@ -42,13 +40,11 @@ class ProfileDegradationTest {
 
     private fun repository(
         api: SportsWorldApi,
-        teacherCount: (suspend () -> Result<TeacherCount>)? = null,
         modState: gh.shizkmoon.yawworld.data.schoolroads.SchoolModState? = null,
     ) = RemoteProfileRepository(
         api = api,
         uid = { "14865409" },
         fallback = fallback,
-        teacherCount = teacherCount,
         modState = modState,
     )
 
@@ -119,53 +115,6 @@ class ProfileDegradationTest {
         val message = snapshot.userError!!
         assertTrue(message, message.contains("拿不到用户信息"))
         assertTrue(message, message.contains("404"))
-    }
-
-    @Test
-    fun theTeacherCountComesFromTheSharedClassRead() = runTest {
-        val api = ScriptedApi()
-        var reads = 0
-
-        val snapshot = repository(
-            api,
-            teacherCount = {
-                reads++
-                Result.success(TeacherCount(total = 36, bound = 0))
-            },
-        ).load().getOrThrow()
-
-        assertEquals(1, reads)
-        assertEquals(36, snapshot.teacherCount!!.total)
-        assertEquals(0, snapshot.teacherCount!!.bound)
-        assertNull(snapshot.teacherError)
-    }
-
-    @Test
-    fun aFailedTeacherReadIsReportedSeparatelyAndDoesNotFakeAZero() = runTest {
-        val api = ScriptedApi()
-
-        val snapshot = repository(
-            api,
-            teacherCount = {
-                Result.failure(ApiException("HTTP 500: body", code = 500))
-            },
-        ).load().getOrThrow()
-
-        assertNull("no count when the read failed", snapshot.teacherCount)
-        val message = snapshot.teacherError!!
-        assertTrue(message, message.contains("拿不到老师门数"))
-        assertTrue(message, message.contains("500"))
-        // The rest of the tab still works.
-        assertEquals("阿七", snapshot.user.displayName)
-        assertEquals(6.168, snapshot.semester!!.distanceKm, 1e-9)
-    }
-
-    @Test
-    fun withoutATeacherSourceTheCountIsAbsentAndNotAnError() = runTest {
-        val snapshot = repository(ScriptedApi()).load().getOrThrow()
-
-        assertNull(snapshot.teacherCount)
-        assertNull(snapshot.teacherError)
     }
 
     @Test

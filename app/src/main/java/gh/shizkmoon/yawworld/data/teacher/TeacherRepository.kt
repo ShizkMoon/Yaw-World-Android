@@ -51,13 +51,13 @@ interface TeacherRepository {
  *
  * What the entity actually offers (`.agents/knowledge/api-endpoint-contracts.md` §9, `entity.TeacherResModel`):
  * `mid`, `teacherName`, `campusId`, `myTeacher`, `classResModels[]`.
- * There is **no** title, department, rating, session-count or tag field: the class name stands in
- * for the department (that is the only human-readable grouping the binding carries), title is a
- * constant, and [Teacher.tags] carries the class names rather than invented labels.
+ * There is **no** title, rating, session-count or tag field: the binding is 选老师 + 选课, so
+ * [Teacher.className] is the class name (the only human-readable grouping the wire carries), title
+ * is a constant, and [Teacher.tags] carries the class names rather than invented labels.
  */
 object TeacherMapping {
     const val UNKNOWN_TITLE = "教师"
-    const val UNKNOWN_DEPARTMENT = "未提供院系"
+    const val UNKNOWN_CLASS_NAME = "未提供课程"
 
     fun teachers(model: TeaClassResModel): List<Teacher> =
         model.teacherResModels.orEmpty().mapNotNull(::teacher).distinctBy(Teacher::id)
@@ -69,14 +69,14 @@ object TeacherMapping {
         // The bound class is the one flagged myClass; otherwise the first class the teacher runs.
         val primaryClass: ClassResModel? = classes.firstOrNull { it.myClass } ?: classes.firstOrNull()
         val classNames = classes.mapNotNull { it.className?.takeIf(String::isNotBlank) }
-        val department = primaryClass?.className?.takeIf(String::isNotBlank)
+        val className = primaryClass?.className?.takeIf(String::isNotBlank)
             ?: classNames.firstOrNull()
-            ?: UNKNOWN_DEPARTMENT
+            ?: UNKNOWN_CLASS_NAME
         return Teacher(
             id = "api-${row.mid}",
             name = name,
             title = UNKNOWN_TITLE,
-            department = department,
+            className = className,
             tags = classNames.distinct(),
             classId = primaryClass?.cid,
             teacherMid = row.mid,

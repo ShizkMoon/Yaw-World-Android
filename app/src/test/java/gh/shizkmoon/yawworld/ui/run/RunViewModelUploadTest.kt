@@ -21,7 +21,7 @@ import gh.shizkmoon.yawworld.data.run.track.RunTrackStore
 import gh.shizkmoon.yawworld.data.run.track.RunUploadStateStore
 import gh.shizkmoon.yawworld.data.run.track.SavedRun
 import gh.shizkmoon.yawworld.data.run.track.UploadState
-import gh.shizkmoon.yawworld.data.run.upload.RunReportInput
+import gh.shizkmoon.yawworld.data.run.upload.RunReport
 import gh.shizkmoon.yawworld.data.run.upload.RunUploadQueue
 import gh.shizkmoon.yawworld.data.run.upload.RunUploader
 import gh.shizkmoon.yawworld.data.run.upload.UploadContext
@@ -83,7 +83,7 @@ class RunViewModelUploadTest {
         id = "t1",
         name = "林知夏",
         title = "副教授",
-        department = "体育学院",
+        className = "篮球1班",
         tags = emptyList(),
     )
 
@@ -202,11 +202,12 @@ class RunViewModelUploadTest {
             advanceUntilIdle()
 
             assertEquals(1, uploader.calls)
-            val input = uploader.inputs.single()
-            assertEquals(8_000.0, input.distanceMeters, 0.0)
-            assertEquals(673, input.samples.size)
-            assertEquals(42, input.uid)
-            assertEquals(3001, input.unid)
+            val report = uploader.reports.single()
+            assertEquals(8_000.0, report.distanceMeters, 0.0)
+            val input = report.reportInput!!
+            assertEquals(673, input.getAsJsonArray("samples").size())
+            assertEquals(42, input.get("uid").asInt)
+            assertEquals(3001, input.get("unid").asInt)
             assertTrue(store.runs.single().id.startsWith("debug-"))
             assertEquals(UploadState.UPLOADED, viewModel.uiState.value.upload)
         }
@@ -271,7 +272,7 @@ class RunViewModelUploadTest {
     private class GatedUploader : RunUploader {
         val gate = CompletableDeferred<UploadResult>()
 
-        override suspend fun upload(input: RunReportInput): UploadResult = gate.await()
+        override suspend fun upload(report: RunReport): UploadResult = gate.await()
     }
 
     private class ImmediateUploader(private val result: UploadResult) : RunUploader {
@@ -279,11 +280,11 @@ class RunViewModelUploadTest {
             private set
 
         /** Every input the queue handed over, in order; the packet fields are read from here. */
-        val inputs = mutableListOf<RunReportInput>()
+        val reports = mutableListOf<RunReport>()
 
-        override suspend fun upload(input: RunReportInput): UploadResult {
+        override suspend fun upload(report: RunReport): UploadResult {
             calls++
-            inputs += input
+            reports += report
             return result
         }
     }

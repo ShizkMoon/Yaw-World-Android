@@ -251,7 +251,7 @@ class PendingUploadRecoveryTest {
         private val results: MutableList<UploadResult>,
     ) : RunUploader {
         var calls = 0
-        override suspend fun upload(input: RunReportInput): UploadResult {
+        override suspend fun upload(report: RunReport): UploadResult {
             calls++
             return results.removeFirstOrNull() ?: UploadResult.Uploaded()
         }
@@ -261,7 +261,7 @@ class PendingUploadRecoveryTest {
         private val gate: CompletableDeferred<UploadResult>,
     ) : RunUploader {
         var calls = 0
-        override suspend fun upload(input: RunReportInput): UploadResult {
+        override suspend fun upload(report: RunReport): UploadResult {
             calls++
             return gate.await()
         }

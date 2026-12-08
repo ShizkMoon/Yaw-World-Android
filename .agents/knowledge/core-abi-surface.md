@@ -10,18 +10,18 @@ updated: 2026-12-14
 
 ## JNI 面
 
-31 个 `Java_gh_shizkmoon_yawworld_data_api_Native*_*` 符号，拆在六个 Kotlin object（2026-12-14 起，object 名直接编进 JNI 符号，调用点可见归属；全部声明在 `NativeCore.kt` 一个文件里），Kotlin 声明 31 个 `external fun`，一一对应（同日退役逆地理三导出后 34→31）：
+44 个 `Java_gh_shizkmoon_yawworld_data_api_Native*_*` 符号，拆在六个 Kotlin object（2026-12-14 起，object 名直接编进 JNI 符号，调用点可见归属；全部声明在 `NativeCore.kt` 一个文件里），Kotlin 声明 44 个 `external fun`，一一对应。同日两次演进：六 object 拆分与逆地理三导出退役（34→31），再并入 core 的 run 侧门（modCovers/runVerdict/savedRunPacket + credited/forms 族 13 导出，31→44）：
 
 | object | 入口 | 层 |
 | --- | --- | --- |
-| `NativeProtocol`（7） | `apiCall`/`login`/`pathSign`/`buildRunPacket`/`obsPut`/`obsRunRead`/`obsReadTicketBody` | 官方协议（底层） |
+| `NativeProtocol`（10） | `apiCall`/`login`/`pathSign`/`buildRunPacket`/`savedRunPacket`/`obsPut`/`obsRunRead`/`obsPutTicketBody`/`obsReadTicketBody`/`obsTicketParse` | 官方协议 + 报文构建 |
 | `NativeRun`（8） | `begin`/`restore`/`fix`/`tick`/`screenState`/`pause`/`resume`/`finish`（旧 `NativeCore.collector*`，前缀由 object 名承担） | 跑步判定引擎 |
-| `NativeData`（8） | `schoolKey`/`schoolRoads`/`calorie`/`weight`/`cache*`（4；`address` 随逆地理退役） | 纯数据语义 |
+| `NativeData`（14） | `schoolKey`/`schoolRoads`/`calorie`/`weight`/`cache*`（4）+ `historyTable`/`creditedToday`/`recordDetailForm`/`historyForm`/`semesterCard`/`runVerdict` | 纯数据语义 + 展示成表/判定 |
 | `NativeSource`（1） | `geojson`（旧 `NativeCore.source*`；`amap`/`nominatim` 随逆地理退役） | 第三方 HTTP |
-| `NativeSession`（5） | `sessionDocument`/`checkpoints`/`schoolMod*`（3） | 会话与跑步形状的文档 |
+| `NativeSession`（9） | `sessionDocument`/`checkpoints`/`fivePoint`/`runPolicy`/`geoFencesJson`/`schoolMod*`（3）/`modCovers` | 会话、校 mod 与跑步形状的文档 |
 | `NativeCore`（2） | `version`/`setHttpProxy` | 版本串与进程级传输配置 |
 
-Rust 侧符号分组见 `jni.rs` 模块头，JSON 门面 ↔ Kotlin 对照表见 `src/ffi/mod.rs`。上传 `address` 自 2026-12-14 起读 school mod 的 `meta.address.city`（[[third-party-http]]），运行时逆地理（高德/Nominatim）整体退役。JNI 符号名把 Kotlin 包名与 object 名钉进 ABI：改包名或 object 名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
+Rust 侧符号分组见 `jni.rs` 模块头，JSON 门面 ↔ Kotlin 对照表见 `src/ffi/mod.rs`。上传 `address` 自 2026-12-14 起随快照走 school mod 的 `meta.address.city`（[[third-party-http]]），运行时逆地理整体退役；报文构包经 `SavedRunPackets` 门（`savedRunPacket`）在 core 完成。JNI 符号名把 Kotlin 包名与 object 名钉进 ABI：改包名或 object 名不编译失败，只在第一次调用时 `UnsatisfiedLinkError`。
 
 ## 客户端是 core 唯一的消费者
 

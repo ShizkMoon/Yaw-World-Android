@@ -419,6 +419,18 @@ private fun DrawScope.drawCheckpoints(
             Offset(screen.x, screen.y),
             style = Stroke(width = 2.dp.toPx()),
         )
+        // 必经点 (`isFixed`): a ring outside the dot, in the dot's own colour. Form carries the
+        // difference because every checkpoint colour already means something — passed, pending,
+        // and the 15 dp ring's "go here next". A passed 必经 point rings at the same faint alpha
+        // as its fill.
+        if (checkpoint.isFixed) {
+            drawCircle(
+                MapPalette.colorOf(color).copy(alpha = if (checkpoint.passed) 0.4f else 1f),
+                12.dp.toPx(),
+                Offset(screen.x, screen.y),
+                style = Stroke(width = 2.dp.toPx()),
+            )
+        }
     }
     // The "go here" ring sits on top of every marker: stroke-only, no fill, so the pending dot
     // stays visible inside it.

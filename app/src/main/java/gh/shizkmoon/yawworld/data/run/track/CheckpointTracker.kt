@@ -45,6 +45,14 @@ data class CheckpointState(
      * the visiting order; in a random run it merely says which point the server listed where.
      */
     val order: Int = 0,
+    /**
+     * `pointsResModels[].isFixed`: the round's one mandatory point, the official app's 「必经点」.
+     *
+     * The official client draws it differently from the rest; nothing judges with it. Core's
+     * judgement document has no such column, so [CheckpointTracker] keeps the flag from the
+     * server's list and re-attaches it by [id] after every answer.
+     */
+    val isFixed: Boolean = false,
 ) {
     init {
         require(point.system == CoordinateSystem.GCJ02) { "checkpoint must be GCJ-02" }
@@ -89,8 +97,19 @@ class CheckpointTracker(
             point = checkpoint.point,
             radiusMeters = radius,
             order = index + 1,
+            isFixed = checkpoint.isFixed,
         )
     }
+
+    /**
+     * Ids of the points the server marked `isFixed`.
+     *
+     * Held beside [states] because core answers a judgement with its own point documents and those
+     * carry no `isFixed`: the repeated result would turn every 必经 point into a 普通 one mid-run.
+     * Keyed by id, the same key [rebuilt] already uses for pass flags.
+     */
+    private val fixedIds: Set<Int> =
+        checkpoints.filter { it.isFixed }.mapTo(mutableSetOf()) { it.id }
 
     val all: List<CheckpointState> get() = states
 
@@ -116,8 +135,8 @@ class CheckpointTracker(
             sequential = sequential,
             defaultRadiusMeters = defaultRadiusMeters,
         )
-        states = answer.states
-        return answer.newlyPassed
+        states = answer.states.map { state -> state.copy(isFixed = state.id in fixedIds) }
+        return answer.newlyPassed.map { state -> state.copy(isFixed = state.id in fixedIds) }
     }
 
     /**
@@ -125,6 +144,7 @@ class CheckpointTracker(
      * Random/unknown: the nearest unpassed point, which is what "下一个" meant before.
      */
     fun nextCheckpoint(): CheckpointState? = rules.next(states, sequential)
+        ?.let { state -> state.copy(isFixed = state.id in fixedIds) }
 
     fun reset() {
         states = states.map { it.copy(passed = false, distanceMeters = Double.NaN) }

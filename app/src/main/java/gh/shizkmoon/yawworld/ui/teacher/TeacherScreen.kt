@@ -65,7 +65,7 @@ import gh.shizkmoon.yawworld.ui.components.SectionHeading
 import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
 
 /**
- * Second-level 我的老师 page: the existing teacher surface with a back affordance. The teacher
+ * Second-level 老师绑定 page: the existing teacher surface with a back affordance. The teacher
  * logic below is unchanged; this wrapper only supplies the embedding chrome.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -77,7 +77,7 @@ fun TeacherScreen(
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text("我的老师") },
+            title = { Text("老师绑定") },
             navigationIcon = {
                 IconButton(
                     onClick = onBack,
@@ -86,8 +86,8 @@ fun TeacherScreen(
                     Icon(Icons.Rounded.ArrowBack, contentDescription = "返回")
                 }
             },
-            // Matches the root shell: one bar on the page background, so leaving this page for 我的
-            // reads as the same surface changing its content.
+            // Matches the root shell: one bar on the page background, so leaving this page back to
+            // the one that opened it (跑步记录 or 我的) reads as the same surface changing content.
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.background,
             ),
@@ -202,7 +202,7 @@ fun TeacherScreen(
                     value = uiState.query,
                     onValueChange = viewModel::onQueryChange,
                     modifier = Modifier.fillMaxWidth().testTag("teacher_search"),
-                    placeholder = { Text("搜索姓名或院系") },
+                    placeholder = { Text("搜索姓名或课程") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
                         if (uiState.query.isNotEmpty()) {
@@ -233,7 +233,7 @@ fun TeacherScreen(
                 uiState.candidates.isEmpty() -> item {
                     EmptyState(
                         title = "没有找到匹配的老师",
-                        description = "换个姓名或院系试试。",
+                        description = "换个姓名或课程试试。",
                         icon = Icons.Rounded.PersonSearch,
                     )
                 }
@@ -341,7 +341,7 @@ private fun BoundTeacherCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${teacher.title} · ${teacher.department}",
+                    text = "${teacher.title} · ${teacher.className}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

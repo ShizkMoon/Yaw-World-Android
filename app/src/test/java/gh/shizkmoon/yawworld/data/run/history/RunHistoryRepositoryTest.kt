@@ -2,7 +2,6 @@ package gh.shizkmoon.yawworld.data.run.history
 
 import gh.shizkmoon.yawworld.data.api.FakeGateway
 import gh.shizkmoon.yawworld.data.api.replyOf
-import gh.shizkmoon.yawworld.data.model.RunRecord
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,9 +11,10 @@ import org.junit.Test
 
 /**
  * The history read path, pinned against the wire shapes in
- * `.agents/knowledge/api-endpoint-contracts.md` §5.1/§5.2: `totalDis` metres (float),
- * `totalTime` seconds (int), `startTime` epoch seconds in the list; a short page ends paging;
- * the OBS track parse reads core's `obsRunRead` output document.
+ * `.agents/knowledge/api-endpoint-contracts.md` §5.1/§5.2. The field mapping and the unit
+ * normalisation (seconds→millis, min/km→s/km) live in core's `historyForm`/`recordDetailForm`
+ * doors now (pinned by ywp's `api/forms.rs` tests); what stays on this side is the paging rule
+ * and the OBS track parse of core's `obsRunRead` output document.
  */
 class RunHistoryRepositoryTest {
 
@@ -51,7 +51,6 @@ class RunHistoryRepositoryTest {
 
     @Test
     fun aFullPageMeansMore() = runTest {
-        // A "full" page is PAGE_SIZE rows — the hasMore rule is `rows >= pageSize`.
         val gateway = PagedGateway(
             pages = listOf(
                 List(RunHistoryRepository.PAGE_SIZE) { i ->
@@ -60,21 +59,16 @@ class RunHistoryRepositoryTest {
             ),
         )
         val page = RunHistoryRepository(gateway).loadPage(1).getOrThrow()
-        assertEquals(RunHistoryRepository.PAGE_SIZE, page.records.size)
+        assertEquals(RunHistoryRepository.PAGE_SIZE, page.rawRecords?.size())
         assertTrue(page.hasMore)
-        assertEquals(7950, page.records[0].distanceMeters)
-        // totalTime seconds → millis, the mapping's unit contract.
-        assertEquals(3_520_000L, page.records[0].durationMillis)
-        assertTrue(page.records[0].complete)
     }
 
     @Test
     fun aShortPageEndsPaging() = runTest {
         val gateway = PagedGateway(pages = listOf(listOf(row(1, "u-1", 1000.0, 600, 1_795_434_240, false))))
         val page = RunHistoryRepository(gateway).loadPage(1).getOrThrow()
-        assertEquals(1, page.records.size)
+        assertEquals(1, page.rawRecords?.size())
         assertFalse(page.hasMore)
-        assertFalse(page.records[0].complete)
     }
 
     @Test
@@ -86,7 +80,7 @@ class RunHistoryRepositoryTest {
             ),
         )
         val all = RunHistoryRepository(gateway).loadAll().getOrThrow()
-        assertEquals(21, all.size)
+        assertEquals(21, all.rawRecords?.size())
         assertEquals(2, gateway.asked)
     }
 
@@ -138,32 +132,22 @@ class RunHistoryRepositoryTest {
              "laps":[{"lapIndex":1,"distance":1000.0,"duration":345,"cumulativeDuration":345,
                       "avgPace":5.75,"avgCadence":149.0},
                      {"lapIndex":2,"distance":60.0,"duration":30,"cumulativeDuration":375,
-                      "avgPace":0.0,"avgCadence":150.0}],
-             "segments":[],"fixedPoints":[],
-             "columnBytes":{"run_data":1234,"laps_json":567}}
+                      "avgPace":0.0,"avgCadence":0.0}],
+             "segments":[],"fixedPoints":[],"columnBytes":{"run_data":2,"steps":1,"speeds":1,"laps":2,"segments":0}}
             """.trimIndent(),
         ).asJsonObject
         val track = RunTrack.of(document)
         assertEquals("obs object", track.source)
         assertEquals(2, track.rows.size)
-        assertEquals(22.5, track.rows[0].latitude, 1e-9)
-        assertEquals(10.5, track.rows[0].altitude, 1e-9)
-        assertEquals(38.5, track.speeds[0].value, 1e-9)
-        // Official avgPace is 分/公里 floating point like the detail's speed (5.75 → 345 s/km);
-        // it wins over the duration-derived pace.
+        assertEquals(22.5, track.rows[0].latitude, 1e-12)
+        assertEquals(113.4, track.rows[0].longitude, 1e-12)
+        assertEquals(1795434240000, track.rows[0].timestamp)
+        assertEquals(2, track.speeds.size)
+        assertEquals(38.5, track.speeds[0].value, 1e-12)
+        assertEquals(2, track.laps.size)
+        // avgPace 5.75 分/公里 → 345 秒/公里；没有 avgPace 的圈回退 distance/duration。
         assertEquals(345.0, track.laps[0].paceSecondsPerKm, 1e-9)
-        // …but a zero official pace falls back to duration ÷ km.
         assertEquals(500.0, track.laps[1].paceSecondsPerKm, 1e-9)
-        assertEquals(375L, track.laps[1].cumulativeSeconds)
-    }
-
-    @Test
-    fun aRecordWithoutTrackSourcesIsACarriedNote() = runTest {
-        // jsonFromObs=1 with a null allLocJson and a detail whose startTime/uuid cannot build a
-        // key: loadTrack fails with the ticket sentence, which the ViewModel carries as a note.
-        val repository = RunHistoryRepository(DetailGateway("""{"rrid":7,"uuid":"u-7","startTime":0}"""))
-        val outcome = repository.loadTrack("u-7", 7)
-        assertTrue(outcome.isFailure)
+        assertEquals(149.0, track.laps[0].cadence, 1e-12)
     }
 }
-

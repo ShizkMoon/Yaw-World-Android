@@ -3,10 +3,14 @@ package gh.shizkmoon.yawworld.ui.history
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import gh.shizkmoon.yawworld.data.api.NativeCore
+import gh.shizkmoon.yawworld.data.api.NativeData
+import gh.shizkmoon.yawworld.data.api.coreAnswer
+import gh.shizkmoon.yawworld.data.api.coreRequest
+import gh.shizkmoon.yawworld.data.api.textAt
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.model.RunRecord
-import gh.shizkmoon.yawworld.data.run.CreditedMileage
 import gh.shizkmoon.yawworld.data.run.history.RunHistoryRepository
 import gh.shizkmoon.yawworld.data.run.history.RunRecordDetail
 import gh.shizkmoon.yawworld.data.run.history.RunTrack
@@ -14,6 +18,9 @@ import gh.shizkmoon.yawworld.data.campus.CampusRepository
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +58,12 @@ class RunHistoryViewModel(
     private val semesterSpans: suspend () -> List<SemesterSpan> = { emptyList() },
     /** The session's school mod: its validTime windows judge which records the server credits. */
     private val modState: SchoolModState? = null,
+    /**
+     * 历史列表成表 + 逐条判定的 core 门，注入让 JVM 测试喂 canned 应答（JVM 加载不了 native
+     * 库）：生产调用是 [NativeCore.historyForm]，规则在 ywp 的 `api/forms.rs`（计入引擎与
+     * `historyTable` 同一份）。
+     */
+    private val historyForm: (String) -> String = { input -> NativeData.historyForm(input) },
 ) : ViewModel() {
 
     /** One semester's time window, from `home/page.semesterInfo`. */
@@ -84,7 +97,7 @@ class RunHistoryViewModel(
         val expandedSemesters: Set<Int> = emptySet(),
         /**
          * 服务端不计里程的记录 id：`complete == false`，或开跑时刻不在 mod 的有效时段内
-         * （[SchoolModState.isInvalidRun]）。mod 未加载时只有 `complete` 可读。
+         * （core 的 [NativeCore.historyForm] 判定）。mod 未加载时只有 `complete` 可读。
          */
         val invalidIds: Set<String> = emptySet(),
         /**
@@ -92,6 +105,11 @@ class RunHistoryViewModel(
          * 超出日目标封顶），无效记录（[invalidIds] 里的）记 0。规则值缺失时如实计。
          */
         val creditedMeters: Map<String, Int> = emptyMap(),
+        /**
+         * 成表用的原始 bean 行，mod 晚到时原样重判（[init] 的 collect 用）；null = 还没有取到
+         * 任何一页。
+         */
+        val rawRecords: com.google.gson.JsonArray? = null,
     )
 
     /** The detail screen's state. */
@@ -125,8 +143,12 @@ class RunHistoryViewModel(
             viewModelScope.launch {
                 state.state.collect {
                     _list.update { list ->
-                        val invalid = invalidIdsOf(list.records)
-                        list.copy(invalidIds = invalid, creditedMeters = creditedOf(list.records, invalid))
+                        val answer = historyStateOf(list.rawRecords)
+                        list.copy(
+                            records = answer.records,
+                            invalidIds = answer.invalidIds,
+                            creditedMeters = answer.creditedMeters,
+                        )
                     }
                     _detail.update { current ->
                         current.copy(invalid = current.detail?.let { isInvalid(it) } ?: false)
@@ -144,12 +166,12 @@ class RunHistoryViewModel(
             // 学期清单与记录并行取：学期读失败只让分组回退按日，不挡列表。
             val spans = runCatching { semesterSpans() }.getOrElse { emptyList() }
             repository.loadAll().fold(
-                onSuccess = { records ->
-                    val invalid = invalidIdsOf(records)
+                onSuccess = { page ->
+                    val answer = historyStateOf(page.rawRecords)
                     _list.update {
                         it.copy(
                             loading = false,
-                            records = records,
+                            records = answer.records,
                             // Everything is here; scrolling past the end asks for nothing more.
                             hasMore = false,
                             nextPage = 1,
@@ -160,8 +182,9 @@ class RunHistoryViewModel(
                             expandedSemesters = spans.maxByOrNull(SemesterSpan::startMillis)
                                 ?.let { setOf(it.sid) }
                                 ?: emptySet(),
-                            invalidIds = invalid,
-                            creditedMeters = creditedOf(records, invalid),
+                            invalidIds = answer.invalidIds,
+                            creditedMeters = answer.creditedMeters,
+                            rawRecords = page.rawRecords,
                         )
                     }
                 },
@@ -179,35 +202,59 @@ class RunHistoryViewModel(
         _list.update { it.copy(expandedSemesters = if (sid in it.expandedSemesters) it.expandedSemesters - sid else it.expandedSemesters + sid) }
     }
 
-    /** 每条记录问一次 mod 状态：服务端不计里程的记录 id。 */
-    private fun invalidIdsOf(records: List<RunRecord>): Set<String> =
-        records.filter { isInvalid(it) }.map(RunRecord::id).toSet()
-
-    /** 计入里程表：同日有效跑共用每日上限，无效记录记 0 且不占额度。 */
-    private fun creditedOf(records: List<RunRecord>, invalidIds: Set<String>): Map<String, Int> {
-        // minDistance / dayGoal 是校区级配置（两侧同值），从 mod 原文读 male 侧；mod 没加载
-        // 或字段缺失时如实计——无从截断不做截断。
-        val bounds = runCatching {
-            CreditedMileage.boundsOf(modState?.state?.value?.text.orEmpty(), 1)
-        }.getOrDefault(CreditedMileage.Bounds())
-        return CreditedMileage.ofDays(
-            records.map { record ->
-                CreditedMileage.Row(
-                    id = record.id,
-                    startedAtMillis = record.startedAt.toEpochMillisHere(),
-                    // 单条用服务端的判定里程（validDis），日上限仍在本地按天分配。
-                    distanceMeters = record.validDistanceMeters,
-                    invalid = record.id in invalidIds,
-                )
-            },
-            bounds,
-        )
+    /**
+     * 一问拿全：原始 bean 行 → 门（成表 + 逐条 credited/invalid），显示形状与两个判定一起回。
+     * door 拒答按「无 mod」渲染并记日志。
+     */
+    private fun historyStateOf(rawRecords: com.google.gson.JsonArray?): HistoryAnswer {
+        if (rawRecords == null || rawRecords.size() == 0) {
+            return HistoryAnswer(emptyList(), emptySet(), emptyMap())
+        }
+        val request = coreRequest {
+            add("records", rawRecords)
+            addProperty("mod", modState?.state?.value?.text.orEmpty())
+            // minDistance / dayGoal 是校区级配置（两侧同值），沿历史读法取 male 侧。
+            addProperty("sex", 1)
+            addProperty("zoneOffsetSeconds", ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds)
+        }
+        val answer = coreAnswer(historyForm(request))
+        if (answer.has("error")) {
+            DiagnosticsLog.w(TAG, "history form refused: ${answer.textAt("error")}")
+            return HistoryAnswer(emptyList(), emptySet(), emptyMap())
+        }
+        val rows = answer.getAsJsonArray("rows") ?: return HistoryAnswer(emptyList(), emptySet(), emptyMap())
+        val records = mutableListOf<RunRecord>()
+        val invalidIds = mutableSetOf<String>()
+        val credited = mutableMapOf<String, Int>()
+        for (element in rows) {
+            val row = element.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+            val id = row.get("id")?.takeIf { it.isJsonPrimitive }?.asString ?: continue
+            records += RunRecord(
+                id = id,
+                startedAt = Instant.ofEpochMilli(row.get("startedAtMillis")?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L)
+                    .atZone(ZoneId.systemDefault()).toLocalDateTime(),
+                distanceMeters = row.get("distanceMeters")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+                validDistanceMeters = row.get("validDistanceMeters")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+                durationMillis = row.get("durationMillis")?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L,
+                complete = row.get("complete")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false,
+                rrid = row.get("rrid")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asInt,
+                coachName = "",
+                routeName = "",
+            )
+            if (row.get("invalid")?.takeIf { it.isJsonPrimitive }?.asBoolean == true) invalidIds += id
+            credited[id] = row.get("credited")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
+        }
+        return HistoryAnswer(records, invalidIds, credited)
     }
 
-    /** 开跑时刻交给 mod 的 validTime 判定（拟真链的开始时间就是倒推出的那一刻）。 */
-    private fun isInvalid(record: RunRecord): Boolean =
-        modState?.isInvalidRun(record.complete, record.startedAt.toEpochMillisHere()) ?: false
+    /** [historyStateOf] 的三元组，拼进 [ListState] 用。 */
+    private data class HistoryAnswer(
+        val records: List<RunRecord>,
+        val invalidIds: Set<String>,
+        val creditedMeters: Map<String, Int>,
+    )
 
+    /** 开跑时刻交给 mod 的 validTime 判定（拟真链的开始时间就是倒推出的那一刻）。 */
     private fun isInvalid(detail: RunRecordDetail): Boolean =
         modState?.isInvalidRun(detail.complete, detail.startedAt.toEpochMillisHere()) ?: false
 
@@ -220,15 +267,19 @@ class RunHistoryViewModel(
             repository.loadPage(state.nextPage).fold(
                 onSuccess = { page ->
                     _list.update { current ->
-                        val records = (current.records + page.records).distinctBy(RunRecord::id)
-                        val invalid = invalidIdsOf(records)
+                        val combined = JsonArray().apply {
+                            current.rawRecords?.forEach { add(it) }
+                            page.rawRecords?.forEach { add(it) }
+                        }
+                        val answer = historyStateOf(combined)
                         current.copy(
                             loadingMore = false,
-                            records = records,
+                            records = answer.records,
                             hasMore = page.hasMore,
                             nextPage = current.nextPage + 1,
-                            invalidIds = invalid,
-                            creditedMeters = creditedOf(records, invalid),
+                            invalidIds = answer.invalidIds,
+                            creditedMeters = answer.creditedMeters,
+                            rawRecords = combined,
                         )
                     }
                 },
@@ -331,6 +382,7 @@ class RunHistoryViewModel(
     }
 
     companion object {
+        private const val TAG = "RunHistory"
         private const val TRACK_ABSENT = "这条记录没有存储轨迹"
 
         fun factory(

@@ -102,7 +102,7 @@ git push --force-with-lease=main:<远端当前SHA> origin main
 yaw-world-protocol（独立仓库，github.com/demoliisher/yaw-world-protocol）
    Rust crate yaw-world-protocol：信封、解密、KDF、轨迹、判定引擎、包体生成
    ↓ C ABI + JNI（预编译 libprotocol.so 入库在 app/src/main/jniLibs/）
-app/   Android 客户端（Kotlin + Compose + MapLibre），仓库根即 Gradle 工程根
+app/   Android 客户端（Kotlin + Compose + 纯 Canvas 自绘地图），仓库根即 Gradle 工程根
 ```
 
 - **core 是功能完整的核心，Kotlin 只剩前端**：Compose UI、平台胶水（传感器 / 位置 / 通知 / 持久化）、JSON 薄壳。薄壳把 core 交回的正文塞进 Gson 模型，不做业务判断；core 算出的 `dataJson` 客户端**不读**。
@@ -242,7 +242,7 @@ eviltransform-0.1.1.tar.gz
 
 ### 4.4 已删除但文档里还提到的东西
 
-`CampusMap`（手绘 Canvas 地图）已被 MapLibre 取代，支撑它的 `MapProjection.kt` 等已删除。**`CampusRoads` 本体与整条底图链（`assets/campus-roads.json`、`CampusBasemap*`、`RemoteCampusBasemapRepository`、`RunRoadsCoordinator`）已删除**；campus frame 现在是独立的 `GeoFrame`（`data/location/GeoFrame.kt`）。看到旧文档提到它们，那是历史记录，不要照着恢复。
+`CampusMap`（手绘 Canvas 地图）先被 MapLibre 取代过一版，MapLibre 也已被纯 Compose Canvas 渲染器取代，地图在 `ui/map/`（`RunMapView.kt`，`MapProjection.kt` 等仍在服役）。**`CampusRoads` 本体与整条底图链（`assets/campus-roads.json`、`CampusBasemap*`、`RemoteCampusBasemapRepository`、`RunRoadsCoordinator`）已删除**；campus frame 现在是独立的 `GeoFrame`（`data/geo/GeoFrame.kt`）。看到旧文档提到它们（含 MapLibre），那是历史记录，不要照着恢复。
 
 ---
 

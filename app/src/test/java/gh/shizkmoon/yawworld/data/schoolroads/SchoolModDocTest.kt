@@ -1,82 +1,76 @@
 package gh.shizkmoon.yawworld.data.schoolroads
 
 import gh.shizkmoon.yawworld.MainDispatcherRule
+import gh.shizkmoon.yawworld.data.api.coreAnswer
+import gh.shizkmoon.yawworld.data.api.coreRequest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import java.time.ZoneId
 
 /**
- * `validTime` 判定的口径：只审开跑时刻（拟真链的开始时间 = 当前时刻 − 总用时，倒推出的那一刻
- * 落在窗内即有效；服务端 11016 同口径）、窗口两端含、按开跑那天解析、没有窗口时为 null；
- * 与 `complete` 合成后就是历史页「无效」标记与我的页有效次数的判据。
+ * `isInvalidRun` 的门接线：`complete == false` 不等 mod；complete 的记录由 `modCovers` 的
+ * `inValidTime` 判定（窗口两端含、只审开跑时刻——这两条的口径钉在 core 的测试里，这里只
+ * 钉「门输出怎么变成无效标记」）。canned 门回放 core 的应答形状。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SchoolModDocTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
-    private val zone = ZoneId.systemDefault()
-
-    private val dayWindow = docWithWindows("06:00:00" to "21:00:00")
-
-    /** 2026-03-10 [time] 开跑的时刻（毫秒）；结束时刻不参与判定，只配对返回便于阅读。 */
-    private fun startAt(time: String): Long = runStartingAt(time, 1800).first
-
-    @Test
-    fun aStartInsideTheWindowIsCovered() {
-        assertEquals(true, dayWindow.coversStart(startAt("08:00:00"), zone))
+    /** canned 门：把传进来的 `startMillis` 按 `inValidTime` 的对照表回放。 */
+    private fun stateWithCover(covers: Map<Long, Boolean?>, dispatcher: kotlinx.coroutines.CoroutineDispatcher): SchoolModState {
+        val door: (String) -> String = { input ->
+            val start = coreAnswer(input).get("startMillis")?.asLong ?: 0L
+            coreAnswer(
+                coreRequest {
+                    val value = covers[start]
+                    if (value == null) add("inValidTime", com.google.gson.JsonNull.INSTANCE) else addProperty("inValidTime", value)
+                    add("inValidDate", com.google.gson.JsonNull.INSTANCE)
+                },
+            ).toString()
+        }
+        return schoolModStateOf(docWithWindows("06:00:00" to "21:00:00"), dispatcher, covers = door)
     }
 
-    @Test
-    fun bothEdgesAreInclusive() {
-        assertEquals(true, dayWindow.coversStart(startAt("06:00:00"), zone))
-        assertEquals(true, dayWindow.coversStart(startAt("21:00:00"), zone))
-    }
-
-    @Test
-    fun aStartOutsideIsOutside() {
-        assertEquals(false, dayWindow.coversStart(startAt("05:50:00"), zone))
-        assertEquals(false, dayWindow.coversStart(startAt("21:00:01"), zone))
-        assertEquals(false, dayWindow.coversStart(startAt("03:30:00"), zone))
-    }
-
-    /** 结束时刻不审：20:50 开跑、21:05 结束的记录仍算窗内（服务端只看开始）。 */
-    @Test
-    fun theStopTimeIsNotJudged() {
-        assertEquals(true, dayWindow.coversStart(startAt("20:50:00"), zone))
-    }
-
-    @Test
-    fun noWindowMeansNoThreshold() {
-        assertNull(docWithWindows().coversStart(0L, zone))
-    }
-
-    /** `complete == false` 不等 mod：窗口还没到就已经是无效；complete 的记录此时无从判定。 */
     @Test
     fun anUncompleteRunIsInvalidBeforeTheModArrives() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val state = schoolModStateOf(dayWindow, mainDispatcherRule.dispatcher)
+            val state = stateWithCover(emptyMap(), mainDispatcherRule.dispatcher)
 
             assertTrue(state.isInvalidRun(complete = false, startMillis = 0L))
             assertFalse(state.isInvalidRun(complete = true, startMillis = 0L))
         }
 
-    /** mod 到了以后，complete 记录由开跑时刻判定：凌晨的无效，白天的不无效。 */
+    /** mod 到了以后，complete 记录由门的判定决定：窗外的无效，窗内不无效，null（没阈值）不无效。 */
     @Test
-    fun theLoadedWindowDecidesCompleteRuns() =
+    fun theDoorAnswerDecidesCompleteRuns() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val state = schoolModStateOf(dayWindow, mainDispatcherRule.dispatcher)
+            val inside = runStartAt("08:00:00")
+            val outside = runStartAt("03:30:00")
+            val state = stateWithCover(
+                mapOf(inside to true, outside to false),
+                mainDispatcherRule.dispatcher,
+            )
             state.load("Demo University")
             advanceUntilIdle()
 
-            assertTrue(state.isInvalidRun(complete = true, startMillis = startAt("03:30:00")))
-            assertFalse(state.isInvalidRun(complete = true, startMillis = startAt("08:00:00")))
+            assertFalse(state.isInvalidRun(complete = true, startMillis = inside))
+            assertTrue(state.isInvalidRun(complete = true, startMillis = outside))
+        }
+
+    /** 判定缺席（规则没带 validTime）不减：complete 的记录照旧有效。 */
+    @Test
+    fun anAbsentVerdictIsNotOutside() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val state = stateWithCover(mapOf(runStartAt("08:00:00") to null), mainDispatcherRule.dispatcher)
+            state.load("Demo University")
+            advanceUntilIdle()
+
+            assertEquals(false, state.isInvalidRun(complete = true, startMillis = runStartAt("08:00:00")))
         }
 }

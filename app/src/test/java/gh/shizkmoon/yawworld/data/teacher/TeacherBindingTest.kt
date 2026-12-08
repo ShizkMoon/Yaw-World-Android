@@ -28,7 +28,7 @@ class TeacherBindingTest {
         id = "api-17530",
         name = "王红娟",
         title = TeacherMapping.UNKNOWN_TITLE,
-        department = "周三 12 节体适能",
+        className = "周三 12 节体适能",
         classId = 1257037,
         teacherMid = 17530,
     )

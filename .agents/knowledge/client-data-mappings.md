@@ -1,7 +1,7 @@
 ---
 name: client-data-mappings
 description: 客户端页面↔端点↔实体映射契约：EntityCodec 统一解码、Profile/Teacher/RunHistory 字段映射与回退链
-updated: 2026-11-30
+updated: 2026-12-08
 ---
 
 # 客户端数据映射契约
@@ -35,11 +35,11 @@ updated: 2026-11-30
 | `name` | `teacherName`（空行整行丢弃） |
 | `teacherMid` | `mid`（==0 丢弃） |
 | `classId` | 优先 `myClass==true` 的 `cid`，否则第一个 class 的 `cid`；无 class → null 阻止提交 |
-| `department` | 同上那个 class 的 `className`，其次任一，最后「未提供院系」 |
+| `className` | 同上那个 class 的 `className`，其次任一，最后「未提供课程」 |
 | `tags` | 该老师名下所有 className（去重） |
 | `isBound` | `myTeacher`（绑定态唯一可靠来源，[[run-gate-and-abandon]]） |
 
-不编造的：实体没有院系/职称/评分字段，UI 不显示编造的分数；`campusId` 是 id 不是名字，不冒充校区名。`teacherResModels` 缺失抛错，不返回空列表冒充「没有老师」。`choose/class` body `{cid, mid}`：缺任一键**不提交**直接报错。
+不编造的：实体没有职称/评分字段，UI 不显示编造的分数；绑定只有选老师 + 选课，没有院系这一项。`campusId` 是 id 不是名字，不冒充校区名。`teacherResModels` 缺失抛错，不返回空列表冒充「没有老师」。`choose/class` body `{cid, mid}`：缺任一键**不提交**直接报错。
 
 ## 跑步记录映射（`RunHistoryMapping`）
 

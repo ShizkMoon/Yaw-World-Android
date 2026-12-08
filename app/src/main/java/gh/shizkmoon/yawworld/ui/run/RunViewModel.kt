@@ -27,6 +27,7 @@ import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import gh.shizkmoon.yawworld.data.run.RunMode
 import gh.shizkmoon.yawworld.data.run.session.InMemoryRunSessionStore
+import gh.shizkmoon.yawworld.data.run.session.FixStalled
 import gh.shizkmoon.yawworld.data.run.session.RunLaunch
 import gh.shizkmoon.yawworld.data.run.session.NativeRunCollector
 import gh.shizkmoon.yawworld.data.run.session.RunCollectorEngine
@@ -348,8 +349,8 @@ class RunViewModel(
      * A tap during the cooldown does not send anything: [refreshBlockedUntilMillis] is set and
      * the UI says when the server will accept another request.
      *
-     * @param userInitiated true for the sheet's 「刷新点位」 and the strip's retry. Those are the
-     * only paths allowed to replace a cached campus without the runner having left it.
+     * @param userInitiated true for the sheet's 「重新加载跑步范围」 and the strip's retry. Those
+     * are the only paths allowed to replace a cached campus without the runner having left it.
      */
     fun refreshZone(userInitiated: Boolean = true) {
         if (isSessionLive()) return
@@ -691,6 +692,13 @@ class RunViewModel(
         }
         if (!granted) {
             _events.tryEmit(NO_PERMISSION_MESSAGE)
+            return
+        }
+        // 精确位置是硬门槛（官方跑步入口同样只认 FINE）：只剩大致位置时 GPS provider 根本注册不上，
+        // 网络点又全会被引擎判成 -1，整场拿不到一帧可用轨迹，而计时照走，服务端必拒。起跑前拦住，
+        // 别让跑者跑完一场空。
+        if (state.permission == LocationPermission.GRANTED_COARSE) {
+            _events.tryEmit(COARSE_ONLY_MESSAGE)
             return
         }
         if (state.locationState == LocationState.ServiceDisabled) {
@@ -1211,6 +1219,7 @@ class RunViewModel(
         is RunSessionEvent.ServiceUnavailable ->
             "后台服务没能启动（$reason），切到后台可能停止记录"
         RunSessionEvent.ServiceStopped -> "后台服务被系统停止，计时已暂停"
+        FixStalled -> "熄屏后一直没收到定位，检查一下手机"
         is RunSessionEvent.EngineUnavailable ->
             "跑步判定不可用（$reason），这一跑起不来"
     }
@@ -1314,6 +1323,13 @@ class RunViewModel(
         const val CAMPUS_MAX_AGE_MILLIS = 120L * 24L * 60L * 60L * 1000L
 
         const val NO_PERMISSION_MESSAGE = "还没有定位权限，先允许定位再开始"
+
+        /**
+         * 只有大致位置时的说法。不叫「去允许」：权限已经给了，要给的是精确那一档，入口在系统设置，
+         * 应用内弹窗改不了它。文案与 `SecondaryNotice.COARSE_ONLY` 是同一件事的两种长度。
+         */
+        const val COARSE_ONLY_MESSAGE =
+            "现在只有大致位置，记不了跑步轨迹；去系统设置把定位改成「精确」再开始"
         const val SERVICE_DISABLED_MESSAGE = "系统定位已关闭，先打开系统定位再开始"
         const val NO_POINTS_MESSAGE = "暂时拿不到点位，先点「重试」再开始"
 
@@ -1372,12 +1388,15 @@ class RunViewModel(
         }
 
         fun canAcquireLocation(state: RunUiState): Boolean {
+            // 只有大致位置时 GPS 注册不上、网络点全被判 -1：这不是「等定位成功」，是这一场根本起不来。
+            if (state.permission.isCoarseOnly) return false
             if (state.locationState is LocationState.Active) return true
             return state.permission.granted && state.locationState != LocationState.ServiceDisabled
         }
 
         /** Why the start button is off, in the runner's terms rather than the state machine's. */
         fun noLocationMessage(state: RunUiState): String = when {
+            state.permission.isCoarseOnly -> COARSE_ONLY_MESSAGE
             !state.permission.granted -> NO_PERMISSION_MESSAGE
             state.locationState == LocationState.ServiceDisabled -> SERVICE_DISABLED_MESSAGE
             else -> "还没有定位，等定位成功后再开始"

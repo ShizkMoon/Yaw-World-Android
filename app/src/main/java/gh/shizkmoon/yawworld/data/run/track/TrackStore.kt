@@ -370,6 +370,9 @@ internal object TrackCodec {
     /** NaN survives the round trip because Gson then writes the `NaN` literal and reads it back. */
     fun encode(runs: List<SavedRun>): String = gson.toJson(runs.map(StoredRun::fromModel))
 
+    /** 单条存档的落盘文档原样（`StoredRun` 形状）——上传包体门（`SavedRunPackets`）的输入。 */
+    fun encodeRun(run: SavedRun): String = gson.toJson(StoredRun.fromModel(run))
+
     /**
      * Rows that survived, plus the reason some did not.
      *

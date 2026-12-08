@@ -49,7 +49,6 @@ import gh.shizkmoon.yawworld.data.auth.GeeTestDrag
 import gh.shizkmoon.yawworld.data.auth.GeeTestOutcome
 import gh.shizkmoon.yawworld.data.auth.GeeTestRetryMachine
 import gh.shizkmoon.yawworld.data.auth.GeeTestRetryState
-import gh.shizkmoon.yawworld.data.auth.GeeTestSettings
 import java.io.ByteArrayOutputStream
 
 /**
@@ -61,9 +60,8 @@ import java.io.ByteArrayOutputStream
  * The page still owns the challenge UI and posts its result through `JSInterface.gt4Notify`.
  * Automation is split: JS measures the notch inside the page, native injects the drag as real
  * touch events (the SDK ignores untrusted pointer events), and failures reload the page up to
- * [GeeTestRetryState.DEFAULT_MAX_ATTEMPTS] times before the manual slider takes over. The
- * automation switch lives on the 我的 page ([GeeTestSettings]); a challenge here is never
- * accompanied by in-panel controls.
+ * [GeeTestRetryState.DEFAULT_MAX_ATTEMPTS] times before the manual slider takes over. Automation
+ * is always on — a challenge here is never accompanied by in-panel controls.
  *
  * The panel opens only while the login chain is waiting for the challenge (see
  * [GeeTestLauncher]); its outcome — solved, failed, dismissed — completes that wait exactly
@@ -72,11 +70,10 @@ import java.io.ByteArrayOutputStream
  */
 @Composable
 internal fun GeeTestPanel(
-    settings: GeeTestSettings,
     onOutcome: (GeeTestOutcome) -> Unit,
 ) {
     val appContext = LocalContext.current.applicationContext
-    val holder = remember { GeeTestPanelHolder(appContext, settings) }
+    val holder = remember { GeeTestPanelHolder(appContext) }
     Dialog(
         onDismissRequest = { holder.reportCancelled() },
         properties = DialogProperties(
@@ -138,14 +135,13 @@ private fun GeeTestChallengeView(
  * Lives as long as the login screen's composition. `attach()` on first composition and
  * `releaseWebView()` on `onDisposed` of the launcher bracket the panel's lifetime.
  */
-internal class GeeTestPanelHolder(private val context: Context, private val settings: GeeTestSettings) {
+internal class GeeTestPanelHolder(private val context: Context) {
     private val retry = GeeTestRetryState()
 
     var phase by mutableStateOf(ChallengePhase.Required)
     var failureMessage by mutableStateOf("")
     var statusLine by mutableStateOf("")
     var attemptLabel by mutableStateOf("")
-    var autoSolve by mutableStateOf(settings.autoSolve.value)
 
     var onOutcome: ((GeeTestOutcome) -> Unit)? = null
 
@@ -159,23 +155,17 @@ internal class GeeTestPanelHolder(private val context: Context, private val sett
     private val mainHandler = Handler(Looper.getMainLooper())
     private var webView: WebView? = null
 
-    /** Debug builds can automate the slider; release always leaves the drag to the user. */
-    val autoSolveAvailable: Boolean
-        get() = settings.automationAvailable
+    /** Runs once per visible panel; a challenge that was left mid-flight starts over. */
+    fun attach() {
+        resultSent = false
+        retry.reset()
+        reloadChallenge()
+    }
 
     private val assetLoader by lazy {
         WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
             .build()
-    }
-
-    /** Runs once per visible panel; a challenge that was left mid-flight starts over. */
-    fun attach() {
-        resultSent = false
-        retry.reset()
-        autoSolve = settings.autoSolve.value
-        if (!autoSolve) retry.handOverToUser()
-        reloadChallenge()
     }
 
     fun releaseWebView() {
@@ -257,22 +247,6 @@ internal class GeeTestPanelHolder(private val context: Context, private val sett
             "?x=${Uri.encode(config.toString())}"
     }
 
-    fun applyAutoSolve(enabled: Boolean) {
-        autoSolve = enabled
-        settings.setAutoSolve(enabled)
-        if (!enabled) {
-            retry.handOverToUser()
-            statusLine = "手动模式：请自己拖动滑块"
-            updateAttemptLabel()
-            reloadChallenge()
-        } else {
-            retry.reset()
-            statusLine = "自动模式：正在重试"
-            updateAttemptLabel()
-            reloadChallenge()
-        }
-    }
-
     fun reloadChallenge() {
         cancelWatchdog()
         solving = false
@@ -301,7 +275,7 @@ internal class GeeTestPanelHolder(private val context: Context, private val sett
         val step = if (solving) {
             GeeTestRetryMachine.Step(reload = false, settled = false)
         } else {
-            GeeTestRetryMachine.onChallengeReady(retry, autoSolve)
+            GeeTestRetryMachine.onChallengeReady(retry, autoEnabled = true)
         }
         updateAttemptLabel()
         val view = webView ?: return
@@ -336,10 +310,10 @@ internal class GeeTestPanelHolder(private val context: Context, private val sett
 
     private fun onChallengeFailed(reason: String) {
         if (resultSent) return
-        DiagnosticsLog.i(TAG, "attempt ${retry.attempts} rejected: $reason auto=$autoSolve")
+        DiagnosticsLog.i(TAG, "attempt ${retry.attempts} rejected: $reason")
         cancelWatchdog()
         solving = false
-        val step = GeeTestRetryMachine.onAttemptFailed(retry, autoSolve)
+        val step = GeeTestRetryMachine.onAttemptFailed(retry, autoEnabled = true)
         updateAttemptLabel()
         if (step.reload) {
             statusLine = "自动验证未通过，正在重试（$reason）"
@@ -360,7 +334,7 @@ internal class GeeTestPanelHolder(private val context: Context, private val sett
             DiagnosticsLog.i(TAG, "solve already running")
             return
         }
-        DiagnosticsLog.i(TAG, "solve start attempt=${retry.attempts} auto=$autoSolve")
+        DiagnosticsLog.i(TAG, "solve start attempt=${retry.attempts}")
         solving = true
         loadHelpers(view) {
             DiagnosticsLog.i(TAG, "helpers loaded")

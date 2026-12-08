@@ -42,8 +42,9 @@ import gh.shizkmoon.yawworld.ui.theme.YawMotion
  *
  * 时长 and 配速 sit under it in one row of two, label over value, no dividers and no equal thirds:
  * the old four-cell grid gave 距离 the same 24 sp as 点位 and split everything with hairlines, which
- * is a dashboard, not a run. 点位 is no longer a metric here — it is sheet material (the status
- * sheet's 「点位」 row), and it was only ever a progress tally the route already draws.
+ * is a dashboard, not a run. 点位 is no longer a metric here: the route draws passed and pending
+ * checkpoints and the finish dialog reports the count; the tally was only ever a number nobody
+ * could act on mid-run.
  *
  * 时长 ticks once a second and swaps its string with no animation: a crossfade per second is noise,
  * and none of FitoTrack / OpenTracks / RunnerUp animates its numbers. 配速 changes rarely and keeps

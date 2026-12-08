@@ -50,11 +50,6 @@ open class FakeGateway : SportsWorldApi {
 
     override suspend fun destinationRunPoints(body: String): ApiReply = unsupported("destinationRunPoints")
 
-    override suspend fun runModePolicy(body: String): ApiReply = unsupported("runModePolicy")
-
-    override suspend fun runDistancePoints(distance: Int, body: String): ApiReply =
-        unsupported("runDistancePoints")
-
     override suspend fun runGeoFences(body: String): ApiReply = unsupported("runGeoFences")
 
     override suspend fun semesterRunSummary(body: String): ApiReply = unsupported("semesterRunSummary")

@@ -35,11 +35,17 @@ class CheckpointTrackerTest {
         CoordinateSystem.GCJ02,
     )
 
-    private fun checkpoint(id: Int, metersNorth: Double, radius: Double = 0.0) = RunCheckpoint(
+    private fun checkpoint(
+        id: Int,
+        metersNorth: Double,
+        radius: Double = 0.0,
+        fixed: Boolean = false,
+    ) = RunCheckpoint(
         id = id,
         name = "P$id",
         gcj02 = pointAt(metersNorth),
         radiusMeters = radius,
+        isFixed = fixed,
     )
 
     @Test
@@ -163,5 +169,62 @@ class CheckpointTrackerTest {
         assertEquals(listOf(true, false), rebuilt.all.map { it.passed })
         assertEquals(listOf(1, 2), rebuilt.all.map { it.order })
         assertFalse(rebuilt.sequential)
+    }
+
+    // ---- isFixed（必经点）------------------------------------------------------------------
+    // 判定用不到 `isFixed`（core 的判定文档里压根没这一列），这里钉的是它跟着点走：建、重建、
+    // 复位之后都还在，地图才有东西可画。
+
+    @Test
+    fun isFixedTravelsWithThePointThroughResetAndRebuild() {
+        val checkpoints = listOf(
+            checkpoint(1, metersNorth = 0.0, fixed = true),
+            checkpoint(2, metersNorth = 1_000.0),
+        )
+        val tracker = CheckpointTracker(checkpoints)
+
+        assertEquals(listOf(true, false), tracker.all.map { it.isFixed })
+        assertEquals(true, tracker.nextCheckpoint()?.isFixed)
+
+        tracker.reset()
+        assertEquals(listOf(true, false), tracker.all.map { it.isFixed })
+
+        assertEquals(listOf(true, false), tracker.rebuilt(checkpoints).all.map { it.isFixed })
+    }
+
+    @Test
+    fun isFixedComesBackAfterAnAnswerThatHasNoColumnForIt() {
+        // core 拿自己的点文档判定，答回来的每个点都不带 `isFixed`。把它记住的是 tracker，
+        // 否则跑过第一个 fix 之后必经点就变成了普通点。
+        CheckpointRules.default = object : CheckpointRules {
+            override fun judge(
+                states: List<CheckpointState>,
+                fix: GeoPoint,
+                sequential: Boolean,
+                defaultRadiusMeters: Double,
+            ): CheckpointJudgement =
+                ScriptedCheckpointRules.judge(states, fix, sequential, defaultRadiusMeters)
+                    .let { answer ->
+                        CheckpointJudgement(
+                            states = answer.states.map { it.copy(isFixed = false) },
+                            newlyPassed = answer.newlyPassed.map { it.copy(isFixed = false) },
+                        )
+                    }
+
+            override fun next(states: List<CheckpointState>, sequential: Boolean) =
+                ScriptedCheckpointRules.next(states, sequential)?.copy(isFixed = false)
+        }
+        val tracker = CheckpointTracker(
+            listOf(
+                checkpoint(1, metersNorth = 0.0, fixed = true),
+                checkpoint(2, metersNorth = 1_000.0),
+            ),
+        )
+
+        assertEquals(true, tracker.nextCheckpoint()?.isFixed)
+        val passedNow = tracker.update(pointAt(1.0))
+        assertTrue(tracker.all.first().passed)
+        assertEquals(listOf(true), passedNow.map { it.isFixed })
+        assertEquals(listOf(true, false), tracker.all.map { it.isFixed })
     }
 }

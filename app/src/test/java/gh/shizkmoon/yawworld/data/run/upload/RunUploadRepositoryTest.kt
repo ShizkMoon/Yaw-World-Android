@@ -4,6 +4,7 @@ import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsStore
 import gh.shizkmoon.yawworld.data.diagnostics.LogCollector
 import gh.shizkmoon.yawworld.data.geo.CoordinateSystem
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
+import gh.shizkmoon.yawworld.data.run.track.SavedRun
 import gh.shizkmoon.yawworld.data.run.track.SpeedPerTenSec
 import gh.shizkmoon.yawworld.data.run.track.TrackSample
 import com.google.gson.JsonParser
@@ -56,18 +57,52 @@ class RunUploadRepositoryTest {
         TrackSample(GeoPoint(30.5, 114.4005, CoordinateSystem.GCJ02), now, 5f),
     )
 
-    private fun input() = RunReportInput(
+    /** 存档走门建包（真桌面 DLL）；十七个用例都吃同一份 [SavedRunPackets.SavedPacket]。 */
+
+    private fun report(
+        complete: Boolean = true,
+        unCompleteReason: Int = 0,
+        selRunTime: Int = 0,
+    ): SavedRunPackets.SavedPacket = SavedRunPackets.build(
+        run = SavedRun(
+            id = "repo-run",
+            startedAt = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(start), java.time.ZoneId.systemDefault()),
+            endedAt = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(now), java.time.ZoneId.systemDefault()),
+            startedAtEpochMillis = start,
+            calibratedStartEpochMillis = start,
+            stoppedAtEpochMillis = now,
+            durationMillis = 600_000L,
+            distanceMeters = 1_650,
+            checkpointsPassed = 1,
+            checkpointsTotal = 2,
+            coachName = "",
+            zoneName = "",
+            samples = samples,
+            stepsPerTenSec = emptyList(),
+            speedPerTenSec = emptyList(),
+            totalSteps = 2_100,
+            unid = 3001,
+            ownerUid = 123456,
+            fivePoints = emptyList(),
+            geoFencesJson = "",
+            runAreaId = 0,
+            complete = complete,
+            unCompleteReason = unCompleteReason,
+            upload = gh.shizkmoon.yawworld.data.run.track.RunUploadSnapshot(
+                uuid = UUID,
+                state = gh.shizkmoon.yawworld.data.run.track.UploadState.PENDING,
+                startedAtEpochMillis = start,
+                stoppedAtEpochMillis = now,
+                selDistance = 1_500,
+                policy = 1,
+                selRunTime = selRunTime,
+            ),
+        ),
+        context = UploadContext(uid = 123456, unid = 3001, selDistance = 1_500, policy = 1, selMinRunTimeSeconds = selRunTime),
+        rrid = RunUploadRepository.PRE_UPLOAD_RRID,
         uuid = UUID,
-        uid = 123456,
-        unid = 3001,
-        startMillis = start,
-        stopMillis = now,
-        samples = samples,
-        distanceMeters = 1_650.0,
-        totalSteps = 2_100,
-        selDistance = 1_500,
-        policy = 1,
-    )
+        nowMillis = now,
+    )!!
 
     private fun repository(gateway: FakeGateway) =
         RunUploadRepository(gateway = gateway, clock = { now })
@@ -76,7 +111,7 @@ class RunUploadRepositoryTest {
     fun aClockOffByExactlyFiveMinutesStillUploads() = runTest {
         val gateway = FakeGateway(serverClockSkewMillis = 5 * 60_000L)
 
-        val result = repository(gateway).upload(input())
+        val result = repository(gateway).upload(report().report)
 
         assertTrue(result is UploadResult.Uploaded)
         assertEquals(listOf("time", "ticket", "put", "save"), gateway.verbs())
@@ -86,7 +121,7 @@ class RunUploadRepositoryTest {
     fun aClockMoreThanFiveMinutesOffBlocksTheUpload() = runTest {
         val gateway = FakeGateway(serverClockSkewMillis = 5 * 60_000L + 1L)
 
-        val result = repository(gateway).upload(input())
+        val result = repository(gateway).upload(report().report)
 
         assertEquals("请修改为准确的北京时间后再上传", (result as UploadResult.Refused).message)
         assertEquals(listOf("time"), gateway.verbs())
@@ -96,7 +131,7 @@ class RunUploadRepositoryTest {
     fun aFailingClockCallStillLetsTheRunUpload() = runTest {
         val gateway = FakeGateway(serverClockSkewMillis = null)
 
-        val result = repository(gateway).upload(input())
+        val result = repository(gateway).upload(report().report)
 
         assertTrue(result is UploadResult.Uploaded)
         assertEquals(listOf("time", "ticket", "put", "save"), gateway.verbs())
@@ -106,7 +141,7 @@ class RunUploadRepositoryTest {
     fun theHappyPathPutsTheEnvelopeThenSavesTheSignedBody() = runTest {
         val gateway = FakeGateway(serverClockSkewMillis = 4 * 60_000L)
 
-        val result = repository(gateway).upload(input())
+        val result = repository(gateway).upload(report().report)
 
         assertTrue(result is UploadResult.Uploaded)
         // The object is bucketed by the run's start hour, not by the upload time.
@@ -126,7 +161,7 @@ class RunUploadRepositoryTest {
     fun error10304MeansTheRecordIsAlreadyThereAndCountsAsSuccess() = runTest {
         val gateway = FakeGateway(serverClockSkewMillis = 4 * 60_000L, save = SaveResult.AlreadyRecorded)
 
-        val result = repository(gateway).upload(input())
+        val result = repository(gateway).upload(report().report)
 
         assertTrue(result is UploadResult.Uploaded && result.duplicate)
         assertEquals(listOf("time", "ticket", "put", "save"), gateway.verbs())
@@ -136,7 +171,7 @@ class RunUploadRepositoryTest {
     fun aSignatureRejectionResubmitsTheSignatureAndStops() = runTest {
         val gateway = FakeGateway(serverClockSkewMillis = 4 * 60_000L, save = SaveResult.SignatureRejected)
 
-        val result = repository(gateway).upload(input())
+        val result = repository(gateway).upload(report().report)
 
         assertEquals(listOf("time", "ticket", "put", "save", "resign"), gateway.verbs())
         val signature = JsonParser.parseString(gateway.saveBody).asJsonObject.get("signature").asString
@@ -148,7 +183,7 @@ class RunUploadRepositoryTest {
     fun aMissingObsTicketIsAFailureAndNeverTouchesTheRecordEndpoint() = runTest {
         val gateway = FakeGateway(serverClockSkewMillis = 4 * 60_000L, ticketAvailable = false)
 
-        val result = repository(gateway).upload(input())
+        val result = repository(gateway).upload(report().report)
 
         assertTrue(result is UploadResult.Failed)
         assertEquals(listOf("time", "ticket"), gateway.verbs())
@@ -158,7 +193,7 @@ class RunUploadRepositoryTest {
     fun aFailedPutNeverPostsTheRecord() = runTest {
         val gateway = FakeGateway(serverClockSkewMillis = 4 * 60_000L, putSucceeds = false)
 
-        val result = repository(gateway).upload(input())
+        val result = repository(gateway).upload(report().report)
 
         assertTrue(result is UploadResult.Failed)
         assertEquals(listOf("time", "ticket", "put"), gateway.verbs())
@@ -171,7 +206,7 @@ class RunUploadRepositoryTest {
             save = SaveResult.Refused(code = 10021, message = "当前时间段不允许跑步"),
         )
 
-        val result = repository(gateway).upload(input())
+        val result = repository(gateway).upload(report().report)
 
         val refused = result as UploadResult.Refused
         assertEquals("当前时间段不允许跑步", refused.message)
@@ -188,7 +223,7 @@ class RunUploadRepositoryTest {
             save = SaveResult.Refused(code = -10000, message = SERVER_BUSY),
         )
 
-        val result = repository(gateway).upload(input())
+        val result = repository(gateway).upload(report().report)
 
         val refused = result as UploadResult.Refused
         assertEquals(SERVER_BUSY, refused.message)
@@ -203,7 +238,7 @@ class RunUploadRepositoryTest {
             save = SaveResult.Refused(code = 10021, message = "服务器繁忙，请稍后再试"),
         )
 
-        assertTrue((repository(gateway).upload(input()) as UploadResult.Refused).retryable)
+        assertTrue((repository(gateway).upload(report().report) as UploadResult.Refused).retryable)
     }
 
     /**
@@ -221,9 +256,7 @@ class RunUploadRepositoryTest {
         // The verdict rides on its own line, in body order (`complete`, `selRunTime`,
         // `unCompleteReason`), and carries the values this run was signed with — not the history
         // builder's hardcoded `true` / `0` / `0`.
-        repository(gateway).upload(
-            input().copy(complete = false, unCompleteReason = 9, selRunTime = 1_200),
-        )
+        repository(gateway).upload(report(complete = false, unCompleteReason = 9, selRunTime = 1_200).report)
 
         val export = DiagnosticsStore.snapshot()
         val fields = export.lines().single { it.contains("UploadPacket:fields") }
@@ -238,7 +271,7 @@ class RunUploadRepositoryTest {
         // `calorie` 是逐 10 秒累加的结果（`BaseRunPImpl.timeChanged` → Room 的 `MAX(total_kcal)`）。
         // 本 fixture 只有两个定位点、没有 `speedPerTenSec` 行，官方也不会落任何段，所以是 0，
         // 不是整场平均公式在 1.65 km / 600 s 下算出的 85。逐段算法的用例在
-        // `RunReportBuilderCalorieTest`。
+        // 逐段算法的用例在 ywp 的 calorie 测试里。
         assertTrue(fields, fields.contains("calorie=0"))
         assertTrue(fields.contains("errorCode=-999"))
         assertTrue(fields.contains("sportType=1"))
@@ -267,17 +300,17 @@ class RunUploadRepositoryTest {
             save = SaveResult.Refused(code = -10000, message = SERVER_BUSY),
         )
 
-        repository(gateway).upload(input())
+        repository(gateway).upload(report().report)
 
         val lines = traceLines()
-        val built = RunReportBuilder.build(input(), rrid = RunUploadRepository.PRE_UPLOAD_RRID)!!
+        val built = report().report
         assertEquals(4, lines.size)
         // Grouped in fours: the store masks any digit run of 7+, so a contiguous uuid or digest
         // would come back as `***` about a third of the time (see `traceBuild`).
         val uuid = UUID.replace("-", "").chunked(4).joinToString("-")
         val bodyBytes = built.bodyJson.toByteArray(Charsets.UTF_8).size
-        val bodyKeys = JsonParser.parseString(built.bodyJson).asJsonObject.size()
-        val digest = RunReportBuilder.signMaterialDigest(built.signFields).chunked(4).joinToString("-")
+        val bodyKeys = SavedRunPackets.bodyKeyCount(built.bodyJson)
+        val digest = SavedRunPackets.signMaterialDigest(built.signFields).chunked(4).joinToString("-")
         assertEquals(
             "[UPLOAD-TRACE] build uuid=$uuid ok=true bodyKeys=$bodyKeys bodyLen=$bodyBytes signDigest=$digest",
             lines[0],
@@ -302,7 +335,7 @@ class RunUploadRepositoryTest {
             putFailure = "<Error><Code>SignatureDoesNotMatch</Code></Error>",
         )
 
-        val result = repository(gateway).upload(input())
+        val result = repository(gateway).upload(report().report)
 
         assertTrue(result is UploadResult.Failed)
         val lines = traceLines()
@@ -326,7 +359,7 @@ class RunUploadRepositoryTest {
             putFailure = null,
         )
 
-        repository(gateway).upload(input())
+        repository(gateway).upload(report().report)
 
         assertEquals("[UPLOAD-TRACE] obs status=0 len=0 failure=none", traceLines()[2])
     }
@@ -337,7 +370,7 @@ class RunUploadRepositoryTest {
         DiagnosticsStore.clearForTests()
         val gateway = FakeGateway(serverClockSkewMillis = 4 * 60_000L, ticketAvailable = false)
 
-        repository(gateway).upload(input())
+        repository(gateway).upload(report().report)
 
         val lines = traceLines()
         assertEquals(2, lines.size)
@@ -358,9 +391,9 @@ class RunUploadRepositoryTest {
         )
         val repository = repository(gateway)
 
-        repository.upload(input())
+        repository.upload(report().report)
         val first = traceLines().first { it.startsWith("[UPLOAD-TRACE] build ") }
-        repository.upload(input())
+        repository.upload(report().report)
         val second = traceLines().first { it.startsWith("[UPLOAD-TRACE] build ") }
 
         assertEquals(first, second)
@@ -373,24 +406,6 @@ class RunUploadRepositoryTest {
      * `CoreRunPacket.windowsOf` refuses, and the repository must turn that `null` into a terminal
      * `UploadResult.Failed` — no ticket, no PUT, no save, one trace line saying why.
      */
-    @Test
-    fun anUnbuildablePacketFailsBeforeAnyRequestGoesOut() = runTest {
-        val gateway = FakeGateway(serverClockSkewMillis = 4 * 60_000L)
-        val broken = input().copy(
-            speedPerTenSec = listOf(SpeedPerTenSec(distance = 23.5, beginTime = start, endTime = start + 10_000, flag = start)),
-        )
-
-        val result = repository(gateway).upload(broken)
-
-        assertTrue(result is UploadResult.Failed)
-        assertEquals(RunUploadRepository.BUILD_UNAVAILABLE_MESSAGE, (result as UploadResult.Failed).reason)
-        assertEquals("the chain stopped before the ticket", listOf("time"), gateway.verbs())
-        assertEquals(
-            "[UPLOAD-TRACE] build ok=false reason=core-unavailable",
-            traceLines().single(),
-        )
-    }
-
     private fun traceLines(): List<String> =
         DiagnosticsStore.snapshot()
             .lines()

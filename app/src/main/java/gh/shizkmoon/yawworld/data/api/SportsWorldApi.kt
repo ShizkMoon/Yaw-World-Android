@@ -60,15 +60,6 @@ interface SportsWorldApi {
      */
     suspend fun destinationRunPoints(body: String): ApiReply
 
-    /**
-     * Run-mode policy. Body `{runMode, ruleUpdateTime, geoFenceUpdateTime, selectUnid,
-     * operateType}`; `runMode=1` is the scored run (`.agents/knowledge/client-architecture.md` §1.2).
-     */
-    suspend fun runModePolicy(body: String): ApiReply
-
-    /** Random/sequential checkpoint points; `distance` is `runRuleModel.minDistance` (metres). */
-    suspend fun runDistancePoints(distance: Int, body: String): ApiReply
-
     /** Run-area geofences. Body `{"geoFenceUpdateTime":0}`; 0 asks for the full set. */
     suspend fun runGeoFences(body: String): ApiReply
 

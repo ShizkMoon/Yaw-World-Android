@@ -1,7 +1,7 @@
 ---
 name: api-endpoint-contracts
 description: 89 条端点全景表（分级/域/路径）、逐端点实测字段表（类型/单位/陷阱）、跨端点关系、absent 端点、写操作禁令
-updated: 2026-12-01
+updated: 2026-12-08
 ---
 
 # 端点契约（全景表 + 逐端点实测字段表）
@@ -49,6 +49,10 @@ updated: 2026-12-01
 
 user/info 的回退。9 键：`gender/name/perSign/campusName/departmentName/enrollmentYear/icon/uid/bicon`，全部同一轮形状：gender(int)、name/perSign/campusName/departmentName/icon/bicon(string)、enrollmentYear(int)、uid(**string** 8 位)。实体 `authorType` 线上不返回。`?uid=` 传整数形字符串服务端接受。历史上出现过的一次 401 是旧会话 token 过期，不是契约失败。
 
+**头像两键的行为（2026-12-07 实测，uid=14859797 未设过头像）**：`icon` 与 `bicon` 同步返回**空串**——默认头像没有占位 URL，客户端必须自己渲染占位（现有昵称尾字做法仍然必要）。设置过头像的用户两键的值是**头像仓库的完整 URL**（同一仓库 `swapp-image.gxapp.iydsj.com/user-head-img/<日期>/<hash>.<jpg|jpeg|png>` 的实证见 home/page 的 `todayRunner.avatarUrls`；设头像后 user/info 两键的具体值未直接实测，是同仓库 URL 属推断）。
+
+**头像仓库可下载性（同轮实测）**：`https://swapp-image.gxapp.iydsj.com/user-head-img/…` GET 200、`image/jpeg`（65 KB 样本）；**老域名 `http://swapp-images.iydsj.com`（无 gxapp，2019 年存量 URL）GET 404**——存量头像 URL 会失效，头像显示必须有加载失败回退。`avatarUrls` 里 http/https 混杂、三个域名并存（swapp-image.gxapp.iydsj.com / swapp-images.iydsj.com）。`GET api/v70300/message/{commentList,likeList}`（discovery 域）响应形状 `data:{hasMore,lastId,list:[]}`（本账号无人互动，列表空，未见作者头像形状）。
+
 ### `GET api/v70103/university/getUserInformation`（static）
 
 换校前查询（ChangeCampusBean），无参。
@@ -63,7 +67,7 @@ user/info 的回退。9 键：`gender/name/perSign/campusName/departmentName/enr
 
 无参数（按 token 认人）。响应 `TeaClassResModel`：`{startTime, endTime, systemTime（**Long?，实测整轮 null**—— lateinit 未填充，别用原生 long 接）, semesterName, quitClass, teacherResModels[]}`。每老师 5 键 `mid`(int 老师主键)/`teacherName`/`campusId`(string)/`myTeacher`(bool)/`classResModels[]`；每班 5 键 `cid/className/myClass/maxStudent(-1=不限)/studentCount`。
 
-**这是全校目录不是「我的课」**：实测 36 个老师全 `myTeacher=false`。绑定态唯一可靠来源是这里的 `myTeacher`/`myClass` 布尔（见 [[run-gate-and-abandon]]）。实体没有院系/职称/评分字段——不要编造。没有独立的搜索老师接口。**绑定后的回读形状变化**（解析必须容错）：绑定老师的 `classResModels` 只剩 `myClass:true` 的班，且 `maxStudent`/`studentCount` 从数值变 **null**。`quitClass:1` **不挡服务端绑定**（回读恒 1 但 choose/class 照样成功）——退出标记与能否重选不是同一门禁。
+**这是全校目录不是「我的课」**：实测 36 个老师全 `myTeacher=false`。绑定态唯一可靠来源是这里的 `myTeacher`/`myClass` 布尔（见 [[run-gate-and-abandon]]）。绑定只有选老师 + 选课：实体没有职称/评分字段，也没有院系这一项，不要编造。没有独立的搜索老师接口。**绑定后的回读形状变化**（解析必须容错）：绑定老师的 `classResModels` 只剩 `myClass:true` 的班，且 `maxStudent`/`studentCount` 从数值变 **null**。`quitClass:1` **不挡服务端绑定**（回读恒 1 但 choose/class 照样成功）——退出标记与能否重选不是同一门禁。
 
 ### `POST api/v67/student/choose/class`（写操作，body 已实测 confirmed）
 

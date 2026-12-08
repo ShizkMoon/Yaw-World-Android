@@ -6,8 +6,14 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import gh.shizkmoon.yawworld.data.AppContainer
+import com.google.gson.JsonParser
 import gh.shizkmoon.yawworld.data.api.ApiException
+import gh.shizkmoon.yawworld.data.api.NativeCore
+import gh.shizkmoon.yawworld.data.api.NativeSession
 import gh.shizkmoon.yawworld.data.api.NativeSimulator
+import gh.shizkmoon.yawworld.data.api.coreAnswer
+import gh.shizkmoon.yawworld.data.api.coreRequest
+import gh.shizkmoon.yawworld.data.api.textAt
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import gh.shizkmoon.yawworld.data.campus.CampusDocument
 import gh.shizkmoon.yawworld.data.campus.CampusRepository
@@ -88,6 +94,10 @@ enum class SimulatorPhase {
  * [distanceMeters] is the sim's own `total_m`, and [durationSeconds] its own `total_sec`: the
  * sim plans a recorded length inside the rules' bounds and paces it with the physiological model,
  * so the preview and the uploaded `totalDis` read the same numbers.
+ *
+ * 六格数值的红态与计入值全部由 yws 的 `simPreview` 报出（Kotlin 只读和渲染，2026-12-07 用户口径）：
+ * 配速/步频出带、开跑出窗各一枚布尔；计入是过起计线、扣今日已计入、受日上限封顶后的值，
+ * 任一不合规记 0。
  */
 data class RecordPreview(
     val track: List<GeoPoint>,
@@ -99,7 +109,21 @@ data class RecordPreview(
     val cadenceSpm: Int,
     /** Wall-clock start of the simulated run (now − total seconds), epoch milliseconds. */
     val startEpochMillis: Long,
-)
+    /** 计入里程（米）：低于起计线记 0，超出当日剩余额度封顶，任一不合规记 0。 */
+    val creditedMeters: Int,
+    /** 四个红态格与两个窗口格的判定，口径在 yws 的 `sim_preview_json`。 */
+    val paceTooSlow: Boolean,
+    val paceTooFast: Boolean,
+    val cadenceTooLow: Boolean,
+    val cadenceTooHigh: Boolean,
+    val outsideValidTime: Boolean,
+    val outsideValidDate: Boolean,
+) {
+    /** 任一格红即不合格：服务端对这样的记录不给里程（计入一并记 0）。 */
+    val qualified: Boolean
+        get() = !paceTooSlow && !paceTooFast && !cadenceTooLow && !cadenceTooHigh &&
+            !outsideValidTime && !outsideValidDate
+}
 
 /**
  * One physiological parameter the runner can override, with the slider bounds the sim enforces.
@@ -218,8 +242,6 @@ data class SimulatorUiState(
     val phase: SimulatorPhase = SimulatorPhase.IDLE,
     /** The simulated record the last 生成 built: on the map, in memory only. */
     val preview: RecordPreview? = null,
-    /** The qualifying verdict on [preview]; null when nothing is previewed. */
-    val qualification: RecordQualification? = null,
     /**
      * The last send's verdict; drives the 重新上传 gate. Its wording lives in [uploadDialog] and
      * the diagnostics log only — the buttons carry the state (上传中… / 重新上传 / 上传成功).
@@ -291,8 +313,7 @@ data class SimulatorUiState(
      */
     val canUpload: Boolean
         get() = phase == SimulatorPhase.PREVIEWED && preview != null &&
-            qualification?.qualified != false &&
-            (qualification == null || qualification.creditedMeters > 0)
+            preview.qualified && preview.creditedMeters > 0
 
     /**
      * Whether 重新上传 can do anything: the record is still in memory after a failed send, and the
@@ -301,63 +322,6 @@ data class SimulatorUiState(
      */
     val canRetryUpload: Boolean
         get() = phase == SimulatorPhase.SENT && uploadState == UploadState.PENDING && !uploadCooldown
-}
-
-/**
- * The qualifying verdict on one previewed record, against the rule the run area carried.
- *
- * The page refuses to upload an unqualified record outright — the button greys out and the failing
- * numbers turn red — because a record the server would reject should not leave the phone on the
- * runner's tap. Each field is null when there is no rule value to check against.
- */
-data class RecordQualification(
-    /** 模拟记录的有效配速，秒/公里；规则带 `speedTop`（快界）/`speedBottom`（慢界）都是 min/km。 */
-    val paceSecondsPerKm: Int,
-    /** 模拟记录的平均移动步频，步/分；规则带 `stepBottom`/`stepTop` 同为步/分。 */
-    val cadenceSpm: Int,
-    /** Rule thresholds, null when the server sent none. */
-    val paceBottomSecondsPerKm: Int?,
-    val paceTopSecondsPerKm: Int?,
-    val cadenceBottomSpm: Int?,
-    val cadenceTopSpm: Int?,
-    /**
-     * 有效时段判定：模拟记录的开跑时刻是否落在 mod 规则的 `validTime` 窗口内（只审开跑，
-     * 结束时刻不审）。mod 没带窗口时是 null（无从判定，不拦）；窗外是 false——服务端会回
-     * 11016，这样的记录不该离开手机，按钮灰掉而不是靠服务端退回。
-     */
-    val insideValidTime: Boolean?,
-    /**
-     * 学期窗判定：开跑日期是否落在 mod 规则的 `validDate` 区间内（与 [insideValidTime] 同为
-     * 只审开跑）。mod 没带学期窗时是 null（不拦）；窗外是 false——学期外的记录服务端不认。
-     */
-    val insideValidDate: Boolean? = null,
-    /**
-     * 计入里程，米：实跑里程按规则上下限截断后的那部分（低于下限记 0，超出日目标封顶）。
-     * 任一判定（配速、步频、有效时段）不合规时也是 0——服务端对不合规记录不给里程。规则
-     * 值缺失（下限/上限为 0 或 null）时如实按实跑里程计，无上下限可截。
-     */
-    val creditedMeters: Int,
-) {
-    val paceTooSlow: Boolean
-        get() = paceBottomSecondsPerKm?.let { paceSecondsPerKm > it } == true
-    val paceTooFast: Boolean
-        get() = paceTopSecondsPerKm?.let { paceSecondsPerKm < it } == true
-    val cadenceTooLow: Boolean
-        get() = cadenceBottomSpm?.let { cadenceSpm < it } == true
-    val cadenceTooHigh: Boolean
-        get() = cadenceTopSpm?.let { cadenceSpm > it } == true
-
-    /** 有效时段没判定出来（mod 没带窗口）不拦；判出来了就必须在窗内。 */
-    val outsideValidTime: Boolean
-        get() = insideValidTime == false
-
-    /** 学期窗没判定出来（mod 没带 `validDate`）不拦；判出来了开跑日就必须在区间内。 */
-    val outsideValidDate: Boolean
-        get() = insideValidDate == false
-
-    val qualified: Boolean
-        get() = !paceTooSlow && !paceTooFast && !cadenceTooLow && !cadenceTooHigh &&
-            !outsideValidTime && !outsideValidDate
 }
 
 /**
@@ -434,6 +398,15 @@ class SimulatorViewModel(
      * library: the production call is [NativeSimulator.simRun].
      */
     private val simulate: (String) -> String = { input -> NativeSimulator.simRun(input) },
+    /**
+     * The preview door, injected for the same reason: the six stats and their red states are the
+     * record's own answer (`NativeSimulator.simPreview` in production), not a Kotlin derivation.
+     */
+    private val simPreview: (String) -> String = { input -> NativeSimulator.simPreview(input) },
+    /** 窗口/学期判定门（[NativeCore.modCovers]）——yws 的两个 `inValid*` 由此喂入。 */
+    private val modCovers: (String) -> String = { input -> NativeSession.modCovers(input) },
+    /** 记录形状门（[NativeSimulator.simRecord]），JVM 单测注入 canned 应答。 */
+    private val simRecord: (String) -> String = { input -> NativeSimulator.simRecord(input) },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SimulatorUiState())
@@ -531,6 +504,26 @@ class SimulatorViewModel(
         com.google.gson.JsonParser.parseString(modJson).asJsonObject
             .getAsJsonArray("policy")?.size() ?: 0 > 0
     }.getOrDefault(false)
+
+    /** The rule-band values the slider's distance band reads, in the rule's units. (判定与计入已归
+     * yws 的 simPreview，这里只剩滑杆的 minDistance/dayGoal。) */
+    private data class ModRuleBand(
+        /** 起计里程（米）：低于它服务端不给里程；0 表示规则没给。 */
+        val minDistance: Int,
+        /** 每日计分上限（米）：超出部分不计；0 表示规则没给。 */
+        val dayGoal: Double,
+    )
+
+    /** The rule band out of the mod's `policy[gender]`; null when the mod does not carry it. */
+    private fun modRules(modJson: String, sex: Int): ModRuleBand? = runCatching {
+        val policy = com.google.gson.JsonParser.parseString(modJson).asJsonObject
+            .getAsJsonArray("policy")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
+            ?: return null
+        ModRuleBand(
+            minDistance = policy.get("minDistance")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+            dayGoal = policy.get("dayGoal")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
+        )
+    }.getOrNull()
 
     /**
      * The distance band the account's own rule side carries, kilometres: `minDistance`（起计）to
@@ -726,6 +719,7 @@ class SimulatorViewModel(
                 // The record marks them all passed, because the generator visits every one.
                 passed = false,
                 order = index + 1,
+                isFixed = checkpoint.isFixed,
             )
         }
         _uiState.update {
@@ -916,7 +910,6 @@ class SimulatorViewModel(
                 it.copy(
                     phase = SimulatorPhase.GENERATING,
                     preview = null,
-                    qualification = null,
                     uploadState = null,
                     uploadDialog = null,
                     uploadCooldown = false,
@@ -925,7 +918,7 @@ class SimulatorViewModel(
             val built = withContext(computeDispatcher) { buildRecord(request, zone) }
             val alreadyToday = runCatching { creditedTodayMeters() }.getOrDefault(0)
             built
-                .onSuccess { record -> preview(record, request, alreadyToday) }
+                .onSuccess { raw -> preview(raw, request, alreadyToday) }
                 .onFailure { error ->
                     DiagnosticsLog.w(TAG, "generate failed: ${error.message}")
                     _uiState.update { it.copy(phase = SimulatorPhase.FAILED) }
@@ -949,63 +942,6 @@ class SimulatorViewModel(
         }.getOrNull()
     }
 
-    /** The rule band the record must satisfy, read from the mod's own `rules[gender]`: `speedTop` /
-     * `speedBottom` are min/km floats; `stepTop` / `stepBottom` are steps per minute. Null when the
-     * mod does not carry the gender's rules — the verdict then has no thresholds to fail on.
-     */
-    private fun modRules(modJson: String, sex: Int): ModRuleBand? = runCatching {
-        val policy = com.google.gson.JsonParser.parseString(modJson).asJsonObject
-            .getAsJsonArray("policy")?.get(sex)?.takeIf { it.isJsonObject }?.asJsonObject
-            ?: return null
-        ModRuleBand(
-            speedTop = policy.get("speedTop")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
-            speedBottom = policy.get("speedBottom")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
-            stepTop = policy.get("stepTop")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
-            stepBottom = policy.get("stepBottom")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
-            minDistance = policy.get("minDistance")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
-            dayGoal = policy.get("dayGoal")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0,
-        )
-    }.getOrNull()
-
-    /** The rule-band values the qualification and the credited distance read, in the rule's units. */
-    private data class ModRuleBand(
-        val speedTop: Double,
-        val speedBottom: Double,
-        val stepTop: Int,
-        val stepBottom: Double,
-        /** 起计里程（米）：低于它服务端不给里程；0 表示规则没给。 */
-        val minDistance: Int,
-        /** 每日计分上限（米）：超出部分不计；0 表示规则没给。 */
-        val dayGoal: Double,
-    )
-
-    /**
-     * 计入里程：实跑里程按起计线截断，再扣掉今天已经计入的部分后受每日上限封顶；配速、
-     * 步频、有效时段、学期窗任一不合规直接记 0。规则值缺失（0）时那一级截断不存在。
-     */
-    private fun creditedMeters(
-        distanceMeters: Int,
-        minMeters: Int,
-        capMeters: Int,
-        alreadyToday: Int,
-        paceTooSlow: Boolean,
-        paceTooFast: Boolean,
-        cadenceTooLow: Boolean,
-        cadenceTooHigh: Boolean,
-        outsideValidTime: Boolean,
-        outsideValidDate: Boolean,
-    ): Int {
-        if (paceTooSlow || paceTooFast || cadenceTooLow || cadenceTooHigh ||
-            outsideValidTime || outsideValidDate
-        ) {
-            return 0
-        }
-        if (minMeters > 0 && distanceMeters < minMeters) return 0
-        if (capMeters <= 0) return distanceMeters
-        val remaining = (capMeters - alreadyToday).coerceAtLeast(0)
-        return distanceMeters.coerceAtMost(remaining)
-    }
-
     /**
      * Where the generator reads the account's sex from. The account domain satisfies it in
      * production; a test satisfies it with a fixture, because the repository's HTTP face is not
@@ -1025,87 +961,104 @@ class SimulatorViewModel(
         }
     }
 
-    /** Publishes a built record as the preview: the map's polyline and the numbers beside it. */
-    private fun preview(record: SimRecordBuilder.SimRecord, request: SimRequest, alreadyToday: Int = 0) {
-        previewedRecord = PreviewedRecord(record = record, request = request)
-        // The rule band comes from the mod's own rules (the same document the sim paced against),
-        // not from the server's live `runModePolicy` — an out-of-window policy read would compare
-        // the record against rules it never ran under.
-        val rule = modRules(request.modJson, request.sex)
-        // 判定先算（计入依赖它们的结论），再一起交给 RecordQualification。
-        val paceBottomSecondsPerKm = rule?.speedBottom?.takeIf { it > 0.0 }?.let { (it * 60.0).toInt() }
-        val paceTopSecondsPerKm = rule?.speedTop?.takeIf { it > 0.0 }?.let { (it * 60.0).toInt() }
-        val cadenceBottomSpm = rule?.stepBottom?.takeIf { it > 0.0 }?.toInt()
-        val cadenceTopSpm = rule?.stepTop?.takeIf { it > 0 }
-        val paceTooSlow = paceBottomSecondsPerKm?.let { record.paceSecondsPerKm > it } == true
-        val paceTooFast = paceTopSecondsPerKm?.let { record.paceSecondsPerKm < it } == true
-        val cadenceTooLow = cadenceBottomSpm?.let { record.avgCadenceSpm < it } == true
-        val cadenceTooHigh = cadenceTopSpm?.let { record.avgCadenceSpm > it } == true
-        // 只审开跑（2026-12-05 用户口径：拟真链的开始时间 = 当前时刻 − 总用时，开跑在窗内
-        // 即有效；服务端 11016 同口径）。时段（validTime）与学期窗（validDate）双判，各有
-        // 缺省不拦的语义。
-        val doc = modState?.state?.value?.doc
-        val startMillis = record.samples.firstOrNull()?.timestampMillis ?: nowMillis()
-        val inside = doc?.coversStart(startMillis)
-        val insideSeason = doc?.coversSeason(startMillis)
-        val qualification = RecordQualification(
-            paceSecondsPerKm = record.paceSecondsPerKm,
-            cadenceSpm = record.avgCadenceSpm,
-            // The pace band is min/km (`speedTop` 2.17 = fastest allowed, `speedBottom` 10.0 =
-            // slowest allowed — both floats, per the rule-field dump): converted here to the
-            // seconds-per-kilometre the runner reads.
-            paceBottomSecondsPerKm = paceBottomSecondsPerKm,
-            paceTopSecondsPerKm = paceTopSecondsPerKm,
-            // The step band is already steps per minute (`stepBottom` 60 / `stepTop` 300): core's
-            // segment judgement divides summed 10-second rows by elapsed minutes
-            // (`avg_step = steps*60/total_time`, `segments.rs`), so no conversion applies.
-            cadenceBottomSpm = cadenceBottomSpm,
-            cadenceTopSpm = cadenceTopSpm,
-            insideValidTime = inside,
-            insideValidDate = insideSeason,
-            creditedMeters = creditedMeters(
-                distanceMeters = record.distanceMeters,
-                minMeters = rule?.minDistance?.takeIf { it > 0 } ?: 0,
-                capMeters = rule?.dayGoal?.takeIf { it > 0.0 }?.toInt() ?: 0,
-                alreadyToday = alreadyToday,
-                paceTooSlow = paceTooSlow,
-                paceTooFast = paceTooFast,
-                cadenceTooLow = cadenceTooLow,
-                cadenceTooHigh = cadenceTooHigh,
-                outsideValidTime = inside == false,
-                outsideValidDate = insideSeason == false,
+    /**
+     * mod 的两个准入判定（[NativeCore.modCovers]，窗口/学期判定的唯一实现），以
+     * `(键, 值)` 对的形式给进 yws 的 simPreview 请求——判定缺席（规则没带该阈值）不进请求，
+     * yws 自己的兜底解析按「无阈值=不判」接住。
+     */
+    private fun modCoversVerdicts(modJson: String, startMillis: Long, zoneOffset: Int): List<Pair<String, Boolean>> {
+        val answer = coreAnswer(
+            modCovers(
+                coreRequest {
+                    addProperty("text", modJson)
+                    addProperty("startMillis", startMillis)
+                    addProperty("zoneOffsetSeconds", zoneOffset)
+                },
             ),
+        )
+        answer.get("error")?.takeIf { it.isJsonPrimitive }?.let { error ->
+            DiagnosticsLog.w(TAG, "modCovers failed: ${error.asString}")
+            return emptyList()
+        }
+        return listOf("inValidTime", "inValidDate").mapNotNull { key ->
+            answer.get(key)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asBoolean?.let { key to it }
+        }
+    }
+
+    /** Publishes a built record as the preview: the map's polyline and the numbers beside it. */
+    private fun preview(raw: String, request: SimRequest, alreadyToday: Int) {
+        // The six stats and their verdicts are the record's own answer (yws 的 simPreview，判定
+        // 与计入都在那边): the door carries a refused plan's own error through, so the page fails
+        // the same way simRun would have. The start stamp is the same truncation the door applies
+        // (start = now − total_sec 截断)，预计算它只为把 mod 的两个准入判定先在 core 算好——
+        // 窗口/学期判定的唯一实现在 NativeCore.modCovers，yws 收事实不收第二份规则。
+        val now = nowMillis()
+        val zoneOffset = ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds
+        val totalSec = runCatching { JsonParser.parseString(raw).asJsonObject.get("total_sec")?.takeIf { it.isJsonPrimitive }?.asDouble }
+            .getOrNull() ?: 0.0
+        val startEpochMillis = now - (totalSec.toLong()) * 1000
+        // 没有窗口/学期阈值时判定是 null：省略键，yws 的兜底解析（无规则=不判）接住。
+        val requestJson = coreRequest {
+            addProperty("raw", raw)
+            addProperty("mod", request.modJson)
+            addProperty("sex", request.sex)
+            addProperty("nowMillis", now)
+            addProperty("alreadyToday", alreadyToday)
+            addProperty("zoneOffsetSeconds", zoneOffset)
+            modCoversVerdicts(request.modJson, startEpochMillis, zoneOffset).forEach { (key, value) ->
+                addProperty(key, value)
+            }
+        }
+        val answer = coreAnswer(simPreview(requestJson))
+        if (answer.has("error")) {
+            DiagnosticsLog.w(TAG, "generate failed: ${answer.textAt("error")}")
+            _uiState.update { it.copy(phase = SimulatorPhase.FAILED) }
+            return
+        }
+        fun longAt(key: String): Long = answer.get(key)?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L
+        fun intAt(key: String): Int = answer.get(key)?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
+        fun boolAt(key: String): Boolean = answer.get(key)?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
+        // The record itself is parsed for the map and the upload chain only; the stamp is the
+        // answer's own start (the submission chain's rule, applied inside the door).
+        val record = SimRecordBuilder.parse(raw, startEpochMillis)
+        previewedRecord = PreviewedRecord(record = record, request = request)
+        val preview = RecordPreview(
+            track = record.samples.map { sample -> sample.point },
+            distanceMeters = intAt("distanceMeters"),
+            durationSeconds = longAt("durationSeconds"),
+            paceSecondsPerKm = intAt("paceSecondsPerKm"),
+            cadenceSpm = intAt("cadenceSpm"),
+            startEpochMillis = startEpochMillis,
+            creditedMeters = intAt("creditedMeters"),
+            paceTooSlow = boolAt("paceTooSlow"),
+            paceTooFast = boolAt("paceTooFast"),
+            cadenceTooLow = boolAt("cadenceTooLow"),
+            cadenceTooHigh = boolAt("cadenceTooHigh"),
+            outsideValidTime = boolAt("outsideValidTime"),
+            outsideValidDate = boolAt("outsideValidDate"),
         )
         _uiState.update {
             it.copy(
                 phase = SimulatorPhase.PREVIEWED,
-                preview = RecordPreview(
-                    track = record.samples.map { sample -> sample.point },
-                    distanceMeters = record.distanceMeters,
-                    durationSeconds = record.durationSeconds,
-                    paceSecondsPerKm = record.paceSecondsPerKm,
-                    cadenceSpm = record.avgCadenceSpm,
-                    startEpochMillis = startMillis,
-                ),
-                qualification = qualification,
+                preview = preview,
             )
         }
         DiagnosticsLog.i(
             TAG,
-            "previewed distance=${record.distanceMeters} duration=${record.durationSeconds}s " +
-                "pace=${record.paceSecondsPerKm}s/km cadence=${record.avgCadenceSpm}spm " +
-                "samples=${record.samples.size} qualified=${qualification.qualified} " +
-                "insideValidTime=$inside insideValidDate=$insideSeason",
+            "previewed distance=${preview.distanceMeters} duration=${preview.durationSeconds}s " +
+                "pace=${preview.paceSecondsPerKm}s/km cadence=${preview.cadenceSpm}spm " +
+                "samples=${record.samples.size} qualified=${preview.qualified} " +
+                "credited=${preview.creditedMeters}",
         )
     }
 
     /** The sim call. Pure apart from the injected call; off the main thread. */
-    private fun buildRecord(request: SimRequest, zone: RunZoneData): Result<SimRecordBuilder.SimRecord> {
+    private fun buildRecord(request: SimRequest, zone: RunZoneData): Result<String> {
         return runCatching {
             val serverPoints = zone.checkpoints
             // The picked start point rides the request; 生成 is gated on a pick (canGenerate).
             val start = checkNotNull(request.startPoint)
-            val raw = simulate(
+            simulate(
                 SimRecordBuilder.requestJson(
                     modJson = request.modJson,
                     start = start,
@@ -1116,17 +1069,8 @@ class SimulatorViewModel(
                     params = request.params,
                 ),
             )
-            // The record just ended: its relative seconds are stamped onto a clock that ends now.
-            val startWallMillis = nowMillis() - rawLengthSeconds(raw) * 1000L
-            SimRecordBuilder.parse(raw, startWallMillis)
         }
     }
-
-    /** The record's total seconds, read before parsing so the clock can be stamped first. */
-    private fun rawLengthSeconds(raw: String): Long = runCatching {
-        com.google.gson.JsonParser.parseString(raw).asJsonObject
-            .get("total_sec")?.takeIf { it.isJsonPrimitive }?.asDouble?.toLong()
-    }.getOrNull() ?: 0L
 
     // ---- upload (commit the preview) --------------------------------------
 
@@ -1292,7 +1236,6 @@ class SimulatorViewModel(
                 it.copy(
                     phase = SimulatorPhase.SENT,
                     preview = null,
-                    qualification = null,
                     uploadState = null,
                 )
             }
@@ -1305,7 +1248,6 @@ class SimulatorViewModel(
             it.copy(
                 phase = SimulatorPhase.SENDING,
                 preview = null,
-                qualification = null,
                 uploadState = UploadState.PENDING,
             )
         }

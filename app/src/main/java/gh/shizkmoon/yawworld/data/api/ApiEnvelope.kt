@@ -128,6 +128,10 @@ fun JsonObject.string(vararg keys: String): String? = keys.firstNotNullOfOrNull 
     get(key)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf(String::isNotBlank)
 }
 
+fun JsonObject.bool(vararg keys: String): Boolean? = keys.firstNotNullOfOrNull { key ->
+    get(key)?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asBoolean }.getOrNull() }
+}
+
 fun JsonObject.int(vararg keys: String): Int? = keys.firstNotNullOfOrNull { key ->
     val value = get(key)?.takeIf { it.isJsonPrimitive } ?: return@firstNotNullOfOrNull null
     runCatching { value.asInt }.getOrNull()

@@ -23,8 +23,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -37,7 +35,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -56,7 +53,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import gh.shizkmoon.yawworld.data.auth.GeeTestSettings
 import gh.shizkmoon.yawworld.data.api.NativeSession
 import gh.shizkmoon.yawworld.data.api.coreAnswer
 import gh.shizkmoon.yawworld.data.api.coreRequest
@@ -68,8 +64,7 @@ import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState
 import gh.shizkmoon.yawworld.ui.profile.ProfileViewModel
 import gh.shizkmoon.yawworld.data.profile.SemesterSummary
 import gh.shizkmoon.yawworld.data.profile.SemesterWindow
-import gh.shizkmoon.yawworld.data.profile.TeacherCount
-import gh.shizkmoon.yawworld.ui.components.Avatar
+import gh.shizkmoon.yawworld.data.teacher.TeacherMapping
 import gh.shizkmoon.yawworld.ui.components.InlineLoading
 import gh.shizkmoon.yawworld.ui.components.InlineRetry
 import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
@@ -95,10 +90,8 @@ private const val INK_DIVIDER = 0.14f
 fun ProfileScreen(
     user: CampusUser,
     profileViewModel: ProfileViewModel,
-    geeTestSettings: GeeTestSettings,
     selectedTeacher: Teacher?,
     modState: SchoolModState,
-    onChooseTeacher: () -> Unit,
     onOpenHistory: () -> Unit,
     onSignOut: () -> Unit,
 ) {
@@ -160,6 +153,7 @@ fun ProfileScreen(
                     SemesterCard(
                         semester = snapshot?.semester,
                         semesterWindow = snapshot?.semesterWindow,
+                        teacher = selectedTeacher,
                         isLoading = state.isLoading,
                         error = snapshot?.semesterError,
                         onRetry = profileViewModel::refresh,
@@ -170,12 +164,7 @@ fun ProfileScreen(
 
             item {
                 ProfileActions(
-                    selectedTeacher = selectedTeacher,
-                    teacherCount = snapshot?.teacherCount,
-                    teacherError = snapshot?.teacherError,
-                    onChooseTeacher = onChooseTeacher,
                     onSignOut = { showSignOutDialog = true },
-                    geeTestSettings = geeTestSettings,
                     modState = modState,
                     school = user.school,
                     onOpenModDialog = { showModDialog = true },
@@ -272,13 +261,6 @@ private fun IdentityPanel(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(
-                    name = user.displayName,
-                    size = 58.dp,
-                    background = MaterialTheme.colorScheme.primary,
-                    foreground = MaterialTheme.colorScheme.onPrimary,
-                )
-                Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = user.displayName,
@@ -403,12 +385,7 @@ private fun ProfileDetails(
 
 @Composable
 private fun ProfileActions(
-    selectedTeacher: Teacher?,
-    teacherCount: TeacherCount?,
-    teacherError: String?,
-    onChooseTeacher: () -> Unit,
     onSignOut: () -> Unit,
-    geeTestSettings: GeeTestSettings,
     modState: SchoolModState,
     school: String,
     onOpenModDialog: () -> Unit,
@@ -425,21 +402,6 @@ private fun ProfileActions(
     ) {
         Column {
             ProfileActionRow(
-                icon = Icons.Rounded.School,
-                title = "我的老师",
-                subtitle = when {
-                    teacherError != null -> teacherError
-                    selectedTeacher != null -> selectedTeacher.department
-                    teacherCount != null -> "共 ${teacherCount.total} 位可选老师"
-                    else -> "绑定后成绩才能记入课程"
-                },
-                subtitleTestTag = if (teacherError != null) "teacher_error" else null,
-                trailing = selectedTeacher?.name ?: "未绑定",
-                onClick = onChooseTeacher,
-                modifier = Modifier.testTag("profile_teacher_row"),
-            )
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-            ProfileActionRow(
                 icon = Icons.Rounded.Extension,
                 title = "学校模组",
                 subtitle = when {
@@ -453,10 +415,6 @@ private fun ProfileActions(
                 onClick = if (mod.ref.isNotBlank()) onOpenModDialog else null,
                 modifier = Modifier.testTag("school_mod_row"),
             )
-            if (geeTestSettings.automationAvailable) {
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                GeeTestAutomationRow(settings = geeTestSettings)
-            }
             HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             ProfileActionRow(
                 icon = Icons.Rounded.Logout,
@@ -678,69 +636,11 @@ private fun SchoolModDialog(
     )
 }
 
-/**
- * The slider-automation switch, one row of the actions card between 跑步记录 and 退出登录.
- * Debug builds only: a release build never offers automation, so the row would be a switch that
- * does nothing. The Beta badge quotes the history page's 达标 tag style.
- */
-@Composable
-private fun GeeTestAutomationRow(settings: GeeTestSettings) {
-    val autoSolve by settings.autoSolve.collectAsStateWithLifecycle()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 60.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .testTag("geetest_automation_row"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Tune,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.width(13.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "自动验证",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                ) {
-                    Text(
-                        text = "Beta",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "登录尝试极验求解，三次失败交人工",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Switch(
-            checked = autoSolve,
-            onCheckedChange = { settings.setAutoSolve(it) },
-            modifier = Modifier.testTag("geetest_auto_switch"),
-        )
-    }
-}
-
 @Composable
 private fun SemesterCard(
     semester: SemesterSummary?,
     semesterWindow: SemesterWindow?,
+    teacher: Teacher?,
     isLoading: Boolean,
     error: String?,
     onRetry: () -> Unit,
@@ -784,8 +684,10 @@ private fun SemesterCard(
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
+                    Spacer(Modifier.height(10.dp))
+                    EnrolmentLine(teacher = teacher)
                     semester.progressPercent?.let { percent ->
-                        Spacer(Modifier.height(11.dp))
+                        Spacer(Modifier.height(9.dp))
                         ProgressBar(label = "目标", progress = percent / 100f)
                     }
                     semesterWindow?.let { window ->
@@ -816,6 +718,45 @@ private fun SemesterCard(
                 }
             }
         }
+    }
+}
+
+/**
+ * 本学期选课的一句话：`【老师】：课程`，没绑定时说「未选课」。
+ *
+ * 选课与老师按学期一次，改绑入口在跑步记录页的顶栏；这里只是把当前归属低声说出来，不设点击。
+ * 服务端没给课程名时只报老师名，不把「未提供课程」这种占位填进课程位置。
+ */
+internal fun enrolmentLine(teacher: Teacher?): String {
+    teacher ?: return "未选课"
+    val className = teacher.className.takeIf {
+        it.isNotBlank() && it != TeacherMapping.UNKNOWN_CLASS_NAME
+    }
+    return if (className == null) "【${teacher.name}】" else "【${teacher.name}】：$className"
+}
+
+@Composable
+private fun EnrolmentLine(teacher: Teacher?) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "选课",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(32.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = enrolmentLine(teacher),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (teacher == null) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("semester_enrolment"),
+        )
     }
 }
 

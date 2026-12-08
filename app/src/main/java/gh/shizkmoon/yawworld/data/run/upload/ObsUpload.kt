@@ -1,7 +1,6 @@
 package gh.shizkmoon.yawworld.data.run.upload
 
 import gh.shizkmoon.yawworld.data.api.SportsWorldApi
-import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -65,48 +64,5 @@ object ObsUpload {
         }
         runCatching { onOutcome?.invoke(outcome) }
         return outcome
-    }
-}
-
-/**
- * Reads `api/obs/temporary/url`'s `data`, which has two shapes in the dex: the Java side is typed
- * `BasicBean<String>` while the Dart side decodes `ObsSignedPut {signedUrl,
- * actualSignedRequestHeaders}` — and the OBS upload needs the object shape with the headers, or the
- * signature is missing from the request. The plain-string shape is a bare URL with nothing to sign,
- * so it is accepted only when it has no query: anything else would be a PUT OBS rejects.
- */
-object ObsTicketCodec {
-    data class Parsed(val ticket: ObsTicket?, val note: String)
-
-    fun parse(raw: String): Parsed {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return Parsed(null, "obs ticket 为空")
-
-        val asObject = runCatching { JsonParser.parseString(trimmed) }.getOrNull()
-        if (asObject != null && asObject.isJsonObject) {
-            val obj = asObject.asJsonObject
-            val url = obj.get("signedUrl")?.takeIf { it.isJsonPrimitive }?.asString
-                ?: obj.get("url")?.takeIf { it.isJsonPrimitive }?.asString
-            val headers = obj.get("actualSignedRequestHeaders")
-                ?.takeIf { it.isJsonObject }
-                ?.asJsonObject
-                ?.entrySet()
-                ?.associate { (name, value) -> name to value.asString }
-                .orEmpty()
-            return when {
-                url.isNullOrBlank() -> Parsed(null, "obs ticket 缺少 signedUrl")
-                headers.isEmpty() -> Parsed(null, "obs ticket 缺少 actualSignedRequestHeaders")
-                else -> Parsed(ObsTicket(url, headers), "obj")
-            }
-        }
-
-        val url = runCatching { asObject?.takeIf { it.isJsonPrimitive }?.asString }.getOrNull()
-            ?: trimmed
-        val hasQuery = url.substringAfter('?', missingDelimiterValue = "").isNotEmpty()
-        return if (url.startsWith("http") && !hasQuery) {
-            Parsed(ObsTicket(url, emptyMap()), "string")
-        } else {
-            Parsed(null, "obs ticket 是字符串但不像可直接 PUT 的地址：${url.take(60)}")
-        }
     }
 }

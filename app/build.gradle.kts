@@ -124,11 +124,14 @@ android {
         unitTests.all { test ->
             val dllDir = providers.environmentVariable("YAW_WORLD_PROTOCOL_HOME")
                 .orNull?.let { file(it) }?.resolve("target/debug")
-            if (dllDir?.isDirectory == true) {
-                test.systemProperty(
-                    "java.library.path",
-                    dllDir.absolutePath,
-                )
+            // 第二个原生库（simulator，见 [[cargo-toolchain]] / NativeSimulator.kts）同理：
+            // YAW_WORLD_SIMULATOR_HOME 指到它的 checkout，测试 JVM 一起吃 target/debug。
+            val simDir = providers.environmentVariable("YAW_WORLD_SIMULATOR_HOME")
+                .orNull?.let { file(it) }?.resolve("target/debug")
+            val libraryPath = listOfNotNull(dllDir?.takeIf { it.isDirectory }, simDir?.takeIf { it.isDirectory })
+                .joinToString(";")
+            if (libraryPath.isNotEmpty()) {
+                test.systemProperty("java.library.path", libraryPath)
             }
         }
     }

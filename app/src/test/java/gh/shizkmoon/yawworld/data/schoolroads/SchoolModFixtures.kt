@@ -19,7 +19,16 @@ internal class FakeSchoolMods(
 ) : SchoolModRepository {
     override suspend fun load(school: String, force: Boolean, atRef: String?): Result<SchoolModPick> {
         gate?.await()
-        return Result.success(SchoolModPick("mod", "testref"))
+        // text 是消费方（core 判定门）要再解析的 mod 原文：从 doc 的窗口/学期生成一份
+        // 合法 JSON，让「text 里带窗口」这一语义成立（判定门的读法）。
+        val windows = doc?.validTime.orEmpty().joinToString(",") { span ->
+            """{"start":"${span.start}","end":"${span.end}"}"""
+        }
+        val validDate = doc?.policy?.firstNotNullOfOrNull { it.validDate }
+        val text = """{"policy":[{"validTime":[$windows]${
+            validDate?.let { span -> ""","validDate":{"start":"${span.start}","end":"${span.end}"}""" } ?: ""
+        }}]}"""
+        return Result.success(SchoolModPick(text, "testref"))
     }
 }
 
@@ -28,10 +37,17 @@ internal fun schoolModStateOf(
     doc: SchoolModDoc?,
     dispatcher: CoroutineDispatcher,
     gate: CompletableDeferred<Unit>? = null,
+    covers: (String) -> String = { input ->
+        val answer = com.google.gson.JsonObject()
+        answer.add("inValidTime", com.google.gson.JsonNull.INSTANCE)
+        answer.add("inValidDate", com.google.gson.JsonNull.INSTANCE)
+        answer.toString()
+    },
 ): SchoolModState = SchoolModState(
     repository = FakeSchoolMods(doc, gate),
     scope = CoroutineScope(SupervisorJob() + dispatcher),
     parse = { doc },
+    covers = covers,
 )
 
 /** 规则带占位：validTime 判定不读规则带。 */

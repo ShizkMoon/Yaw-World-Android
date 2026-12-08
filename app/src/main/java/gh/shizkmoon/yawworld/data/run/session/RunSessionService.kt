@@ -79,6 +79,10 @@ class RunSessionService : Service(), RunSessionHost {
      * 用运行时注册而不是清单声明：`ACTION_SCREEN_ON` / `ACTION_SCREEN_OFF` 是只能动态注册的系统
      * 广播。注册在服务上而不是 Activity 上，是因为跑步期间屏幕本来就应该是灭的，Activity 那时
      * 已经不在前台。
+     *
+     * 广播只在**变化**时来，所以注册完必须自己读一次当前状态补上：进程被杀后 `START_STICKY`
+     * 把服务拉回来时屏幕通常已经灭了，没有这一次 seed，控制器就按亮屏起采集器，计数器用
+     * `SENSOR_DELAY_NORMAL` 注册，息屏提速在最需要它的场景不生效。
      */
     private fun registerScreenReceiver() {
         val receiver = object : BroadcastReceiver() {
@@ -102,6 +106,11 @@ class RunSessionService : Service(), RunSessionHost {
                     "屏幕广播注册失败：${error.message ?: error.javaClass.simpleName}",
                 )
             }
+        // 注册成败都补这一拍：注册失败时当下状态照样要告诉控制器，以后的变化只是收不到。
+        val screenOff = powerManager?.let { manager ->
+            runCatching { !manager.isInteractive }.getOrDefault(false)
+        } ?: false
+        runCatching { controller.onScreenState(screenOff = screenOff) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
