@@ -1,7 +1,7 @@
 ---
 name: run-session-contract
 description: 跑步会话契约：policy 链、取点七字段与离线 sign、isValidPoint 权重表、上传顺序与 gmttime 语义、签名键集合
-updated: 2026-12-03
+updated: 2026-12-09
 ---
 
 ## 服务端冻结态（2026-12-08 实测）
@@ -76,6 +76,8 @@ body `{runMode, ruleUpdateTime, geoFenceUpdateTime, selectUnid, operateType}`（
 - `allLocJson` 在正文里**恒为空是原版设计**——轨迹的唯一载体是 OBS 对象（LocJsonEntity → gzip → Base64(NO_WRAP) → `PUT <type>/<startTime>/<uuid>.json` text/plain）。**运动期静默**（旁证：外部参照 7.3.92 抓包 HAR）：7~10 分钟运动期间客户端不发任何跑步 HTTP，GPS 由本地传感器采样，跑完才走 OBS+结算——时序基线照此，不要在跑动中插入协议请求。
 
 **当前与官方的已知残差**（都是 `error=10000` 语义下服务端未拒的口径差，记录在案）：`errorCode/geeToken` 写死 `("",-999)`（恰为官方 GeeGuard 回执失败的可达值）；`address` 自 2026-12-14 起取 mod 的 `meta.address.city`（随快照落盘，缺字段空串；不再逆地理）。
+
+**2026-12-09 的两条断链与同构闸（已修）**：c3d8f3b 门化删掉 Kotlin `CoreRunPacket.windowsOf` 时没把「存档两列 10 秒行 → core `windows`」的投影带进门——`savedRunPacket` 门把 `stepsPerTenSec`/`speedPerTenSec` 原样塞进 reportInput，而 `ReportInput` 只认 `windows` 键（serde 静默丢未知键），windows 恒空；Rust `StoredRun` 的 `speeds_per_ten_sec` 键名还与 Kotlin 存档的 `speedPerTenSec`（无 s）对不上，speed 列根本进不来。后果链（12-09 坏记录实测，uuid e26ff27d…）：信封 `speed_json`/`step_freq_json` 两列 2 字节（`[]`）→ 详情页无配速/步频曲线；`calorie=0`；每分段 avg_step=0 且 step_bottom 改写被 `any(avg_step>0)` 前置条件跳过 → 全段 `STATE_STEP_SLOW` → 100% 不合格 → 包体签 `useMobilityTools=1`/`status=1` → **服务端原样存下列表回显 `status=1`，ywa 列表（`official_review_invalid`）判无效——云端判定，无需月巡出手**。汇总字段（avgStepFreq=stepsNum×60/totalTime、每公里表）不依赖两列，所以只有曲线、千卡与有效性坏掉。修复：`savedrun.rs` 的 `saved_run_input` 用 `series::windows_of_pairs`（c3d8f3b 时已移植但无人调用）把两列折成 windows，两列自相矛盾整包报错；字段名对齐 `speed_per_ten_sec`。**同构闸**：`yaw-world-protocol/tests/packet_shape.rs` + `fixtures/obs_row_shapes.json`（官方 2026-10-14 合格记录读回、去值留形）——产出的包体每个官方列的行键序与值类型必须与官方记录同构，window/键名断链当场炸出。官方对象没有 `laps_json` 列（无完整公里的 9 键形状）而 core 恒写收尾行，laps 列的键集差异是版本偏斜不拦截（`freedomShowFence` 同理）。
 
 ## 上传签名（与取点 sign 不同的一套）
 
