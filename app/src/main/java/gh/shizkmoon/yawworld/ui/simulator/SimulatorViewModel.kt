@@ -159,8 +159,6 @@ object PhysioParams {
     private const val WALK_SPEED_MAX = 2.0f
     private const val STAMINA_MIN = 100f
     private const val STAMINA_MAX = 6000f
-    private const val TRACK_BONUS_MIN = 1.0f
-    private const val TRACK_BONUS_MAX = 1.8f
     private const val REST_MIN = 10f
     private const val REST_MAX = 600f
     private const val DECAY_MIN = 0.5f
@@ -171,7 +169,6 @@ object PhysioParams {
         PhysioParam("runSpeedMps", "巡航跑速", RUN_SPEED_MIN, RUN_SPEED_MAX, 40, 1.8f, { "%.2f m/s".format(it) }),
         PhysioParam("walkSpeedMps", "步行速度", WALK_SPEED_MIN, WALK_SPEED_MAX, 28, 1.7f, { "%.2f m/s".format(it) }),
         PhysioParam("staminaM", "耐力池", STAMINA_MIN, STAMINA_MAX, 59, 800f, { "%.0f m".format(it) }),
-        PhysioParam("trackBonus", "跑道加成", TRACK_BONUS_MIN, TRACK_BONUS_MAX, 16, 1.25f, { "×%.2f".format(it) }),
         PhysioParam("restSec", "单次休息", REST_MIN, REST_MAX, 59, 60f, { "%.0f s".format(it) }),
         PhysioParam("staminaDecay", "休息后保留", DECAY_MIN, DECAY_MAX, 45, 0.8f, { "%.2f".format(it) }),
         PhysioParam("checkpointLoiterMax", "打卡点驻足上限", 0f, LOITER_MAX, 30, 4f, { "%.0f s".format(it) }),

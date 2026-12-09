@@ -15,8 +15,8 @@ object NativeSimulator {
      *
      * `params` 可省（用模型默认值），键与 sim 的 `SimParams` 一一对应：
      * `runSpeedMps`（巡航跑速 m/s）、`walkSpeedMps`（步行速度）、`staminaM`（耐力池，米）、
-     * `trackBonus`（跑道加成倍数）、`restSec`（一次休息时长，秒）、`staminaDecay`（每次休息后
-     * 耐力保留比例）、`checkpointLoiter`（打卡点驻足时长带 `[lo, hi]` 秒）。任一越界返回
+     * `restSec`（一次休息时长，秒）、`staminaDecay`（每次休息后耐力保留比例）、
+     * `checkpointLoiter`（打卡点驻足时长带 `[lo, hi]` 秒）。任一越界返回
      * `{"error":"params: <键>=<值> outside [lo, hi]"}`，界值与模型常量表一致。
      *
      * 返回 sim 的 `RunRecord` 序列化（`totalM`/`totalSec`/`fixes[t,lng,lat,alt,steps]`/
@@ -70,7 +70,7 @@ object NativeSimulator {
      * 源码编出来的」只能靠这个常量固定：只重编 `.so` 而不改这里，或者改了 simulator 源码却没重编，
      * [assertSimulatorVersion] 都会在启动时报出来。做法与 [NativeCore.expectedCoreVersion] 相同。
      */
-    const val expectedSimulatorVersion = "0.1.0+898f8b2b6610"
+    const val expectedSimulatorVersion = "0.1.0+a6dbf83af573"
 
     /**
      * 断言当前加载的 simulator 就是本仓库编出来的那一份。
