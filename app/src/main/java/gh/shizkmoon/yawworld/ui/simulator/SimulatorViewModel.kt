@@ -269,16 +269,26 @@ data class SimulatorUiState(
     /** The ref the loaded mod was fetched at; empty when no mod is loaded. */
     val modRef: String = "",
     /**
-     * The last run-area answer was refused for being outside the scoring window
-     * (`runModePolicy` 11016). The generate button says 「非计分时段」 rather than 「无打卡点」.
+     * The last run-area load's `runModePolicy` 11016 refusal (scoring is closed right now).
+     * The button's reason chain no longer reads it (2026-12-09：刷新打卡点退役，11016 的拒绝
+     * 由「请求打卡点」的弹窗转述服务端原句) — the flag stays for the diagnostics contract.
      */
     val outsideScoringWindow: Boolean = false,
     /**
-     * Why the last run-area load failed, when it was neither the scoring window nor a missing
-     * road network: the server's own sentence, or the transport's. Shown by the generate button's
-     * reason chain so a failed refresh is never a silent no-op.
+     * The campus document could not serve a usable (fence, policy) — the page has nothing to
+     * anchor a point request or a plan on (2026-12-09 官方退化链退役：fence/policy 只来自文档).
+     * The generate button names it and stays grey; the server/transport failures of a point ask
+     * live in [pointDialog] instead, so a stale sentence never blocks the one-shot retry.
      */
     val zoneError: String? = null,
+    /**
+     * The one-shot checkpoint request's failure sentence (2026-12-09 用户口径：取点失败弹窗报错).
+     * Not the same channel as [zoneError] — the page's own first load failure stays a button
+     * state (the page was never usable), while this one interrupts an action the runner took
+     * (they picked a start and tapped 请求打卡点), so it speaks in a dialog. Dismissing it keeps
+     * everything else as it was: the pin stays, the next tap asks again.
+     */
+    val pointDialog: String? = null,
     /**
      * Whether a rule band exists at all — the mod's `policy[sex]` or the server's own policy.
      * Both missing leaves the page unable to pace a record against the rules it will be judged by.
@@ -307,12 +317,31 @@ data class SimulatorUiState(
      * implicit — the sim would fall back to the server's first checkpoint — and a record whose
      * starting place the runner never chose is exactly the kind the page refuses to plan.
      *
-     * 「非计分时段」与「规则未就绪」同属一个可得性门，写成一个 OR：11016 拒绝时官方 policy
-     * 拿不到，规则状态无从谈起，时段门先行（按钮同序）；时段没拒而两边都没规则才轮到规则门。
+     * 「规则未就绪」是唯一的可得性门：无规则时点位拿到了也规划不了，按钮先说门再谈请求；
+     * 11016（非计分时段）不在此列——它拦的是取点请求本身，交给「请求打卡点」的弹窗转述
+     * 服务端原句，让请求自己作答。
      */
     val canGenerate: Boolean
         get() = startPoint != null && !loading && checkpoints.isNotEmpty() && !noRoads &&
-            !(outsideScoringWindow || (rulesResolved && !rulesReady)) &&
+            !(rulesResolved && !rulesReady) &&
+            phase != SimulatorPhase.GENERATING && phase != SimulatorPhase.SENDING
+
+    /**
+     * Whether the generate button should read 「请求打卡点」: a pin is down, the page resolved
+     * (no first load running), but no checkpoint set is in hand — either the page's own load
+     * never produced one, or the runner cleared none in the first place. The tap asks the server
+     * once; success lands the points, failure speaks in a dialog (including the scoring window's
+     * own sentence — if scoring is closed, the request itself answers it).
+     *
+     * Every other blocker (无路网, 规则未就绪) precedes it in the button's reason chain — those
+     * gates say why no point request could ever help. So does [zoneError]: a campus document
+     * with no usable fence/policy leaves the request nothing to anchor on, and the sentence
+     * stays on the button instead.
+     */
+    val canRequestPoints: Boolean
+        get() = startPoint != null && !loading && !noRoads && zoneError == null &&
+            !(rulesResolved && !rulesReady) &&
+            checkpoints.isEmpty() &&
             phase != SimulatorPhase.GENERATING && phase != SimulatorPhase.SENDING
 
     /**
@@ -576,9 +605,10 @@ class SimulatorViewModel(
      * The record page's first-composition call: asks for the run area at most once per ViewModel.
      *
      * The shell creates this ViewModel on cold start, next to the run console's, so loading from
-     * `init` spent one of the allow-listed point requests before the page had ever been opened. The
-     * page calls this instead, and the latch means a recomposition, a second entry into 模拟, or a
-     * failed load all leave the quota alone; only 「刷新打卡点」 spends another request.
+     * `init` spent one of the allow-listed point requests before the page had ever been opened.
+     * The page calls this instead, and the latch means a recomposition, a second entry into 模拟,
+     * or a failed load all leave the quota alone; the one-shot 「请求打卡点」 is the page's only
+     * deliberate extra request (2026-12-09 用户口径：刷新打卡点退役).
      */
     fun ensureZone() {
         if (zoneRequested) return
@@ -670,14 +700,15 @@ class SimulatorViewModel(
      * A page-fetched answer is published back to the board (this page entered the app first, so
      * the next entry inherits it); a board hit is not re-published, the entry is already there.
      *
-     * [force] is the 「重新加载」 tap: it spends one of the three point requests the server allows
-     * per five minutes, so nothing else may set it.
+     * [viaRequest] marks the 「请求打卡点」 tap (a one-shot the runner or 生成 themselves asked
+     * for): its failure speaks in [SimulatorUiState.pointDialog], the interrupting channel —
+     * the page's own first load keeps its failures in `zoneError` on the button's reason chain.
      *
      * The simulator ignores location when picking the disk entry (2026-12-05 用户口径：模拟页面
      * 的地图组件应该忽视定位的): the entry is picked by the account's campus digest alone. The
      * point request still passes the anchor, whose null leads it to the fence's centroid.
      */
-    fun loadZone(force: Boolean = false) {
+    private fun loadZone(viaRequest: Boolean = false) {
         if (zoneJob?.isActive == true) return
         zoneRequested = true
         zoneJob = viewModelScope.launch {
@@ -702,7 +733,7 @@ class SimulatorViewModel(
                     RunZoneData(zone = null, checkpoints = emptyList(), policy = policy, fence = fence),
                 )
             }
-            val boarded = checkpointBoard?.entryFor(digest)?.takeIf { !force }
+            val boarded = checkpointBoard?.entryFor(digest)
             if (boarded != null) {
                 // The 实跑 page's answer, points included: paint it and stop here. No re-publish
                 // — the board already holds this entry.
@@ -736,24 +767,59 @@ class SimulatorViewModel(
                     _uiState.update { it.copy(loading = false, zoneError = null) }
                     // This page asked first, so its answer becomes the board's: the next page
                     // entry inherits it instead of spending another request.
-                    checkpointBoard?.publish(data, digest, nowMillis(), anchor)
-                }
+                    checkpointBoard?.publish(data, digest, nowMillis(), anchor)                }
                 .onFailure { error ->
                     DiagnosticsLog.w(TAG, "run area load failed: ${error.message}")
-                    // A document hit keeps the fence drawn. 11016 is the one refusal the page names
-                    // itself: the point request cannot answer because scoring is closed right now.
-                    // Any other refusal keeps its own sentence in `zoneError` — the generate
-                    // button's reason chain renders it, so a failed refresh is never silent.
+                    // A document hit keeps the fence drawn. The 「请求打卡点」 tap answers its
+                    // own failure in the dialog (2026-12-09 用户口径：取点失败弹窗报错) — the
+                    // page's own load keeps the button instead: writing the sentence into
+                    // `zoneError` would park it in front of the one-shot retry forever, and
+                    // 「请求打卡点」 is the page's only answer to a failed load now.
+                    if (viaRequest) {
+                        _uiState.update {
+                            it.copy(
+                                loading = false,
+                                outsideScoringWindow = isScoringWindowRejection(error),
+                                pointDialog = ErrorMessages.forDisplay(error, "暂时拿不到打卡点"),
+                            )
+                        }
+                        return@launch
+                    }
                     _uiState.update {
                         it.copy(
                             loading = false,
                             outsideScoringWindow = isScoringWindowRejection(error),
-                            zoneError = if (isScoringWindowRejection(error)) null
-                            else ErrorMessages.forDisplay(error, "暂时拿不到点位"),
                         )
                     }
                 }
         }
+    }
+
+    /**
+     * The 「请求打卡点」 tap, and 生成's own detour when it lands with no points in hand
+     * (2026-12-09 用户口径：取消「刷新打卡点」，一次成功请求贯穿整次 App 使用).
+     *
+     * The page inherits the 实跑 page's answer through the board and asks the server itself only
+     * once per entry; this is the deliberate extra request after that failed to produce points —
+     * one request, one draw, and the set that lands stays for the whole session. No re-roll: the
+     * entry is a no-op while the board or this page already holds points, so a second tap cannot
+     * spin the throttle's three-per-five-minutes budget (the retired 「刷新打卡点」 spent one
+     * every tap).
+     *
+     * A hit lands exactly like the page's own load: points on the map, start-pin prefill from
+     * the anchor, publish back to the board. A refusal or a transport failure puts the sentence
+     * into [SimulatorUiState.pointDialog] and changes nothing else — the pin stays, the next tap
+     * asks again.
+     */
+    fun requestCheckpoints() {
+        if (zoneJob?.isActive == true) return
+        if (_uiState.value.checkpoints.isNotEmpty()) return
+        loadZone(viaRequest = true)
+    }
+
+    /** Close the one-shot checkpoint request's failure dialog. */
+    fun dismissPointDialog() {
+        _uiState.update { it.copy(pointDialog = null) }
     }
 
     /** The fence stamp is older than the campus-level freshness rule. */
@@ -920,8 +986,17 @@ class SimulatorViewModel(
      * just ended, `start = now − total seconds` — so the form has no time slider to hold.
      *
      * 上传 is the only thing that sends, and it sends exactly the geometry on the map.
+     *
+     * A tap with a pin down but no points in hand (2026-12-09 用户口径：生成键兼职判断——有起点
+     * 无打卡点时先请求一次打卡点，成功即走原路，失败弹窗报错) detours into the one-shot
+     * [requestCheckpoints] instead of planning: the sim cannot tour checkpoints it was never
+     * given.
      */
     fun generate() {
+        if (_uiState.value.canRequestPoints) {
+            requestCheckpoints()
+            return
+        }
         val state = _uiState.value
         if (isBusy()) return
         // 生成 is gated on a start point and a non-empty checkpoint set (`canGenerate`), so the

@@ -58,11 +58,17 @@ import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
  * outside the rule's band turns the number red and greys the button out, so a record the server
  * would reject never leaves the phone on the runner's tap.
  *
+ * 打卡点没有自己的刷新按钮（2026-12-09 用户口径：刷新打卡点退役，一组点贯穿整次 App 使用）：
+ * the page inherits the run console's answer through the shared board and asks the server once
+ * on entry; with a pin down but no points, the generate button itself reads 「请求打卡点」 and
+ * spends that one extra request. Its failure speaks in a dialog.
+ *
  * The buttons carry everything the page says: the generate button names the blocker (加载中…,
- * 非计分时段, 无路网, 先选起点, …), the preview's failing numbers turn red, and the upload button
- * reads 上传中… / 不可上传 / 重新上传 / 上传成功 / 上传. There is no status or error line
- * anywhere — the one exception is the failed send, which gets a dialog with the reason (the
- * server's own sentence for a refusal) (2026-12-07 用户口径：底部 Outcome 整块退役，失败弹窗报错).
+ * 无路网, 先选起点, …) and turns into 请求打卡点 when only the points are missing, the preview's
+ * failing numbers turn red, and the upload button reads 上传中… / 不可上传 / 重新上传 / 上传成功 /
+ * 上传. There is no status or error line anywhere — the exceptions are the failed send and the
+ * failed 「请求打卡点」, each with a dialog carrying the reason (the server's own sentence for a
+ * refusal) (2026-12-07 用户口径：底部 Outcome 整块退役，失败弹窗报错).
  *
  * The map is 300 dp rather than the run console's full-height card: this page's job is the plan,
  * and a plan wants its parameters visible without scrolling past a map.
@@ -78,7 +84,6 @@ fun SimulatorScreen(viewModel: SimulatorViewModel) {
         viewModel.ensureSchoolRoads()
         viewModel.ensureSchoolMod()
     }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -87,7 +92,6 @@ fun SimulatorScreen(viewModel: SimulatorViewModel) {
     ) {
         RecordTopBar(
             state = state,
-            onReloadPoints = { viewModel.loadZone(force = true) },
             onClearStartPoint = viewModel::clearStartPoint,
         )
         Column(
@@ -142,6 +146,21 @@ fun SimulatorScreen(viewModel: SimulatorViewModel) {
             modifier = Modifier.testTag("simulator_upload_dialog"),
         )
     }
+
+    // 「请求打卡点」的失败弹窗（2026-12-09 用户口径：取点失败弹窗报错）：拒绝或传输失败都
+    // 在这里转述，11016 的时段拒绝也不豁免——按钮没有「非计分时段」态了，弹窗是它唯一的
+    // 说话处。关掉它按钮仍是「请求打卡点」，再按一次是用户自己的决定。
+    state.pointDialog?.let { message ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissPointDialog,
+            title = { Text("请求打卡点失败") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissPointDialog) { Text("知道了") }
+            },
+            modifier = Modifier.testTag("simulator_point_dialog"),
+        )
+    }
 }
 
 /** Whether a build or an upload owns the plan, so the page can grey out what would move it. */
@@ -152,16 +171,16 @@ private val SimulatorUiState.isBusy: Boolean
 @Composable
 private fun RecordTopBar(
     state: SimulatorUiState,
-    onReloadPoints: () -> Unit,
     onClearStartPoint: () -> Unit,
 ) {
     TopAppBar(
         title = { Text("模拟", style = MaterialTheme.typography.titleLarge) },
         actions = {
-            // Two actions, one server quota each: the reload spends a point request; 重选起点
-            // only drops the picked pin so the map can take another (2026-12-06 用户口径：选点
-            // 的整栏撤掉，起点去留收进顶栏). With no pin there is nothing to re-pick from.
-            TextButton(onClick = onReloadPoints, enabled = !state.isBusy) { Text("刷新打卡点") }
+            // One action left: 重选起点 drops the picked pin so the map can take another
+            // (2026-12-06 用户口径：选点的整栏撤掉，起点去留收进顶栏). The 「刷新打卡点」
+            // button retired here with it (2026-12-09 用户口径) — the generate button's
+            // 「请求打卡点」 is the only way a second point request happens now. With no pin
+            // there is nothing to re-pick from.
             TextButton(
                 onClick = onClearStartPoint,
                 enabled = state.startPoint != null && !state.isBusy,
@@ -297,6 +316,10 @@ private fun ControlsCard(
  * the full reason). The upload button is the tonal one while it has something to send; an
  * unqualified record keeps it grey, a failed send turns it into a cooldown-delayed 重新上传, and
  * a landed one stays grey as 上传成功 until the next 生成.
+ *
+ * 生成 doubles as the checkpoint ask (2026-12-09 用户口径：刷新打卡点退役)：with a pin down and
+ * no points in hand the button reads 「请求打卡点」 — the page's one extra point request — and a
+ * success turns it straight into 生成 with the points on the map.
  */
 @Composable
 private fun ActionButtons(
@@ -311,7 +334,7 @@ private fun ActionButtons(
     ) {
         Button(
             onClick = onGenerate,
-            enabled = state.canGenerate,
+            enabled = state.canGenerate || state.canRequestPoints,
             modifier = Modifier
                 .weight(1f)
                 .height(BUTTON_HEIGHT)
@@ -322,19 +345,16 @@ private fun ActionButtons(
                     state.phase == SimulatorPhase.GENERATING -> "生成中…"
                     // 跑区还在问服务端时打卡点自然是空的，不能拿「无打卡点」抢先报错。
                     state.loading -> "加载中…"
-                    // 非计分时段是整条链路的拒绝，与起点选没选无关：排在「先选起点」前面，
-                    // 免得用户白选一次起点才看到真正的原因。它与「规则未就绪」同一可得性门，
-                    // 时段被拒时规则状态无从谈起，这里先行（见 canGenerate）。
-                    state.outsideScoringWindow -> "非计分时段"
-                    // 上一次取点失败的具体原因（服务端原话或传输失败）：没有点位时选了起点
-                    // 也生成不了，先报真正的失败，免得「刷新打卡点」看起来毫无反应。
+                    // 上一次取点失败的具体原因（文档不可用的原句）：没有点位时选了起点也
+                    // 生成不了，先报真正的失败，免得「请求打卡点」看起来毫无反应。
                     state.zoneError != null && state.checkpoints.isEmpty() -> state.zoneError
                     // 无路网是整校级事实：模拟走校内路网，没有路网就没法规划，与选点无关，
                     // 所以排在「先选起点」前面，免得用户白选一次起点才看到真正的原因。
                     state.noRoads -> "无路网"
                     state.startPoint == null -> "先选起点"
                     state.rulesResolved && !state.rulesReady -> "规则未就绪"
-                    state.checkpoints.isEmpty() -> "无打卡点"
+                    // 有起点无打卡点：这一按是一次性的「请求打卡点」，成功即变「生成」。
+                    state.canRequestPoints -> "请求打卡点"
                     state.preview != null -> "重新生成"
                     else -> "生成"
                 },

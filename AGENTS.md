@@ -182,7 +182,7 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
 - **首次**拉依赖需要代理：`-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897`（https 同理，经 `GRADLE_OPTS` 传给 wrapper）。依赖进缓存后可加 `--offline`。
 - **JVM 测试打真 core / simulator 的环境变量必须用 Windows 风格路径**：`YAW_WORLD_PROTOCOL_HOME='D:\Projects\SportsWorldCrack\yaw-world-protocol'`、`YAW_WORLD_SIMULATOR_HOME` 同理。Git Bash 的 `/d/...` 写法会被 Gradle `file()` 当成相对路径解析失败，`java.library.path` 不注入，涉及真 core 的用例大片失败（2026-12-08 实测 162 项，全部因 `UnsatisfiedLinkError: no protocol`）——这不是回归，是路径写法问题。
 - 服务域名内置为 Kotlin 常量（`AppContainer.kt` 的 `SERVER_BASE_URL`），构建不需要域名参数。
-- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。基线（demoliisher 的机器，2026-12-08 实测，AGP 9.5.3 + Gradle 9.9.3 + Kotlin 2.5.0 工具链）**676 项 / 77 个类**，0 失败，2 跳过——基线成立的前提是上面两个 `YAW_WORLD_*` 环境变量指向各自仓库的 checkout 且 `target/debug/` 下有 DLL（JVM 测试打真 protocol），没设时涉及真 protocol 的 upload 用例会失败，这是有意设计（见 [[client-build-constraints]]）。
+- 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。基线（demoliisher 的机器，2026-12-09 实测，AGP 9.5.3 + Gradle 9.9.3 + Kotlin 2.5.0 工具链）**678 项 / 77 个类**，0 失败，2 跳过——基线成立的前提是上面两个 `YAW_WORLD_*` 环境变量指向各自仓库的 checkout 且 `target/debug/` 下有 DLL（JVM 测试打真 protocol），没设时涉及真 protocol 的 upload 用例会失败，这是有意设计（见 [[client-build-constraints]]）。
 
 ### 3.3 编 `.so`（跨仓库操作，两个产物各编各的）
 

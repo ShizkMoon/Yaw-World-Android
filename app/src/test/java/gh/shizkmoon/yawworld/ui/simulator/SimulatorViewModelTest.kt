@@ -1,6 +1,7 @@
 package gh.shizkmoon.yawworld.ui.simulator
 
 import gh.shizkmoon.yawworld.MainDispatcherRule
+import gh.shizkmoon.yawworld.data.api.ApiException
 import gh.shizkmoon.yawworld.data.runarea.CheckpointBoard
 import gh.shizkmoon.yawworld.data.runarea.SimulatorPointSource
 import gh.shizkmoon.yawworld.data.runarea.RunFence
@@ -67,7 +68,7 @@ class SimulatorViewModelTest {
     fun aStoredRunAreaPaintsTheFenceAndStillAsksForPoints() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             // 打卡点不缓存（2026-12-06 用户口径）：缓存命中也照样现取点位，缓存的围栏先画。
-            val points = FakePoints(Result.success(zoneData()))
+            val points = FakePoints(listOf(Result.success(zoneData())))
             val cache = fakeCampusRepository(savedAtMillis = now)
             val viewModel = viewModel(points = points, cache = cache, school = "江城大学")
             advanceUntilIdle()
@@ -91,7 +92,7 @@ class SimulatorViewModelTest {
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             // 官方退化链退役（2026-12-09 用户口径）：没有可用文档（fence/policy 缺失）就无法
             // 规划——页面不问官方链，点位请求一次也不发，checkpoints 留空。
-            val points = FakePoints(Result.success(zoneData()))
+            val points = FakePoints(listOf(Result.success(zoneData())))
             val viewModel = viewModel(points = points, cache = null)
             advanceUntilIdle()
 
@@ -106,7 +107,7 @@ class SimulatorViewModelTest {
     @Test
     fun thePagesPointListKeepsTheServersFixedFlag() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val points = FakePoints(Result.success(zoneDataWithAFixedPoint()))
+            val points = FakePoints(listOf(Result.success(zoneDataWithAFixedPoint())))
             val viewModel = viewModel(points = points)
             advanceUntilIdle()
 
@@ -120,7 +121,7 @@ class SimulatorViewModelTest {
     fun aFailedLoadKeepsTheCachedFence() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             // 打卡点不缓存：缓存命中也现取点位；这次现取失败，缓存的围栏留在屏上。
-            val points = FakePoints(Result.failure(IllegalStateException("校园区接口超时")))
+            val points = FakePoints(listOf(Result.failure(IllegalStateException("校园区接口超时"))))
             val cache = fakeCampusRepository(savedAtMillis = now)
             val viewModel = viewModel(points = points, cache = cache, school = "江城大学")
             advanceUntilIdle()
@@ -132,7 +133,7 @@ class SimulatorViewModelTest {
     @Test
     fun thePageAsksForTheRunAreaOnceHoweverOftenItIsComposed() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val points = FakePoints(Result.success(zoneData()))
+            val points = FakePoints(listOf(Result.success(zoneData())))
             val viewModel = viewModel(points = points)
             advanceUntilIdle()
             assertEquals(1, points.loads)
@@ -151,7 +152,7 @@ class SimulatorViewModelTest {
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             // A failed load already spent its point request; re-asking on every entry would spend
             // the whole quota. Only 重新加载 does that.
-            val points = FakePoints(Result.failure(IllegalStateException("校园区接口超时")))
+            val points = FakePoints(listOf(Result.failure(IllegalStateException("校园区接口超时"))))
             val viewModel = viewModel(points = points)
             advanceUntilIdle()
 
@@ -168,7 +169,7 @@ class SimulatorViewModelTest {
             // 本页一次请求都不花，画的就是实跑页拿到的那组点。
             val board = CheckpointBoard()
             board.publish(zoneData(), schoolDigest = "", requestedAtMillis = now, anchor = null)
-            val points = FakePoints(Result.success(zoneData()))
+            val points = FakePoints(listOf(Result.success(zoneData())))
             // school=null → digest 也是 blank：白板契约「blank digest 只匹配 blank」，模拟页
             // 继承不要求本地文档可用。
             val viewModel = viewModel(points = points, board = board, school = null)
@@ -186,7 +187,7 @@ class SimulatorViewModelTest {
             // 白板按校名 digest 匹配：别的校区的答案不能画到本页。
             val board = CheckpointBoard()
             board.publish(zoneData(), schoolDigest = "another-school", requestedAtMillis = now, anchor = null)
-            val points = FakePoints(Result.success(zoneData()))
+            val points = FakePoints(listOf(Result.success(zoneData())))
             val viewModel = viewModel(points = points, board = board, school = "江城大学")
             advanceUntilIdle()
 
@@ -200,7 +201,7 @@ class SimulatorViewModelTest {
             val digest = gh.shizkmoon.yawworld.data.schoolroads.SchoolKey.digestOf("江城大学")
             val board = CheckpointBoard()
             val anchor = GeoPoint(30.0030, 120.0030, CoordinateSystem.GCJ02)
-            val points = FakePoints(Result.success(zoneData()))
+            val points = FakePoints(listOf(Result.success(zoneData())))
             val viewModel = viewModel(points = points, board = board, anchor = anchor)
             advanceUntilIdle()
 
@@ -211,23 +212,124 @@ class SimulatorViewModelTest {
         }
 
     @Test
-    fun aForceReloadSpendsARequestEvenWithABoardHit() =
+    fun aPageWithPointsNeverSpendsAnotherRequest() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
-            // 重新加载是用户点名要花的那一次请求：白板命中也不拦。
+            // 一次性（2026-12-09 用户口径：一组点贯穿整次 App 使用）：页面已有打卡点时，
+            // 「请求打卡点」这个动作不存在——按钮此刻就是「生成」，重复按不花配额。
             val digest = gh.shizkmoon.yawworld.data.schoolroads.SchoolKey.digestOf("江城大学")
             val board = CheckpointBoard()
             board.publish(zoneData(), schoolDigest = digest, requestedAtMillis = now, anchor = null)
-            val points = FakePoints(Result.success(zoneData()))
+            val points = FakePoints(listOf(Result.success(zoneData())))
             val viewModel = viewModel(points = points, board = board)
             advanceUntilIdle()
             assertEquals(0, points.loads)
+            assertTrue(viewModel.uiState.value.checkpoints.isNotEmpty())
 
-            viewModel.loadZone(force = true)
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+            assertTrue(viewModel.uiState.value.canGenerate)
+            assertFalse(viewModel.uiState.value.canRequestPoints)
+
+            viewModel.requestCheckpoints()
+            advanceUntilIdle()
+
+            assertEquals(0, points.loads)
+        }
+
+    @Test
+    fun aFailedFirstLoadStaysQuietAndTheOneShotRequestFillsThePoints() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // 刷新打卡点退役（2026-12-09 用户口径）：页面对失败加载的回答就是「请求打卡点」。
+            // 首次现取失败不弹窗（进页不是用户动作，弹窗属于点了按钮的人），细节在日志里；
+            // 选好起点按下「请求打卡点」，成功即画点、回写白板、按钮变回「生成」。
+            val digest = gh.shizkmoon.yawworld.data.schoolroads.SchoolKey.digestOf("江城大学")
+            val board = CheckpointBoard()
+            val points = FakePoints(listOf(
+                Result.failure(IllegalStateException("校园区接口超时")),
+                Result.success(zoneData()),
+            ))
+            val viewModel = viewModel(points = points, board = board)
             advanceUntilIdle()
 
             assertEquals(1, points.loads)
-            // And the forced answer replaces the board's, since this page asked again.
-            assertEquals(now, board.entryFor(digest)!!.requestedAtMillis)
+            assertNull(viewModel.uiState.value.pointDialog)
+            assertTrue(viewModel.uiState.value.checkpoints.isEmpty())
+            // 文档可用（缓存围栏还在），选了起点按钮就是「请求打卡点」。
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+            assertTrue(viewModel.uiState.value.canRequestPoints)
+
+            viewModel.requestCheckpoints()
+            advanceUntilIdle()
+
+            assertEquals(2, points.loads)
+            assertEquals(2, viewModel.uiState.value.checkpoints.size)
+            assertTrue(viewModel.uiState.value.canGenerate)
+            assertFalse(viewModel.uiState.value.canRequestPoints)
+            assertNull(viewModel.uiState.value.pointDialog)
+            // 成功的答案回写白板：下一次进页继承，不再花请求。
+            assertEquals(2, board.entryFor(digest)!!.data.checkpoints.size)
+        }
+
+    @Test
+    fun aFailedOneShotRequestPutsItsSentenceInADialogAndKeepsThePin() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // 「请求打卡点」失败（2026-12-09 用户口径：失败弹窗报错）：弹窗带服务端/传输的原句，
+            // 关掉它起点还在、按钮仍是「请求打卡点」，再按一次再问。
+            val board = CheckpointBoard()
+            val picked = GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02)
+            val points = FakePoints(listOf(
+                Result.failure(IllegalStateException("校园区接口超时")),
+                Result.failure(IllegalStateException("校园区接口超时")),
+                Result.success(zoneData()),
+            ))
+            val viewModel = viewModel(points = points, board = board)
+            advanceUntilIdle()
+            viewModel.setStartPoint(picked)
+
+            viewModel.requestCheckpoints()
+            advanceUntilIdle()
+
+            assertEquals(2, points.loads)
+            assertEquals("校园区接口超时", viewModel.uiState.value.pointDialog)
+            assertEquals(picked, viewModel.uiState.value.startPoint)
+            assertTrue(viewModel.uiState.value.canRequestPoints)
+
+            viewModel.dismissPointDialog()
+            viewModel.requestCheckpoints()
+            advanceUntilIdle()
+
+            assertEquals(3, points.loads)
+            assertEquals(2, viewModel.uiState.value.checkpoints.size)
+            assertNull(viewModel.uiState.value.pointDialog)
+            assertEquals(picked, viewModel.uiState.value.startPoint)
+        }
+
+    @Test
+    fun aScoringWindowRefusalStillAnswersThroughTheDialog() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // 11016 不再有按钮态（2026-12-09：非计分时段的拒绝交给弹窗转述服务端原句）：
+            // 按钮仍是「请求打卡点」，时段开了再按一次就能拿到点位，不必重开 App。
+            val points = FakePoints(listOf(
+                Result.failure(ApiException("当前不在跑步有效时段", code = 11016)),
+                Result.failure(ApiException("当前不在跑步有效时段", code = 11016)),
+                Result.success(zoneData()),
+            ))
+            val viewModel = viewModel(points = points)
+            advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+
+            viewModel.requestCheckpoints()
+            advanceUntilIdle()
+
+            assertEquals(2, points.loads)
+            assertEquals("当前不在跑步有效时段", viewModel.uiState.value.pointDialog)
+            assertTrue(viewModel.uiState.value.canRequestPoints)
+
+            viewModel.dismissPointDialog()
+            viewModel.requestCheckpoints()
+            advanceUntilIdle()
+
+            assertEquals(2, viewModel.uiState.value.checkpoints.size)
+            assertTrue(viewModel.uiState.value.canGenerate)
         }
 
     // ---- start point prefill ----------------------------------------------
@@ -240,7 +342,7 @@ class SimulatorViewModelTest {
             val board = CheckpointBoard()
             val anchor = GeoPoint(30.0030, 120.0030, CoordinateSystem.GCJ02)
             board.publish(zoneData(), schoolDigest = "", requestedAtMillis = now, anchor = anchor)
-            val viewModel = viewModel(points = FakePoints(Result.success(zoneData())), board = board, school = null)
+            val viewModel = viewModel(points = FakePoints(listOf(Result.success(zoneData()))), board = board, school = null)
             advanceUntilIdle()
 
             assertEquals(anchor, viewModel.uiState.value.startPoint)
@@ -257,15 +359,13 @@ class SimulatorViewModelTest {
     fun aUserPickedPinSurvivesTheBoardPrefill() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             // 用户已选起点（2026-12-06 用户口径：起点自己选）：预填只进空位，绝不覆盖。
+            // 起点在跑区回答落地之前就放好了，继承链随后跑完，图钉仍是用户的那颗。
             val board = CheckpointBoard()
             val anchor = GeoPoint(30.0030, 120.0030, CoordinateSystem.GCJ02)
             board.publish(zoneData(), schoolDigest = "", requestedAtMillis = now, anchor = anchor)
-            val viewModel = viewModel(points = FakePoints(Result.success(zoneData())), board = board, school = null)
+            val viewModel = viewModel(points = FakePoints(listOf(Result.success(zoneData()))), board = board, school = null)
             val picked = GeoPoint(30.0050, 120.0050, CoordinateSystem.GCJ02)
             viewModel.setStartPoint(picked)
-            advanceUntilIdle()
-
-            viewModel.loadZone()
             advanceUntilIdle()
 
             assertEquals(picked, viewModel.uiState.value.startPoint)
@@ -277,7 +377,7 @@ class SimulatorViewModelTest {
             // 没有定位（实跑页没拿到 fix 就取了点）：预填没有原料，图钉留空等用户自己选。
             val board = CheckpointBoard()
             board.publish(zoneData(), schoolDigest = "", requestedAtMillis = now, anchor = null)
-            val viewModel = viewModel(points = FakePoints(Result.success(zoneData())), board = board, school = null)
+            val viewModel = viewModel(points = FakePoints(listOf(Result.success(zoneData()))), board = board, school = null)
             advanceUntilIdle()
 
             assertNull(viewModel.uiState.value.startPoint)
@@ -1115,7 +1215,7 @@ class SimulatorViewModelTest {
     )
 
     private fun viewModel(
-        points: FakePoints = FakePoints(Result.success(zoneData())),
+        points: FakePoints = FakePoints(listOf(Result.success(zoneData()))),
         cache: CampusRepository? = fakeCampusRepository(savedAtMillis = now),
         board: CheckpointBoard? = null,
         upload: SimulatorUpload? = null,
@@ -1168,13 +1268,15 @@ class SimulatorViewModelTest {
             clock = { now },
         )
 
-    private class FakePoints(private val data: Result<RunZoneData>) : SimulatorPointSource {
+    /** Answers the script in order; the last answer repeats once the list is exhausted. */
+    private class FakePoints(answers: List<Result<RunZoneData>>) : SimulatorPointSource {
+        private val answers = ArrayDeque(answers)
         var loads = 0
             private set
 
         override suspend fun load(policy: RunPolicy, fence: RunFence, anchor: GeoPoint?): Result<RunZoneData> {
             loads++
-            return data
+            return if (answers.size > 1) answers.removeFirst() else answers.first()
         }
     }
 

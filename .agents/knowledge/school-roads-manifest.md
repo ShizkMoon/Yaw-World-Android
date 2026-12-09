@@ -24,7 +24,7 @@ updated: 2026-12-09
 - mod 的 `roads` 段本身就是 `FeatureCollection`（`{type, features}`），core 的 `data/school_roads.rs` 零改动解析；Point 要素自动忽略，`traverse: ring/area/fence` 语义见下表。overlay 不落盘、不写缓存。
 - mod 清单 `{"<hash7>": ["<ref1>", …]}`，**最后一个 ref 为默认版本**；取数走 [[core-migration-target]] 的 mod 三方法（`schoolModManifest` 检查清单 / `schoolModParse` 读取 / `schoolModDownload` 下载并自动读取），文档原文在回答的 `text` 字段。
 - **manifest 的 CDN 新鲜度（2026-12-09 实测坑）**：manifest 在 `@main` 下，jsDelivr 边缘缓存最长 12 小时（`s-maxage=43200`），查询参数穿不透（jsDelivr 剥 query 仍命中旧对象）；mod 文件按 `@<commit>` 固定，不受影响。每次 manifest 更新后必须跑 mods 仓库 `utils/purge.py`（官方 purge 接口 + 比对本地清单验证），否则客户端看不到新 ref——iQOO 上曾因此读到 9 小时前的旧 manifest、最新 mod 取不到。
-- 解析失败不缓存；「学校未发布」（`SchoolModNotPublishedException`）与网络失败分开说。`force` 参数仍在 `SchoolRoadsRepository.load` 签名上，但「重新加载路网」按钮已随模拟页改版删除（三个刷新按钮并成「刷新打卡点」），当前没有调用者传 `true`——mod 的重下只随我的页「学校模组」弹窗的 ref 切换发生。
+- 解析失败不缓存；「学校未发布」（`SchoolModNotPublishedException`）与网络失败分开说。`force` 参数仍在 `SchoolRoadsRepository.load` 签名上，但「重新加载路网」按钮已随模拟页改版删除（三个刷新按钮先并成「刷新打卡点」，后者也于 2026-12-09 随点位刷新滥用治理退役），当前没有调用者传 `true`——mod 的重下只随我的页「学校模组」弹窗的 ref 切换发生。
 - **debug 逃生口**：`Android/data/<pkg>/files/school-roads.geojson` 存在且可解析时优先于 mod；release 传 null 根本不读。
 
 ## `traverse` 语义（mod 与 campus-nav 同约定）
