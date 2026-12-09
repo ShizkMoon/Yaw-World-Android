@@ -1,17 +1,19 @@
 ---
 name: core-artifact-contract
-description: arm64 两份 .so 是入库产物（libprotocol.so、libsimulator.so）：version() 自报源码版本，expectedCoreVersion 与 expectedSimulatorVersion 各固定一份，重编后两件事缺一不可
-updated: 2026-12-14
+description: arm64 两份 .so 不入库（libprotocol.so、libsimulator.so）：version() 自报源码版本，expectedCoreVersion 与 expectedSimulatorVersion 各固定一份，编出后两件事缺一不可
+updated: 2026-12-09
 ---
 
-# 产物契约：两个 `.so` 是入库产物，各靠版本串固定
+# 产物契约：两个 `.so` 不入库，各靠版本串固定
 
-`app/src/main/jniLibs/arm64-v8a/` 下的 `libprotocol.so` 与 `libsimulator.so` 是**手工 `cargo ndk` 编好再提交的二进制**（2026-11-30 起 x86_64 份按仓库体积最小原则删除，调试统一走 arm64 真机 iQOO；`abiFilters` 两个 build type 都只剩 arm64）。Gradle 里**故意没有**编译它们的 task：两个产物各在自己的仓库里编译，客户端只消费。
+`app/src/main/jniLibs/arm64-v8a/` 下的 `libprotocol.so` 与 `libsimulator.so` 是**构建期由 `cargo ndk` 编出、不入库的二进制**（2026-12-09 起从仓库移除：历史里每重编一次就永久多一份约 3 MB 的二进制，克隆体积因此涨到 77 MiB；`.gitignore` 逐文件忽略这两个名字）。2026-11-30 起 x86_64 份已删，调试统一走 arm64 真机 iQOO；`abiFilters` 两个 build type 都只剩 arm64。
+
+Gradle 里**故意没有**编译它们的 task：两个产物各在自己的仓库里编译，客户端只消费。本地构建与 CI 都在打包前把它们放进 `jniLibs`，缺库时 `checkNativeLibraries`（`app/build.gradle.kts`）立刻失败，不会产出一个启动即 `UnsatisfiedLinkError` 的 APK。
 
 | 产物 | 源码仓库 | Kotlin 入口 | JNI 符号 |
 | --- | --- | --- | --- |
-| `libprotocol.so` | [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol)（crate 名 `protocol`） | `NativeCore` + `NativeProtocol`/`NativeRun`/`NativeData`/`NativeSource`/`NativeSession`（同一 `.so`，见 [[core-abi-surface]]） | 34 个 `Java_gh_shizkmoon_yawworld_data_api_Native*_*`（按 object 分六组） |
-| `libsimulator.so` | [yaw-world-running-simulator](https://github.com/demoliisher/yaw-world-running-simulator)（crate 名 `simulator`） | `NativeSimulator` | 2 个 `Java_gh_shizkmoon_yawworld_data_api_NativeSimulator_*`（`simRun`、`version`） |
+| `libprotocol.so` | [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol)（crate 名 `protocol`） | `NativeCore` + `NativeProtocol`/`NativeRun`/`NativeData`/`NativeSource`/`NativeSession`（同一 `.so`，见 [[core-abi-surface]]） | 44 个 `Java_gh_shizkmoon_yawworld_data_api_Native*_*`（按 object 分六组） |
+| `libsimulator.so` | [yaw-world-running-simulator](https://github.com/demoliisher/yaw-world-running-simulator)（crate 名 `simulator`） | `NativeSimulator` | 4 个 `Java_gh_shizkmoon_yawworld_data_api_NativeSimulator_*`（`simRun`、`simPreview`、`simRecord`、`version`） |
 
 两个仓库互不依赖，客户端各加载各的（`System.loadLibrary("protocol")` 与 `System.loadLibrary("simulator")`）。JNI 符号名把 Kotlin 包名与类名写进 `.so`，见 [[core-abi-surface]]。
 
@@ -42,11 +44,11 @@ updated: 2026-12-14
    cargo ndk -t arm64-v8a -o <yaw-world-android>/app/src/main/jniLibs build --release --features jni-bridge
    ```
 
-   编完数符号：`strings libprotocol.so | grep -c Java_gh_shizkmoon_yawworld` 应为 34，`libsimulator.so` 应为 2。
+   编完数符号（2026-12-09 实测）：`strings libprotocol.so | grep -c Java_gh_shizkmoon_yawworld` 为 44，`libsimulator.so` 为 4。数字随 JNI 门面增减变动，只用来确认「不是 0」。
 2. 把 `.so` 自报的版本串（`adb` 装包启动失败信息或 cargo 运行 `version()` 都能看到）抄进对应的常量：`NativeCore.expectedCoreVersion` 或 `NativeSimulator.expectedSimulatorVersion`。
 
 漏第 2 步启动抛 `IllegalStateException`——故意的，不要绕过。
 
-## 为什么是校验而不是在 Gradle 里编译
+## 为什么本地不挂 Gradle 编译，发布却在 CI 编
 
-校验比编译便宜：在 Gradle 里挂 `cargo ndk` 会让客户端构建依赖 Rust 工具链与整套 NDK，换机器或 CI 直接红；两个 Rust 仓库独立后那个 task 还会指向另外两个仓库的源码。代价是重编手动做，而契约的作用正是让「忘了重编」在启动期炸，而不是在真机上表现为一串错误的上行字节。
+本地校验比编译便宜：在 Gradle 里挂 `cargo ndk` 会让每次构建都要求 Rust 工具链与整套 NDK，改一行 Kotlin 也得先把工具链备齐。发布需要可复现的产物，工具链成本只在发布时付一次，所以 `.github/workflows/release.yml` 用 `cargo ndk` 编出 arm64 产物，随后 `Check the shipped libraries against the pinned versions` 一步把 `.so` 自报的版本串与 Kotlin 常量比对，不一致直接失败。代价是本地重编手动做，而契约的作用正是让「忘了重编」在启动期炸，而不是在真机上表现为一串错误的上行字节。

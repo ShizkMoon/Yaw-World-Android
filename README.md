@@ -89,7 +89,18 @@
 ### 前置要求
 
 - JDK 21 与 Android SDK（或 Android Studio）。
-- 直接使用仓库内预编译的 `.so` 时不需要 Rust 环境；要重编 `.so` 时需要 Rust 1.88+ 与 Android NDK r27（源码在 [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol) 与 [yaw-world-running-simulator](https://github.com/demoliisher/yaw-world-running-simulator) 两个仓库）。
+- **另需 Rust 1.88+ 与 Android NDK r27**：`libprotocol.so` 与 `libsimulator.so` 不入库，构建前要自己编（见下）。源码在 [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol) 与 [yaw-world-running-simulator](https://github.com/demoliisher/yaw-world-running-simulator) 两个仓库。
+
+### 构建原生库（必须先做）
+
+协议核心在 [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol) 仓库里，轨迹生成器在 `yaw-world-running-simulator` 仓库里，两个仓库各用同一条命令，产物落到同一个目录：
+
+```bash
+cargo ndk -t arm64-v8a \
+  -o <本仓库>/app/src/main/jniLibs build --release --features jni-bridge
+```
+
+缺库时 `./gradlew assembleDebug` 会在 `checkNativeLibraries` 处直接失败并打印上面这条命令。重编后必须同步对应的版本常量（漏改启动即报错）：`libprotocol.so` 对应 `NativeCore.expectedCoreVersion`，`libsimulator.so` 对应 `NativeSimulator.expectedSimulatorVersion`。JVM 单测打真 core 另需设环境变量 `YAW_WORLD_PROTOCOL_HOME` 指向 yaw-world-protocol 的 checkout。
 
 ### 构建客户端
 
@@ -99,17 +110,6 @@
 
 - 运行单元测试：`./gradlew :app:testDebugUnitTest`
 
-### 构建原生库（可选）
-
-协议核心在 [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol) 仓库里，轨迹生成器在 `yaw-world-running-simulator` 仓库里，两个仓库用同一条命令：
-
-```bash
-cargo ndk -t arm64-v8a \
-  -o <本仓库>/app/src/main/jniLibs build --release --features jni-bridge
-```
-
-重编后必须同步对应的版本常量（漏改启动即报错）：`libprotocol.so` 对应 `NativeCore.expectedCoreVersion`，`libsimulator.so` 对应 `NativeSimulator.expectedSimulatorVersion`。JVM 单测打真 core 另需设环境变量 `YAW_WORLD_PROTOCOL_HOME` 指向 yaw-world-protocol 的 checkout。
-
 ## Roadmap
 
 进行中与计划中的事项见 [TODO.md](TODO.md)。
@@ -117,7 +117,7 @@ cargo ndk -t arm64-v8a \
 ## 仓库结构
 
 ```text
-app/        安卓客户端工程（Kotlin + Compose + MapLibre），含预编译 libprotocol.so 与 libsimulator.so
+app/        安卓客户端工程（Kotlin + Compose + MapLibre）
 .agents/    协作工作区：knowledge/（技术知识库）
 ```
 

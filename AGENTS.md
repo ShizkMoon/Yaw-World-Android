@@ -105,7 +105,7 @@ git push --force-with-lease=main:<远端当前SHA> origin main
 ```
 yaw-world-protocol（独立仓库，github.com/demoliisher/yaw-world-protocol）
    Rust crate yaw-world-protocol：信封、解密、KDF、轨迹、判定引擎、包体生成
-   ↓ C ABI + JNI（预编译 libprotocol.so 入库在 app/src/main/jniLibs/）
+   ↓ C ABI + JNI（libprotocol.so 编出现场放入 app/src/main/jniLibs/，不入库）
 app/   Android 客户端（Kotlin + Compose + 纯 Canvas 自绘地图），仓库根即 Gradle 工程根
 ```
 
@@ -184,9 +184,9 @@ export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
 - 服务域名内置为 Kotlin 常量（`AppContainer.kt` 的 `SERVER_BASE_URL`），构建不需要域名参数。
 - 测试总数**会随上游重构变动**，**不要硬记数字**。每次实跑后以结果为准，并顺手改掉文档里过期的数字。基线（demoliisher 的机器，2026-12-08 实测，AGP 9.5.3 + Gradle 9.9.3 + Kotlin 2.5.0 工具链）**676 项 / 77 个类**，0 失败，2 跳过——基线成立的前提是上面两个 `YAW_WORLD_*` 环境变量指向各自仓库的 checkout 且 `target/debug/` 下有 DLL（JVM 测试打真 protocol），没设时涉及真 protocol 的 upload 用例会失败，这是有意设计（见 [[client-build-constraints]]）。
 
-### 3.3 重编 `.so`（跨仓库操作，两个产物各编各的）
+### 3.3 编 `.so`（跨仓库操作，两个产物各编各的）
 
-两个 `.so` 都是**手工 `cargo ndk` 编好入库的产物**，Gradle 里没有编译它们的 task。各在自己的仓库里重编，产物直接输出到本仓库：
+两个 `.so` 都**不入库**（`.gitignore` 逐文件忽略）：`cargo ndk` 编出后放进 `app/src/main/jniLibs/arm64-v8a/`，Gradle 只打包、不编译。发布工作流在 CI 里编同一份，克隆的是 `CORE_REF` / `SIMULATOR_REF` 两个固定 commit（不跟 `main` 走），打包前比对版本串（`.github/workflows/release.yml`）。各在自己的仓库里编：
 
 ```bash
 # 工作目录：yaw-world-protocol 仓库（产物 libprotocol.so）；demoliisher 的机器必须带工具链名（GNU 链），工具链细节见 [[cargo-toolchain]]
@@ -196,7 +196,9 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a \
 # 工作目录：yaw-world-running-simulator 仓库：同一条命令、同一个 -o 目录，产物 libsimulator.so
 ```
 
-**`--features jni-bridge` 不能漏**（两个仓库一样）：不是默认 feature，漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_` 符号都没有，装上去启动就 `UnsatisfiedLinkError`。编完用 `strings <so> | grep -c Java_gh_shizkmoon_yawworld` 数一下符号，比装上去试快：`libprotocol.so` 当前 34 个，`libsimulator.so` 只有 2 个（`NativeSimulator_simRun`、`NativeSimulator_version`）。
+新克隆里没有这两个文件：`./gradlew assembleDebug` 会在 `checkNativeLibraries` 处直接失败并提示上面的命令，这是有意设计，不要绕过。
+
+**`--features jni-bridge` 不能漏**（两个仓库一样）：不是默认 feature，漏了编出来的 `.so` 一个 `Java_gh_shizkmoon_yawworld_` 符号都没有，装上去启动就 `UnsatisfiedLinkError`。编完用 `strings <so> | grep -c Java_gh_shizkmoon_yawworld` 数一下符号，比装上去试快：`libprotocol.so` 当前 44 个，`libsimulator.so` 只有 4 个（2026-12-09 实测；数字随 JNI 门面增减变动，别把它当基准）。
 
 重编之后必须同步对应的常量，漏改启动直接报错：`libprotocol.so` 对应 `NativeCore.expectedCoreVersion`（`assertCoreVersion()` 比对），`libsimulator.so` 对应 `NativeSimulator.expectedSimulatorVersion`（`assertSimulatorVersion()` 比对）。**两个哈希都只由各自仓库 `src/` 的内容决定，与编译器、行尾无关**（`build.rs` 算之前把 CRLF 归一成 LF）。完整契约见 [[core-artifact-contract]]。
 

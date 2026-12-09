@@ -61,12 +61,12 @@ object NativeSimulator {
     external fun version(): String
 
     /**
-     * 入库的 `libsimulator.so` 应当报告的 simulator 版本，形如 `0.1.0+4794f52c9890`：crate 包版本
+     * 打进 APK 的 `libsimulator.so` 应当报告的 simulator 版本，形如 `0.1.0+4794f52c9890`：crate 包版本
      * 拼上库源文件集的 sha256 前 12 位，由 simulator 仓库（crate 名 `simulator`，仓库
      * yaw-world-running-simulator）的 `build.rs` 在编译期注入（其 `src/ffi.rs` 的
      * `SIMULATOR_VERSION`，JNI 的 `version()` 读的就是这个常量）。
      *
-     * `.so` 是**入库产物**，Gradle 里没有任何 task 会重新编译它，所以「APK 里的 simulator 是哪份
+     * `.so` 不入库，由本地或 CI 在打包前编出，Gradle 里没有任何 task 会重新编译它，所以「APK 里的 simulator 是哪份
      * 源码编出来的」只能靠这个常量固定：只重编 `.so` 而不改这里，或者改了 simulator 源码却没重编，
      * [assertSimulatorVersion] 都会在启动时报出来。做法与 [NativeCore.expectedCoreVersion] 相同。
      */

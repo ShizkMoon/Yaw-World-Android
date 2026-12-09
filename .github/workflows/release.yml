@@ -33,6 +33,15 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # The two Rust repos are cloned at these exact commits, never at their
+      # moving `main`: a release must build the same source every time. Bump a
+      # pin only together with the matching expected*Version constant (the
+      # "Check the shipped libraries" step fails otherwise).
+      CORE_REPO: https://github.com/demoliisher/yaw-world-protocol
+      CORE_REF: 6b6005f188ffab46ac9a36751c5b02b5db10710e
+      SIMULATOR_REPO: https://github.com/demoliisher/yaw-world-running-simulator
+      SIMULATOR_REF: 9e02a63a37ba7b5c7263426886e8efbe4aba57f8
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -57,7 +66,8 @@ jobs:
           sdkmanager --install \
             "platforms;android-36" \
             "build-tools;37.0.0" \
-            "platform-tools"
+            "platform-tools" \
+            "ndk;27.2.12479018"
           yes | sdkmanager --licenses > /dev/null || true
 
       - name: Restore release keystore
@@ -106,12 +116,17 @@ jobs:
           # $YAW_WORLD_PROTOCOL_HOME into java.library.path.
           # jni-bridge must be on: without it the JNI symbols are absent and
           # the tests fail with NPEs instead of a clear message.
-          git clone --depth 1 \
-            https://github.com/demoliisher/yaw-world-protocol \
-            "$RUNNER_TEMP/yaw-world-protocol"
-          git clone --depth 1 \
-            https://github.com/demoliisher/yaw-world-running-simulator \
-            "$RUNNER_TEMP/yaw-world-running-simulator"
+          # `git clone --depth 1 <url> <sha>` does not accept a commit, so each
+          # repo is initialised and the pinned commit fetched directly.
+          clone_at() {
+            git init -q "$2"
+            git -C "$2" remote add origin "$1"
+            git -C "$2" fetch -q --depth 1 origin "$3"
+            git -C "$2" checkout -q FETCH_HEAD
+          }
+          clone_at "$CORE_REPO" "$RUNNER_TEMP/yaw-world-protocol" "$CORE_REF"
+          clone_at "$SIMULATOR_REPO" \
+            "$RUNNER_TEMP/yaw-world-running-simulator" "$SIMULATOR_REF"
           cargo build \
             --manifest-path "$RUNNER_TEMP/yaw-world-protocol/Cargo.toml" \
             --features jni-bridge \
@@ -123,6 +138,51 @@ jobs:
             --target-dir "$RUNNER_TEMP/host-natives/target"
           ls "$RUNNER_TEMP/host-natives/target/debug" \
             | grep -E '^libprotocol\.so$|^libsimulator\.so$'
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build Android protocol and simulator libraries
+        run: |
+          # The `.so` files are not checked in (see .gitignore): every APK has
+          # to get them from the two Rust repos at build time, otherwise
+          # `mergeReleaseNativeLibs` finds nothing and the app dies with
+          # UnsatisfiedLinkError at launch. The host build above produced
+          # Linux x86_64 cdylibs for the JVM tests; this one targets the only
+          # ABI the app ships (arm64-v8a, matching abiFilters).
+          rustup target add aarch64-linux-android
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          for REPO in yaw-world-protocol yaw-world-running-simulator; do
+            (
+              cd "$RUNNER_TEMP/$REPO"
+              cargo ndk -t arm64-v8a --platform 26 \
+                -o "$GITHUB_WORKSPACE/app/src/main/jniLibs" \
+                build --release --features jni-bridge
+            )
+          done
+          ls -l app/src/main/jniLibs/arm64-v8a
+
+      - name: Check the shipped libraries against the pinned versions
+        run: |
+          # NativeCore.assertCoreVersion / NativeSimulator.assertSimulatorVersion
+          # compare the version string baked into each `.so` with the constant in
+          # Kotlin. A mismatch is an assembly error that would only surface on a
+          # phone at launch, so it is caught here: the pins above and the Kotlin
+          # constants must name the same source.
+          check() {
+            SO=$1; CONST=$2
+            ACTUAL=$(strings "$SO" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{12}' \
+              | sort -u | head -1)
+            EXPECTED=$(grep -oP "expected${CONST}Version = \"\K[^\"]+" \
+              "app/src/main/java/gh/shizkmoon/yawworld/data/api/Native${CONST}.kt")
+            echo "$CONST: artifact=$ACTUAL pinned=$EXPECTED"
+            if [ "$ACTUAL" != "$EXPECTED" ]; then
+              echo "::error::$CONST version mismatch: rebuild and sync the constant"
+              exit 1
+            fi
+          }
+          check app/src/main/jniLibs/arm64-v8a/libprotocol.so Core
+          check app/src/main/jniLibs/arm64-v8a/libsimulator.so Simulator
 
       - name: Unit tests
         env:

@@ -35,8 +35,8 @@ android {
         applicationId = "gh.shizkmoon.yawworld"
         minSdk = 26
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.6.0"
+        versionCode = 9
+        versionName = "0.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -139,6 +139,22 @@ android {
         }
     }
 }
+
+// `.so` 不入库，打包前确认它们存在：缺库时立刻失败，而不是静默产出一个启动即
+// UnsatisfiedLinkError 的 APK。产物由 CI（.github/workflows/release.yml）或本地按
+// AGENTS.md §3.3 用 cargo ndk 编出。只挂在原生库合并任务上，JVM 单元测试不依赖这两个文件。
+val checkNativeLibraries by tasks.registering {
+    val jniDir = layout.projectDirectory.dir("src/main/jniLibs/arm64-v8a")
+    val expected = listOf("libprotocol.so", "libsimulator.so")
+    doLast {
+        val missing = expected.filterNot { jniDir.file(it).asFile.isFile }
+        check(missing.isEmpty()) {
+            "缺少原生库 ${missing.joinToString()}：按 AGENTS.md §3.3 用 cargo ndk 编出后放进 ${jniDir.asFile}"
+        }
+    }
+}
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("NativeLibs") }
+    .configureEach { dependsOn(checkNativeLibraries) }
 
 kotlin {
     compilerOptions {
