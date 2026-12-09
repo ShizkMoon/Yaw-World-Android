@@ -39,8 +39,8 @@ class SchoolModState(
     /** 窗口/学期判定门（[NativeCore.modCovers]），注入以便 JVM 单测喂 canned 应答。 */
     internal val covers: (String) -> String = { input -> NativeSession.modCovers(input) },
     /**
-     * 显式下载（ref 切换或重新下载）成功后把新文档写进校级缓存，地图与生成器读的
-     * campus 文件才跟着选中的版本走。缓存优先的读取不触发：内容没有变。
+     * 显式下载（ref 切换）成功后把新文档写进校级缓存，地图与生成器读的 campus 文件才跟着
+     * 选中的版本走。缓存优先的读取不触发：内容没有变。
      */
     private val onDownloaded: suspend (String, SchoolModPick) -> Unit = { _, _ -> },
 ) {
@@ -111,23 +111,6 @@ class SchoolModState(
             return
         }
         load(name)
-    }
-
-    /**
-     * 重新下载当前选中的版本并写回缓存（我的页刷新的模组部分）。
-     *
-     * ref 保持选手选定的那个：刷新只取该版本在仓库里的最新内容，不会自己跳到「最新」。
-     * 还没有加载过任何版本时没有选中项，退回清单的默认版本（最后一个 ref）。
-     */
-    fun reDownload(school: String?) {
-        val current = _state.value
-        val name = school?.takeIf(String::isNotBlank) ?: current.school
-        if (name.isBlank()) return
-        load(
-            school = name,
-            force = true,
-            atRef = current.ref.takeIf { it.isNotBlank() && current.school == name },
-        )
     }
 
     /** Reads or downloads the mod for [school]; [atRef] switches the version. */

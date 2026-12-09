@@ -11,7 +11,8 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * 我的页刷新按钮的模组部分：重新下载必须停在选手选定的 ref 上，不能自己跳回清单的默认版本。
+ * 学校模组状态的缓存优先读取：普通读取缓存优先、不上写校级缓存——写回只发生在显式
+ * 下载（模组弹窗的切版本）之后。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SchoolModStateTest {
@@ -19,7 +20,7 @@ class SchoolModStateTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     @Test
-    fun reDownloadAsksForTheSelectedRefInsteadOfTheNewest() =
+    fun aCacheFirstReadNeitherForcesNorSyncs() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             val repository = RecordingModRepository()
             val synced = mutableListOf<Pair<String, String>>()
@@ -29,25 +30,7 @@ class SchoolModStateTest {
             assertEquals("newest", state.state.value.ref)
             // 缓存优先的读取不上写校级缓存：内容没有变。
             assertEquals(emptyList<Pair<String, String>>(), synced)
-
-            state.reDownload("Demo University")
-            advanceUntilIdle()
-
-            // (force, atRef)：第一次是缓存优先的普通读取，第二次是选定 ref 的强制下载。
-            assertEquals(listOf(false to null, true to "newest"), repository.calls)
-            assertEquals(listOf("Demo University" to "newest"), synced)
-        }
-
-    @Test
-    fun reDownloadWithoutALoadedVersionFallsBackToTheNewest() =
-        runTest(mainDispatcherRule.dispatcher.scheduler) {
-            val repository = RecordingModRepository()
-            val state = stateOf(repository)
-
-            state.reDownload("Demo University")
-            advanceUntilIdle()
-
-            assertEquals(listOf(true to null), repository.calls)
+            assertEquals(listOf(false to null), repository.calls)
         }
 
     private fun stateOf(

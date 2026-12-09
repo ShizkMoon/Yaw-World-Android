@@ -495,8 +495,8 @@ class AppContainer(context: Context) {
     val schoolModState: SchoolModState = SchoolModState(
         repository = schoolModRepository,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-        // 显式切换/重下后把新文档盖进校级缓存：模拟生成与地图读的是这份文件，只换 mod
-        // 仓库的文本会让两处版本不一致。
+        // 显式切换（模组弹窗选版本）后把新文档盖进校级缓存：模拟生成与地图读的是这份
+        // 文件，只换 mod 仓库的文本会让两处版本不一致。
         onDownloaded = { school, pick ->
             campusRepository.applyModDocument(school, pick.text, pick.ref)
         },

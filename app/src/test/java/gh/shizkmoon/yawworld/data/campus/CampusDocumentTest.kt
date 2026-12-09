@@ -270,7 +270,7 @@ class CampusRepositoryTest {
         assertTrue("points never enter the campus document", document.roads == null)
     }
 
-    /** 显式切换/重下的 mod 文本盖掉存量里它带着的段，ref 骑在 roads 的戳上。 */
+    /** 显式切换（选版本）的 mod 文本盖掉存量里它带着的段，ref 骑在 roads 的戳上。 */
     @Test
     fun anAppliedModReplacesEverySegmentItCarries() = runTest {
         val store = MemoryStore()

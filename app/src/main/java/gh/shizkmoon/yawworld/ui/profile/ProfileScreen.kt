@@ -105,11 +105,10 @@ fun ProfileScreen(
     val mod by modState.state.collectAsStateWithLifecycle()
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showModDialog by remember { mutableStateOf(false) }
-    // 页级刷新：资料快照（用户、学期、老师与每日上限）＋ 已选中学校模组的重新下载（写回
-    // 缓存）。卡片内的重试仍只重读资料——那是那一块数据自己的重试，不是整页刷新按钮。
+    // 页级刷新：只重读资料快照（用户、学期、老师与每日上限）。模组不在刷新范围——清单
+    // 检查与重下由模组弹窗（切版本）与进页的 ensure（缓存优先读取）负责。
     val refreshAll: () -> Unit = {
         profileViewModel.refresh()
-        modState.reDownload(user.school)
     }
     // One profile value for the whole page. The snapshot used to be read for the user and again
     // for the semester, so a refresh that landed between the two composed a card from one response
@@ -122,7 +121,7 @@ fun ProfileScreen(
     )
 
     Column(modifier = Modifier.fillMaxSize()) {
-        ProfileTopBar(isRefreshing = state.isLoading || mod.loading, onRefresh = refreshAll)
+        ProfileTopBar(isRefreshing = state.isLoading, onRefresh = refreshAll)
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f).testTag("profile_screen"),
             contentPadding = PaddingValues(
@@ -230,12 +229,11 @@ fun ProfileScreen(
  *
  * The refresh lives here rather than inside the identity card (its home until 2026-11-26): the
  * action has always refreshed the whole snapshot — user, semester, teacher read and daily bounds —
- * but a button inside the teal card read as a card-scoped one. It now also re-downloads the
- * selected school mod and rewrites the mod cache; the mod dialog only switches versions, so a
- * same-ref content refresh has this one entry. Up here it reads as what it is, and the card drops
- * a row it did not need. While a load is in flight (either half) it disables instead of hiding:
- * the card already shows InlineLoading, and a spinning icon plus a vanishing button would both be
- * noise for one request.
+ * but a button inside the teal card read as a card-scoped one. Up here it reads as what it is,
+ * and the card drops a row it did not need. While a load is in flight it disables instead of
+ * hiding: the card already shows InlineLoading, and a spinning icon plus a vanishing button would
+ * both be noise for one request. (2026-12-09 起 mod 不再纳入刷新：清单检查与重下交给模组弹窗
+ * 与进页的 ensure，见 ProfileActions.)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -525,8 +523,8 @@ private fun ProfileActionRow(
 /**
  * 学校模组的版本切换弹窗：标题是校名，纵向列出 manifest 的全部 ref（**上新下旧**），
  * 选中样式就是「当前加载」的标注，不另写一行文字；点一行选出待切换的版本，右下角「切换」
- * 经 [SchoolModState.load] 下载并自动读取，左下角「取消」关闭。同 ref 的重新下载不在这里
- * ——我的页顶栏的刷新按钮承担。
+ * 经 [SchoolModState.load] 下载并自动读取，左下角「取消」关闭。同 ref 的重新下载没有入口
+ * ——缓存优先的读取（ensure）在内容未变时零网络，版本内容以清单为准在切换时拉取。
  *
  * 列表来自 core 的 `schoolModManifest`（检查清单），进入弹窗时现查一次。manifest 的 ref
  * 文档序是**老在前、新在后**（最后一个 ref 是默认版本，见 core 的 `manifest_refs`），界面

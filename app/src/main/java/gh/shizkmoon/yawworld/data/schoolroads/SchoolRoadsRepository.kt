@@ -23,8 +23,8 @@ interface SchoolRoadsRepository {
      * The network for [school] (the `campusName` the profile shows), or a failure whose message is
      * safe to display.
      *
-     * [force] re-downloads the mod at the newest ref (the 我的 page's 重新下载); otherwise the
-     * mod repository's cached copy is served without touching the network.
+     * [force] re-downloads the mod at the newest ref; otherwise the mod repository's cached copy
+     * is served without touching the network.
      */
     suspend fun load(school: String, force: Boolean = false): Result<SchoolRoads>
 
