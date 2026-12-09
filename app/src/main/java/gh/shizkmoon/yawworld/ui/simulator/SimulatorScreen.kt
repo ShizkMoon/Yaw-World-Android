@@ -326,6 +326,9 @@ private fun ActionButtons(
                     // 免得用户白选一次起点才看到真正的原因。它与「规则未就绪」同一可得性门，
                     // 时段被拒时规则状态无从谈起，这里先行（见 canGenerate）。
                     state.outsideScoringWindow -> "非计分时段"
+                    // 上一次取点失败的具体原因（服务端原话或传输失败）：没有点位时选了起点
+                    // 也生成不了，先报真正的失败，免得「刷新打卡点」看起来毫无反应。
+                    state.zoneError != null && state.checkpoints.isEmpty() -> state.zoneError
                     // 无路网是整校级事实：模拟走校内路网，没有路网就没法规划，与选点无关，
                     // 所以排在「先选起点」前面，免得用户白选一次起点才看到真正的原因。
                     state.noRoads -> "无路网"

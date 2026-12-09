@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import gh.shizkmoon.yawworld.data.AppContainer
 import com.google.gson.JsonParser
 import gh.shizkmoon.yawworld.data.api.ApiException
+import gh.shizkmoon.yawworld.data.api.ErrorMessages
 import gh.shizkmoon.yawworld.data.api.NativeCore
 import gh.shizkmoon.yawworld.data.api.NativeSession
 import gh.shizkmoon.yawworld.data.api.NativeSimulator
@@ -272,6 +273,12 @@ data class SimulatorUiState(
      * (`runModePolicy` 11016). The generate button says 「非计分时段」 rather than 「无打卡点」.
      */
     val outsideScoringWindow: Boolean = false,
+    /**
+     * Why the last run-area load failed, when it was neither the scoring window nor a missing
+     * road network: the server's own sentence, or the transport's. Shown by the generate button's
+     * reason chain so a failed refresh is never a silent no-op.
+     */
+    val zoneError: String? = null,
     /**
      * Whether a rule band exists at all — the mod's `policy[sex]` or the server's own policy.
      * Both missing leaves the page unable to pace a record against the rules it will be judged by.
@@ -701,7 +708,7 @@ class SimulatorViewModel(
                 // — the board already holds this entry.
                 applyZone(boarded.data)
                 prefillStartPoint(boarded.anchor)
-                _uiState.update { it.copy(loading = false) }
+                _uiState.update { it.copy(loading = false, zoneError = null) }
                 return@launch
             }
             if (!usable) {
@@ -709,7 +716,12 @@ class SimulatorViewModel(
                 // 退役：这里不再问 runModePolicy/getGeoFenceForRun，点位留空，页面按「无打卡
                 // 点」灰掉生成（roads 缺失的「无路网」由 mod observer 单独表达）。
                 DiagnosticsLog.w(TAG, "run area unavailable: the campus document carries no usable fence/policy")
-                _uiState.update { it.copy(loading = false) }
+                _uiState.update {
+                    it.copy(
+                        loading = false,
+                        zoneError = if (it.checkpoints.isEmpty()) "暂无可用的跑区配置，无法取打卡点" else null,
+                    )
+                }
                 return@launch
             }
             val source = pointSource
@@ -721,7 +733,7 @@ class SimulatorViewModel(
                 .onSuccess { data ->
                     applyZone(data)
                     prefillStartPoint(anchor)
-                    _uiState.update { it.copy(loading = false) }
+                    _uiState.update { it.copy(loading = false, zoneError = null) }
                     // This page asked first, so its answer becomes the board's: the next page
                     // entry inherits it instead of spending another request.
                     checkpointBoard?.publish(data, digest, nowMillis(), anchor)
@@ -730,10 +742,14 @@ class SimulatorViewModel(
                     DiagnosticsLog.w(TAG, "run area load failed: ${error.message}")
                     // A document hit keeps the fence drawn. 11016 is the one refusal the page names
                     // itself: the point request cannot answer because scoring is closed right now.
+                    // Any other refusal keeps its own sentence in `zoneError` — the generate
+                    // button's reason chain renders it, so a failed refresh is never silent.
                     _uiState.update {
                         it.copy(
                             loading = false,
                             outsideScoringWindow = isScoringWindowRejection(error),
+                            zoneError = if (isScoringWindowRejection(error)) null
+                            else ErrorMessages.forDisplay(error, "暂时拿不到点位"),
                         )
                     }
                 }

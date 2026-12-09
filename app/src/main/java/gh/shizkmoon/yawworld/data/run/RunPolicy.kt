@@ -196,8 +196,10 @@ class RemoteRunPolicyRepository(
                 },
             ),
         )
-        answer.get("error")?.takeIf { it.isJsonPrimitive }?.let { error ->
-            throw ApiException(error.asString)
+        // 门契约是失败才回 `error`，但历史应答曾把信封成功码原样带出（`error:"10000"`）——
+        // 与 `RunFence.parseEnvelope` 同读法：0/10000 不是失败，其余非空码按服务端原话报。
+        answer.get("error")?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotEmpty() && it != "0" && it != "10000" }?.let { error ->
+            throw ApiException(answer.textAt("message").ifBlank { error })
         }
         if (answer.get("ok")?.takeIf { it.isJsonPrimitive }?.asBoolean == false) {
             throw ApiException(answer.textAt("message").ifBlank { "跑法配置被拒" })

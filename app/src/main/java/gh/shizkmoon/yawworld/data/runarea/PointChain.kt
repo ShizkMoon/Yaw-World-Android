@@ -65,13 +65,14 @@ class PointChain(
         }
         // 结果文档的两层拒绝：`error`（业务错误码）带 `message`（服务端原话），`ok=false` 是
         // 传输失败。原话优先，与链上其它步骤同读法。业务拒绝把错误码带进 cause：官方退化链
-        // 退役后，模拟页的 11016（非计分时段）判定只能从点位应答的业务码来。
-        answer.get("error")?.takeIf { it.isJsonPrimitive }?.takeIf { it.asString.isNotBlank() }?.let { error ->
-            val message = answer.textAt("message").ifBlank { error.asString }
+        // 退役后，模拟页的 11016（非计分时段）判定只能从点位应答的业务码来。0/10000 是成功
+        // 码不算拒绝（历史应答曾把信封成功码原样带出）。
+        answer.get("error")?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotEmpty() && it != "0" && it != "10000" }?.let { error ->
+            val message = answer.textAt("message").ifBlank { error }
             throw RunChainUnavailable(
                 message,
                 RunChainStage.POINTS,
-                ApiException(message, code = error.asString.toIntOrNull()),
+                ApiException(message, code = error.toIntOrNull()),
             )
         }
         if (answer.get("ok")?.takeIf { it.isJsonPrimitive }?.asBoolean == false) {
