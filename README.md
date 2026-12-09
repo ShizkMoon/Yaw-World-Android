@@ -38,7 +38,7 @@
 - Rust 1.88（crate 名 `yaw-world-protocol`）
 - rustls + 内置根证书 — TLS
 - C ABI 导出 + JNI 桥接（`--features jni-bridge`）
-- arm64-v8a 一份预编译 `libprotocol.so` 随本仓库分发（core crate 名 `protocol`）
+- arm64-v8a 一份 `libprotocol.so`（crate 名 `protocol`），构建时编出
 
 </details>
 
@@ -48,7 +48,7 @@
 
 - Rust（crate 名 `simulator`）
 - JNI 桥接（`--features jni-bridge`），入口 `simRun` 与 `version`
-- arm64-v8a 一份预编译 `libsimulator.so` 随本仓库分发
+- arm64-v8a 一份 `libsimulator.so`，构建时编出
 
 </details>
 
