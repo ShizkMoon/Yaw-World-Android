@@ -35,5 +35,7 @@ mod 文件不携带校名（早期形状的 `meta.school` 已删）：文件名 
 
 - 会话的 `school` 在登录时从登录应答取值后冻结（`RemoteAuthRepository`），而 mod 链的查找键就是会话校名原文的 SHA-256 前 7 位。服务端改过校区名后，恢复的旧会话一直拿旧名算 hash → 清单查无此校（`NotPublished`「本校暂无可用 mod（模组）」）；跑步页标题也停在旧名（`RunViewModel` 的 `campusName = schoolName()`，同一字段）。实机九连败全是这一个原因，与 CDN 缓存无关。
 - 修复：`AccountDomain.update` 在档案事实落库后把会话 `school` 跟到服务端当前拼写——`user/info` 的 `campusName` 经 `ProfileRepository.persistIntoAccount` 流入 facts；同 uid 重发触发 `onSession` 的同 uid 早退，不构成循环。JVM 用例 `aRenamedCampusRefreshesTheSessionSchool`。
+- **第二处冻结（2026-12-10 晚实测发现）**：`RemoteAuthRepository` 的 `AuthState.SignedIn(CampusUser)` 是启动/登录时的一次性快照，我的页的 `user.school` 读它——会话流同步后快照不跟，我的页 mod 行照样 NotPublished（跑步页读活流所以无恙）。修复：repository 挂会话跟随 watcher（同 uid 且 school/displayName 变化时用新快照重发 SignedIn，`RemoteAuthRepository.kt` init；scope 由 AppContainer 注入，测试传 Unconfined）。用例 `theSignedInUserFollowsTheSessionFacts`。displayName 与 school 同步跟随（会话里两个都可能停在登录时的旧拼写）。
+- 注入链注记：提取产物（`official_session.json` / `session.json`）都不带 school；注入模板继承旧会话快照的 school 才是旧名进入会话的入口——模板会话已在新代码下自愈，注入时不必再改模板。extract-official-session 的 CAPTURE_DIR 曾与插件写出路径不一致（主脚本等 `secrets/official_capture/`，插件写 `scripts/`），2026-12-10 对齐。
 - 排障注记：`LogCollector.TAGS` 是白名单。AccountDomain / SchoolMod / SchoolModState / SchoolRoads 四个域标签原先不在名单里——mod 链失败在 diagnostics 里只剩跑步页的转述行（`YawWorld` 标签），看不出是哪一跳拒绝，本次排障为此绕了远路（自写 CONNECT relay 逐跳记账）。2026-12-10 起四标签入名单。
 - 两套键依旧不能混：mod 文件名 = 原文 SHA-256 前 7 位（会话校名），campus 文件 = `SchoolKey.digestOf` 折叠摘要；服务端改名后旧 digest 的 campus 残留文件不会自动清理，无害但别误读。
