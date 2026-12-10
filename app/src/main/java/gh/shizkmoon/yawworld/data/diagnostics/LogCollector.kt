@@ -111,6 +111,13 @@ object LogCollector {
         // school/account configuration, and one line in an export answers "what does this campus
         // require" without a body dump.
         "RunPolicy",
+        // The account/mod domain chains (profile write, mod cache scheduling, road overlay):
+        // their failures used to be invisible here — an export only carried the run page's
+        // translation ("school network unavailable"), not which hop refused (2026-12-10 mod 排障).
+        "AccountDomain",
+        "SchoolMod",
+        "SchoolModState",
+        "SchoolRoads",
         // The captcha panel's own trace (attempt numbers, notch measurements, verdicts).
         "GeeTestWeb",
         "GeeTestAuto",
