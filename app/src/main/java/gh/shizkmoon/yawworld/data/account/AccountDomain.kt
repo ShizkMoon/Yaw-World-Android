@@ -98,6 +98,19 @@ class AccountDomain(
         runCatching { store.write(next) }.onFailure { error ->
             DiagnosticsLog.w(TAG, "profile write failed: ${error.message}")
         }
+        // 会话的 school 是 mod 链的查找键，而它在登录时冻结：服务端改过校区名（或旧登录存下
+        // 旧拼写）后，恢复的会话一直拿旧名算 hash——「本校暂无可用 mod」直到档案读带回新名。
+        // 上面的 facts 携带服务端现在用的 campusName；与会话不一致时会话跟着走（2026-12-10
+        // 实机：旧登录会话拿 7 字符旧名查 mod，清单查无此校）。同 uid 重发只会触发 onSession
+        // 的同 uid 早退，不构成循环。日志只记长度，不落校名。
+        if (next.campusName.isNotBlank() && next.campusName != session.school) {
+            DiagnosticsLog.i(
+                TAG,
+                "session school refreshes to the server's spelling " +
+                    "(${session.school.length} -> ${next.campusName.length} chars)",
+            )
+            sessionRepository.save(session.copy(school = next.campusName))
+        }
     }
 
     /** The [update] overload that takes the session object directly. */
