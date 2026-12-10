@@ -1,7 +1,7 @@
 ---
 name: record-generate-upload
-description: 模拟页生成只画不写、上传在内存里直接发不落盘（失败弹窗报错+5s冷却重新上传，成功置灰+系统Toast；页面无常驻状态行）；轨迹来自 simulator 仓库自带的 JNI 入口 NativeSimulator.simRun（独立的 libsimulator.so），配速步频由拟真模型给出、超 mod 规则带红标禁上传；目标里程滑杆边界随 mod 规则带收缩、默认拉满；模拟页忽视定位；无 mod 路网时拒绝生成（无路网，不再有退化路线）；打卡点无独立刷新按钮，「请求打卡点」一次性收进生成键、失败弹窗；输入一变预览失效
-updated: 2026-12-09
+description: 模拟页生成只画不写、上传在内存里直接发不落盘（失败弹窗报错+5s冷却重新上传，成功置灰+系统Toast；页面无常驻状态行）；轨迹来自 simulator 仓库自带的 JNI 入口 NativeSimulator.simRun（独立的 libsimulator.so），配速步频由拟真模型给出、超 mod 规则带红标禁上传；目标里程滑杆边界随 mod 规则带收缩、默认拉满；模拟页忽视定位；无 mod 路网时拒绝生成（无路网，不再有退化路线）；打卡点无独立刷新按钮，「请求打卡点」一次性收进生成键、失败弹窗；输入一变预览失效；滑杆参数设备级缓存（生成受理时写、启动时恢复）
+updated: 2026-12-10
 ---
 
 # 模拟页生成与上传是两个点击
@@ -23,6 +23,15 @@ updated: 2026-12-09
 1. **每次「生成」都是新路线**：种子 = `(now/1000 + reroll) and 0x7FFFFFFF`，每次点击 reroll 步进 1（`REROLL_STEP_SECONDS`）。
 2. **输入一变预览就失效**（`dropStalePreview()`）：滑杆或起跑点任一变化把 `PREVIEWED` 打回 `IDLE`。`SAVED` 不动——已经发出去的是既成事实。
 3. **上传只提交画着的那条**：`upload()` 存的是生成时捕获的 `PreviewedRecord`（含请求），不是表单当前值。发送开始时清空预览；成功后内存里的记录释放，失败则保留供「重试上传」。
+
+## 滑杆参数的设备级缓存（2026-12-10）
+
+目标里程 + 生理滑杆两半作为一份 JSON 存 SharedPreferences（`data/simulator/SimulatorParams.kt`，prefs 名 `simulator_params`）。**每次「生成」被受理时写入**（过了 busy/zone/mod 文本各门、协程正式起跑前，2026-12-10 用户口径：每次点击生成时缓存），ViewModel 构造时恢复。起点不缓存——它是每次在地图上现选的。
+
+- **设备级，不按账号区分、退出登录不清**：滑杆描述的是机主的身体，与账号无关。
+- 恢复按半进行：缓存缺哪半，那半回落页面默认，不整份作废；未知滑杆键忽略、越界值夹回滑杆/规则带边界（距离在 mod 带到达后随 observer 再夹一次）。
+- 损坏的 blob 读成「未记住」，回落默认，不报错。
+- 注入面只有 store 一个（`SimulatorParamsStore` 接口）；JVM 测试用内存 fake。
 
 ## 上传（内存，2026-12-07）
 

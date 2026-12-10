@@ -23,6 +23,8 @@ import gh.shizkmoon.yawworld.data.run.upload.RunUploader
 import gh.shizkmoon.yawworld.data.run.upload.SimulatorUpload
 import gh.shizkmoon.yawworld.data.run.upload.UploadResult
 import gh.shizkmoon.yawworld.data.session.UserSession
+import gh.shizkmoon.yawworld.data.simulator.SimulatorParams
+import gh.shizkmoon.yawworld.data.simulator.SimulatorParamsStore
 import gh.shizkmoon.yawworld.data.account.AccountDomain
 import gh.shizkmoon.yawworld.ui.run.MemoryAccountStore
 import gh.shizkmoon.yawworld.ui.run.MemoryCampusStore
@@ -483,6 +485,82 @@ class SimulatorViewModelTest {
             // Two taps are two different plans: the sim's seed advances once per tap.
             assertNotEquals(seeds[0], seeds[1])
             assertEquals(first.durationSeconds, second.durationSeconds)
+        }
+
+    @Test
+    fun aGenerateTapCachesTheSlidersAndTheNextLaunchRestoresThem() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            val store = MemoryParamsStore()
+            val viewModel = viewModel(
+                simulate = { SIM_ANSWER },
+                paramsStore = store,
+            )
+            advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+            viewModel.setDistanceKm(5f)
+            viewModel.setPhysio("runSpeedMps", 2.1f)
+
+            viewModel.generate()
+            advanceUntilIdle()
+
+            // The accepted tap wrote both halves, exactly as the request carries them.
+            assertEquals(SimulatorPhase.PREVIEWED, viewModel.uiState.value.phase)
+            assertEquals(1, store.writes)
+            assertEquals(5f, store.stored!!.distanceKm!!, 1e-4f)
+            assertEquals(2.1f, store.stored!!.physio!!.getValue("runSpeedMps"), 1e-4f)
+
+            // The next ViewModel (the next launch) restores them; the other sliders stay default.
+            val restored = viewModel(
+                simulate = { SIM_ANSWER },
+                paramsStore = store,
+            )
+            advanceUntilIdle()
+            val state = restored.uiState.value
+            assertEquals(5f, state.distanceKm, 1e-4f)
+            assertEquals(
+                2.1f,
+                state.physio.first { it.key == "runSpeedMps" }.value,
+                1e-4f,
+            )
+            assertEquals(
+                PhysioParams.DEFAULTS.first { it.key == "staminaM" }.default,
+                state.physio.first { it.key == "staminaM" }.value,
+                1e-4f,
+            )
+        }
+
+    @Test
+    fun aGenerateTapThatDetoursIntoAskingPointsDoesNotCache() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // 取点失败、页面无点位：生成键兼职「请求打卡点」改道（2026-12-09 口径），弹窗报错，
+            // 这次点击没有受理任何生成计划——滑杆参数不写缓存。
+            val store = MemoryParamsStore()
+            val points = FakePoints(listOf(Result.failure(IllegalStateException("10603"))))
+            val viewModel = viewModel(points = points, paramsStore = store)
+            advanceUntilIdle()
+            viewModel.setStartPoint(GeoPoint(30.0040, 120.0040, CoordinateSystem.GCJ02))
+
+            viewModel.generate()
+            advanceUntilIdle()
+
+            assertEquals(0, store.writes)
+            assertTrue(viewModel.uiState.value.pointDialog != null)
+        }
+
+    @Test
+    fun restoreClampsStaleCacheIntoTheCurrentBands() =
+        runTest(mainDispatcherRule.dispatcher.scheduler) {
+            // 缓存里躺着一次塞到边界外的旧值（距离 30 km、跑速 99 m/s）：恢复时夹回当前边界，
+            // 距离还随 mod 规则带到达后的 observer 再夹一次，表单永远携带可执行的值。
+            val store = MemoryParamsStore(
+                SimulatorParams(distanceKm = 30f, physio = mapOf("runSpeedMps" to 99f)),
+            )
+            val viewModel = viewModel(paramsStore = store)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(state.distanceBandKm.endInclusive, state.distanceKm, 1e-4f)
+            assertEquals(5.0f, state.physio.first { it.key == "runSpeedMps" }.value, 1e-4f)
         }
 
     @Test
@@ -1182,6 +1260,21 @@ class SimulatorViewModelTest {
         override suspend fun sex(): Int? = sex
     }
 
+    /** An in-memory [SimulatorParamsStore] that remembers what the page wrote. */
+    private class MemoryParamsStore(initial: SimulatorParams? = null) : SimulatorParamsStore {
+        var stored: SimulatorParams? = initial
+            private set
+        var writes = 0
+            private set
+
+        override fun read(): SimulatorParams? = stored
+
+        override fun write(params: SimulatorParams) {
+            writes++
+            stored = params
+        }
+    }
+
     // ---- fixtures ---------------------------------------------------------
 
     private fun zoneData(): RunZoneData = RunZoneData(
@@ -1230,6 +1323,7 @@ class SimulatorViewModelTest {
         profile: SimulatorViewModel.GenderSource? = null,
         creditedToday: suspend () -> Int = { 0 },
         anchor: GeoPoint? = null,
+        paramsStore: SimulatorParamsStore? = null,
     ) = SimulatorViewModel(
         pointSource = points,
         checkpointBoard = board,
@@ -1248,6 +1342,7 @@ class SimulatorViewModelTest {
         modState = mods?.let { modsState(it) } ?: modsState(FakeSchoolMods()),
         profileRepository = profile ?: FakeProfile(sex = 1),
         creditedTodayMeters = creditedToday,
+        paramsStore = paramsStore,
         nowMillis = { now },
         computeDispatcher = mainDispatcherRule.dispatcher,
         simulate = simulate,

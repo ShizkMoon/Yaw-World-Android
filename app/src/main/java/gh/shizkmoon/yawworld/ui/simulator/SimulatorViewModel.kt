@@ -38,6 +38,8 @@ import gh.shizkmoon.yawworld.data.run.upload.SimulatorUpload
 import gh.shizkmoon.yawworld.data.run.upload.UploadContext
 import gh.shizkmoon.yawworld.data.run.upload.UploadResult
 import gh.shizkmoon.yawworld.data.session.UserSession
+import gh.shizkmoon.yawworld.data.simulator.SimulatorParams
+import gh.shizkmoon.yawworld.data.simulator.SimulatorParamsStore
 import gh.shizkmoon.yawworld.data.account.AccountDomain
 import com.google.gson.JsonObject
 import java.time.Instant
@@ -153,9 +155,9 @@ data class PhysioParam(
 /** The sim's parameter set as the page's sliders hold it, with the model's bounds. */
 object PhysioParams {
     /** The model's bounds, quoted from `yaw-world-running-simulator/src/pacing.rs`. */
-    private const val RUN_SPEED_MIN = 0.2f
-    private const val RUN_SPEED_MAX = 4.2f
-    private const val WALK_SPEED_MIN = 0.6f
+    private const val RUN_SPEED_MIN = 2.0f
+    private const val RUN_SPEED_MAX = 5.0f
+    private const val WALK_SPEED_MIN = 0.8f
     private const val WALK_SPEED_MAX = 2.0f
     private const val STAMINA_MIN = 100f
     private const val STAMINA_MAX = 6000f
@@ -166,8 +168,8 @@ object PhysioParams {
     private const val LOITER_MAX = 30f
 
     val DEFAULTS: List<PhysioParam> = listOf(
-        PhysioParam("runSpeedMps", "巡航跑速", RUN_SPEED_MIN, RUN_SPEED_MAX, 40, 1.8f, { "%.2f m/s".format(it) }),
-        PhysioParam("walkSpeedMps", "步行速度", WALK_SPEED_MIN, WALK_SPEED_MAX, 28, 1.7f, { "%.2f m/s".format(it) }),
+        PhysioParam("runSpeedMps", "巡航跑速", RUN_SPEED_MIN, RUN_SPEED_MAX, 59, 3.0f, { "%.2f m/s".format(it) }),
+        PhysioParam("walkSpeedMps", "步行速度", WALK_SPEED_MIN, WALK_SPEED_MAX, 23, 1.2f, { "%.2f m/s".format(it) }),
         PhysioParam("staminaM", "耐力池", STAMINA_MIN, STAMINA_MAX, 59, 800f, { "%.0f m".format(it) }),
         PhysioParam("restSec", "单次休息", REST_MIN, REST_MAX, 59, 60f, { "%.0f s".format(it) }),
         PhysioParam("staminaDecay", "休息后保留", DECAY_MIN, DECAY_MAX, 45, 0.8f, { "%.2f".format(it) }),
@@ -432,6 +434,11 @@ class SimulatorViewModel(
      * 已有部分；读不到时按 0 处理，预览照常显示单条的口径。
      */
     private val creditedTodayMeters: suspend () -> Int = { 0 },
+    /**
+     * 滑杆参数的设备级缓存（2026-12-10 用户口径：每次点击生成时缓存）。Null（tests）跳过
+     * 读写：构造时恢复上次缓存的目标里程与生理滑杆，一次「生成」被受理时把当前值写回。
+     */
+    private val paramsStore: SimulatorParamsStore? = null,
     private val nowMillis: () -> Long = { System.currentTimeMillis() },
     /**
      * Where the record is built. Injected so a test can pin it to the dispatcher its clock runs
@@ -506,7 +513,42 @@ class SimulatorViewModel(
     private var reroll = 0
 
     init {
+        restoreParams()
         observeModState()
+    }
+
+    /**
+     * The sliders' last cached values, restored once per ViewModel (2026-12-10 用户口径：设备级
+     * 缓存). Distance and the physiological sliders restore separately: an entry without one half
+     * falls back to that half's defaults, never to a fabricated plan. A restored distance clamps
+     * into the band the mod later narrows (the same ride the observer below applies).
+     */
+    private fun restoreParams() {
+        val saved = paramsStore?.read() ?: return
+        _uiState.update { state ->
+            state.copy(
+                distanceKm = saved.distanceKm?.let { value -> value.coerceIn(state.distanceBandKm.start, state.distanceBandKm.endInclusive) } ?: state.distanceKm,
+                physio = saved.physio?.takeIf { it.isNotEmpty() }?.let { cached ->
+                    state.physio.map { param -> cached[param.key]?.let { param.with(it.coerceIn(param.min, param.max)) } ?: param }
+                } ?: state.physio,
+            )
+        }
+    }
+
+    /**
+     * The generate tap's cache write: the plan's two slider halves, exactly as the request
+     * carries them. A refused or failed build never reaches here — the sliders describe the
+     * runner's intent, which a 生成 tap states whether or not the record builds.
+     */
+    private fun cacheParams() {
+        val store = paramsStore ?: return
+        val state = _uiState.value
+        store.write(
+            SimulatorParams(
+                distanceKm = state.distanceKm,
+                physio = state.physio.associate { it.key to it.value },
+            ),
+        )
     }
 
     /**
@@ -1009,6 +1051,9 @@ class SimulatorViewModel(
             _uiState.update { it.copy(phase = SimulatorPhase.FAILED) }
             return
         }
+        // The tap is accepted: cache the plan's sliders (2026-12-10 用户口径：每次点击生成时缓存)
+        // — the record itself may still fail to build, the parameters are the runner's stated intent.
+        cacheParams()
         generateJob = viewModelScope.launch {
             val sex = sexOf()
             if (sex == null) {
@@ -1546,6 +1591,7 @@ class SimulatorViewModel(
                             container.accountDomain.profile?.sex?.takeIf { it == 0 || it == 1 }
                     },
                     creditedTodayMeters = { container.creditedTodayMeters() },
+                    paramsStore = container.simulatorParamsStore,
                 )
             }
         }

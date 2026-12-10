@@ -457,6 +457,14 @@ class AppContainer(context: Context) {
     val checkpointBoard = CheckpointBoard()
 
     /**
+     * The record page's slider parameters, device-level (2026-12-10 用户口径：每次点击生成时缓存)
+     * — not account-keyed and not cleared on sign-out: the sliders describe the phone owner's
+     * body, not the account's.
+     */
+    val simulatorParamsStore: gh.shizkmoon.yawworld.data.simulator.SimulatorParamsStore =
+        gh.shizkmoon.yawworld.data.simulator.SharedPreferencesSimulatorParamsStore(appContext)
+
+    /**
      * The school mod for the record generator: roads, fence and per-gender rules in one document,
      * published by `yaw-world-school-modules`. The fetch face only — the document text itself is
      * cached inside the campus file (2026-12-06 校级合并：三处校级缓存并成一份).
