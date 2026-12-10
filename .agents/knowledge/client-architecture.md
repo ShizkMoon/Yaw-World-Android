@@ -1,10 +1,18 @@
 ---
 name: client-architecture
-description: 客户端现状事实：历史记录页两页读服务端、跑圈 GeoJSON 四份现拼字符串、MD3 无皮肤层、data 层按域分包；模拟页官方退化链已退役（2026-12-09）
-updated: 2026-12-09
+description: 客户端现状事实：core 全责/Kotlin 前端的分层契约、模型属性名与官方键同名、历史记录页两页读服务端、data 层按域分包；模拟页官方退化链已退役（2026-12-09）
+updated: 2026-12-10
 ---
 
 # 客户端架构事实
+
+## 分层契约：core 全责，Kotlin 只剩前端
+
+core（ywp 仓库）是功能完整的核心：官方协议、第三方 HTTP（高德 / Nominatim 逆地理、jsDelivr 清单）都在 core 的 `source/` 层，Kotlin 不发 HTTP——`app/src/main` 出现 `import okhttp3` 就是回归。Kotlin 只剩 Compose UI、平台胶水（传感器/位置/通知/持久化）与 JSON 薄壳：薄壳把 core 交回的正文塞进 Gson 模型，不做业务判断；core 算出的 `dataJson` 客户端不读。**新代码一律写进 core**（在它的仓库里）——在 Kotlin 里再实现一份业务逻辑，等于给删除清单添一条。
+
+## 模型属性名与官方 JSON 键同名
+
+客户端与 protocol 的数据模型属性名与运动世界官方 JSON 键保持同名，不自造同义词：官方返回 `minDistance` 属性就叫 `minDistance`，返回 `isPass` 属性就叫 `isPass`；官方没有的派生值才允许另起名，且名字要说明派生关系。禁止「同义不同名」映射（官方 `sex` 塞进属性 `male` 这类），发现旧的就地归一。三个例外维度：wire 契约键永远不动（31 签名键、`fivePointJson` 行键、`geoFencesJson` blob 键是服务端契约，序列化层用 `@SerializedName`（Gson）或 `#[serde(rename)]`（Rust）钉住，属性名怎么改都不影响）；磁盘 schema 键改动会让旧缓存失效，改前先想清要不要版本迁移；两套键的校名契约见 [[school-key-normalization]]。
 
 ## 历史记录页（2026-11-27 回归）
 

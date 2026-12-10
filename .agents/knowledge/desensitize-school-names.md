@@ -16,3 +16,13 @@ updated: 2026-12-10
 - **mod 数据文件同样不带校名（2026-12-10 用户口径）**：mods 仓库的 mod 文件删掉了 `meta.school`，文件名哈希前缀（会话校名原文的 SHA-256 前 7 位）是唯一的名字→文件绑定；围栏名、overlay 标签、上传 `geoFencesJson` 的 `name` 都由客户端从会话传入，值不变、来源不在文件。git 历史里 2026-12-10 之前的提交仍含校名（GitHub 代码搜索只索引默认分支，翻历史需要刻意动作）。
 
 **为什么**：不是保密要求，是「别人的学校不该由我们替它出现在仓库里」。曾发现资产里 107 个 OSM 名称（含校名、图书馆、正门、路名）这样的漏网；2026-11-25 底图整体删除后，底图资产、OSM 语料与拼音标识符遗留已一并清掉。现存约束只剩测试合成校名与文档自查。
+
+## 自查命令
+
+```bash
+# 学校相关代码与测试：允许界面提示语（中文），不允许校名/校区名/拼音缩写
+git grep -n -P '[\x{4e00}-\x{9fff}]' -- \
+  'app/src/main/java/gh/shizkmoon/yawworld/data/schoolroads/SchoolRoads*' \
+  'app/src/test/java/gh/shizkmoon/yawworld/data/schoolroads/SchoolRoads*'
+git ls-files | grep -iE 'guangyao|zhongshan'   # 期望：只剩上游历史遗留
+```
