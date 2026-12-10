@@ -158,6 +158,12 @@ class RunViewModel(
     private val schoolRoadsRepository: SchoolRoadsRepository? = null,
     /** The signed-in account's `campusName`: selects the network and titles the page. */
     private val schoolName: () -> String? = { null },
+    /**
+     * The live session flow: [campusName] is written once in init from [schoolName], which can
+     * run BEFORE the account domain has followed the server's spelling (2026-12-10 实机：标题
+     * 停在登录时冻结的旧名一整场), so the title refreshes from the flow instead. Null in tests.
+     */
+    private val session: StateFlow<UserSession?>? = null,
     /** The app-scoped retry queue; absent only in tests. */
     private val uploadQueue: RunUploadQueue? = null,
     /**
@@ -271,6 +277,17 @@ class RunViewModel(
 
     init {
         _uiState.update { it.copy(campusName = schoolName()) }
+        // The init read above races the account domain's session sync; the flow wins.
+        session?.let { flow ->
+            viewModelScope.launch {
+                flow.collect { s ->
+                    val name = s?.school.orEmpty()
+                    if (name.isNotBlank() && name != _uiState.value.campusName) {
+                        _uiState.update { it.copy(campusName = name) }
+                    }
+                }
+            }
+        }
         refreshSavedRuns()
         observeRecordsHealth()
         // Cache first, request only if there is nothing usable: a cold start with a stored answer
@@ -1412,6 +1429,7 @@ class RunViewModel(
                     teacherRepository = container.teacherRepository,
                     schoolRoadsRepository = container.schoolRoadsRepository,
                     schoolName = { container.sessionStore.session.value?.school },
+                    session = container.sessionStore.session,
                     uploadQueue = container.runUploadQueue,
                     uploadSession = { container.sessionStore.session.value },
                     uploadUnauthorized = { container.unauthorized },

@@ -1,6 +1,7 @@
 package gh.shizkmoon.yawworld.ui.run
 
 import gh.shizkmoon.yawworld.data.run.session.FakeCollectorEngine
+import gh.shizkmoon.yawworld.data.session.UserSession
 import gh.shizkmoon.yawworld.MainDispatcherRule
 import gh.shizkmoon.yawworld.data.run.track.CheckpointRules
 import gh.shizkmoon.yawworld.data.run.track.NativeCheckpointRules
@@ -1559,6 +1560,26 @@ class RunViewModelTest {
         samples = emptyList(),
     )
 
+    @Test
+    fun theRunTitleFollowsTheSessionSchool() = runTest {
+        val sessions = MutableStateFlow<UserSession?>(
+            UserSession(token = "t", uid = 7, account = "a", displayName = "D", school = "Old Campus"),
+        )
+        val viewModel = newHarness(
+            now = { 0L },
+            source = FakeLocationSource(),
+            school = "Old Campus",
+            sessionFlow = sessions,
+        ).viewModel
+        assertEquals("Old Campus", viewModel.uiState.value.campusName)
+
+        // The account domain follows the server's spelling after the ViewModel's init read; the
+        // title must not stay frozen on the init-time snapshot.
+        sessions.value = sessions.value!!.copy(school = "New Campus")
+        advanceUntilIdle()
+        assertEquals("the title follows the live session", "New Campus", viewModel.uiState.value.campusName)
+    }
+
     private fun viewModelWithProvider(provider: DefaultLocationProvider): RunViewModel = RunViewModel(
         engine = FakeCollectorEngine(),
         trackStore = FakeTrackStore(),
@@ -1648,6 +1669,7 @@ class RunViewModelTest {
         wallClock: () -> Long = { 0L },
         schoolRoads: SchoolRoadsRepository? = null,
         school: String? = null,
+        sessionFlow: MutableStateFlow<UserSession?>? = null,
     ): Harness {
         val repository = FakeCheckpointRepository(
             failure = zoneFailure,
@@ -1674,6 +1696,7 @@ class RunViewModelTest {
             nowDateTime = { fixedStart },
             schoolRoadsRepository = schoolRoads,
             schoolName = { school },
+            session = sessionFlow,
             campusRepository = campusRepository,
             wallClock = wallClock,
         )
