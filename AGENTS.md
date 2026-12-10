@@ -151,7 +151,7 @@ app/   Android 客户端（Kotlin + Compose + 纯 Canvas 自绘地图），仓�
 
 | 项 | 值 |
 | --- | --- |
-| JDK | `D:\Program Files\Java\jdk-21.0.13+9`（**不在 PATH，要显式设 `JAVA_HOME`**） |
+| JDK | `D:\Program Files\Java\jdk-25.0.5.1+2`（Temurin LTS 解压版；2026-12-10 起用户变量 `JAVA_HOME` 已设，新终端直接可用。字节码目标仍是 17，见 `app/build.gradle.kts`） |
 | Gradle | 仓库 wrapper（**9.9.3**，2026-12-08 工具链升级后；本机独立安装的 8.14.4 已于同日清理删除——AGP 9 最低要求 Gradle 9.6） |
 | Android SDK | `C:\Users\Administrator\AppData\Local\Android\Sdk`（见根目录 `local.properties`；compileSdk 37.1 需要平台 `platforms;android-37.1`，本机已装） |
 | adb | `<SDK>\platform-tools\adb.exe`（裸 `adb` 在本机解析不到，用绝对路径） |
@@ -174,7 +174,7 @@ app/   Android 客户端（Kotlin + Compose + 纯 Canvas 自绘地图），仓�
 ### 3.2 客户端
 
 ```bash
-export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
+export JAVA_HOME='D:\Program Files\Java\jdk-25.0.5.1+2'
 ./gradlew :app:testDebugUnitTest
 ./gradlew :app:assembleDebug
 ```
@@ -216,7 +216,7 @@ Gradle 与 Kotlin 构建守护进程空闲时也常驻内存（实测各 ~1.4GB 
 **判断标准只有一条：接下来还会不会构建客户端。** 连续迭代客户端时留着 daemon；转去做别的、开模拟器或 Studio 前内存紧、收工或会话结束时都清掉。**杀错的代价几乎为零**（下次构建自动重建，只慢 10–60s），所以拿不准就清。
 
 ```bash
-export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'
+export JAVA_HOME='D:\Program Files\Java\jdk-25.0.5.1+2'
 ./gradlew.bat --status   # 只读探测，不会拉起 daemon，安全
 ./gradlew.bat --stop     # 只杀与当前版本匹配的 daemon
 ```

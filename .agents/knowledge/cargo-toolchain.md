@@ -1,7 +1,7 @@
 ---
 name: cargo-toolchain
 description: 两台机器 cargo 都已装但路径与目标不同：ShizkMoon 在 PATH 默认目标即可，demoliisher 在 D:\Program Files\rust 只能 GNU 目标
-updated: 2026-12-01
+updated: 2026-12-10
 ---
 
 # 两台机器的 cargo 工具链（都可用，结论不可互换）
@@ -24,7 +24,7 @@ cargo ndk -t arm64-v8a \
 
 ## `demoliisher` 的机器
 
-工具链装在 `D:\Program Files\rust`（`RUSTUP_HOME` / `CARGO_HOME` 同处），**不在 PATH**。NDK r27c 在 Android SDK 下，`cargo-ndk` 3.5.4。**必须写 `rustup run stable-x86_64-pc-windows-gnu`**：这台机器 VS 18 Community 只装了编译器，没有 `VC/Tools/MSVC/*/lib/x64`（缺 `msvcrt.lib`），MSVC 目标链接即失败；GNU 目标靠 `D:\Program Files\mingw64` 的 gcc 15.2 提供 C 编译器，`ring` 因此能编。
+工具链装在 `D:\Program Files\rust`（用户变量 `RUSTUP_HOME` / `CARGO_HOME` 已设，2026-12-10；cargo bin 已入用户 PATH，cmd/powershell 直接可用）。NDK r27c 在 Android SDK 下，`cargo-ndk` 3.5.4。**必须写 `rustup run stable-x86_64-pc-windows-gnu`**：这台机器 VS 18 Community 只装了编译器，没有 `VC/Tools/MSVC/*/lib/x64`（缺 `msvcrt.lib`），MSVC 目标链接即失败（msvc 工具链已于 2026-12-10 卸载）；GNU 目标靠 `D:\Program Files\mingw64` 的 gcc 15.2 提供 C 编译器，`ring` 因此能编。
 
 ```bash
 export RUSTUP_HOME='D:\Program Files\rust\rustup'
@@ -42,7 +42,7 @@ rustup run stable-x86_64-pc-windows-gnu cargo ndk -t arm64-v8a \
 
 | 项 | `demoliisher` 的机器 | `ShizkMoon` 的机器 |
 | --- | --- | --- |
-| JDK | `D:\Program Files\Java\jdk-21.0.13+9`，不在 PATH | `JAVA_HOME=C:\Users\Administrator\agent-src\tools\jdk21`，`java` 在 PATH |
+| JDK | `D:\Program Files\Java\jdk-25.0.5.1+2`，用户变量 `JAVA_HOME` 已设（2026-12-10） | `JAVA_HOME=C:\Users\Administrator\agent-src\tools\jdk21`，`java` 在 PATH |
 | Gradle | 仓库 wrapper（**9.9.3**，2026-12-08 工具链升级；wrapper dists 已下载，新机器首次需代理） | 用 `gradlew`（AGP 9.5.3 最低 Gradle 9.6，旧的本机独立安装 8.14.4 已编不动此仓库） |
 | Android SDK | `C:\Users\Administrator\AppData\Local\Android\Sdk` | `local.properties` 指向 `C:/Users/Administrator/agent-src/tools/android-sdk` |
 | cargo / cargo-ndk | `D:\Program Files\rust`，不在 PATH，只能 GNU 目标 | 在 PATH，默认目标即可 |

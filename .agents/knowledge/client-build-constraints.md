@@ -1,7 +1,7 @@
 ---
 name: client-build-constraints
 description: 客户端构建硬约束：服务域名内置为常量（无需域名参数）、testDebugUnitTest 命令、JNI DLL 必须带 jni-bridge
-updated: 2026-12-01
+updated: 2026-12-10
 ---
 
 # 客户端构建硬约束
@@ -9,9 +9,19 @@ updated: 2026-12-01
 ## 服务域名内置为常量（构建不需要域名参数）
 
 ```bash
-export JAVA_HOME='D:\Program Files\Java\jdk-21.0.13+9'   # demoliisher 的机器，JDK 不在 PATH
+export JAVA_HOME='D:\Program Files\Java\jdk-25.0.5.1+2'   # demoliisher 的机器（用户变量已设，2026-12-10 起 JDK 25）
 ./gradlew :app:testDebugUnitTest --offline
 ./gradlew :app:assembleDebug --offline
+```
+
+跑测试前两个 Rust 仓库的 debug DLL 必须在场（都带 `--features jni-bridge` 编，JVM 测试只认 host 目标的 `.dll`，与手机 arm64 的 `.so` 无关）：
+
+```bash
+# yaw-world-protocol 与 yaw-world-running-simulator 各自的仓库里：
+cargo build --features jni-bridge
+# 然后带着环境变量跑：
+# YAW_WORLD_PROTOCOL_HOME='D:\Projects\SportsWorldCrack\yaw-world-protocol'
+# YAW_WORLD_SIMULATOR_HOME='D:\Projects\SportsWorldCrack\yaw-world-running-simulator'
 ```
 
 服务域名是 Kotlin 常量 `AppContainer.kt` 的 `SERVER_BASE_URL`（`https://run.gxapp.iydsj.com`）；core 的 `session::DEFAULT_BASE_URL` 是同一域名，并同时作为 `path_sign` 签名 origin 的缺省值（Kotlin 侧调用只传 path，签名契约见 [[run-session-contract]]）。
