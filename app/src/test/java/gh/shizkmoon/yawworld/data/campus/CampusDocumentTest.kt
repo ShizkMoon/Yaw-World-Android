@@ -30,9 +30,9 @@ private fun policyFold(minDistance: Int, dayGoal: Double) =
     ).asJsonObject
 
 /** A mod document text whose roads carry one feature; the fence/policy ride too. */
-private fun modText(school: String = SCHOOL): String {
+private fun modText(): String {
     val root = com.google.gson.JsonObject()
-    root.add("meta", com.google.gson.JsonObject().apply { addProperty("school", school) })
+    root.add("meta", com.google.gson.JsonObject())
     root.add("policy", policyFold(1_000, 5_000.0))
     root.add("fence", com.google.gson.JsonObject().apply {
         addProperty("id", 1421)
@@ -104,7 +104,7 @@ class CampusDocumentTest {
             fenceStamp = CampusDocument.Stamp(42L, CampusDocument.FROM_MOD),
             roadsStamp = CampusDocument.Stamp(42L, "ref1"),
         )
-        val parsed = CampusDocument.fromJson(document.toJson(), digest, fallbackSchool = "")
+        val parsed = CampusDocument.fromJson(document.toJson(), digest, fallbackSchool = SCHOOL)
         assertNotNull(parsed)
         assertEquals(SCHOOL, parsed!!.school)
         assertEquals(1_500, parsed.toRunPolicy(1)!!.minDistance)
@@ -119,7 +119,7 @@ class CampusDocumentTest {
 
     @Test
     fun aModTextWithoutTheLedgerParsesAsADocument() {
-        val parsed = CampusDocument.fromJson(modText(), digest = "b".repeat(64), fallbackSchool = "")
+        val parsed = CampusDocument.fromJson(modText(), digest = "b".repeat(64), fallbackSchool = SCHOOL)
         assertNotNull(parsed)
         assertEquals(SCHOOL, parsed!!.school)
         assertEquals(0L, parsed.savedAtMillis)
@@ -130,14 +130,13 @@ class CampusDocumentTest {
     @Test
     fun roadsAbsenceIsTheDegenerateCue() {
         val parsed = CampusDocument.fromJson(
-            modText().replace(Regex(",\"roads\":\\{.*?\\}\""), "").let {
-                // The regex above may leave the document malformed; rebuild without roads instead.
+            modText().let {
                 val root = com.google.gson.JsonParser.parseString(modText()).asJsonObject
                 root.remove("roads")
                 root.toString()
             },
             digest = "c".repeat(64),
-            fallbackSchool = "",
+            fallbackSchool = SCHOOL,
         )
         assertNotNull(parsed)
         assertFalse(parsed!!.hasRoads)
@@ -145,8 +144,17 @@ class CampusDocumentTest {
     }
 
     @Test
-    fun aDocumentWithoutMetaSchoolIsNotOurs() {
-        assertNull(CampusDocument.fromJson("""{"policy":{}}""", "d".repeat(64), fallbackSchool = ""))
+    fun aDocumentWithoutTheMetaBlockIsNotOurs() {
+        assertNull(CampusDocument.fromJson("""{"policy":{}}""", "d".repeat(64), fallbackSchool = SCHOOL))
+    }
+
+    @Test
+    fun aFallbacklessReadLeavesTheSchoolBlank() {
+        // The digest-keyed store reads without a session; the load path refills the school.
+        val parsed = CampusDocument.fromJson(modText(), digest = "f".repeat(64), fallbackSchool = "")
+        assertNotNull(parsed)
+        assertEquals("", parsed!!.school)
+        assertTrue(parsed.hasRoads)
     }
 }
 

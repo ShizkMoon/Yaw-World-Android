@@ -417,13 +417,14 @@ class AppContainer(context: Context) {
         fenceRepository = runFenceRepository,
         selectedUnid = selectedUnid,
         modZone = modZone@{
-            val document = campusRepository.load(schoolName().orEmpty())
+            val school = schoolName().orEmpty()
+            val document = campusRepository.load(school)
             val sex = accountDomain.profile?.sex?.takeIf { it == 0 || it == 1 } ?: return@modZone null
             val policy = document.toRunPolicy(sex)
             if (policy == null || policy.minDistance <= 0) return@modZone null
-            document.toJson() to sex
+            Triple(school, document.toJson(), sex)
         },
-        modZoneSource = ModRunZoneSource { text, sex -> ModRunZoneParser.parse(text, sex) },
+        modZoneSource = ModRunZoneSource { school, text, sex -> ModRunZoneParser.parse(text, sex, school) },
         fivePoint = { input -> NativeSession.fivePoint(input) },
         session = { api.sessionDocumentFor() },
     )

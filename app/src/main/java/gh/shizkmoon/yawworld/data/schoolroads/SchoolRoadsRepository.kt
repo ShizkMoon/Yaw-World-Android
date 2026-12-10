@@ -71,7 +71,7 @@ class RemoteSchoolRoadsRepository(
                 // The mod repository owns the fetch and its cache; its failure message is exactly
                 // what the overlay wants to say, so it passes through.
                 val mod = mods.load(school, force).getOrThrow().text
-                val parsed = parseMod(mod, digest)
+                val parsed = parseMod(mod, digest, school)
                     ?: return@withContext Result.failure(IllegalStateException("校内路网文件无法解析"))
                 DiagnosticsLog.i(
                     TAG,
@@ -88,22 +88,17 @@ class RemoteSchoolRoadsRepository(
         }
 
     /**
-     * The mod document → the network: the label is the mod's `school` field and the body is its
-     * `roads` segment, which is already the FeatureCollection core's parser eats. Null when the
-     * document carries no drawable roads — reported, not half-drawn.
+     * The mod document → the network: the label is the requested campus name (the session's
+     * spelling — the mod itself does not name its campus) and the body is its `roads` segment,
+     * which is already the FeatureCollection core's parser eats. Null when the document carries
+     * no drawable roads — reported, not half-drawn.
      */
-    private fun parseMod(mod: String, digest: String): SchoolRoads? {
+    private fun parseMod(mod: String, digest: String, school: String): SchoolRoads? {
         val root = runCatching { JsonParser.parseString(mod).asJsonObject }.getOrNull()
             ?: return null
-        // The school label lives in `meta.school` since the mods repository's 7192078; a bare
-        // top-level `school` (the pre-meta shape) still answers for an old document.
-        val label = root.getAsJsonObject("meta")?.get("school")?.takeIf { it.isJsonPrimitive }?.asString
-            ?.takeIf(String::isNotBlank)
-            ?: root.get("school")?.takeIf { it.isJsonPrimitive }?.asString
-            ?: ""
         val body = root.get("roads")?.takeIf { it.isJsonObject }?.toString()
             ?: return null
-        return SchoolRoadsParser.parse(body, digest, label)
+        return SchoolRoadsParser.parse(body, digest, school)
     }
 
     private companion object {

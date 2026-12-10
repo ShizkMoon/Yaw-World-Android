@@ -639,8 +639,9 @@ class SimulatorViewModelTest {
             advanceUntilIdle()
 
             // The sim's request carries the campus document (the mod text of record now) and the
-            // sex the profile said.
-            assertTrue(seenMod.contains("\"school\":\"Demo University Main Campus\""))
+            // sex the profile said. The campus name no longer rides the document — it lives in
+            // the session, the file is addressed by its digest.
+            assertTrue(!seenMod.contains("Demo University Main Campus"))
             assertTrue(seenMod.contains("\"sex\":1"))
             assertEquals(SimulatorPhase.PREVIEWED, viewModel.uiState.value.phase)
         }
@@ -1171,7 +1172,6 @@ class SimulatorViewModelTest {
             )
         }.orEmpty()
         SchoolModState.SchoolModDoc(
-            school = root.getAsJsonObject("meta")?.get("school")?.asString ?: "",
             policy = listOf(band(0), band(1)),
             validTime = validTime,
             fencePoints = emptyList(),
@@ -1351,7 +1351,6 @@ class SimulatorViewModelTest {
          */
         val SIM_ANSWER = """
             {
-              "school": "Demo",
               "seed": 42,
               "total_m": 2246.90524329375,
               "total_sec": 1348.0,
@@ -1429,7 +1428,7 @@ class SimulatorViewModelTest {
 
         /** The mod the fake repository hands the page; its rules are the rule band the verdict reads. */
         val MOD_JSON = """
-            {"meta": {"school": "Demo University"},
+            {"meta": {},
              "policy": {
                "paceBand": [2.17, 10.0], "cadenceBand": [60, 300],
                "distanceBandBySex": [[1000, 5000.0], [1500, 8000.0]]
@@ -1441,7 +1440,7 @@ class SimulatorViewModelTest {
 
         /** The same mod with no `roads` segment: the campus has no network to plan through. */
         val ROADLESS_MOD_JSON = """
-            {"meta": {"school": "Demo University"},
+            {"meta": {},
              "policy": {
                "paceBand": [2.17, 10.0], "cadenceBand": [60, 300],
                "distanceBandBySex": [[1000, 5000.0], [1500, 8000.0]]

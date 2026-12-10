@@ -68,7 +68,6 @@ class SchoolModState(
 
     /** The parsed mod attributes the two pages read. */
     data class SchoolModDoc(
-        val school: String,
         /** Both sexes' bands, indexed by the server's `sex` value: 0 female, 1 male. */
         val policy: List<RuleBand>,
         val validTime: List<ValidTimeSpan>,
@@ -87,7 +86,7 @@ class SchoolModState(
         val error: String? = null,
         /** The ref the loaded mod was fetched at; empty when nothing is loaded. */
         val ref: String = "",
-        /** The mod's own school label; empty when nothing is loaded. */
+        /** The school name the loaded state is for (the request's own spelling); empty when nothing is loaded. */
         val school: String = "",
         /** The loaded mod text, kept for the record page's sim request. */
         val text: String = "",
@@ -122,13 +121,13 @@ class SchoolModState(
             repository.load(name, force, atRef)
                 .onSuccess { pick ->
                     val doc = parse(pick.text)
-                    DiagnosticsLog.i(TAG, "school mod state: ref ${pick.ref}, school ${doc?.school}")
+                    DiagnosticsLog.i(TAG, "school mod state: ref ${pick.ref}, school $name")
                     _state.update {
                         it.copy(
                             loading = false,
                             error = if (doc == null && pick.text.isNotBlank()) "mod 文件无法解析" else null,
                             ref = pick.ref,
-                            school = doc?.school.orEmpty(),
+                            school = name,
                             text = if (doc != null) pick.text else "",
                             doc = doc,
                         )
@@ -219,7 +218,6 @@ class SchoolModState(
                 arr[0].asDouble to arr[1].asDouble
             }.orEmpty()
             return SchoolModDoc(
-                school = doc.textAt("school"),
                 policy = listOf(band(0), band(1)),
                 validTime = validTime,
                 fencePoints = fence,

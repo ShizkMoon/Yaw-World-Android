@@ -202,9 +202,13 @@ class RemoteCheckpointRepositoryTest {
 
     // ---- the mod prefix (2026-12-05: 无缓存先 mod 后官方) -------------------
 
-    /** The mod document the prefix reads: the folded policy object, one fence, male rules. */
+    /** The campus name the fake session hands in — the fence's name and upload's geoFencesJson name. */
+    private val SCHOOL_NAME = "示例大学"
+
+    /** The mod document the prefix reads: the folded policy object, one fence, male rules. The
+     * mod itself does not name its campus — the caller supplies it. */
     private val modJson = """
-        {"meta": {"school": "示例大学"},
+        {"meta": {},
          "policy": {"paceBand": [2.17, 10.0], "cadenceBand": [60, 300],
                    "distanceBandBySex": [[1000, 5000.0], [1500, 8000.0]],
                    "minRunSeconds": 360, "segmentSeconds": 30, "unqualifiedRate": 30,
@@ -283,8 +287,8 @@ class RemoteCheckpointRepositoryTest {
         fenceRepository = FakeFenceRepository(api),
         selectedUnid = { 18401 },
         session = { "{}" },
-        modZone = modJson?.let { text -> { text to sex!! } },
-        modZoneSource = ModRunZoneSource { text, g -> ModRunZoneParser.parse(text, g) },
+        modZone = modJson?.let { text -> { Triple(SCHOOL_NAME, text, sex!!) } },
+        modZoneSource = ModRunZoneSource { school, text, g -> ModRunZoneParser.parse(text, g, school) },
         // 点位门 canned：core 的门答 {ok,status,…,points}——fake 把 pointBody 的 data 原文搬进
         // dataJson，根上的 error/message（10137 等业务拒绝）按门读法带过来；点表直译夹具
         // （宽容口径在 core 测试钉住，这里只钉接线与失败语义）。

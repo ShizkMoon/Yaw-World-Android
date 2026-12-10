@@ -12,11 +12,13 @@ import com.google.gson.JsonParser
  * (both sexes), the fence, the road network — plus a `yaw` ledger of where each segment came
  * from and when.
  *
- * The four mod keys are the mods repository's own file shape ([meta][school] / [policy] /
- * [fence] / [roads]); when a segment came from the mod it is stored verbatim. A segment the mod
+ * The mod keys are the mods repository's own file shape (`meta` / `policy` / `fence` / `roads`);
+ * when a segment came from the mod it is stored verbatim. A segment the mod
  * does not carry (roads, today) is simply absent: `policy`/`fence` then come from the official
  * chain, and `roads` missing or empty means the simulation page cannot plan for this campus —
- * the record generator walks the road network and refuses a mod without one.
+ * the record generator walks the road network and refuses a mod without one. The campus name
+ * rides neither the mod nor this file: it is the session's ([school]), and the file name's hash
+ * prefix is the only name→file binding.
  *
  * The fence is stored **GCJ-02 only** (2026-12-06 用户口径：不需要上传两份坐标). The upload's
  * `geoFencesJson` quotes the BD-09 pair from a conversion, which core's `geoFencesJson` 门
@@ -80,14 +82,13 @@ data class CampusDocument(
     val hasRoads: Boolean get() = roads?.get("features")?.takeIf { it.isJsonArray }?.asJsonArray?.size() ?: 0 > 0
 
     /**
-     * The document as the mod-shape JSON text: the four mod keys plus `yaw`. This is what the
-     * simulator's `simRun` request carries as its `mod` value and what the disk holds.
+     * The document as the mod-shape JSON text: the mod's keys plus `yaw`. This is what the
+     * simulator's `simRun` request carries as its `mod` value and what the disk holds. The
+     * campus name rides neither the mod nor this file — [school] lives in the session.
      */
     fun toJson(): String {
         val root = com.google.gson.JsonObject()
-        root.add("meta", com.google.gson.JsonObject().apply {
-            addProperty("school", school)
-        })
+        root.add("meta", com.google.gson.JsonObject())
         if (policy != null) {
             root.add("policy", policy)
         }
@@ -197,18 +198,18 @@ data class CampusDocument(
 
         /**
          * Parses the disk's JSON (or a mod's verbatim text) back into the model. Accepts the full
-         * written shape (`meta` + `yaw` ledger) and a plain mod text (no `yaw`): the four mod keys
+         * written shape (`meta` + `yaw` ledger) and a plain mod text (no `yaw`): the mod's keys
          * are the same either way.
          *
-         * `school` falls back to `meta.school`'s own value; a document without one is not ours.
+         * `school` comes from the caller's fallback — the session's campus name; neither the mod
+         * nor this file names its campus (2026-12-10 用户口径). A fallback-less reader (the
+         * digest-keyed store) gets an empty [school]: the load path refills it from the session.
          */
         fun fromJson(text: String, digest: String, fallbackSchool: String): CampusDocument? {
             val root = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
                 ?: return null
-            val meta = root.getAsJsonObject("meta") ?: return null
-            val school = meta.get("school")?.takeIf { it.isJsonPrimitive }?.asString
-                ?.takeIf(String::isNotBlank) ?: fallbackSchool.takeIf(String::isNotBlank)
-                ?: return null
+            if (root.getAsJsonObject("meta") == null) return null
+            val school = fallbackSchool
             // The folded policy object, verbatim. The old two-slot array shape (the pre-fold
             // mod shape, still in old disk files) reads as absent: the scheduler refills it
             // from the mod or the server.

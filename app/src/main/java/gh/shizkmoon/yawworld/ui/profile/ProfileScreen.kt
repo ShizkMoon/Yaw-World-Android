@@ -588,7 +588,7 @@ private fun SchoolModDialog(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "选择 ${mod.school.ifBlank { school }} 的模组",
+                    text = "选择 $school 的模组",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )

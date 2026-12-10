@@ -109,12 +109,13 @@ class RemoteCheckpointRepository(
     /** `selectedUnid` as an int: `sp_key_run_unid`, else the account's unid; -1 when unknown. */
     private val selectedUnid: () -> Int = { -1 },
     /**
-     * The school mod as a run-area source, with the mod text and the account's gender. Null or a
-     * null answer falls back to the official chain — the mod path is a prefix, not a replacement
-     * (2026-12-05 用户口径：无缓存先 mod 后官方；打卡点永远向官方请求，不自造). Suspending so the
-     * gender can come from the profile repository's own cached read.
+     * The school mod as a run-area source, with the campus name (the session's spelling — the
+     * fence's display name and the uploaded `geoFencesJson` name), the mod text and the account's
+     * gender. Null or a null answer falls back to the official chain — the mod path is a prefix,
+     * not a replacement (2026-12-05 用户口径：无缓存先 mod 后官方；打卡点永远向官方请求，不自造).
+     * Suspending so the gender can come from the profile repository's own cached read.
      */
-    private val modZone: (suspend () -> Pair<String, Int>?)? = null,
+    private val modZone: (suspend () -> Triple<String, String, Int>?)? = null,
     private val modZoneSource: ModRunZoneSource? = null,
     /** 点位门（[gh.shizkmoon.yawworld.data.api.NativeCore.fivePoint]），注入以便 JVM 单测喂 canned 应答。 */
     internal val fivePoint: (String) -> String = { input -> NativeSession.fivePoint(input) },
@@ -134,8 +135,8 @@ class RemoteCheckpointRepository(
         // also owns the error wording the screens show.
         val mod = modZone?.invoke()?.takeIf { modZoneSource != null }
         if (mod != null) {
-            val (modJson, sex) = mod
-            val fromMod = modZoneSource?.load(modJson, sex)
+            val (school, modJson, sex) = mod
+            val fromMod = modZoneSource?.load(school, modJson, sex)
             if (fromMod != null) {
                 val (fence, policy) = fromMod
                 this.policy = policy

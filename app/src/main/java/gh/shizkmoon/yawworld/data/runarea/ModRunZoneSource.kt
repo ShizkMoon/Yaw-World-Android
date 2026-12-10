@@ -21,14 +21,18 @@ import com.google.gson.JsonParser
  * official chain, the same as when this source is absent entirely.
  */
 fun interface ModRunZoneSource {
-    /** The (fence, policy) pair the mod describes for [sex] (the server's 0/1), or null when it cannot. */
-    fun load(modJson: String, sex: Int): Pair<RunFence, RunPolicy>?
+    /**
+     * The (fence, policy) pair the mod describes for [sex] (the server's 0/1), or null when it
+     * cannot. [school] is the session's campus name — the fence's display name and the uploaded
+     * `geoFencesJson` name, a value the mod itself does not carry.
+     */
+    fun load(school: String, modJson: String, sex: Int): Pair<RunFence, RunPolicy>?
 }
 
 /** The [ModRunZoneSource] over the mod's own JSON, reading with Gson like every other reader. */
 object ModRunZoneParser {
 
-    fun parse(modJson: String, sex: Int): Pair<RunFence, RunPolicy>? = runCatching {
+    fun parse(modJson: String, sex: Int, school: String): Pair<RunFence, RunPolicy>? = runCatching {
         val root = JsonParser.parseString(modJson).asJsonObject
         val policy = root.getAsJsonObject("policy")?.takeIf { it.isJsonObject } ?: return null
         val bands = policy.getAsJsonArray("distanceBandBySex")
@@ -60,10 +64,9 @@ object ModRunZoneParser {
         if (fencePoints.size < 3) return null
         val fence = RunFence(
             id = root.getAsJsonObject("fence")?.intOf("id") ?: -1,
-            // The school label lives in `meta.school` since the mods repository's 7192078; a bare
-            // top-level `school` (the pre-meta shape) still answers for an old document.
-            name = root.getAsJsonObject("meta")?.textOf("school")?.takeIf(String::isNotBlank)
-                ?: root.textOf("school"),
+            // The session's campus name — the name the official chain's fence carries, so the
+            // uploaded geoFencesJson keeps its value. The mod does not name its campus.
+            name = school,
             boundary = fencePoints,
         )
         // `runMode` 1 = 顺序跑；0 = 随机跑。上传包体的 `policy` 字段如实引用它。
@@ -96,7 +99,4 @@ object ModRunZoneParser {
 
     private fun com.google.gson.JsonObject.doubleOf(key: String): Double =
         get(key)?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0
-
-    private fun com.google.gson.JsonObject.textOf(key: String): String =
-        get(key)?.takeIf { it.isJsonPrimitive }?.asString ?: ""
 }
