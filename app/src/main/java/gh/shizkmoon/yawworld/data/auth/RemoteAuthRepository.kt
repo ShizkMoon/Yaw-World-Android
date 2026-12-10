@@ -17,8 +17,12 @@ import com.google.gson.JsonObject
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -31,6 +35,8 @@ class RemoteAuthRepository(
     private val sessionStore: SessionRepository,
     private val server: String,
     private val overrides: DebugOverrides? = null,
+    /** Runs the session-follows-facts watcher; the container owns it like its other scopes. */
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
 ) : AuthRepository {
     private val restoredSession = sessionStore.session.value?.takeIf { it.server == server }
         ?: run {
@@ -41,6 +47,26 @@ class RemoteAuthRepository(
         restoredSession?.let { AuthState.SignedIn(it.toCampusUser()) } ?: AuthState.SignedOut,
     )
     override val state: StateFlow<AuthState> = _state
+
+    init {
+        // SignedIn's CampusUser is a snapshot the login/restore built once; the session flow is
+        // the truth and it moves (the account domain follows the server's facts — campus name,
+        // nickname). Re-emit the same signed-in state with a fresh user whenever the session's
+        // own fields change under the same uid; anything else (sign-out, a different uid, a
+        // non-signed-in state) leaves the auth state alone.
+        scope.launch {
+            sessionStore.session.collect { session ->
+                val current = _state.value
+                if (current !is AuthState.SignedIn || session == null ||
+                    session.uid.toString() != current.user.id
+                ) {
+                    return@collect
+                }
+                val follows = session.school != current.user.school ||
+                    session.displayName != current.user.displayName
+                if (follows) _state.value = AuthState.SignedIn(session.toCampusUser())            }
+        }
+    }
 
     override suspend fun signIn(
         credentials: AuthCredentials,

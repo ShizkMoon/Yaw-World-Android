@@ -143,6 +143,7 @@ class AppContainer(context: Context) {
         sessionStore = sessionStore,
         server = SERVER_BASE_URL,
         overrides = overrides,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     )
 
     val teacherRepository: TeacherRepository = RemoteTeacherRepository(api)
