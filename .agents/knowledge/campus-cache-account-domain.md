@@ -30,3 +30,10 @@ updated: 2026-12-10
 ## 校名不入 mod（2026-12-10）
 
 mod 文件不携带校名（早期形状的 `meta.school` 已删）：文件名 = 会话校名原文的 SHA-256 前 7 位，是唯一的名字→文件绑定。围栏名与上传 `geoFencesJson` 的 `name` 由调用方从会话传入（`ModRunZoneSource.load(school, …)`），值与旧形状一致；overlay 标签同理（`SchoolRoadsRepository` 用请求校名）。客户端磁盘 campus 文件同样不落校名，`CampusDocument.fromJson` 的 school 全部来自调用方 fallback（会话校名）。
+
+## 会话校名跟随服务端（2026-12-10 实机排障）
+
+- 会话的 `school` 在登录时从登录应答取值后冻结（`RemoteAuthRepository`），而 mod 链的查找键就是会话校名原文的 SHA-256 前 7 位。服务端改过校区名后，恢复的旧会话一直拿旧名算 hash → 清单查无此校（`NotPublished`「本校暂无可用 mod（模组）」）；跑步页标题也停在旧名（`RunViewModel` 的 `campusName = schoolName()`，同一字段）。实机九连败全是这一个原因，与 CDN 缓存无关。
+- 修复：`AccountDomain.update` 在档案事实落库后把会话 `school` 跟到服务端当前拼写——`user/info` 的 `campusName` 经 `ProfileRepository.persistIntoAccount` 流入 facts；同 uid 重发触发 `onSession` 的同 uid 早退，不构成循环。JVM 用例 `aRenamedCampusRefreshesTheSessionSchool`。
+- 排障注记：`LogCollector.TAGS` 是白名单。AccountDomain / SchoolMod / SchoolModState / SchoolRoads 四个域标签原先不在名单里——mod 链失败在 diagnostics 里只剩跑步页的转述行（`YawWorld` 标签），看不出是哪一跳拒绝，本次排障为此绕了远路（自写 CONNECT relay 逐跳记账）。2026-12-10 起四标签入名单。
+- 两套键依旧不能混：mod 文件名 = 原文 SHA-256 前 7 位（会话校名），campus 文件 = `SchoolKey.digestOf` 折叠摘要；服务端改名后旧 digest 的 campus 残留文件不会自动清理，无害但别误读。
