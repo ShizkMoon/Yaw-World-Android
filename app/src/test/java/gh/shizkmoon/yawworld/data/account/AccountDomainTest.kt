@@ -180,17 +180,19 @@ class AccountDomainTest {
         )
         domain.start()
 
-        // The facts carry the campus name the server uses now; the session was signed in under
-        // an older spelling (the login-time string the restored session froze). The update makes
-        // the session follow it — the mod chain hashes exactly the session's school.
+        // The facts carry the campus name (and nickname) the server uses now; the session was
+        // signed in under older spellings (the login-time strings the restored session froze).
+        // The update makes the session follow both — the mod chain hashes exactly the session's
+        // school.
         domain.update(sessionUid = 777) { profile ->
-            profile.copy(campusName = "Demo University South Campus")
+            profile.copy(campusName = "Demo University South Campus", displayName = "Runner")
         }
         assertEquals(
             "the session follows the server's current spelling",
             "Demo University South Campus",
             sessionRepository.session.value!!.school,
         )
+        assertEquals("the nickname follows too", "Runner", sessionRepository.session.value!!.displayName)
         assertEquals(1, sessionRepository.saves.size)
 
         // A same-name update saves nothing: the session is already the server's spelling.

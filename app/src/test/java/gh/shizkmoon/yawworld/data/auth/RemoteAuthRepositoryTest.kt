@@ -6,6 +6,7 @@ import gh.shizkmoon.yawworld.data.api.LoginReply
 import gh.shizkmoon.yawworld.data.api.LoginSession
 import gh.shizkmoon.yawworld.data.api.replyOf
 import gh.shizkmoon.yawworld.data.model.AuthCredentials
+import gh.shizkmoon.yawworld.data.model.AuthState
 import gh.shizkmoon.yawworld.data.session.SessionRepository
 import gh.shizkmoon.yawworld.data.session.UserSession
 import com.google.gson.JsonObject
@@ -254,6 +255,27 @@ class RemoteAuthRepositoryTest {
         assertNull(sessions.saved)
     }
 
+    @Test
+    fun theSignedInUserFollowsTheSessionFacts() = runTest {
+        val api = api()
+        val sessions = FakeSessionRepository()
+        val repository = repository(api, sessions)
+        assertTrue(repository.signIn(credentials(), solver()).isSuccess)
+        val signedIn = repository.state.value as AuthState.SignedIn
+        assertEquals("Test University", signedIn.user.school)
+
+        // The account domain writes the server's current campus name (and nickname) into the
+        // session under the same uid; the signed-in state re-emits with a fresh user snapshot.
+        sessions.save(sessions.saved!!.copy(school = "Renamed Campus", displayName = "New Nick"))
+        val followed = repository.state.value as AuthState.SignedIn
+        assertEquals("the campus name follows the session", "Renamed Campus", followed.user.school)
+        assertEquals("the nickname follows too", "New Nick", followed.user.displayName)
+
+        // A different uid (or a cleared session) must not touch the signed-in state.
+        sessions.save(sessions.saved!!.copy(uid = 9, school = "Other Campus"))
+        assertEquals("the original user stays", "Renamed Campus", followed.user.school)
+    }
+
     private fun repository(
         api: FakeGateway,
         sessions: FakeSessionRepository = FakeSessionRepository(),
@@ -261,6 +283,11 @@ class RemoteAuthRepositoryTest {
         api = api,
         sessionStore = sessions,
         server = "https://run.example.test",
+        // Unconfined: the session watcher runs synchronously on save, so a test asserts right
+        // after saving; Main (the production default) has no dispatcher in a JVM test.
+        scope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined,
+        ),
     )
 
     private fun solver() = GeeTestSolver {
