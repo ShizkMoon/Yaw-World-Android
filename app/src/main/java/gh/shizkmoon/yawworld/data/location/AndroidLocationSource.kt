@@ -226,7 +226,7 @@ class AndroidLocationSource(
 
     private fun Location.toFix(): LocationFix {
         // Location.isMock is API 31+; before that isFromMockProvider. Both are advisory.
-        val mock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val mocked = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             isMock
         } else {
             @Suppress("DEPRECATION")
@@ -251,7 +251,7 @@ class AndroidLocationSource(
             accuracyMeters = if (hasAccuracy()) accuracy else Float.NaN,
             provider = provider ?: "unknown",
             timestampMillis = (wallTime - ageFromBoot.coerceAtLeast(0L)).coerceAtLeast(0L),
-            isMock = mock,
+            isMock = mocked,
             speedMetersPerSecond = if (hasSpeed()) speed else 0f,
             bearingDegrees = if (hasBearing()) bearing else 0f,
             satellites = satellitesUsed,

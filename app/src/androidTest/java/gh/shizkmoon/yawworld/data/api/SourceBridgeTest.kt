@@ -11,7 +11,7 @@ import org.junit.runner.RunWith
 /**
  * The `source/` layer's JNI entry point (`geojson`), on a device.
  *
- * `cargo test` already pins what each one does to a mocked `HttpClient`. What it cannot answer is
+ * `cargo test` already pins what each one does to a scripted `HttpClient`. What it cannot answer is
  * whether the symbols are in the shipped `.so` and whether the JNI signatures line up — a wrong
  * parameter type or a forgotten `#[no_mangle]` compiles fine and fails at the first call, on the
  * device, in front of a runner.
@@ -24,8 +24,9 @@ import org.junit.runner.RunWith
  *   reachable from the emulator. A refused input proves the wiring without a request leaving the
  *   process.
  *
- * The network paths themselves are covered by `cargo test` against a mock and by live use; making
- * this test depend on a third-party host would turn someone else's outage into a red build.
+ * The network paths themselves are covered by `cargo test` against a scripted client and by live
+ * use; making this test depend on a third-party host would turn someone else's outage into a red
+ * build.
  */
 @RunWith(AndroidJUnit4::class)
 class SourceBridgeTest {
