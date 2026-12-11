@@ -70,7 +70,7 @@ object NativeSimulator {
      * 源码编出来的」只能靠这个常量固定：只重编 `.so` 而不改这里，或者改了 simulator 源码却没重编，
      * [assertSimulatorVersion] 都会在启动时报出来。做法与 [NativeCore.expectedCoreVersion] 相同。
      */
-    const val expectedSimulatorVersion = "0.1.0+cad9b925cc83"
+    const val expectedSimulatorVersion = "0.1.0+1d27425d3772"
 
     /**
      * 断言当前加载的 simulator 就是本仓库编出来的那一份。
