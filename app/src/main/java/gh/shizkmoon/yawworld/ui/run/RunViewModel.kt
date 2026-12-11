@@ -26,6 +26,7 @@ import gh.shizkmoon.yawworld.data.schoolroads.SchoolKey
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import gh.shizkmoon.yawworld.data.run.RunMode
+import gh.shizkmoon.yawworld.data.run.ruleSnapshot
 import gh.shizkmoon.yawworld.data.run.session.InMemoryRunSessionStore
 import gh.shizkmoon.yawworld.data.run.session.FixStalled
 import gh.shizkmoon.yawworld.data.run.session.RunLaunch
@@ -42,6 +43,7 @@ import gh.shizkmoon.yawworld.data.run.track.CheckpointTracker
 import gh.shizkmoon.yawworld.data.run.track.CHECKPOINT_RADIUS_METERS
 import gh.shizkmoon.yawworld.data.run.track.SavedRun
 import gh.shizkmoon.yawworld.data.run.track.TrackFabricator
+import gh.shizkmoon.yawworld.data.run.track.ruleSnapshot
 import gh.shizkmoon.yawworld.data.run.track.TrackRecordsHealth
 import gh.shizkmoon.yawworld.data.run.track.TrackSample
 import gh.shizkmoon.yawworld.data.run.track.RunTrackStore
@@ -803,6 +805,9 @@ class RunViewModel(
             checkpoints = checkpoints,
             sequential = state.policyMode == RunMode.SEQUENCE,
             addressCity = modAddressCity(),
+            // 上传结算的规则快照整对象随起跑铸进会话；UploadContext 从这里引用，
+            // 不再逐字段搬运（门内直读，`RunContext.rules`）。
+            ruleSnapshot = zone.policy.ruleSnapshot(),
         )
     }
 
@@ -1030,16 +1035,7 @@ class RunViewModel(
                 UploadContext(
                     uid = session.uid,
                     unid = unid,
-                    selDistance = launch.selDistance,
-                    policy = launch.policy,
-                    selMinRunTimeSeconds = launch.selMinRunTimeSeconds,
-                    timeInterval = launch.timeInterval,
-                    unqualifiedRate = launch.unqualifiedRate,
-                    stepBottom = launch.stepBottom,
-                    intervalStepModel = launch.intervalStepModel,
-                    speedStandard = launch.speedStandard,
-                    speedTop = launch.speedTop,
-                    stepTop = launch.stepTop,
+                    ruleSnapshot = launch.ruleSnapshot,
                     teacherName = launch.teacherName,
                     unauthorized = uploadUnauthorized(),
                     addressCity = launch.addressCity,
@@ -1110,16 +1106,7 @@ class RunViewModel(
             UploadContext(
                 uid = session.uid,
                 unid = run.unid.takeIf { it >= 0 } ?: session.unid.toIntOrNull() ?: -1,
-                selDistance = snapshot.selDistance,
-                policy = snapshot.policy,
-                selMinRunTimeSeconds = snapshot.selRunTime,
-                timeInterval = snapshot.timeInterval,
-                unqualifiedRate = snapshot.unqualifiedRate,
-                stepBottom = snapshot.stepBottom,
-                intervalStepModel = snapshot.intervalStepModel,
-                speedStandard = snapshot.speedStandard,
-                speedTop = snapshot.speedTop,
-                stepTop = snapshot.stepTop,
+                ruleSnapshot = snapshot.ruleSnapshot(),
                 teacherName = snapshot.teacherName,
                 unauthorized = uploadUnauthorized(),
             )

@@ -61,6 +61,15 @@ import gh.shizkmoon.yawworld.data.location.FakePermissionGate
  * UPLOADED and REFUSED so the mirror and its copy can be pinned.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+
+/** 门内 `RunRuleSnapshot` 的最小快照：字段名与 `RunContext.rules` 一致。 */
+private fun ruleSnapshotOf(selDistance: Int = 0, selRunTime: Int = 0): com.google.gson.JsonObject =
+    com.google.gson.JsonObject().apply {
+        addProperty("selDistance", selDistance)
+        addProperty("policy", 1)
+        addProperty("selMinRunTimeSeconds", selRunTime)
+    }
+
 class RunViewModelUploadTest {
     @Before
     fun installCheckpointRules() {
@@ -78,7 +87,7 @@ class RunViewModelUploadTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val start = LocalDateTime.of(2026, 10, 29, 7, 30)
-    private val context = UploadContext(uid = 42, unid = 3001, selDistance = 2_000, policy = 1)
+    private val context = UploadContext(uid = 42, unid = 3001, ruleSnapshot = ruleSnapshotOf(2_000))
     private val teacher = Teacher(
         id = "t1",
         name = "林知夏",

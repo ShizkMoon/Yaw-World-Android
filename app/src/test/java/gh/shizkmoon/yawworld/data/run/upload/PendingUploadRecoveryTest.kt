@@ -26,9 +26,18 @@ import org.junit.Test
  * re-sends what is terminal, and two triggers cannot produce two requests for one run.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+
+/** 门内 `RunRuleSnapshot` 的最小快照：字段名与 `RunContext.rules` 一致。 */
+private fun ruleSnapshotOf(selDistance: Int = 0, selRunTime: Int = 0): com.google.gson.JsonObject =
+    com.google.gson.JsonObject().apply {
+        addProperty("selDistance", selDistance)
+        addProperty("policy", 1)
+        addProperty("selMinRunTimeSeconds", selRunTime)
+    }
+
 class PendingUploadRecoveryTest {
     private val start = 1_792_000_000_000L
-    private val context = UploadContext(uid = 42, unid = 3001, selDistance = 5_440, policy = 1)
+    private val context = UploadContext(uid = 42, unid = 3001, ruleSnapshot = ruleSnapshotOf(5_440))
 
     private fun run(
         id: String,

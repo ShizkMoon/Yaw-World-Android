@@ -64,6 +64,7 @@ import gh.shizkmoon.yawworld.data.run.sensor.AndroidRunSensorRecorder
 import gh.shizkmoon.yawworld.data.run.sensor.RunSensorRecorder
 import gh.shizkmoon.yawworld.data.run.track.TrackStore
 import gh.shizkmoon.yawworld.data.run.track.SavedRun
+import gh.shizkmoon.yawworld.data.run.track.ruleSnapshot
 import gh.shizkmoon.yawworld.data.run.upload.HttpRunUploadGateway
 import gh.shizkmoon.yawworld.data.run.upload.PendingUploadRecovery
 import gh.shizkmoon.yawworld.data.run.upload.RunnerProfile
@@ -285,16 +286,7 @@ class AppContainer(context: Context) {
                     unid = run.unid.takeIf { it >= 0 }
                         ?: owner.unid.toIntOrNull()
                         ?: -1,
-                    selDistance = snapshot.selDistance,
-                    policy = snapshot.policy,
-                    selMinRunTimeSeconds = snapshot.selRunTime,
-                    timeInterval = snapshot.timeInterval,
-                    unqualifiedRate = snapshot.unqualifiedRate,
-                    stepBottom = snapshot.stepBottom,
-                    intervalStepModel = snapshot.intervalStepModel,
-                    speedStandard = snapshot.speedStandard,
-                    speedTop = snapshot.speedTop,
-                    stepTop = snapshot.stepTop,
+                    ruleSnapshot = snapshot.ruleSnapshot(),
                     teacherName = snapshot.teacherName,
                     unauthorized = unauthorized,
                 )

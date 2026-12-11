@@ -166,6 +166,12 @@ data class RunLaunch(
      * 铸进会话——跑步期间的 mod 事实，重试时引用它而不是重新读今天的 mod。
      */
     val addressCity: String = "",
+    /**
+     * 起跑时的规则快照（[gh.shizkmoon.yawworld.data.run.ruleSnapshot]）：UploadContext 从
+     * 这里整对象引用，不再逐字段搬运。上面 [timeInterval] 等 8 个标量仍是轨迹引擎的输入
+     * （分段、打卡、minDistance 请求），两份用途不同。
+     */
+    val ruleSnapshot: com.google.gson.JsonObject = com.google.gson.JsonObject(),
 )
 
 /** What a session change means to the runner. The screen turns these into one-line messages. */

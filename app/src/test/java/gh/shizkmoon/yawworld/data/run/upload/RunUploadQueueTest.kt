@@ -22,9 +22,18 @@ import org.junit.Test
  * and a row left readable for the UI after the schedule is spent.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+
+/** 门内 `RunRuleSnapshot` 的最小快照：字段名与 `RunContext.rules` 一致。 */
+private fun ruleSnapshotOf(selDistance: Int = 0, selRunTime: Int = 0): com.google.gson.JsonObject =
+    com.google.gson.JsonObject().apply {
+        addProperty("selDistance", selDistance)
+        addProperty("policy", 1)
+        addProperty("selMinRunTimeSeconds", selRunTime)
+    }
+
 class RunUploadQueueTest {
     private val start = 1_792_000_000_000L
-    private val context = UploadContext(uid = 42, unid = 3001, selDistance = 1_500, policy = 1)
+    private val context = UploadContext(uid = 42, unid = 3001, ruleSnapshot = ruleSnapshotOf(1_500))
     private val uuid = "0b7c1f7e-8a2b-4c1d-9e3f-2a5b6c7d8e9f"
 
     private fun run(

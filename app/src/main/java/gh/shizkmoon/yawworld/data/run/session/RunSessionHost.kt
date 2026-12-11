@@ -75,20 +75,8 @@ class QueueRunUploadSink(
             context = UploadContext(
                 uid = uid,
                 unid = unid,
-                selDistance = launch.selDistance,
-                policy = launch.policy.takeIf { it >= 0 } ?: 0,
-                selMinRunTimeSeconds = launch.selMinRunTimeSeconds,
-                // The segment length the rows' `queueNum` is computed from; persisted with the run
-                // so an upload after a process restart still signs the same numbers.
-                timeInterval = launch.timeInterval,
-                // 分析分段规则随快照落盘，重试时才能用「跑步当时」的门限算出同一个
-                // `useMobilityTools`。
-                unqualifiedRate = launch.unqualifiedRate,
-                stepBottom = launch.stepBottom,
-                intervalStepModel = launch.intervalStepModel,
-                speedStandard = launch.speedStandard,
-                speedTop = launch.speedTop,
-                stepTop = launch.stepTop,
+                // The run-time rule snapshot the launch minted; the door reads it whole.
+                ruleSnapshot = launch.ruleSnapshot,
                 teacherName = run.coachName,
                 unauthorized = unauthorized(),
                 addressCity = launch.addressCity,

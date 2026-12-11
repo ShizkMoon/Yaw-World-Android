@@ -29,6 +29,15 @@ import org.junit.Test
  *
  * The chain door is scripted, so every assertion is about the mapping, not about internals.
  */
+
+/** 门内 `RunRuleSnapshot` 的最小快照：字段名与 `RunContext.rules` 一致。 */
+private fun ruleSnapshotOf(selDistance: Int = 0, selRunTime: Int = 0): com.google.gson.JsonObject =
+    com.google.gson.JsonObject().apply {
+        addProperty("selDistance", selDistance)
+        addProperty("policy", 1)
+        addProperty("selMinRunTimeSeconds", selRunTime)
+    }
+
 class RunUploadRepositoryTest {
     /** The device clock; the gateway reports a server time relative to it. */
     private val now = NOW
@@ -98,7 +107,7 @@ class RunUploadRepositoryTest {
                 selRunTime = selRunTime,
             ),
         ),
-        context = UploadContext(uid = 123456, unid = 3001, selDistance = 1_500, policy = 1, selMinRunTimeSeconds = selRunTime),
+        context = UploadContext(uid = 123456, unid = 3001, ruleSnapshot = ruleSnapshotOf(1_500, selRunTime = selRunTime)),
         rrid = RunUploadRepository.PRE_UPLOAD_RRID,
         uuid = UUID,
         nowMillis = now,

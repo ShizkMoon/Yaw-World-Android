@@ -165,6 +165,24 @@ data class RunPolicy(
 
 
 /**
+ * The rule values the packet door quotes as one snapshot object (`RunContext.rules`），按
+ * 门内键名（`selDistance`/`selMinRunTimeSeconds` 与 [RunPolicy] 字段名的两处差异在此一次对齐）。
+ * 建包时门内直读快照，调用方不再逐字段搬运（2026-12-12 TODO「建包门内读 mod 规则快照」）。
+ */
+fun RunPolicy.ruleSnapshot(): com.google.gson.JsonObject = com.google.gson.JsonObject().apply {
+    addProperty("selDistance", minDistance)
+    addProperty("policy", policy)
+    addProperty("selMinRunTimeSeconds", minRunTime)
+    addProperty("timeInterval", timeInterval)
+    addProperty("unqualifiedRate", unqualifiedRate)
+    addProperty("stepBottom", stepBottom)
+    addProperty("intervalStepModel", intervalStepModel)
+    addProperty("speedStandard", speedStandard)
+    addProperty("speedTop", speedTop)
+    addProperty("stepTop", stepTop)
+}
+
+/**
  * `POST api/v70103/runModePolicy`. Body is the five fields `RunPolicyViewModel.getPolicy` sends;
  * the two version fields are 0 because this client keeps no rule/fence cache yet.
  */

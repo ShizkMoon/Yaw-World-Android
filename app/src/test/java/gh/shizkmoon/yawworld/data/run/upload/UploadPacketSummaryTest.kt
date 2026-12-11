@@ -16,6 +16,15 @@ import org.junit.Test
  * read back out of the serialised body, so the test builds the real packet through the stored-run
  * door (the desktop DLL, like the packet tests do).
  */
+
+/** 门内 `RunRuleSnapshot` 的最小快照：字段名与 `RunContext.rules` 一致。 */
+private fun ruleSnapshotOf(selDistance: Int = 0, selRunTime: Int = 0): com.google.gson.JsonObject =
+    com.google.gson.JsonObject().apply {
+        addProperty("selDistance", selDistance)
+        addProperty("policy", 1)
+        addProperty("selMinRunTimeSeconds", selRunTime)
+    }
+
 class UploadPacketSummaryTest {
     private val run = SavedRun(
         id = "summary-run",
@@ -68,7 +77,7 @@ class UploadPacketSummaryTest {
     private fun build(): SavedRunPackets.SavedPacket {
         val packet = SavedRunPackets.build(
             run,
-            UploadContext(uid = 123456, unid = 3001, selDistance = 1_500, policy = 1),
+            UploadContext(uid = 123456, unid = 3001, ruleSnapshot = ruleSnapshotOf(1_500)),
             rrid = RunUploadRepository.PRE_UPLOAD_RRID,
             uuid = "0b7c1f7e-8a2b-4c1d-9e3f-2a5b6c7d8e9f",
             nowMillis = 1_761_794_609_000L,

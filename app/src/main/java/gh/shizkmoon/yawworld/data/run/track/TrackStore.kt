@@ -216,6 +216,24 @@ data class RunUploadSnapshot(
     val addressCity: String = "",
 )
 
+/**
+ * The snapshot as one door-quote object（`RunContext.rules`），键名与门内 `RunRuleSnapshot`
+ * 一致（`selRunTime`→`selMinRunTimeSeconds` 在此对齐）。手动重试的 [gh.shizkmoon.yawworld.data.run.upload.UploadContext]
+ * 用它组快照，不再逐字段搬运。
+ */
+fun RunUploadSnapshot.ruleSnapshot(): com.google.gson.JsonObject = com.google.gson.JsonObject().apply {
+    addProperty("selDistance", selDistance)
+    addProperty("policy", policy)
+    addProperty("selMinRunTimeSeconds", selRunTime)
+    addProperty("timeInterval", timeInterval)
+    addProperty("unqualifiedRate", unqualifiedRate)
+    addProperty("stepBottom", stepBottom)
+    addProperty("intervalStepModel", intervalStepModel)
+    addProperty("speedStandard", speedStandard)
+    addProperty("speedTop", speedTop)
+    addProperty("stepTop", stepTop)
+}
+
 /** The slice of local storage the run screen needs; faked in JVM tests. */
 interface RunTrackStore {
     /**

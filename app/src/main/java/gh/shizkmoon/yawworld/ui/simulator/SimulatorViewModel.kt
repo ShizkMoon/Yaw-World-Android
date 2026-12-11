@@ -27,6 +27,7 @@ import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import gh.shizkmoon.yawworld.data.run.RunMode
+import gh.shizkmoon.yawworld.data.run.ruleSnapshot
 import gh.shizkmoon.yawworld.data.run.track.CheckpointState
 import gh.shizkmoon.yawworld.data.run.track.SavedRun
 import gh.shizkmoon.yawworld.data.run.track.SimRecordBuilder
@@ -1356,16 +1357,7 @@ class SimulatorViewModel(
             UploadContext(
                 uid = it.uid,
                 unid = unid,
-                selDistance = zone.policy.minDistance,
-                policy = zone.policy.policy,
-                selMinRunTimeSeconds = zone.policy.minRunTime,
-                timeInterval = zone.policy.timeInterval,
-                unqualifiedRate = zone.policy.unqualifiedRate,
-                stepBottom = zone.policy.stepBottom,
-                intervalStepModel = zone.policy.intervalStepModel,
-                speedStandard = zone.policy.speedStandard,
-                speedTop = zone.policy.speedTop,
-                stepTop = zone.policy.stepTop,
+                ruleSnapshot = zone.policy.ruleSnapshot(),
                 teacherName = teacherName,
                 unauthorized = uploadUnauthorized(),
                 addressCity = modState?.state?.value?.doc?.addressCity ?: "",

@@ -141,16 +141,8 @@ object SavedRunPackets {
             "zoneOffsetSeconds",
             java.time.ZoneId.systemDefault().rules.getOffset(java.time.Instant.now()).totalSeconds,
         )
-        addProperty("selDistance", context.selDistance)
-        addProperty("policy", context.policy)
-        addProperty("selMinRunTimeSeconds", context.selMinRunTimeSeconds)
-        addProperty("timeInterval", context.timeInterval)
-        addProperty("unqualifiedRate", context.unqualifiedRate)
-        addProperty("stepBottom", context.stepBottom)
-        addProperty("intervalStepModel", context.intervalStepModel)
-        addProperty("speedStandard", context.speedStandard)
-        addProperty("speedTop", context.speedTop)
-        addProperty("stepTop", context.stepTop)
+        // 规则快照整对象交给门（`RunContext.rules`）：门内直读，键名对齐见 RunRuleSnapshot。
+        add("rules", context.ruleSnapshot)
         context.teacherName?.let { addProperty("teacherName", it) }
         addProperty("weightKg", weightKg)
         addProperty("male", male)

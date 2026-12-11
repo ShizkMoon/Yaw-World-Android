@@ -1,5 +1,6 @@
 package gh.shizkmoon.yawworld.data.run.upload
 
+import com.google.gson.JsonObject
 import gh.shizkmoon.yawworld.data.run.track.SavedRun
 import gh.shizkmoon.yawworld.data.run.track.RunUploadSnapshot
 import gh.shizkmoon.yawworld.data.run.track.UploadState
@@ -7,38 +8,19 @@ import gh.shizkmoon.yawworld.data.run.track.UploadState
 /**
  * The account and rule facts an upload needs but a [SavedRun] does not carry on its own.
  *
- * [uid] is the signed-in user; [unid] the campus the run belongs to; [selDistance] and [policy]
- * are the rule values in force at run time (read from `runModePolicy` and the run snapshot, never
- * re-derived at upload time); [teacherName] is quoted in the record.
+ * [uid] is the signed-in user; [unid] the campus the run belongs to. [ruleSnapshot] is the rule
+ * values in force at run time, quoted as one door object（`RunContext.rules`，键名见
+ * [RunPolicy.ruleSnapshot]/[RunUploadSnapshot.ruleSnapshot]）——不再逐字段搬运，门内直读。
  */
 data class UploadContext(
     val uid: Int,
     val unid: Int,
-    val selDistance: Int,
-    val policy: Int,
-    /** `RunRuleModel.minRunTime` in seconds; becomes the packet's `selRunTime`. */
-    val selMinRunTimeSeconds: Int = 0,
     /**
-     * `RunRuleModel.timeInterval` in seconds; persisted on the run's snapshot and used for every
-     * row's `queueNum`. 0 = the rule had none (segmentation off), never a guessed 10.
+     * The run-time rule snapshot（跑步页从起跑时的 [RunPolicy]，重试从落盘的
+     * [RunUploadSnapshot]）：`selDistance`/`policy`/`selMinRunTimeSeconds`/`timeInterval`/
+     * `unqualifiedRate`/`stepBottom`/`intervalStepModel`/`speedStandard`/`speedTop`/`stepTop`。
      */
-    val timeInterval: Int = 0,
-    /**
-     * `RunRuleModel.unqualifiedRate` — the `useMobilityTools` threshold. Persisted on the run's
-     * snapshot for the same reason as [timeInterval]: a retry must quote the rule the run
-     * ran under, not today's. 0 = the rule carried none.
-     */
-    val unqualifiedRate: Int = 0,
-    /** `RunRuleModel.stepBottom`; > 0 makes the packet rewrite `avgStep <= 0` segment rows. */
-    val stepBottom: Double = 0.0,
-    /** `RunRuleModel.intervalStepModel`; `== 1` narrows the `useMobilityTools` count. */
-    val intervalStepModel: Int = 0,
-    /** `RunRuleModel.speedStandard`; written to every segment row and compared at `131017`. */
-    val speedStandard: Int = 0,
-    /** `RunRuleModel.speedTop`（min/km）; 分段状态位 256 的比较基准。 */
-    val speedTop: Double = 0.0,
-    /** `RunRuleModel.stepTop`; `> 0` 才判步频。 */
-    val stepTop: Int = 0,
+    val ruleSnapshot: JsonObject,
     val teacherName: String? = null,
     /** Profile weight in kg; 0 means "not read", and the dex fallback applies. */
     val weightKg: Double = 0.0,
