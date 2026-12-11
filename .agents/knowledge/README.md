@@ -30,6 +30,7 @@
 | [[api-endpoint-contracts]] | 89 条端点全景表 + 逐端点实测字段表（类型/单位/陷阱）+ 跨端点关系 + absent 端点 + 写操作禁令 |
 | [[login-flow-contract]] | 登录三步同一 uuid、body 字段序、错误码、GeeTest 衔接 |
 | [[run-session-contract]] | policy 链、取点七字段与离线 sign、isValidPoint 权重表、打卡判定（25 m/顺序/终点收尾）、上传链与 gmttime 反直觉语义、签名键集合与字段单位表 |
+| [[submit-chain-door]] | 四步上传编排收进 core 的 submitChain 门（请求/应答形状、validTime 上传时重判、start 规则）、门注入点、建包门 RunContext.rules 规则快照十值一交 |
 | [[server-behavior]] | 点集不稳定必须冻结、取点限流、官方包体必须保留的「怪」、网关空 200 行为 |
 | [[session-coexistence]] | 单活跃会话模型、token 不绑 DeviceId、官版→偏航世界凭证导入依据、mitmproxy+adb reverse 提取官版凭据法 |
 | [[geo-datums]] | 三套坐标基准、换轴唯一处、`glon/glat` 与 `lon/lat` 的实测结论 |
