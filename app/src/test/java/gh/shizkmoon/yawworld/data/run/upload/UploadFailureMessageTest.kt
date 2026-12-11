@@ -108,9 +108,21 @@ class UploadFailureMessageTest {
 
     @Test
     fun aRefusalKeepsTheServersOwnSentence() = runTest {
-        val result = RunUploadRepository(
+        val repository = RunUploadRepository(
             HappyGateway(save = SaveResult.Refused(10021, "当前时间段不允许跑步")),
-        ).upload(report())
+        )
+        // The chain door answers a save refusal in the door's own shape; the mapping must pass
+        // the server's own sentence through unaltered.
+        repository.chainDoor = {
+            """{"steps":[
+                {"state":"accepted","result":{}},{"state":"accepted","result":{}},
+                {"state":"accepted","result":{}},
+                {"state":"stopped","result":{"error":10021,"message":"当前时间段不允许跑步"}}
+            ],"packet":{"body":"{}","envelope":"{}","objectKey":"run_data/x/y.json","signature":"s"},
+            "startMillis":0,"stopMillis":0}"""
+        }
+
+        val result = repository.upload(report())
 
         assertEquals("当前时间段不允许跑步", (result as UploadResult.Refused).message)
         assertFalse(result.message.contains("error="))
@@ -126,6 +138,13 @@ class UploadFailureMessageTest {
         locJson = "[]",
         distanceMeters = 2_000.0,
         durationSeconds = 2_000,
+        // The chain door reads the draft out of this document; a refusal test exercises the
+        // mapping, so a minimal input document is enough to reach the door.
+        reportInput = com.google.gson.JsonObject().apply {
+            addProperty("uuid", "0b7c1f7e-8a2b-4c1d-9e3f-2a5b6c7d8e9f")
+            addProperty("uid", 123456)
+            addProperty("unid", 3001)
+        },
     )
 
     /** Answers the OBS endpoints; everything else throws if touched. */
@@ -141,6 +160,9 @@ class UploadFailureMessageTest {
     }
 
     private class HappyGateway(private val save: SaveResult = SaveResult.Accepted) : RunUploadGateway {
+        override fun sessionDocumentFor(): String =
+            """{"uid":123456,"token":"t0ken","unid":3001,"sid":0,"account":"13800000000",""" +
+                """"device":["deviceName","model","systemVersion","deviceid","aid","vn","vc","pc","op"]}"""
         override suspend fun serverTimeMillis(): Long? = null
         override suspend fun fetchPutTicket(objectKey: String): ObsTicket =
             ObsTicket("https://obs.example/$objectKey", emptyMap())

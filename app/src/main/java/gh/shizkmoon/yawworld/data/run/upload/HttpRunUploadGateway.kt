@@ -25,7 +25,11 @@ import kotlinx.coroutines.CancellationException
  */
 class HttpRunUploadGateway(
     private val api: SportsWorldApi,
+    /** The session document the core submission chain signs with (`CoreGateway.sessionDocumentFor`). */
+    private val sessionDocumentFor: () -> String = { "" },
 ) : RunUploadGateway {
+    override fun sessionDocumentFor(): String = sessionDocumentFor()
+
     override suspend fun serverTimeMillis(): Long? = try {
         val envelope = ApiEnvelopes.read(api.serverTime())
         readServerTime(envelope)

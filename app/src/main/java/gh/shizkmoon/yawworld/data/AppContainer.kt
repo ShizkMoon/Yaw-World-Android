@@ -220,7 +220,7 @@ class AppContainer(context: Context) {
     val runSensorRecorder: RunSensorRecorder = AndroidRunSensorRecorder(appContext)
 
     /** The one gateway the app uploads through; also the `gmttime` source for the run's start clock. */
-    private val runUploadGateway = HttpRunUploadGateway(api)
+    private val runUploadGateway = HttpRunUploadGateway(api, sessionDocumentFor = api::sessionDocumentFor)
 
     /**
      * `ServerDate.OooO0o()` 的服务器钟。开跑的 `startTime` 用它取，校正来自 [runUploadGateway]
@@ -242,8 +242,12 @@ class AppContainer(context: Context) {
     /** 当前权限实况对应的 `unauthorized`，注入给每一个 [UploadContext] 构造点。 */
     val unauthorized: Int get() = UploadPermissions.unauthorized(uploadPermissionProbe)
 
-    /** The send path both upload callers share: the real gateway, one call per attempt. */
-    private val runUploadRepository = RunUploadRepository(runUploadGateway)
+    /** The send path both upload callers share: the real gateway, one call per attempt.
+     * The mod's `validTime` windows ride with every attempt (per attempt: the mod can have been
+     * switched between attempts) — the submission chain's admission test reads them in core. */
+    private val runUploadRepository = RunUploadRepository(runUploadGateway) {
+        schoolModState.state.value.doc?.validTime?.map { it.start to it.end }.orEmpty()
+    }
 
     /**
      * The packet signs a calorie figure derived from the runner's body weight, exactly as the

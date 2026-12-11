@@ -42,7 +42,7 @@ object NativeCore {
      * 「APK 里的 core 是哪份源码编出来的」只能靠这个常量钉住：只重编 `.so` 而不改这里，或者改了
      * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
      */
-    const val expectedCoreVersion = "0.1.0+465dffd1430e"
+    const val expectedCoreVersion = "0.1.0+d5126f4517cb"
 
     /**
      * 断言当前加载的 core 就是本仓库编出来的那一份。
@@ -418,4 +418,19 @@ object NativeSession {
      * 服务端自带的裸对原样引用，GCJ-only 的环用 `gcj02ToBd09` 补齐。
      */
     external fun geoFencesJson(requestJson: String): String
+    /**
+     * 一份草稿的整条提交链，一次调用。`requestJson` 是
+     * `{"session":<会话文档>,"draft":<Draft>,"validTime"?:[["HH:mm:ss","HH:mm:ss"],…]}`。
+     * Draft 的 `input` 是包体的 camelCase 字段文档（与 `savedRunPacket` 的 `reportInput`
+     * 同形状，外加 `salt5`/`rrid`），`now_millis`/`duration_seconds`/`fallback_seed` 是
+     * 链的三项时钟输入；`validTime` 缺席即拒绝（`NoWindow`），不发送。
+     *
+     * 准入拒绝返回 `{"refusal":"NoWindow"|"StartOutsideWindow{..}"|"StopOutsideWindow{..}"}`
+     * （无包体、无请求发出——start 的选取与 last-hour 回落由 core 按 TODO 定稿规则做）；
+     * 否则返回 `{"steps":[{state:"accepted"|"stopped"|"failed",result|reason}…]}`（gmttime →
+     * obsTicket → OBS PUT → save/record 官方顺序，重复 10304 记 accepted、验签失败重发一次
+     * originalSign 后停）外带 `{"packet":{body,envelope,objectKey,signature},"startMillis",
+     * "stopMillis"}`。`{"error":".."}`：会话/草稿不成形。
+     */
+    external fun submitChain(requestJson: String): String
 }

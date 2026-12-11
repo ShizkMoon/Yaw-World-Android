@@ -13,6 +13,12 @@ interface RunUploadGateway {
     suspend fun serverTimeMillis(): Long?
 
     /**
+     * The session document core's submission chain signs with (`CoreGateway.sessionDocumentFor`).
+     * The chain is the one remaining wire consumer of the session beyond the gateway's own calls.
+     */
+    fun sessionDocumentFor(): String
+
+    /**
      * `POST api/obs/temporary/url`.
      *
      * A refused or failed ticket is not a bare `null` any more: the 2026-10-31 field run ended on
