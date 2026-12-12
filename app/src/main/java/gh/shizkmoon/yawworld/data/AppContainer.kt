@@ -221,7 +221,7 @@ class AppContainer(context: Context) {
     val runSensorRecorder: RunSensorRecorder = AndroidRunSensorRecorder(appContext)
 
     /** The one gateway the app uploads through; also the `gmttime` source for the run's start clock. */
-    private val runUploadGateway = HttpRunUploadGateway(api, sessionDocumentFor = api::sessionDocumentFor)
+    private val runUploadGateway = HttpRunUploadGateway(api, sessionDocument = api::sessionDocumentFor)
 
     /**
      * `ServerDate.OooO0o()` 的服务器钟。开跑的 `startTime` 用它取，校正来自 [runUploadGateway]
