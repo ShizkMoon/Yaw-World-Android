@@ -88,19 +88,8 @@
 
 ### 前置要求
 
-- JDK 21 与 Android SDK（或 Android Studio）。
-- **另需 Rust 1.88+ 与 Android NDK r27**：`libprotocol.so` 与 `libsimulator.so` 不入库，构建前要自己编（见下）。源码在 [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol) 与 [yaw-world-running-simulator](https://github.com/demoliisher/yaw-world-running-simulator) 两个仓库。
-
-### 构建原生库（必须先做）
-
-协议核心在 [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol) 仓库里，轨迹生成器在 `yaw-world-running-simulator` 仓库里，两个仓库各用同一条命令，产物落到同一个目录：
-
-```bash
-cargo ndk -t arm64-v8a \
-  -o <本仓库>/app/src/main/jniLibs build --release --features jni-bridge
-```
-
-缺库时 `./gradlew assembleDebug` 会在 `checkNativeLibraries` 处直接失败并打印上面这条命令。重编后必须同步对应的版本常量（漏改启动即报错）：`libprotocol.so` 对应 `NativeCore.expectedCoreVersion`，`libsimulator.so` 对应 `NativeSimulator.expectedSimulatorVersion`。JVM 单测打真 core 另需设环境变量 `YAW_WORLD_PROTOCOL_HOME` 指向 yaw-world-protocol 的 checkout。
+- JDK 21 与 Android SDK（或 Android Studio），SDK 里装好 NDK 27.2.12479018。
+- **另需 Rust 1.88+ 与 cargo-ndk**：`libprotocol.so` 与 `libsimulator.so` 不入库，由 Gradle 在打包时编译。源码在 [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol) 与 [yaw-world-running-simulator](https://github.com/demoliisher/yaw-world-running-simulator) 两个仓库，克隆到本仓库旁边；放在别处时用 `-PyawWorld.protocolHome=<路径>`、`-PyawWorld.simulatorHome=<路径>` 指定。
 
 ### 构建客户端
 
@@ -108,7 +97,9 @@ cargo ndk -t arm64-v8a \
 ./gradlew assembleDebug
 ```
 
-- 运行单元测试：`./gradlew :app:testDebugUnitTest`
+两个原生库在这一步由 cargo-ndk 编出，改了 Rust 源码后重新执行即可，cargo 的增量缓存在各自仓库的 `target/` 下。
+
+- 运行单元测试：`./gradlew :app:testDebugUnitTest`。JVM 单测加载的是桌面端 DLL，需要先在两个 Rust 仓库各执行 `cargo build --features jni-bridge`，并设环境变量 `YAW_WORLD_PROTOCOL_HOME`、`YAW_WORLD_SIMULATOR_HOME` 指向各自的 checkout。
 
 ## Roadmap
 

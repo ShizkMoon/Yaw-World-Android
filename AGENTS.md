@@ -49,9 +49,9 @@ export JAVA_HOME='<JDK 路径>'
 
 细节（代理参数、服务域名常量、测试基线、两个 `YAW_WORLD_*` 环境变量**必须 Windows 风格路径**，Git Bash 的 `/d/...` 会让真 core 用例大片失败）见 [[client-build-constraints]]。测试总数**不硬记**，实跑后改文档数字。
 
-### 3.3 编 `.so`
+### 3.3 `.so` 由 Gradle 编译
 
-`.so` 不入库，`cargo ndk` 编出放进 `app/src/main/jniLibs/arm64-v8a/`，Gradle 只打包（新克隆没有这两个文件时 `assembleDebug` 在 `checkNativeLibraries` 失败并提示命令，有意设计）。命令与契约见 [[core-artifact-contract]]，要点：demoliisher 机器须带 GNU 工具链名（[[cargo-toolchain]]）；**`--features jni-bridge` 不能漏**（漏了没有任何 `Java_` 符号，启动即 `UnsatisfiedLinkError`）；编完用 `strings` 数符号验证；重编后同步两个 `expected*Version` 常量，漏改启动报错。
+`libprotocol.so`、`libsimulator.so` 不入库，`assembleDebug` / `assembleRelease` 打包时由 Gradle 经 cargo-ndk 从兄弟目录的两个 Rust 仓库源码编译（`--release --features jni-bridge`，产物进 `app/build/generated/rustJniLibs/`）。改了 Rust 源码后重新执行 Gradle 即得新库，没有手动步骤，也没有版本常量。前置：cargo 与 cargo-ndk 在 PATH、NDK 27.2.12479018 在 SDK 下；ZCode 的 Git Bash 不继承用户变量，导出方法见 [[cargo-toolchain]]。Rust 仓库不在兄弟目录时用 `-PyawWorld.protocolHome=` / `-PyawWorld.simulatorHome=`（Windows 风格路径）。细节见 [[core-artifact-contract]]。
 
 ### 3.4 模拟器联调
 

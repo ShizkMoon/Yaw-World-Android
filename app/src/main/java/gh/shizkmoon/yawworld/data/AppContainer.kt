@@ -111,11 +111,6 @@ class AppContainer(context: Context) {
      * holds no HTTP client, no header block and no cipher of its own.
      */
     private val api: CoreGateway = run {
-        // The checked-in `.so` carries its own version string; this checks it against
-        // `NativeCore.expectedCoreVersion` so a stale artifact fails fast at launch.
-        NativeCore.assertCoreVersion()
-        // The simulator's checked-in `.so` reports its version the same way.
-        NativeSimulator.assertSimulatorVersion()
         // Offline-device debugging: route the core through adb reverse. Rust sees no Android
         // proxy setting, so the URL must be handed over before the first call goes out.
         overrides?.proxyUrl()?.let { url ->

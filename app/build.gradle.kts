@@ -30,6 +30,8 @@ android {
         version = release(37) { minorApiLevel = 1 }
     }
     buildToolsVersion = "37.0.0"
+    // Only cargo-ndk reads it (the Rust cores below); the same version release.yml installs.
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "gh.shizkmoon.yawworld"
@@ -140,21 +142,88 @@ android {
     }
 }
 
-// `.so` 不入库，打包前确认它们存在：缺库时立刻失败，而不是静默产出一个启动即
-// UnsatisfiedLinkError 的 APK。产物由 CI（.github/workflows/release.yml）或本地按
-// AGENTS.md §3.3 用 cargo ndk 编出。只挂在原生库合并任务上，JVM 单元测试不依赖这两个文件。
-val checkNativeLibraries by tasks.registering {
-    val jniDir = layout.projectDirectory.dir("src/main/jniLibs/arm64-v8a")
-    val expected = listOf("libprotocol.so", "libsimulator.so")
-    doLast {
-        val missing = expected.filterNot { jniDir.file(it).asFile.isFile }
-        check(missing.isEmpty()) {
-            "缺少原生库 ${missing.joinToString()}：按 AGENTS.md §3.3 用 cargo ndk 编出后放进 ${jniDir.asFile}"
+// ---- The Rust cores (libprotocol.so, libsimulator.so) ----
+//
+// Neither library is checked in. Gradle builds each one with cargo-ndk whenever a package
+// needs native libs, from the crate's checkout: a sibling of this repository by default, or
+// wherever -PyawWorld.protocolHome= / -PyawWorld.simulatorHome= points (CI checks the crates
+// out elsewhere). Cargo keeps its incremental cache in the crate's own target/, so an unchanged
+// crate costs one no-op cargo run and an edit under the checkout rebuilds only what changed.
+// JVM unit tests never reach these tasks: they load host DLLs through YAW_WORLD_*_HOME instead.
+
+/** Builds one crate's `.so` for the only ABI the app ships. */
+abstract class CargoNdkBuild : DefaultTask() {
+    @get:Inject abstract val exec: ExecOperations
+    @get:Internal abstract val crateDir: DirectoryProperty
+    @get:Internal abstract val cargoOutDir: DirectoryProperty
+    @get:Input abstract val libraryName: Property<String>
+    @get:Input abstract val minSdk: Property<Int>
+    @get:Input abstract val ndkDir: Property<String>
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        val crate = crateDir.get().asFile
+        check(crate.resolve("Cargo.toml").isFile) {
+            "Rust crate not found at $crate: clone it next to this repository, or pass " +
+                "-PyawWorld.protocolHome=<path> / -PyawWorld.simulatorHome=<path> " +
+                "(a Windows-style path on Windows)."
         }
+        check(
+            System.getenv("PATH").orEmpty().split(File.pathSeparator).any { dir ->
+                File(dir, "cargo.exe").canExecute() || File(dir, "cargo").canExecute()
+            },
+        ) { "cargo is not on PATH: the build needs the Rust toolchain and cargo-ndk (AGENTS.md §3.3)." }
+
+        val out = cargoOutDir.get().asFile
+        exec.exec {
+            workingDir = crate
+            environment("ANDROID_NDK_HOME", ndkDir.get())
+            commandLine(
+                "cargo", "ndk", "-t", "arm64-v8a", "--platform", minSdk.get().toString(), "-o", out.absolutePath,
+                "build", "--release", "--features", "jni-bridge",
+            )
+        }
+        // cargo-ndk copies every `.so` lying in the target folder, stale artifacts under old crate
+        // names included; only the crate's own library may reach the APK.
+        val library = out.resolve("arm64-v8a/lib${libraryName.get()}.so")
+        check(library.isFile) { "cargo-ndk did not produce $library." }
+        val shipped = outputDir.get().file("arm64-v8a/${library.name}").asFile
+        shipped.parentFile.mkdirs()
+        library.copyTo(shipped, overwrite = true)
     }
 }
-tasks.matching { it.name.startsWith("merge") && it.name.endsWith("NativeLibs") }
-    .configureEach { dependsOn(checkNativeLibraries) }
+
+androidComponents {
+    // `ANDROID_NDK_HOME` when the shell exports one (some machines keep the NDK outside the SDK), else the SDK's.
+    val ndkHome = providers.environmentVariable("ANDROID_NDK_HOME")
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .orElse(sdkComponents.ndkDirectory.map { it.asFile.absolutePath })
+    val minSdkLevel = checkNotNull(android.defaultConfig.minSdk)
+    val builds = listOf("protocol" to "yaw-world-protocol", "simulator" to "yaw-world-running-simulator").map { (name, repo) ->
+        val crate = (findProperty("yawWorld.${name}Home") as String?)?.let(::file)
+            ?: rootProject.layout.projectDirectory.dir("../$repo").asFile
+        tasks.register<CargoNdkBuild>("build${name.replaceFirstChar(Char::uppercase)}Native") {
+            description = "Builds lib$name.so with cargo-ndk."
+            crateDir.set(crate)
+            cargoOutDir.set(layout.buildDirectory.dir("intermediates/rust/$name"))
+            libraryName.set(name)
+            minSdk.set(minSdkLevel)
+            ndkDir.set(ndkHome)
+            outputDir.set(layout.buildDirectory.dir("generated/rustJniLibs/$name"))
+            // Everything but the build cache and the VCS metadata: anything else in the checkout can
+            // change the bytes, and cargo itself decides what a change actually rebuilds.
+            inputs.files(fileTree(crate) { exclude("target", ".git") })
+                .withPathSensitivity(PathSensitivity.RELATIVE)
+            inputs.files(ndkHome.map { file("$it/source.properties") })
+                .withPathSensitivity(PathSensitivity.ABSOLUTE)
+        }
+    }
+    onVariants { variant ->
+        builds.forEach { variant.sources.jniLibs?.addGeneratedSourceDirectory(it, CargoNdkBuild::outputDir) }
+    }
+}
 
 kotlin {
     compilerOptions {

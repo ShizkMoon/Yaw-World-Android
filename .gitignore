@@ -16,12 +16,6 @@ build/
 *.jar
 !gradle/wrapper/gradle-wrapper.jar
 
-# 原生库产物不入库：由 yaw-world-protocol / yaw-world-running-simulator 两个仓库
-# `cargo ndk` 编出（见 AGENTS.md §3.3），本地开发与 CI 各自生成。
-# 写具体文件名，不用 *.so 通配——将来引入的厂商 SDK 二进制要能正常入库。
-app/src/main/jniLibs/arm64-v8a/libprotocol.so
-app/src/main/jniLibs/arm64-v8a/libsimulator.so
-
 *.log
 *.tmp
 .idea/

@@ -21,7 +21,7 @@ object NativeCore {
         System.loadLibrary("protocol")
     }
 
-    /** Core library version: `<crate 版本>+<核心源文件集 sha256 前 12 位>`，见 [expectedCoreVersion]。 */
+    /** Core library version: `<crate 版本>+<核心源文件集 sha256 前 12 位>`，由 core 仓库的 `build.rs` 在编译期注入。 */
     external fun version(): String
 
     /**
@@ -32,31 +32,6 @@ object NativeCore {
      * 应用进程拿不到，core 的 ureq 读不到任何环境变量——无网真机联调靠 adb reverse + 这里显式传入。
      */
     external fun setHttpProxy(url: String): String
-
-    /**
-     * 打进 APK 的 `libprotocol.so` 应当报告的 core 版本，形如 `0.1.0+2b815694b34d`：crate 包版本
-     * 拼上核心源文件集的 sha256 前 12 位，由 core 仓库（crate 名 `protocol`，仓库 yaw-world-protocol）的 `build.rs` 在编译期注入（其 `src/ffi/mod.rs` 的
-     * `CORE_VERSION`，JNI 的 `version()` 读的就是这个常量）。
-     *
-     * 为什么需要这个常量：`.so` 不入库，由本地或 CI 在打包前编出，Gradle 里没有任何 task 会重新编译它，所以
-     * 「APK 里的 core 是哪份源码编出来的」只能靠这个常量钉住：只重编 `.so` 而不改这里，或者改了
-     * core 源码却没重编，[assertCoreVersion] 都会在启动时报出来。
-     */
-    const val expectedCoreVersion = "0.1.0+bb4b6ada4321"
-
-    /**
-     * 断言当前加载的 core 就是本仓库编出来的那一份。
-     *
-     * 不等只有三种原因：`.so` 没按当前源码重编、只重编了部分 ABI、常量没跟着更新。抛
-     * `IllegalStateException`，带上两侧的值——这属于装配错误，不该被降级成一条日志。
-     */
-    fun assertCoreVersion() {
-        val actual = version()
-        check(actual == expectedCoreVersion) {
-            "core 版本不符：期望 $expectedCoreVersion，实际 $actual。" +
-                "按 `.agents/knowledge/core-artifact-contract.md` 的产物契约重编 .so，再同步本常量。"
-        }
-    }
 }
 
 /** 官方协议门（底层）：端点、签名、信封、OBS 通道、上传包。这层的调用方必须懂协议。 */

@@ -35,9 +35,9 @@ jobs:
     timeout-minutes: 60
     env:
       # The two Rust repos are cloned at these exact commits, never at their
-      # moving `main`: a release must build the same source every time. Bump a
-      # pin only together with the matching expected*Version constant (the
-      # "Check the shipped libraries" step fails otherwise).
+      # moving `main`: a release must build the same source every time. Both
+      # the host libraries for the JVM tests and the Android `.so` files are
+      # compiled from these commits.
       CORE_REPO: https://github.com/demoliisher/yaw-world-protocol
       CORE_REF: 6b6005f188ffab46ac9a36751c5b02b5db10710e
       SIMULATOR_REPO: https://github.com/demoliisher/yaw-world-running-simulator
@@ -103,6 +103,9 @@ jobs:
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          # For the Android `.so` files; the host target comes with the toolchain.
+          targets: aarch64-linux-android
 
       - name: Build host protocol and simulator libraries
         run: |
@@ -140,49 +143,10 @@ jobs:
             | grep -E '^libprotocol\.so$|^libsimulator\.so$'
 
       - name: Install cargo-ndk
-        run: cargo install cargo-ndk --locked
-
-      - name: Build Android protocol and simulator libraries
         run: |
-          # The `.so` files are not checked in (see .gitignore): every APK has
-          # to get them from the two Rust repos at build time, otherwise
-          # `mergeReleaseNativeLibs` finds nothing and the app dies with
-          # UnsatisfiedLinkError at launch. The host build above produced
-          # Linux x86_64 cdylibs for the JVM tests; this one targets the only
-          # ABI the app ships (arm64-v8a, matching abiFilters).
-          rustup target add aarch64-linux-android
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-          for REPO in yaw-world-protocol yaw-world-running-simulator; do
-            (
-              cd "$RUNNER_TEMP/$REPO"
-              cargo ndk -t arm64-v8a --platform 26 \
-                -o "$GITHUB_WORKSPACE/app/src/main/jniLibs" \
-                build --release --features jni-bridge
-            )
-          done
-          ls -l app/src/main/jniLibs/arm64-v8a
-
-      - name: Check the shipped libraries against the pinned versions
-        run: |
-          # NativeCore.assertCoreVersion / NativeSimulator.assertSimulatorVersion
-          # compare the version string baked into each `.so` with the constant in
-          # Kotlin. A mismatch is an assembly error that would only surface on a
-          # phone at launch, so it is caught here: the pins above and the Kotlin
-          # constants must name the same source.
-          check() {
-            SO=$1; CONST=$2
-            ACTUAL=$(strings "$SO" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{12}' \
-              | sort -u | head -1)
-            EXPECTED=$(grep -oP "expected${CONST}Version = \"\K[^\"]+" \
-              "app/src/main/java/gh/shizkmoon/yawworld/data/api/Native${CONST}.kt")
-            echo "$CONST: artifact=$ACTUAL pinned=$EXPECTED"
-            if [ "$ACTUAL" != "$EXPECTED" ]; then
-              echo "::error::$CONST version mismatch: rebuild and sync the constant"
-              exit 1
-            fi
-          }
-          check app/src/main/jniLibs/arm64-v8a/libprotocol.so Core
-          check app/src/main/jniLibs/arm64-v8a/libsimulator.so Simulator
+          # assembleRelease builds both Android `.so` files through cargo-ndk
+          # (app/build.gradle.kts), from the pinned checkouts cloned above.
+          cargo install cargo-ndk --locked
 
       - name: Unit tests
         env:
@@ -215,7 +179,12 @@ jobs:
       - name: Assemble release APK
         # The gateway origin is a Kotlin constant (AppContainer.kt
         # SERVER_BASE_URL), not a build input: one channel, nothing to inject.
-        run: ./gradlew :app:assembleRelease --console=plain
+        # The two Rust checkouts are not siblings of this repository here, so
+        # Gradle is told where they are; it builds both `.so` files from them.
+        run: |
+          ./gradlew :app:assembleRelease --console=plain \
+            -PyawWorld.protocolHome="$RUNNER_TEMP/yaw-world-protocol" \
+            -PyawWorld.simulatorHome="$RUNNER_TEMP/yaw-world-running-simulator"
 
       - name: Verify signing and package the artifact
         id: package
