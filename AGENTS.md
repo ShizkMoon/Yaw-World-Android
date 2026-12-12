@@ -51,7 +51,7 @@ export JAVA_HOME='<JDK 路径>'
 
 ### 3.3 `.so` 由 Gradle 编译
 
-`libprotocol.so`、`libsimulator.so` 不入库，`assembleDebug` / `assembleRelease` 打包时由 Gradle 经 cargo-ndk 从兄弟目录的两个 Rust 仓库源码编译（`--release --features jni-bridge`，产物进 `app/build/generated/rustJniLibs/`）。改了 Rust 源码后重新执行 Gradle 即得新库，没有手动步骤，也没有版本常量。前置：cargo 与 cargo-ndk 在 PATH、NDK 27.2.12479018 在 SDK 下；ZCode 的 Git Bash 不继承用户变量，导出方法见 [[cargo-toolchain]]。Rust 仓库不在兄弟目录时用 `-PyawWorld.protocolHome=` / `-PyawWorld.simulatorHome=`（Windows 风格路径）。细节见 [[core-artifact-contract]]。
+`libprotocol.so`、`libsimulator.so` 不入库，`assembleDebug` / `assembleRelease` 打包时由 Gradle 经 cargo-ndk 从兄弟目录的两个 Rust 仓库源码编译（`--release --features jni-bridge`，产物进 `app/build/generated/rustJniLibs/`）。打包前 Gradle 核对两份 `.so` 的 `Java_` 导出与 Kotlin 的 `external fun` 声明是同一集合，不一致时构建失败并列出差额（此前要到运行期才抛 `UnsatisfiedLinkError`）。改了 Rust 源码后重新执行 Gradle 即得新库，没有手动步骤，也没有版本常量。前置：cargo 与 cargo-ndk 在 PATH、NDK 27.2.12479018 在 SDK 下；ZCode 的 Git Bash 不继承用户变量，导出方法见 [[cargo-toolchain]]。Rust 仓库不在兄弟目录时用 `-PyawWorld.protocolHome=` / `-PyawWorld.simulatorHome=`（Windows 风格路径）。细节见 [[core-artifact-contract]]。
 
 ### 3.4 模拟器联调
 

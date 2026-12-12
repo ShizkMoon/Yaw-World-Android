@@ -1,4 +1,12 @@
+import com.android.build.api.artifact.ScopedArtifact
+import com.android.build.api.variant.ScopedArtifacts
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipFile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
 
 plugins {
     id("com.android.application")
@@ -150,6 +158,12 @@ android {
 // out elsewhere). Cargo keeps its incremental cache in the crate's own target/, so an unchanged
 // crate costs one no-op cargo run and an edit under the checkout rebuilds only what changed.
 // JVM unit tests never reach these tasks: they load host DLLs through YAW_WORLD_*_HOME instead.
+//
+// Both sides of the JNI surface are written out by hand (external fun in Kotlin, fn Java_… in
+// jni.rs) and nothing tells one about the other, so a change on one side alone otherwise surfaces
+// as an UnsatisfiedLinkError at the first call. JniContractCheck sits between the builds and the
+// package: the libraries reach the APK only once their Java_ exports together and the app's
+// compiled native methods are the same set.
 
 /** Builds one crate's `.so` for the only ABI the app ships. */
 abstract class CargoNdkBuild : DefaultTask() {
@@ -159,7 +173,7 @@ abstract class CargoNdkBuild : DefaultTask() {
     @get:Input abstract val libraryName: Property<String>
     @get:Input abstract val minSdk: Property<Int>
     @get:Input abstract val ndkDir: Property<String>
-    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:OutputFile abstract val library: RegularFileProperty
 
     @TaskAction
     fun build() {
@@ -186,11 +200,105 @@ abstract class CargoNdkBuild : DefaultTask() {
         }
         // cargo-ndk copies every `.so` lying in the target folder, stale artifacts under old crate
         // names included; only the crate's own library may reach the APK.
-        val library = out.resolve("arm64-v8a/lib${libraryName.get()}.so")
-        check(library.isFile) { "cargo-ndk did not produce $library." }
-        val shipped = outputDir.get().file("arm64-v8a/${library.name}").asFile
+        val built = out.resolve("arm64-v8a/lib${libraryName.get()}.so")
+        check(built.isFile) { "cargo-ndk did not produce $built." }
+        val shipped = library.get().asFile
         shipped.parentFile.mkdirs()
-        library.copyTo(shipped, overwrite = true)
+        built.copyTo(shipped, overwrite = true)
+    }
+}
+
+/** Hands the built libraries to the package once they export exactly the native methods the app declares. */
+abstract class JniContractCheck : DefaultTask() {
+    @get:Inject abstract val exec: ExecOperations
+    @get:Input abstract val ndkDir: Property<String>
+    @get:InputFiles abstract val libraries: ConfigurableFileCollection
+    @get:InputFiles @get:Classpath abstract val classJars: ListProperty<RegularFile>
+    @get:InputFiles @get:Classpath abstract val classesDirs: ListProperty<Directory>
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun check() {
+        val declared = (classesDirs.get() + classJars.get())
+            .flatMap { classFilesOf(it) }
+            .flatMap { jniNamesOf(it) }
+            .toSortedSet()
+        val nm = File(ndkDir.get(), "toolchains/llvm/prebuilt").walkTopDown().maxDepth(3)
+            .filter { it.parentFile.name == "bin" && it.name.startsWith("llvm-nm") }.toList()
+        check(nm.size == 1) {
+            "expected one llvm-nm under ${ndkDir.get()}/toolchains/llvm/prebuilt/*/bin, found ${nm.size}"
+        }
+        val exported = libraries.files.sortedBy { it.name }.associateWith { library ->
+            val symbols = ByteArrayOutputStream()
+            exec.exec {
+                commandLine(nm.single().absolutePath, "-D", "--defined-only", "--just-symbol-name", library.absolutePath)
+                standardOutput = symbols
+            }
+            symbols.toString().lineSequence().filter { it.startsWith("Java_") }.toSortedSet()
+        }
+        val problems = buildList {
+            (declared - exported.values.flatten()).forEach { add("declared in Kotlin, exported by no library: $it") }
+            exported.forEach { (library, names) ->
+                (names - declared).forEach { add("exported by ${library.name}, declared nowhere in Kotlin: $it") }
+            }
+        }
+        check(problems.isEmpty()) {
+            "The Rust libraries and the Kotlin external fun declarations disagree:\n  " +
+                problems.joinToString("\n  ") +
+                "\nRust exports: yaw-world-protocol/src/jni.rs, yaw-world-running-simulator/src/jni.rs; " +
+                "CI builds them at CORE_REF / SIMULATOR_REF in release.yml."
+        }
+        libraries.files.forEach { library ->
+            val shipped = outputDir.get().file("${library.parentFile.name}/${library.name}").asFile
+            shipped.parentFile.mkdirs()
+            library.copyTo(shipped, overwrite = true)
+        }
+    }
+
+    /** The compiled class files at one place the project scope hands over: a directory is walked, a jar is read. */
+    private fun classFilesOf(location: FileSystemLocation): List<ByteArray> {
+        val file = location.asFile
+        return if (file.isDirectory) {
+            file.walkTopDown().filter { it.extension == "class" }.map { it.readBytes() }.toList()
+        } else {
+            ZipFile(file).use { zip ->
+                zip.entries().asSequence().filter { it.name.endsWith(".class") }.map { zip.getInputStream(it).readBytes() }.toList()
+            }
+        }
+    }
+
+    /** The JNI names of the native methods one compiled class declares. */
+    private fun jniNamesOf(classFile: ByteArray): Set<String> {
+        // JNI takes `Java_`, the class's binary name with `_` for `/`, `_`, and the method name. One
+        // that needs mangling (an underscore or `$` in either name, an overloaded external fun) comes
+        // out different and is reported by the check as missing.
+        val names = sortedSetOf<String>()
+        ClassReader(classFile).accept(object : ClassVisitor(Opcodes.ASM9) {
+            var prefix = ""
+
+            override fun visit(
+                version: Int,
+                access: Int,
+                name: String,
+                signature: String?,
+                superName: String?,
+                interfaces: Array<out String>?,
+            ) {
+                prefix = "Java_" + name.replace('/', '_') + "_"
+            }
+
+            override fun visitMethod(
+                access: Int,
+                name: String,
+                descriptor: String?,
+                signature: String?,
+                exceptions: Array<out String>?,
+            ): MethodVisitor? {
+                if (access and Opcodes.ACC_NATIVE != 0) names += prefix + name
+                return null
+            }
+        }, ClassReader.SKIP_CODE)
+        return names
     }
 }
 
@@ -207,11 +315,11 @@ androidComponents {
         tasks.register<CargoNdkBuild>("build${name.replaceFirstChar(Char::uppercase)}Native") {
             description = "Builds lib$name.so with cargo-ndk."
             crateDir.set(crate)
-            cargoOutDir.set(layout.buildDirectory.dir("intermediates/rust/$name"))
+            cargoOutDir.set(layout.buildDirectory.dir("intermediates/rust/cargo-ndk/$name"))
             libraryName.set(name)
             minSdk.set(minSdkLevel)
             ndkDir.set(ndkHome)
-            outputDir.set(layout.buildDirectory.dir("generated/rustJniLibs/$name"))
+            library.set(layout.buildDirectory.file("intermediates/rust/$name/arm64-v8a/lib$name.so"))
             // Everything but the build cache and the VCS metadata: anything else in the checkout can
             // change the bytes, and cargo itself decides what a change actually rebuilds.
             inputs.files(fileTree(crate) { exclude("target", ".git") })
@@ -221,7 +329,18 @@ androidComponents {
         }
     }
     onVariants { variant ->
-        builds.forEach { variant.sources.jniLibs?.addGeneratedSourceDirectory(it, CargoNdkBuild::outputDir) }
+        val check = tasks.register<JniContractCheck>("check${variant.name.replaceFirstChar(Char::uppercase)}JniContract") {
+            description = "Checks the Rust libraries against the Kotlin external fun declarations before packaging."
+            ndkDir.set(ndkHome)
+            libraries.from(builds.map { it.flatMap(CargoNdkBuild::library) })
+            outputDir.set(layout.buildDirectory.dir("generated/rustJniLibs/${variant.name}"))
+        }
+        variant.artifacts.forScope(ScopedArtifacts.Scope.PROJECT).use(check).toGet(
+            ScopedArtifact.CLASSES,
+            { it.classJars },
+            { it.classesDirs },
+        )
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(check, JniContractCheck::outputDir)
     }
 }
 

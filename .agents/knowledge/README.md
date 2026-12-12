@@ -40,8 +40,8 @@
 | 文件 | 一句话 |
 | --- | --- |
 | [[core-migration-target]] | core/Kotlin 边界现状：五层、归 Kotlin 三样、session/ 待建边界与 RunSessionController 不搬的理由 |
-| [[core-artifact-contract]] | arm64 两份 `.so`（`libprotocol.so`、`libsimulator.so`）不入库，由 Gradle 在打包时经 cargo-ndk 从兄弟目录的两个 Rust 仓库编译；仓库位置、NDK、增量判定与版本串诊断 |
-| [[core-abi-surface]] | core 的 JNI 面（34 个 `NativeCore` 符号；轨迹生成入口在 simulator 自己的 `.so`）、客户端的消费方式、登录链三特例、位级一致性事实 |
+| [[core-artifact-contract]] | arm64 两份 `.so`（`libprotocol.so`、`libsimulator.so`）不入库，由 Gradle 在打包时经 cargo-ndk 从兄弟目录的两个 Rust 仓库编译；仓库位置、NDK、增量判定、打包前的 JNI 契约核对与版本串诊断 |
+| [[core-abi-surface]] | core 的 JNI 面（六个 `Native*` object；轨迹生成入口在 simulator 自己的 `.so`）、客户端的消费方式、登录链三特例、位级一致性事实 |
 | [[collect-engine]] | 采集判定引擎唯一规则文档：八入口、11 键出口、拒因顺序、十秒窗口、恢复语义 |
 | [[third-party-http]] | 第三方 HTTP 在 `source/` 层；core 只发单个请求，编排留 Kotlin |
 | [[client-architecture]] | 客户端现状：core 全责/Kotlin 前端分层契约、模型属性名与官方键同名、历史页两页读服务端、data 层按域分包、无 OEM 皮肤层 |

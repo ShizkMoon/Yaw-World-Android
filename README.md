@@ -97,7 +97,7 @@
 ./gradlew assembleDebug
 ```
 
-两个原生库在这一步由 cargo-ndk 编出，改了 Rust 源码后重新执行即可，cargo 的增量缓存在各自仓库的 `target/` 下。
+两个原生库在这一步由 cargo-ndk 编出，改了 Rust 源码后重新执行即可，cargo 的增量缓存在各自仓库的 `target/` 下。打包前 Gradle 核对两份库的导出与 Kotlin 的 `external fun` 声明一致，不一致时构建失败并列出差额。
 
 - 运行单元测试：`./gradlew :app:testDebugUnitTest`。JVM 单测加载的是桌面端 DLL，需要先在两个 Rust 仓库各执行 `cargo build --features jni-bridge`，并设环境变量 `YAW_WORLD_PROTOCOL_HOME`、`YAW_WORLD_SIMULATOR_HOME` 指向各自的 checkout。
 

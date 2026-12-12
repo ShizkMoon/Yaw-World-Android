@@ -27,6 +27,6 @@ updated: 2026-12-12
 
 ywa 侧唯一映射点是 `RunPolicy.ruleSnapshot()`（起跑时事实）与 `RunUploadSnapshot.ruleSnapshot()`（落盘快照，重试引用跑步当时规则）两个扩展，`UploadContext.ruleSnapshot` 整对象一交，`SavedRunPackets.contextJson` 一次 `add("rules",…)`。跑步页 `RunLaunch` 的 8 个标量仍在：轨迹引擎（分段、打卡、minDistance 请求）直接读它们，与上传结算用途不同。
 
-## 版本常量联动
+## 产物联动
 
-改了 ywp `src/` 必须重编两份产物并同步常量（见 [[core-artifact-contract]]）：2026-12-12 后的串是 core `0.1.0+bb4b6ada4321`、simulator `0.1.0+1d27425d3772`。**debug DLL/SO 编译必须带 `--features jni-bridge`**——`cargo test` 不带 feature 会把 target/debug 的产物覆盖成无 `Java_` 符号的版本，随后 ywa 的 JVM 测试爆 `UnsatisfiedLinkError: no protocol in java.library.path`（protocol）、`NativeSimulator.simRecord`（simulator）或单个符号缺失如 `NativeData.schoolKey`，不容易联想到 feature；带 feature 重编即恢复（[[client-build-constraints]] 的对应行同步过）。
+改了 ywp `src/` 后，Android `.so` 由 ywa 的 Gradle 在打包时重编（[[core-artifact-contract]]）；JVM 单元测试加载的 debug DLL 仍要手编，**必须带 `--features jni-bridge`**——`cargo test` 不带 feature 会把 target/debug 的产物覆盖成无 `Java_` 符号的版本，随后 ywa 的 JVM 测试爆 `UnsatisfiedLinkError: no protocol in java.library.path`（protocol）、`NativeSimulator.simRecord`（simulator）或单个符号缺失如 `NativeData.schoolKey`，不容易联想到 feature；带 feature 重编即恢复（[[client-build-constraints]] 的对应行同步过）。
