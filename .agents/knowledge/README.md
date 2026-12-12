@@ -51,7 +51,7 @@
 | [[unidbg-and-sign]] | 签名归 core、JNI 符号钉包名；曾经的 unidbg 外部仲裁已退役 |
 | [[maplibre-dasharray]] | MapLibre 丢弃带 dasharray 的整层；虚线用几何切段 |
 | [[test-writing-discipline]] | 协程 ticker 不能 advanceUntilIdle、断言要证明自己有效 |
-| [[client-build-constraints]] | 服务域名内置为常量（无需域名参数）、DLL 要 jni-bridge |
+| [[client-build-constraints]] | 一键检查 `utils/check.py`、服务域名内置为常量（无需域名参数）、单步命令、DLL 要 jni-bridge |
 
 ### 逆向结论
 

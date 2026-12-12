@@ -90,6 +90,7 @@
 
 - JDK 21 与 Android SDK（或 Android Studio），SDK 里装好 NDK 27.2.12479018。
 - **另需 Rust 1.88+ 与 cargo-ndk**：`libprotocol.so` 与 `libsimulator.so` 不入库，由 Gradle 在打包时编译。源码在 [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol) 与 [yaw-world-running-simulator](https://github.com/demoliisher/yaw-world-running-simulator) 两个仓库，克隆到本仓库旁边；放在别处时用 `-PyawWorld.protocolHome=<路径>`、`-PyawWorld.simulatorHome=<路径>` 指定。
+- Python 3.10+：一键检查脚本 `utils/check.py` 需要。
 
 ### 构建客户端
 
@@ -99,7 +100,8 @@
 
 两个原生库在这一步由 cargo-ndk 编出，改了 Rust 源码后重新执行即可，cargo 的增量缓存在各自仓库的 `target/` 下。打包前 Gradle 核对两份库的导出与 Kotlin 的 `external fun` 声明一致，不一致时构建失败并列出差额。
 
-- 运行单元测试：`./gradlew :app:testDebugUnitTest`。JVM 单测加载的是桌面端 DLL，需要先在两个 Rust 仓库各执行 `cargo build --features jni-bridge`，并设环境变量 `YAW_WORLD_PROTOCOL_HOME`、`YAW_WORLD_SIMULATOR_HOME` 指向各自的 checkout。
+- 完整检查：`python -I -X utf8 utils/check.py`，依次跑两个 Rust 仓库的 `cargo test`、宿主库、单元测试与 release 打包，后三样与 `release.yml` 的步骤相同。
+- 单独跑单元测试（`./gradlew :app:testDebugUnitTest`）时，先在两个 Rust 仓库各执行 `cargo build --features jni-bridge`，并设环境变量 `YAW_WORLD_PROTOCOL_HOME`、`YAW_WORLD_SIMULATOR_HOME` 指向各自的 checkout。
 
 ## Roadmap
 
@@ -109,6 +111,7 @@
 
 ```text
 app/        安卓客户端工程（Kotlin + Compose + MapLibre）
+utils/      开发用脚本：check.py（一键检查）
 .agents/    协作工作区：knowledge/（技术知识库）
 ```
 

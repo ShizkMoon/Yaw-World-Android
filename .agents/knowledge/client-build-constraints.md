@@ -1,12 +1,26 @@
 ---
 name: client-build-constraints
-description: 客户端构建硬约束：服务域名内置为常量（无需域名参数）、testDebugUnitTest 命令、JNI DLL 必须带 jni-bridge
-updated: 2026-12-10
+description: 客户端构建硬约束：一键检查 utils/check.py、服务域名内置为常量（无需域名参数）、单步命令、JNI DLL 必须带 jni-bridge
+updated: 2026-12-12
 ---
 
 # 客户端构建硬约束
 
+## 一键检查：`utils/check.py`
+
+`python -I -X utf8 utils/check.py` 从仓库根执行，依次跑六步：`protocol-tests`、`simulator-tests`（两个 Rust 仓库各 `cargo test`）、`protocol-host-lib`、`simulator-host-lib`（各 `cargo build --features jni-bridge`）、`unit-tests`（`testDebugUnitTest`）、`release-apk`（`assembleRelease`，内含 JNI 契约核对，见 [[core-artifact-contract]]）；后四步对应 `release.yml` 的「Build host protocol and simulator libraries」「Unit tests」「Assemble release APK」。命令行用法与步骤名以脚本自己的 `--help` 为准，这里只记设计动因与实测值。
+
+- **顺序**：`cargo test` 不带 feature，会把 `target/debug` 的 DLL 覆盖成无 `Java_` 符号的版本（见下文），所以宿主库两步排在两个 `cargo test` 之后，单测拿到的 DLL 一定带 `jni-bridge`。
+- **`--rerun`**：`testDebugUnitTest` 的任务输入不包含它运行时加载的 DLL，只改 Rust 时 Gradle 报 `UP-TO-DATE`，一项测试都不执行；脚本给这一步加任务级 `--rerun`，保证实跑。
+- **失败处理**：某一步失败后其余步骤照跑，依赖它的步骤跳过（`unit-tests` 依赖两个宿主库步骤）；结束时按步列出结果与用时，有失败或跳过时退出码为 1。开工前先校验 `cargo`、`cargo-ndk`、`JAVA_HOME` 与两个仓库目录，缺项时一次列全并以 2 退出。
+- **仓库位置**：默认取兄弟目录，`--protocol-home` / `--simulator-home` 另指；路径由脚本原样传给 Gradle 的 `-PyawWorld.protocolHome` / `-PyawWorld.simulatorHome` 与单测的两个 `YAW_WORLD_*` 变量，不需要手工设置。
+- **实测**（`demoliisher` 机器，2026-12-12）：缓存已热时六步共 18 秒（`protocol-tests` 5.1 秒、`unit-tests` 7.8 秒、`release-apk` 3.0 秒），`cargo test` 两个仓库合计 416 项通过，JVM 单测 78 类 693 项 0 失败 2 跳过；改动后首次运行约 73 秒。注入一处 Rust 语法错误时三步失败、`unit-tests` 跳过、退出码 1。
+
+脚本不跑 `--ignored` 的联网用例，也不复现 `release.yml` 的其余步骤（按固定 commit 拉取、签名、发布）。
+
 ## 服务域名内置为常量（构建不需要域名参数）
+
+单步执行时用下面几条（一键检查内部就是它们）：
 
 ```bash
 export JAVA_HOME='<机器 JDK 路径>'   # demoliisher 的机器已设用户变量（2026-12-10 起 JDK 25），新终端无需手动 export

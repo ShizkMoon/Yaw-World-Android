@@ -43,11 +43,12 @@
 
 ```bash
 export JAVA_HOME='<JDK 路径>'
-./gradlew :app:testDebugUnitTest
-./gradlew :app:assembleDebug
+python -I -X utf8 utils/check.py
 ```
 
-细节（代理参数、服务域名常量、测试基线、两个 `YAW_WORLD_*` 环境变量**必须 Windows 风格路径**，Git Bash 的 `/d/...` 会让真 core 用例大片失败）见 [[client-build-constraints]]。测试总数**不硬记**，实跑后改文档数字。
+一条命令跑完两个 Rust 仓库的 `cargo test`、带 `jni-bridge` 的宿主库、`testDebugUnitTest` 与 `assembleRelease`（后三样即 `release.yml` 的步骤），某一步失败后其余步骤照跑，结束时按步列出结果与用时。只跑其中几步时在命令后列步骤名，名称见脚本的 `--help`。
+
+细节（代理参数、服务域名常量、测试基线、单步命令、两个 `YAW_WORLD_*` 环境变量**必须 Windows 风格路径**，Git Bash 的 `/d/...` 会让真 core 用例大片失败）见 [[client-build-constraints]]。测试总数**不硬记**，实跑后改文档数字。
 
 ### 3.3 `.so` 由 Gradle 编译
 
