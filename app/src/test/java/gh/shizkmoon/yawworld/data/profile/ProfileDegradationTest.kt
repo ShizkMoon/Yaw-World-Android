@@ -257,9 +257,13 @@ class ProfileDegradationTest {
     /** mod 缺席时日期条转官方学期日历：home/page 的 `semesterInfo` 按 sid 取行，epoch 毫秒。 */
     @Test
     fun withoutAModTheWindowFallsBackToTheOfficialSemesterDates() = runTest {
-        val zone = java.time.ZoneId.systemDefault()
+        // The gate floors the server's local-midnight millis onto a calendar date with the
+        // device's current UTC offset (ProfileRepository passes ZoneId.systemDefault's offset).
+        // Build the wire millis against that same offset so the round trip is exact on any
+        // runner — a fixed-offset date is a fixture, not a wall clock.
+        val offset = java.time.ZoneId.systemDefault().rules.getOffset(java.time.Instant.now())
         fun millisOf(date: String): Long =
-            java.time.LocalDate.parse(date).atStartOfDay(zone).toInstant().toEpochMilli()
+            java.time.LocalDate.parse(date).atStartOfDay(offset).toInstant().toEpochMilli()
         val api = ScriptedApi(
             homePage = envelope(
                 """
