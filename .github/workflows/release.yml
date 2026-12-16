@@ -1,7 +1,7 @@
 name: Release
 
-# Builds the live-channel release APK in CI and publishes it as a GitHub
-# Release. Signing material and the gateway URL come from repository
+# Builds the release APK in CI and publishes it as a GitHub Release.
+# Signing material and the gateway URL come from repository
 # secrets/vars, never the repo:
 #   secrets.ANDROID_KEYSTORE_B64   base64 of yaw-world-release.jks
 #                                  (keystore alias: yaw-world)
@@ -199,18 +199,15 @@ jobs:
           fi
           BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | tail -1)
           "${BT}apksigner" verify --print-certs "$APK"
-          NAME=yaw-world-$VERSION_NAME-live.apk
+          NAME=yaw-world-$VERSION_NAME.apk
           cp "$APK" "$NAME"
-          sha256sum "$NAME" | tee "$NAME.sha256"
           echo "apk=$NAME" >> "$GITHUB_OUTPUT"
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: yaw-world-${{ steps.inputs.outputs.version_name }}
-          path: |
-            yaw-world-${{ steps.inputs.outputs.version_name }}-live.apk
-            yaw-world-${{ steps.inputs.outputs.version_name }}-live.apk.sha256
+          path: yaw-world-${{ steps.inputs.outputs.version_name }}.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -219,12 +216,11 @@ jobs:
           name: 偏航世界 ${{ steps.inputs.outputs.version_name }}
           prerelease: ${{ inputs.prerelease || false }}
           fail_on_unmatched_files: true
-          files: |
-            yaw-world-${{ steps.inputs.outputs.version_name }}-live.apk
-            yaw-world-${{ steps.inputs.outputs.version_name }}-live.apk.sha256
+          files: yaw-world-${{ steps.inputs.outputs.version_name }}.apk
+          # The changelog is appended by the publisher once the release is
+          # out: gh release edit <tag> --notes-file <file>.
           body: |
             版本 ${{ steps.inputs.outputs.version_name }}
             （versionCode ${{ steps.inputs.outputs.version_code }}）
 
             - 构建：GitHub Actions，提交 ${{ github.sha }}
-            - SHA256 见附带的 .sha256 文件
