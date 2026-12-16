@@ -148,16 +148,16 @@ class ProfileDegradationTest {
 
     /**
      * 服务端的 semesterCount/semesterValidCount 恒 0（死字段），次数必须从 records 推导：
-     * 条数即次数，complete 旗标即有效次数。
+     * 条数即次数，有效次数与计入引擎同步——计入 0 的行（2026-12-17 口径：必无效）不算。
      */
     @Test
     fun theRunCountsComeFromTheRecordsListNotTheDeadSummaryKeys() = runTest {
         val api = ScriptedApi(
             records = envelope(
                 """
-                [{"rrid":11,"complete":true,"startTime":1759000000},
-                 {"rrid":12,"complete":false,"startTime":1759100000},
-                 {"rrid":13,"complete":true,"startTime":1759200000}]
+                [{"rrid":11,"complete":true,"startTime":1759000000,"totalDis":2000,"validDis":2000},
+                 {"rrid":12,"complete":false,"startTime":1759100000,"totalDis":2000,"validDis":2000},
+                 {"rrid":13,"complete":true,"startTime":1759200000,"totalDis":2000,"validDis":2000}]
                 """.trimIndent(),
             ),
         )
@@ -165,7 +165,7 @@ class ProfileDegradationTest {
         val semester = repository(api).load().getOrThrow().semester!!
 
         assertEquals("three rows = three runs", 3, semester.semesterCount)
-        assertEquals("two complete rows = two valid runs", 2, semester.semesterValidCount)
+        assertEquals("two complete credited rows = two valid runs", 2, semester.semesterValidCount)
     }
 
     /** 次数读取失败不挡学期卡：里程与学期名照常，次数回落到 summary 自带字段。 */
@@ -209,8 +209,8 @@ class ProfileDegradationTest {
                 val api = ScriptedApi(
                     records = envelope(
                         """
-                        [{"rrid":21,"complete":true,"startTime":$day},
-                         {"rrid":22,"complete":true,"startTime":$night}]
+                        [{"rrid":21,"complete":true,"startTime":$day,"totalDis":2000,"validDis":2000},
+                         {"rrid":22,"complete":true,"startTime":$night,"totalDis":2000,"validDis":2000}]
                         """.trimIndent(),
                     ),
                 )

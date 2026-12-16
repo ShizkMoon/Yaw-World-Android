@@ -1,7 +1,7 @@
 ---
 name: credited-mileage-daily-cap
 description: 服务端计入里程按日累计封顶的口径；历史页与模拟页共用 CreditedMileage，单条输入用官方 records 的 validDis，学期有效次数从 records 数且随 mod 窗口到位重读
-updated: 2026-12-09
+updated: 2026-12-17
 ---
 
 # 计入里程与有效次数
@@ -27,4 +27,4 @@ updated: 2026-12-09
 
 ## 有效次数
 
-`SingleSemesterRunInfo.semesterCount/semesterValidCount` 是死字段恒 0，客户端从 records 自己数：记录条数与 `complete` 旗标，再剔除开跑在 mod `validTime` 窗外的达标记录（`SchoolModState.isInvalidRun`）。它**不吃 `status`/`appealStatus`**，所以月巡补标后这个计数会比官方的成绩口径多 1（2026-12-08：本地 10，按复查结论为 9）。mod 异步加载，首次读取时窗口还没到位，先按 `complete` 数出的结果偏大；`ProfileViewModel` 订阅 `schoolModState.state` 的 `doc` 变化，在窗口到位后补一次读取。相关字段口径见 [[api-endpoint-contracts]]，mod 状态见 [[client-architecture]]。
+`SingleSemesterRunInfo.semesterCount/semesterValidCount` 是死字段恒 0，客户端从 records 自己数：记录条数与计入引擎的同步判定——**计入 0 的行既带「无效」徽标也不进有效次数**（2026-12-17 用户口径：计 0 必标无效，判定同源；线上 11.19 当日 13:23 的 8000 m 吃满上限，其后四条计入 0 却无徽标，唯一标了的 20:37 与它们同一成因，漏标属实）。`record_counts` 与历史页 `historyForm` 共用 `of_days` 引擎。mod 异步加载，首次读取时窗口还没到位，先按 `complete` 数出的结果偏大；`ProfileViewModel` 订阅 `schoolModState.state` 的 `doc` 变化，在窗口到位后补一次读取。相关字段口径见 [[api-endpoint-contracts]]，mod 状态见 [[client-architecture]]。
