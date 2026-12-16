@@ -39,9 +39,9 @@ jobs:
       # the host libraries for the JVM tests and the Android `.so` files are
       # compiled from these commits.
       CORE_REPO: https://github.com/demoliisher/yaw-world-protocol
-      CORE_REF: 6b6005f188ffab46ac9a36751c5b02b5db10710e
+      CORE_REF: 3d92d17925fb467927425794f2f15351f1aa084e
       SIMULATOR_REPO: https://github.com/demoliisher/yaw-world-running-simulator
-      SIMULATOR_REF: 9e02a63a37ba7b5c7263426886e8efbe4aba57f8
+      SIMULATOR_REF: e9e7c2e5af7324f5b6eb18a47b3679062ae6452d
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -64,7 +64,7 @@ jobs:
           sdkmanager() { "$SDKMANAGER" "$@"; }
           sdkmanager --version
           sdkmanager --install \
-            "platforms;android-36" \
+            "platforms;android-37.1" \
             "build-tools;37.0.0" \
             "platform-tools" \
             "ndk;27.2.12479018"
@@ -227,5 +227,4 @@ jobs:
             （versionCode ${{ steps.inputs.outputs.version_code }}）
 
             - 构建：GitHub Actions，提交 ${{ github.sha }}
-            - API 网关：内置常量 SERVER_BASE_URL（AppContainer.kt）
             - SHA256 见附带的 .sha256 文件
