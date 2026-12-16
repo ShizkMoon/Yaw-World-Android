@@ -39,7 +39,10 @@ jobs:
       # the host libraries for the JVM tests and the Android `.so` files are
       # compiled from these commits.
       CORE_REPO: https://github.com/demoliisher/yaw-world-protocol
-      CORE_REF: 3d92d17925fb467927425794f2f15351f1aa084e
+      # 1375583 = the semester date bar's official-calendar fallback; the
+      # unit tests (ProfileDegradationTest) run against this checkout, so the
+      # pin must carry every behaviour the tests assert.
+      CORE_REF: 1375583dd94436d9ada2473f473c7210688ed62b
       SIMULATOR_REPO: https://github.com/demoliisher/yaw-world-running-simulator
       SIMULATOR_REF: e9e7c2e5af7324f5b6eb18a47b3679062ae6452d
     steps:
