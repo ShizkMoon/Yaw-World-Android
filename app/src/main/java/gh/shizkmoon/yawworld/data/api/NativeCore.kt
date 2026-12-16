@@ -265,8 +265,9 @@ object NativeData {
      * "personalNote"?,"summary":{distanceKm,goalKm,progressPercent,validKm,sname,semesterCount,
      * semesterValidCount}|null,"summaryAllZero":bool,"window":{startDay,endDay,fraction}|null,
      * "counts":{count,valid}|null}`。计数从 records 自己数（服务端计数键恒 0），开跑在
-     * `validTime` 窗外的不计——与 [historyTable] 同一窗口判定。编排（哪个端点、要不要重试）
-     * 与错误话术留给调用方。
+     * `validTime` 窗外的不计——与 [historyTable] 同一窗口判定。`window` 是日期条的学期窗：
+     * mod 的 `validDate` 优先，缺时官方学期起止（`semesterInfo` 按 sid 取行 / v41 的
+     * `startDate`/`endDate`，epoch 毫秒）。编排（哪个端点、要不要重试）与错误话术留给调用方。
      */
     external fun semesterCard(requestJson: String): String
     /**

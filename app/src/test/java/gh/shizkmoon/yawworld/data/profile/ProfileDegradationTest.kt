@@ -224,7 +224,7 @@ class ProfileDegradationTest {
             }
         }
 
-    /** 学期卡日期条读 mod 的 `validDate`；mod 没带就不画那条。 */
+    /** 学期卡日期条走门里 window：mod 带 `validDate` 时就是它（mod 文本随请求进门）。 */
     @Test
     fun theSemesterWindowComesFromTheModsValidDate() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
@@ -252,6 +252,30 @@ class ProfileDegradationTest {
         val snapshot = repository(ScriptedApi()).load().getOrThrow()
 
         assertNull(snapshot.semesterWindow)
+    }
+
+    /** mod 缺席时日期条转官方学期日历：home/page 的 `semesterInfo` 按 sid 取行，epoch 毫秒。 */
+    @Test
+    fun withoutAModTheWindowFallsBackToTheOfficialSemesterDates() = runTest {
+        val zone = java.time.ZoneId.systemDefault()
+        fun millisOf(date: String): Long =
+            java.time.LocalDate.parse(date).atStartOfDay(zone).toInstant().toEpochMilli()
+        val api = ScriptedApi(
+            homePage = envelope(
+                """
+                {"semesterInfoModel":{"sid":9617,"sname":"2026-2027-1","semesterGoal":100000.0},
+                 "semesterInfo":[
+                   {"sid":9616,"sname":"2025-2026-2","startDate":1,"endDate":2},
+                   {"sid":9617,"sname":"2026-2027-1",
+                    "startDate":${millisOf("2026-09-15")},"endDate":${millisOf("2026-12-27")}}]}
+                """.trimIndent(),
+            ),
+        )
+
+        val snapshot = repository(api).load().getOrThrow()
+
+        assertEquals(java.time.LocalDate.parse("2026-09-15"), snapshot.semesterWindow?.start)
+        assertEquals(java.time.LocalDate.parse("2026-12-27"), snapshot.semesterWindow?.end)
     }
 
     /** The wire, scripted with live-shaped bodies (2026-10-30 probe outputs, identities masked). */

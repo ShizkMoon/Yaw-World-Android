@@ -26,13 +26,14 @@ data class ProfileSnapshot(
     val semesterError: String? = null,
     val userError: String? = null,
     /**
-     * The mod's `validDate` as the semester's calendar span, the date bar's denominator. Null
-     * when the mod is not loaded or predates the field; the card then omits the bar.
+     * 学期卡的日期条：门里 window 转出的学期日历。mod 的 `validDate` 优先，mod 没带时官方学期
+     * 起止（`home/page` 的 `semesterInfo` 按 sid 取行，退到 `v41` 的 `startDate`/`endDate`，
+     * 都是 epoch 毫秒）。两侧都没有时为 null，卡片省略进度条。
      */
     val semesterWindow: SemesterWindow? = null,
 )
 
-/** The mod's scored-run season (`validDate`): the date range the semester card measures against. */
+/** The semester's calendar span the date bar measures against: the mod's `validDate` season, or — when the mod has none — the official semester dates the gate fell back to. */
 data class SemesterWindow(
     val start: LocalDate,
     val end: LocalDate,
@@ -249,12 +250,13 @@ class RemoteProfileRepository(
         val user = (userResult.getOrNull() ?: fallback.user)
             .let { resolved -> resolved.uid?.let { resolved } ?: resolved.copy(uid = uid()) }
         persistIntoAccount(user)
+        val semester = semesterResult.getOrNull()
         ProfileSnapshot(
             user = user,
-            semester = semesterResult.getOrNull(),
+            semester = semester?.summary,
             semesterError = semesterResult.exceptionOrNull()?.message,
             userError = userResult.exceptionOrNull()?.message,
-            semesterWindow = semesterWindowOf(),
+            semesterWindow = semester?.window,
         )
         }.recoverCatching { error ->
             if (error is CancellationException) throw error
@@ -348,11 +350,15 @@ class RemoteProfileRepository(
         val sname: String?,
     )
 
-    private suspend fun fetchSemester(): Result<SemesterSummary> = try {
+    /** fetchSemester 的产出：成表的 [SemesterSummary] 与门 window 转出的学期窗（日期条）。 */
+    internal data class SemesterLoad(val summary: SemesterSummary, val window: SemesterWindow?)
+
+    private suspend fun fetchSemester(): Result<SemesterLoad> = try {
         val notes = mutableListOf<String>()
         // 编排留在 Kotlin（哪个端点、要不要 v41 兜底、翻页），成表一次进门：home/page 的
         // semesterInfoModel 解析、v41 的 sid、汇总的映射、records 自己数出的次数、mod 的
-        // validDate 进度条——全部在 [gh.shizkmoon.yawworld.data.api.NativeCore.semesterCard]。
+        // validDate 进度条（缺时官方学期日历）——全部在
+        // [gh.shizkmoon.yawworld.data.api.NativeCore.semesterCard]。
         val homeData = runCatching { homePageData() }
             .getOrElse { error -> notes += SemesterMessages.describeFailure(SemesterMessages.HOME_PAGE, error); null }
         var context = semesterContextOf(homeData, null)
@@ -416,14 +422,17 @@ class RemoteProfileRepository(
         val semesterCounts = summary.get("semesterCount")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asInt
         val semesterValid = summary.get("semesterValidCount")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asInt
         Result.success(
-            SemesterSummary(
-                distanceKm = summary.get("distanceKm")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asDouble ?: 0.0,
-                goalKm = goalKm,
-                semesterCount = semesterCounts,
-                semesterValidCount = semesterValid,
-                progressPercent = summary.get("progressPercent")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asInt,
-                validKm = summary.get("validKm")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asDouble,
-                sname = summary.get("sname")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString,
+            SemesterLoad(
+                summary = SemesterSummary(
+                    distanceKm = summary.get("distanceKm")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asDouble ?: 0.0,
+                    goalKm = goalKm,
+                    semesterCount = semesterCounts,
+                    semesterValidCount = semesterValid,
+                    progressPercent = summary.get("progressPercent")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asInt,
+                    validKm = summary.get("validKm")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asDouble,
+                    sname = summary.get("sname")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString,
+                ),
+                window = semesterWindowOf(answer),
             ),
         )
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -463,13 +472,16 @@ class RemoteProfileRepository(
         )
     }
 
-    /** 门里 window 的学期窗（mod `validDate`），给学期卡的日期条。 */
-    private fun semesterWindowOf(): gh.shizkmoon.yawworld.data.profile.SemesterWindow? {
-        val span = modState?.state?.value?.doc?.policy?.firstNotNullOfOrNull { it.validDate } ?: return null
-        val start = runCatching { java.time.LocalDate.parse(span.start) }.getOrNull() ?: return null
-        val end = runCatching { java.time.LocalDate.parse(span.end) }.getOrNull() ?: return null
-        if (!start.isBefore(end)) return null
-        return SemesterWindow(start = start, end = end)
+    /** 门里 window 的学期窗（mod `validDate` 优先，缺时官方学期日历），epoch day 转回日历。 */
+    private fun semesterWindowOf(answer: com.google.gson.JsonObject): SemesterWindow? {
+        val window = answer.get("window")?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        val startDay = window.get("startDay")?.takeIf { it.isJsonPrimitive }?.asLong ?: return null
+        val endDay = window.get("endDay")?.takeIf { it.isJsonPrimitive }?.asLong ?: return null
+        if (startDay >= endDay) return null
+        return SemesterWindow(
+            start = java.time.LocalDate.ofEpochDay(startDay),
+            end = java.time.LocalDate.ofEpochDay(endDay),
+        )
     }
 
     /** `POST api/v77/home/page` 的 data 原文。 */

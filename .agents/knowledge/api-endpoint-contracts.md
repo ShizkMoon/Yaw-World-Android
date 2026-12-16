@@ -1,7 +1,7 @@
 ---
 name: api-endpoint-contracts
 description: 89 条端点全景表（分级/域/路径）、逐端点实测字段表（类型/单位/陷阱）、跨端点关系、absent 端点、写操作禁令
-updated: 2026-12-09
+updated: 2026-12-16
 ---
 
 # 端点契约（全景表 + 逐端点实测字段表）
@@ -89,7 +89,7 @@ body `{cid:<int 班级id>, mid:<int 老师id>}`——2026-10-30 真实账号实�
 
 ### `POST api/v77/home/page`（confirmed）
 
-**body 必须显式 `{}`**（body 为 null 时 OkHttp 直接抛 `IllegalArgumentException: method POST must have a request body`）。data 12 键：`semesterInfoModel`（12 字段，`semesterGoal` **float 米**=100000.0、`goalMethod`=0）、`schoolInfoModel`（name/members/schoolPicUrls/adPositionPlatform）、`runModeModel`/`morningRunModeModel`（freedomRunCalculate）、`runModel`（`totalDis/validTotalDis/morningTotalDis/morningValidTotalDis` 是 **float 公里**=6.168，其余 int）、`semesterInfo`（array[20] of `{sid, sname, startDate, endDate}`）、`configModel`（17 字段，运营位/悬浮窗配置）、`todayRunner`（number int + avatarUrls[]）、`shouldSign(bool)`、`openDiana(bool)`、`showFreeRunEnableSwitch(bool)`、`isSigned`(**int**)。`semesterInfoModel.sid` 是**学期 sid 的唯一准确来源**；`semesterInfoModel.semesterGoal` **学期目标唯一可靠来源**。`runModel.totalDis` 是**公里**（float），与 `semesterDis`（米）不同。
+**body 必须显式 `{}`**（body 为 null 时 OkHttp 直接抛 `IllegalArgumentException: method POST must have a request body`）。data 12 键：`semesterInfoModel`（12 字段，`semesterGoal` **float 米**=100000.0、`goalMethod`=0）、`schoolInfoModel`（name/members/schoolPicUrls/adPositionPlatform）、`runModeModel`/`morningRunModeModel`（freedomRunCalculate）、`runModel`（`totalDis/validTotalDis/morningTotalDis/morningValidTotalDis` 是 **float 公里**=6.168，其余 int）、`semesterInfo`（array[20] of `{sid, sname, startDate, endDate}`，起止是 **epoch 毫秒**——entity `homepage.SemesterInfo` 的 long（mxParser `OooO0o(long)`，2026-12-16 学期窗官方退化实现时按实体定谳））、`configModel`（17 字段，运营位/悬浮窗配置）、`todayRunner`（number int + avatarUrls[]）、`shouldSign(bool)`、`openDiana(bool)`、`showFreeRunEnableSwitch(bool)`、`isSigned`(**int**)。`semesterInfoModel.sid` 是**学期 sid 的唯一准确来源**；`semesterInfoModel.semesterGoal` **学期目标唯一可靠来源**。`runModel.totalDis` 是**公里**（float），与 `semesterDis`（米）不同。
 
 ### `POST api/v55/runnings/recordssummary/semester`（confirmed，5 键）
 
