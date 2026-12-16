@@ -719,6 +719,12 @@ class SimulatorViewModelTest {
             // The sim's request carries the campus document (the mod text of record now) and the
             // sex the profile said. The campus name no longer rides the document — it lives in
             // the session, the file is addressed by its digest.
+            // The sim's request carries the mod state's live text — the same document the history
+            // page judges by, not the campus file whose policy the official chain may have folded
+            // into its half shape (2026-12-16). The two fixtures' distance bands differ on
+            // purpose: the mod's [[1000,…]] proves which text the sim saw (the request embeds the
+            // mod text as a JSON string field, so the quote marks arrive escaped).
+            assertTrue(seenMod.contains("[[1000,"))
             assertTrue(!seenMod.contains("Demo University Main Campus"))
             assertTrue(seenMod.contains("\"sex\":1"))
             assertEquals(SimulatorPhase.PREVIEWED, viewModel.uiState.value.phase)

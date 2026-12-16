@@ -5,6 +5,24 @@
 # names ARE the JSON keys (see Entities.kt header). R8 must not rename or drop either.
 -keep class gh.shizkmoon.yawworld.data.model.entity.** { *; }
 
+# Every Gson round-trip below has no @SerializedName: the Kotlin field names ARE the keys,
+# and R8 renaming them corrupts the round-trip silently on release only (debug's debuggable
+# build disables R8 entirely, which is how the drift hid). 0.7.0 shipped broken:
+#  - TrackCodec's Stored* shapes are the wire to the core's savedRunPacket door AND the
+#    on-disk blob format — the core read the encoded run back as key-less
+#    (「run has no samples」) and every release upload died in the minting step;
+#  - SessionStore's UserSession could not read its own JSON back → cold start dropped the
+#    session to the login screen.
+# Keep the models whole; a `-keepnames` on fields would survive today but `keep` also pins
+# the parameterless-constructor reflection Gson relies on.
+-keep class gh.shizkmoon.yawworld.data.run.track.TrackStore$Stored** { *; }
+-keep class gh.shizkmoon.yawworld.data.run.session.RunSessionState { *; }
+-keep class gh.shizkmoon.yawworld.data.run.track.StepsPerTenSec { *; }
+-keep class gh.shizkmoon.yawworld.data.run.track.SpeedPerTenSec { *; }
+-keep class gh.shizkmoon.yawworld.data.session.UserSession { *; }
+-keep class gh.shizkmoon.yawworld.data.auth.RememberedCredentials { *; }
+-keep class gh.shizkmoon.yawworld.data.simulator.SimulatorParams { *; }
+
 # ---- JNI bridge -------------------------------------------------------------------------
 # NativeCore's `external fun`s are resolved by name from libprotocol.so and NativeSimulator's
 # from libsimulator.so; the objects themselves are touched only from Kotlin, but keep them whole

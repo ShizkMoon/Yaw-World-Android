@@ -8,6 +8,7 @@ import gh.shizkmoon.yawworld.data.run.RunPolicyRepository
 import gh.shizkmoon.yawworld.data.runarea.RunFence
 import gh.shizkmoon.yawworld.data.runarea.RunFenceRepository
 import gh.shizkmoon.yawworld.data.runarea.RunFenceSet
+import gh.shizkmoon.yawworld.data.runarea.RunZoneData
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModPick
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModRepository
 import kotlinx.coroutines.test.runTest
@@ -329,4 +330,80 @@ class CampusRepositoryTest {
         assertEquals(before.fenceStamp?.from, after.fenceStamp?.from)
         assertEquals("ref2", after.roadsStamp?.from)
     }
+
+    /**
+     * 2026-12-16 iqoo 实测：store() 曾把 mod 的 `paceBand=[2.17,10.0]` 盖成 server 半份
+     * `[2.17,0]`，模拟判定按「无阈值不判」放行了 11'40"/km。mod 的完整折叠是判定基准，
+     * 官方链的半份（floor 折掉、无窗口）既不能覆盖它，也不能在存量里压过它。
+     */
+    @Test
+    fun theLiveChainAnswerDoesNotOverwriteTheModsPolicy() = runTest {
+        val store = MemoryStore()
+        val repository = CampusRepository(
+            store = store,
+            mods = FakeMods(null),
+            runPolicyRepository = FakePolicy(null),
+            runFenceRepository = FakeFences(emptyList()),
+        )
+        repository.load(SCHOOL)
+        repository.applyModDocument(SCHOOL, modText(), "ref1")
+        val before = store.read(store.files.keys.single())!!
+        assertEquals(9.0, before.policy!!.getAsJsonArray("paceBand")[1].asDouble, 1e-9)
+
+        repository.store(liveZone(), digest = before.digest, atMillis = 99L)
+
+        val after = store.read(before.digest)!!
+        assertEquals(CampusDocument.FROM_MOD, after.policyStamp?.from)
+        assertEquals(before.policy, after.policy)
+        assertEquals(
+            "the fence is geometry, the live answer's ring still lands",
+            CampusDocument.FROM_SERVER, after.fenceStamp?.from,
+        )
+    }
+
+    @Test
+    fun loadUpgradesAStoredServerHalfFoldToTheModsFullPolicy() = runTest {
+        val store = MemoryStore()
+        val repository = CampusRepository(
+            store = store,
+            mods = FakeMods(modText()),
+            runPolicyRepository = FakePolicy(null),
+            runFenceRepository = FakeFences(emptyList()),
+        )
+        // Seed the store with the half fold the official chain writes (pace floor folded away).
+        val half = policyFold(1_000, 5_000.0).deepCopy().apply {
+            add("paceBand", com.google.gson.JsonParser.parseString("[2.0, 0]").asJsonArray)
+        }
+        val seeded = CampusDocument(
+            school = SCHOOL,
+            digest = gh.shizkmoon.yawworld.data.schoolroads.SchoolKey.digestOf(SCHOOL),
+            savedAtMillis = 1_000L,
+            policy = half,
+            policyStamp = CampusDocument.Stamp(at = 1_000L, from = CampusDocument.FROM_SERVER),
+        )
+        store.write(seeded)
+
+        repository.load(SCHOOL)
+
+        val document = store.read(seeded.digest)!!
+        assertEquals(CampusDocument.FROM_MOD, document.policyStamp?.from)
+        assertEquals(
+            "the mod's pace floor is restored",
+            9.0, document.policy!!.getAsJsonArray("paceBand")[1].asDouble, 1e-9,
+        )
+    }
+
+    private fun liveZone(): RunZoneData = RunZoneData(
+        zone = null,
+        checkpoints = emptyList(),
+        policy = RunPolicy(
+            policy = 1,
+            mode = RunMode.SEQUENCE,
+            minDistance = 1_500,
+            dayGoal = 8_000.0,
+            minRunTime = 360,
+            areas = emptyList(),
+        ),
+        fence = fence,
+    )
 }

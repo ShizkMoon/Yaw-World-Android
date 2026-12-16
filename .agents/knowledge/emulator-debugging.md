@@ -1,15 +1,21 @@
 ---
 name: emulator-debugging
-description: 模拟器/真机联调事实：官方单通道与手动登录、白盒边界、adb 坑、真机验收的注入与 dump 坑、并发 Gradle 隔离
-updated: 2026-12-01
+description: 模拟器/真机联调事实：官方单通道与手动登录、白盒边界、adb 坑、模拟器断网根因、真机验收的注入与 dump 坑、并发 Gradle 隔离
+updated: 2026-12-16
 ---
 
 # 模拟器与真机联调
 
+## 模拟器断网与起机
+
+- **yaw-world-test 每次冷启动 guest 内缺默认路由**（2026-12-16 定谳）：`ip route` 只有 `10.0.2.0/24` 链路路由、没有 `via 10.0.2.2` 的默认路由，症状是 guest ping IP 100% 丢包、DNS unknown host；宿主机网络正常时也复现。`-dns-server` 只治解析治不了路由。修法：`adb root` 后 `ip route add default via 10.0.2.2 dev <网卡>`（网卡名取含 `src 10.0.2.15` 的行）。`.agents/skills/emu-up` 把冷启动、等待、补路由、ping 验证合成一条命令。
+- **模拟器进程必须分离启动**：Git Bash `nohup emulator.exe … &` 起的实例出现过窗口卡死，且卡死后连 `adb emu kill` 都挂住，只能 `taskkill //F //IM emulator.exe //T` 全杀；应使用分离进程 + `-no-snapshot` 冷启动（emu-up 已内置）。`-no-snapshot` 不读不写快照，规避坏快照卡死。
+- **此环境 ICMP 整体被过滤**：guest ping 任何地址（含服务域名解析出的 IP）恒 100% 丢包但 TCP/DNS 照常通；Android 自身验证探测走被墙地址，`dumpsys connectivity` 恒 `PARTIAL_CONNECTIVITY`。**判网只能用 DNS 解析**（对 `run.gxapp.iydsj.com` 解析成功即通），ping 收包与 VALIDATED 标志都不是断网证据（2026-12-16 实测定谳）。
+
 ## 渠道与登录
 
 - 客户端只有**官方一条通道**：服务域名内置为 Kotlin 常量（同 core 的 `DEFAULT_BASE_URL`），构建不需要域名参数（[[client-build-constraints]]）。
-- 装完 debug 包后的登录态：冷启动由 `RemoteAuthRepository` 构造时从 `SessionStore`（SharedPreferences `session_store`）恢复已存会话直接进 `SignedIn`，不需要重登；未登录时停在登录页，测试账号用工作区根 `.agents/skills/fill-login` 的脚本填（账密在工作区根 gitignore 的 `.agents/secrets/`，脚本只回显长度），**不要替用户输入用户本人的凭据**。滑块由 app 自动过（`geetest_auto_switch` 默认开）。「记住密码」（2026-12-01 起）只预填登录页，勾选状态存 SharedPreferences，不等于自动登录。
+- 装完 debug 包后的登录态：冷启动由 `RemoteAuthRepository` 构造时从 `SessionStore`（SharedPreferences `session_store`）恢复已存会话直接进 `SignedIn`，不需要重登；未登录时停在登录页，测试账号用工作区根 `.agents/skills/fill-login` 的脚本填（账密在工作区根 gitignore 的 `.agents/secrets/`；脚本支持 `--account <号>` 按号选 pool 条目，agent 可读 secret 里的 account/gender/own 字段、密码不可读不回显，输出只回显长度），**不要替用户输入用户本人的凭据**。滑块由 app 自动过（`geetest_auto_switch` 默认开）。「记住密码」（2026-12-01 起）只预填登录页，勾选状态存 SharedPreferences，不等于自动登录。
 - **DebugOverrides 调试开关**：`files/overrides.json` 可覆盖 `signMode`（hash/tree/linked/lite/noauth）、`bodyJson`、`encryptBody`、`loginType`、`deviceName`、`osVersion`；解析失败静默回退默认 body。logcat 三个 tag：`WireLog`（SecureHeadersInterceptor 之前执行，不打印请求体）、`SignPayload`（Authorization 恒显示 `Basic ***`）、`CryptoBody`。实现在 `app/src/main/java/gh/shizkmoon/yawworld/data/api/DebugOverrides.kt`。
 - **`pm clear` 连 SharedPreferences 的会话与记住密码一起删且不可逆**——需要「未登录冷启动」时用 `am force-stop` + `pm clear`（此时它反而是正确的工具，因为没有 files 凭据文件要保了）；只想换账号不删缓存时用「我的」页退出登录。
 - **白盒库 arm-only 的旧边界已随 release 摘除 netseckit 消解**（信封归 `libprotocol.so`，见 [[unidbg-and-sign]]）：x86_64 debug 模拟器 Live 登录实测可用（2026-11-24、2026-11-28）。release 仍只发 arm 双 ABI（`abiFilters`），x86_64 只有 debug 包。

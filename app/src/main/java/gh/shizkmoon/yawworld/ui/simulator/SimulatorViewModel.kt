@@ -1042,11 +1042,15 @@ class SimulatorViewModel(
         // 生成 is gated on a start point and a non-empty checkpoint set (`canGenerate`), so the
         // page's own button cannot reach these two with anything missing.
         val zone = checkNotNull(loadedZone) { "generate without a loaded run area" }
-        // The document the sim runs against: the campus store's file (mod shape, whole), falling
-        // back to the mod state's live text. A document without roads is the degenerate cue —
-        // `simRun` tours the checkpoints inside the fence and answers in the same record shape
+        // The document the sim runs against: the mod state's live text first — the same text the
+        // history page judges by, so the preview's verdicts share one rule source with the
+        // history's badges. The campus store's file is the fallback (mod not loaded yet): its
+        // policy can be the official chain's half fold (no pace floor, no windows — 2026-12-16
+        // iqoo 实测：paceBand=[2.17,0] 放行了 11'40"/km)，and a half fold silently unjudges the
+        // record. A document without roads is the degenerate cue — `simRun` tours the
+        // checkpoints inside the fence and answers in the same record shape
         // (2026-12-06 用户口径：roads 有无决定模拟走 mod 还是退化).
-        val mod = campusDocumentText() ?: modState?.state?.value?.text?.takeIf { it.isNotBlank() }
+        val mod = modState?.state?.value?.text?.takeIf { it.isNotBlank() } ?: campusDocumentText()
         if (mod == null) {
             DiagnosticsLog.w(TAG, "generate refused: no mod text")
             _uiState.update { it.copy(phase = SimulatorPhase.FAILED) }

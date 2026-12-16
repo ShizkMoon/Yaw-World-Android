@@ -99,14 +99,19 @@ class CampusRepository(
         }
 
         // ---- policy / fence: stored → mod → official ------------------------------------------
-        if (document.policyStamp == null || stale(document.policyStamp) || !document.hasPolicy) {
+        // A server-stamped policy is the official chain's half fold (no pace floor, no windows):
+        // when the mod carries the full folded object it replaces the server's, even un-staled —
+        // the sim's preview judgement reads this document and must judge by the same rule the
+        // history page does (2026-12-16：store() 曾把 mod 完整 policy 盖成半份，漏判 11'40"/km).
+        val serverHalfPolicy = document.policyStamp?.from == CampusDocument.FROM_SERVER
+        if (document.policyStamp == null || stale(document.policyStamp) || !document.hasPolicy || serverHalfPolicy) {
             val mod = modDocument()
             if (mod != null && mod.hasPolicy) {
                 document = document.copy(
                     policy = mod.policy,
                     policyStamp = CampusDocument.Stamp(at = wallClock(), from = CampusDocument.FROM_MOD),
                 )
-            } else {
+            } else if (!serverHalfPolicy) {
                 runPolicyRepository.fetch(selectUnid = selectUnid())
                     .onSuccess { policy ->
                         document = document.copy(
@@ -118,6 +123,8 @@ class CampusRepository(
                         DiagnosticsLog.w(TAG, "policy unavailable: ${error.message}")
                     }
             }
+            // A server half fold with no mod policy stands: re-asking the official chain would
+            // return the same half shape, one network round trip for nothing.
         }
         if (document.fenceStamp == null || stale(document.fenceStamp) || !document.hasFence) {
             val mod = modDocument()
@@ -179,6 +186,12 @@ class CampusRepository(
      *
      * Only a complete answer (fence + usable policy) is recorded: a partial one would overwrite
      * a stored fence with nothing. The digest pins the file; a blank one (no session yet) skips.
+     *
+     * The policy segment is written only when the stored one is not the mod's: the mod's folded
+     * object is the full rule (pace floor, windows, season) the judgements read, and the official
+     * chain's fold is the half shape without them — letting it overwrite the mod's silently
+     * unjudged every later record (2026-12-16). The fence stays the live answer's: geometry, not
+     * a rule source, and the two chains answer the same ring.
      */
     suspend fun store(zone: gh.shizkmoon.yawworld.data.runarea.RunZoneData, digest: String, atMillis: Long) {
         if (digest.isBlank()) return
@@ -189,12 +202,17 @@ class CampusRepository(
             digest = digest,
             savedAtMillis = atMillis,
         )
+        val keepModPolicy = existing.policyStamp?.from == CampusDocument.FROM_MOD
         val updated = existing.copy(
             fenceId = fence.id,
             fence = fence.boundary,
             fenceStamp = CampusDocument.Stamp(at = atMillis, from = CampusDocument.FROM_SERVER),
-            policy = policyFold(policy),
-            policyStamp = CampusDocument.Stamp(at = atMillis, from = CampusDocument.FROM_SERVER),
+            policy = if (keepModPolicy) existing.policy else policyFold(policy),
+            policyStamp = if (keepModPolicy) {
+                existing.policyStamp
+            } else {
+                CampusDocument.Stamp(at = atMillis, from = CampusDocument.FROM_SERVER)
+            },
         )
         store.write(updated)
     }
