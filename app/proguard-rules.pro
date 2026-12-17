@@ -15,7 +15,16 @@
 #    session to the login screen.
 # Keep the models whole; a `-keepnames` on fields would survive today but `keep` also pins
 # the parameterless-constructor reflection Gson relies on.
--keep class gh.shizkmoon.yawworld.data.run.track.TrackStore$Stored** { *; }
+#
+# TrackCodec's Stored* shapes are nested INSIDE `object TrackCodec` (binary names
+# `TrackCodec$StoredRun` …). The 0.7.1 rules below first said `TrackStore$Stored**` — a class
+# that does not exist, so the whole family kept silently failing on release (iQOO 2026-12-17:
+# 「savedRunPacket refused: run has no samples」 with samples=771 in hand, upload button
+# greying in place). Binary names, not file layout, decide what these patterns match.
+-keep class gh.shizkmoon.yawworld.data.run.track.TrackCodec$** { *; }
+-keep class gh.shizkmoon.yawworld.data.run.track.TrackSample { *; }
+-keep class gh.shizkmoon.yawworld.data.geo.GeoPoint { *; }
+-keep class gh.shizkmoon.yawworld.data.geo.CoordinateSystem { *; }
 -keep class gh.shizkmoon.yawworld.data.run.session.RunSessionState { *; }
 -keep class gh.shizkmoon.yawworld.data.run.track.StepsPerTenSec { *; }
 -keep class gh.shizkmoon.yawworld.data.run.track.SpeedPerTenSec { *; }

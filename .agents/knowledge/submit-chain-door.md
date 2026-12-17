@@ -1,7 +1,7 @@
 ---
 name: submit-chain-door
 description: 四步上传编排已收进 core 的 NativeSession.submitChain 门（Draft→stamp→submit_with 一体：gmttime 校时→OBS 票据→OBS PUT→save/record，validTime 上传时重判、start=提交时刻−总用时、last-hour 回落都在门内；obsTicket 的 data 可能双层 JSON 编码，parse_ticket 解两层）；Kotlin 只留时钟预检、结果映射与 UPLOAD-TRACE；建包门 RunContext.rules 快照对象十值一交，键名与 RunPolicy 对齐；门在 ywa 有注入点 chainDoor 供 JVM 单测
-updated: 2026-12-12
+updated: 2026-12-17
 ---
 
 # 提交链门（NativeSession.submitChain）与规则快照
@@ -13,7 +13,7 @@ updated: 2026-12-12
 - 请求形状：`{"session":<会话文档>,"draft":<Draft>,"validTime":[["HH:mm:ss","HH:mm:ss"],…]}`。Draft = `{"input":<reportInput 深拷贝 + salt5 + rrid>,"now_millis","duration_seconds","fallback_seed","window"?,"fixed_clocks"?}`——salt5/rrid 在 input 对象内，时钟字段是 snake_case。
 - span 按 `ValidWindow::of_day(now_millis,…)` 解析到北京日；anchor 落入的 span 优先，无命中取最宽。
 - `start = now − duration_seconds`；anchor 落窗尾之外时以 splitmix64(fallback_seed) 抽 `[end−1h, end]`（record-time-semantics 的「上传时重判」一环在此生效）。
-- 拒绝回 `{"refusal":"…"}`；成功回 `{"steps":[{state:accepted|stopped|failed,result|reason}…],"packet":{body,envelope,objectKey,signature},"startMillis","stopMillis"}`，steps 数随分支可少于 4。step 序号 0=time、1=ticket、2=put、3=save。
+- 拒绝回 `{"refusal":"…"}`，且值必须是**字符串**（Debug 句子，如 `StopOutsideWindow { start_millis: …, stop_millis: … }`），不能是 serde 枚举对象——`RunUploadRepository.submitViaCore` 用 `takeIf { it.isJsonPrimitive }` 读 refusal，对象形态会被跳过、落进 steps 缺失分支报「上传结果解析失败」（2026-12-17 定谳：当晚两次夜跑上传都栽在 StopOutsideWindow 的对象形态上，白天正常因为无 refusal）；成功回 `{"steps":[{state:accepted|stopped|failed,result|reason}…],"packet":{body,envelope,objectKey,signature},"startMillis","stopMillis"}`，steps 数随分支可少于 4。step 序号 0=time、1=ticket、2=put、3=save。
 - **obsTicket 的 `data` 可能双层 JSON 编码**（2026-12-12 真机实测：`data` 是字符串，内容又是一层 JSON `"{\"signedUrl\":…}"`）。`submit.rs::parse_ticket` 对字符串值再解一层（内层是对象则采用，否则按裸 URL 处理）；只解一层会把带引号转义的文本整个当 URL 交给 ureq，报 `invalid uri character`。
 - **Kotlin 侧只剩三件事**（`RunUploadRepository`）：时钟预检（serverTime 与本机差 >5 分钟阻断，官方语义；serverTime 拿不到时跳过预检仍进门）、结果映射（Uploaded/Refused/Failed）、UPLOAD-TRACE 行。无 Kotlin 回落编排——core 不可用整次失败。
 
