@@ -49,6 +49,67 @@ def steps(protocol: Path, simulator: Path) -> list[dict]:
     ]
 
 
+# Gson reflection models: class and field names ARE the JSON keys (no @SerializedName), so R8
+# must keep them verbatim. The proguard rules keep whole packages for this; this gate checks
+# the promise on the mapping R8 actually produced, so a model that moved out of a kept package
+# (or a new one placed elsewhere) fails the check instead of dying on a release phone. Every
+# class a `Gson().toJson/fromJson` call names by reflection lives in one of these.
+GSON_MODEL_PACKAGES = (
+    "gh.shizkmoon.yawworld.data.model.entity.",
+    "gh.shizkmoon.yawworld.data.run.track.",
+    "gh.shizkmoon.yawworld.data.run.session.",
+    "gh.shizkmoon.yawworld.data.run.sensor.",
+    "gh.shizkmoon.yawworld.data.geo.",
+    "gh.shizkmoon.yawworld.data.session.",
+    "gh.shizkmoon.yawworld.data.auth.",
+    "gh.shizkmoon.yawworld.data.simulator.",
+    "gh.shizkmoon.yawworld.data.account.",
+)
+
+
+def verify_mapping(mapping: Path) -> str | None:
+    """The first kept-package class R8 renamed, or None when every one survived verbatim.
+
+    mapping.txt lines are `original -> obfuscated:`; a line whose original and obfuscated
+    names are identical means the class was kept whole. Nested classes read
+    `Outer$Inner -> Outer$Inner`. R8's own synthetic classes (`$$ExternalSyntheticLambda…`,
+    `R8$$…`) are not Gson models and are renamed even inside kept packages; the gate skips
+    them rather than asking the impossible.
+    """
+    import re
+    header = re.compile(r"^(\S+) -> (\S+):$")
+    synthetic = re.compile(r"\$\$ExternalSyntheticLambda\d+$|^R8\$\$")
+    with mapping.open(encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            match = header.match(line)
+            if not match:
+                continue
+            original, renamed = match.groups()
+            if not any(original.startswith(p) for p in GSON_MODEL_PACKAGES):
+                continue
+            if synthetic.search(original):
+                continue
+            if original != renamed:
+                return (f"{original} was renamed to {renamed}: a Gson reflection model outside "
+                        f"the kept packages (app/proguard-rules.pro). Add its package there or "
+                        f"move the class into one.")
+    return None
+
+
+def check_mapping(protocol: Path, simulator: Path) -> int:
+    """The mapping gate, as a step of its own so `check.py mapping-gate` is runnable alone."""
+    mapping = REPO / "app" / "build" / "outputs" / "mapping" / "release" / "mapping.txt"
+    if not mapping.is_file():
+        print("mapping.txt not found: run the release-apk step first (R8 writes it).")
+        return 1
+    problem = verify_mapping(mapping)
+    if problem:
+        print(problem)
+        return 1
+    print(f"ok    every Gson model package survives R8 verbatim ({mapping.name})")
+    return 0
+
+
 def problems_in(protocol: Path, simulator: Path) -> list[str]:
     """What stops every step up front; empty when the environment can run them."""
     found = []
@@ -72,7 +133,11 @@ def main() -> int:
     parser.add_argument("steps", nargs="*", metavar="STEP", help="only the named steps; default: all of them")
     parser.add_argument("--protocol-home", type=Path, default=REPO.parent / "yaw-world-protocol")
     parser.add_argument("--simulator-home", type=Path, default=REPO.parent / "yaw-world-running-simulator")
+    parser.add_argument("--mapping-gate", action="store_true",
+                        help="only verify the R8 mapping against the Gson model packages")
     args = parser.parse_args()
+    if args.mapping_gate:
+        return check_mapping(args.protocol_home, args.simulator_home)
     everything = steps(args.protocol_home, args.simulator_home)
     names = [s["name"] for s in everything]
     unknown = [name for name in args.steps if name not in names]
@@ -101,7 +166,18 @@ def main() -> int:
         seconds = time.perf_counter() - start
         if code:
             failed.add(s["name"])
-        results.append((s["name"], "ok" if not code else "FAILED", seconds))
+            results.append((s["name"], "FAILED", seconds))
+            continue
+        # The release build's own promise: R8's mapping keeps every Gson reflection model
+        # verbatim. Runs right after release-apk so a keep-rule gap is red in the same pass.
+        if s["name"] == "release-apk":
+            gate = check_mapping(args.protocol_home, args.simulator_home)
+            if gate:
+                failed.add("mapping-gate")
+                results.append(("mapping-gate", "FAILED", time.perf_counter() - start))
+                continue
+            results.append(("mapping-gate", "ok", 0.0))
+        results.append((s["name"], "ok", seconds))
 
     print()
     for name, status, seconds in results:

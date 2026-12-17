@@ -6,31 +6,27 @@
 -keep class gh.shizkmoon.yawworld.data.model.entity.** { *; }
 
 # Every Gson round-trip below has no @SerializedName: the Kotlin field names ARE the keys,
-# and R8 renaming them corrupts the round-trip silently on release only (debug's debuggable
-# build disables R8 entirely, which is how the drift hid). 0.7.0 shipped broken:
-#  - TrackCodec's Stored* shapes are the wire to the core's savedRunPacket door AND the
-#    on-disk blob format — the core read the encoded run back as key-less
-#    (「run has no samples」) and every release upload died in the minting step;
-#  - SessionStore's UserSession could not read its own JSON back → cold start dropped the
-#    session to the login screen.
-# Keep the models whole; a `-keepnames` on fields would survive today but `keep` also pins
-# the parameterless-constructor reflection Gson relies on.
+# and R8 renaming them corrupts the round-trip silently on release only. 0.7.0 shipped broken:
+# the core read the encoded run back as key-less (「run has no samples」) and every release
+# upload died in the minting step; 0.7.1's fix named the family by the wrong enclosing class
+# (`TrackStore$Stored**` — the classes live inside `object TrackCodec`), matched nothing, and
+# shipped the same death. 0.7.2 keeps the whole packages instead: any new data class in one of
+# them is covered without touching this file. The cost is that these packages are neither
+# shrunk nor obfuscated — a few hundred KB at most, and the wire/storage contracts they carry
+# are exactly the classes worth reading unminified in a stack trace.
 #
-# TrackCodec's Stored* shapes are nested INSIDE `object TrackCodec` (binary names
-# `TrackCodec$StoredRun` …). The 0.7.1 rules below first said `TrackStore$Stored**` — a class
-# that does not exist, so the whole family kept silently failing on release (iQOO 2026-12-17:
-# 「savedRunPacket refused: run has no samples」 with samples=771 in hand, upload button
-# greying in place). Binary names, not file layout, decide what these patterns match.
--keep class gh.shizkmoon.yawworld.data.run.track.TrackCodec$** { *; }
--keep class gh.shizkmoon.yawworld.data.run.track.TrackSample { *; }
--keep class gh.shizkmoon.yawworld.data.geo.GeoPoint { *; }
--keep class gh.shizkmoon.yawworld.data.geo.CoordinateSystem { *; }
--keep class gh.shizkmoon.yawworld.data.run.session.RunSessionState { *; }
--keep class gh.shizkmoon.yawworld.data.run.track.StepsPerTenSec { *; }
--keep class gh.shizkmoon.yawworld.data.run.track.SpeedPerTenSec { *; }
--keep class gh.shizkmoon.yawworld.data.session.UserSession { *; }
--keep class gh.shizkmoon.yawworld.data.auth.RememberedCredentials { *; }
--keep class gh.shizkmoon.yawworld.data.simulator.SimulatorParams { *; }
+# The rule that did hold together is the contract itself: Gson reflection needs class names
+# (`fromJson(…, Foo::class.java)` keeps the class reachable anyway) and field names. If a
+# model ever moves out of these packages, utils/check.py's mapping gate names it red.
+-keep class gh.shizkmoon.yawworld.data.model.entity.** { *; }
+-keep class gh.shizkmoon.yawworld.data.run.track.** { *; }
+-keep class gh.shizkmoon.yawworld.data.run.session.** { *; }
+-keep class gh.shizkmoon.yawworld.data.run.sensor.** { *; }
+-keep class gh.shizkmoon.yawworld.data.geo.** { *; }
+-keep class gh.shizkmoon.yawworld.data.session.** { *; }
+-keep class gh.shizkmoon.yawworld.data.auth.** { *; }
+-keep class gh.shizkmoon.yawworld.data.simulator.** { *; }
+-keep class gh.shizkmoon.yawworld.data.account.** { *; }
 
 # ---- JNI bridge -------------------------------------------------------------------------
 # NativeCore's `external fun`s are resolved by name from libprotocol.so and NativeSimulator's
