@@ -2,16 +2,14 @@ package gh.shizkmoon.yawworld.data.teacher
 
 import gh.shizkmoon.yawworld.data.model.Teacher
 import gh.shizkmoon.yawworld.data.model.TeacherBindingStatus
-import gh.shizkmoon.yawworld.data.model.entity.ClassResModel
-import gh.shizkmoon.yawworld.data.model.entity.TeaClassResModel
-import gh.shizkmoon.yawworld.data.model.entity.TeacherResModel
 
 /**
  * Teacher discovery and binding.
  *
- * Only the current binding has a confirmed response shape (`api/v69/student/get/class` →
- * `entity.TeaClassResModel`). Candidate search has no standalone endpoint, so it is derived
- * client-side from the same list. Bind/unbind paths are confirmed; their request bodies are not —
+ * The wire document (`api/v69/student/get/class` → `TeaClassResModel`) is mapped into [Teacher]
+ * rows by core's `teacherList` table (`yaw-world-protocol/src/api/forms.rs`, 2026-12-17 下放自
+ * 这里的 `TeacherMapping`); this side keeps the wording and the two display constants. Bind/unbind
+ * paths are confirmed; their request bodies are not —
  * see `.agents/knowledge/login-flow-contract.md` and `.agents/knowledge/client-data-mappings.md`.
  */
 interface TeacherRepository {
@@ -47,43 +45,11 @@ interface TeacherRepository {
 }
 
 /**
- * `TeaClassResModel` → [Teacher] rows.
- *
- * What the entity actually offers (`.agents/knowledge/api-endpoint-contracts.md` §9, `entity.TeacherResModel`):
- * `mid`, `teacherName`, `campusId`, `myTeacher`, `classResModels[]`.
- * `campusId` is the 教职工号 the official binding page prints under the name, not a campus id.
- * There is **no** title, rating, session-count or tag field: the binding is 选老师 + 选课, so
- * [Teacher.className] is the class name (the only human-readable grouping the wire carries), title
- * is a constant, and [Teacher.tags] carries the class names rather than invented labels.
+ * The two placeholder values core's `teacherList` table mints (Rust 侧 `teacher_value` 的
+ * 「教师」与「未提供课程」), kept here as the display layer's copy: the 我的 page filters the
+ * placeholder out of the enrolment line and the account domain rebuilds the bound row with it.
  */
 object TeacherMapping {
     const val UNKNOWN_TITLE = "教师"
     const val UNKNOWN_CLASS_NAME = "未提供课程"
-
-    fun teachers(model: TeaClassResModel): List<Teacher> =
-        model.teacherResModels.orEmpty().mapNotNull(::teacher).distinctBy(Teacher::id)
-
-    fun teacher(row: TeacherResModel): Teacher? {
-        if (row.mid == 0) return null
-        val name = row.teacherName?.takeIf(String::isNotBlank) ?: return null
-        val classes = row.classResModels.orEmpty()
-        // The bound class is the one flagged myClass; otherwise the first class the teacher runs.
-        val primaryClass: ClassResModel? = classes.firstOrNull { it.myClass } ?: classes.firstOrNull()
-        val classNames = classes.mapNotNull { it.className?.takeIf(String::isNotBlank) }
-        val className = primaryClass?.className?.takeIf(String::isNotBlank)
-            ?: classNames.firstOrNull()
-            ?: UNKNOWN_CLASS_NAME
-        return Teacher(
-            id = "api-${row.mid}",
-            name = name,
-            title = UNKNOWN_TITLE,
-            className = className,
-            staffNo = row.campusId?.takeIf(String::isNotBlank),
-            tags = classNames.distinct(),
-            classId = primaryClass?.cid,
-            teacherMid = row.mid,
-            classes = classes,
-            isBound = row.myTeacher,
-        )
-    }
 }

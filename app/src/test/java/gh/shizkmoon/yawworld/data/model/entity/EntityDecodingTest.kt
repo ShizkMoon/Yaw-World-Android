@@ -283,6 +283,8 @@ class EntityDecodingTest {
 
     @Test
     fun teacherClassModelsDecodeTheBindingList() {
+        // `TeaClassResModel` 不再被生产代码解码（成表在 core 的 `teacherList`）， Gson 仍要能
+        // 吃下整张字段表——实体类是官方响应的字段对照，删除即失去核对基准。
         val root = decode(
             """
             {

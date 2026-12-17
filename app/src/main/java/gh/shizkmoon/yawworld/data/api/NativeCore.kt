@@ -271,6 +271,16 @@ object NativeData {
      */
     external fun semesterCard(requestJson: String): String
     /**
+     * 老师绑定读成表。`requestJson` 是 `{"data":<student/get/class 的 data>}`，返回
+     * `{"teachers":[{id,name,title,className,staffNo,tags,classId,teacherMid,classes,isBound}…],
+     * "quitClass":<bool>,"semesterName":<string>|null,"boundTeacher":<id>|null}` 或
+     * `{"error":".."}`：`classes` 里每班是 `{cid,className,myClass,maxStudent,studentCount}`
+     * （绑定老师的班上两个计数键为 null），`boundTeacher` 是 `myTeacher` 那行（多行取第一行），
+     * 全 false 时为 null——退学期读法的形状。行按 `mid` 去重（首行保留）；`mid` 为 0 或名字
+     * 空白的行被丢弃。口径在 `yaw-world-protocol/src/api/forms.rs` 的 `teacher_list`。
+     */
+    external fun teacherList(requestJson: String): String
+    /**
      * 跑步收尾判定。`requestJson` 是
      * `{"durationSeconds","distanceMeters","checkpoints"?:[{"isPass","isFixed","position"}…],
      * "selDistanceMeters"?,"selRunTimeSeconds"?,"policy"?,"destinationDistanceMeters"?}`：

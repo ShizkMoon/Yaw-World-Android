@@ -1,13 +1,16 @@
 package gh.shizkmoon.yawworld.data.teacher
 
+import com.google.gson.JsonArray
 import gh.shizkmoon.yawworld.data.api.ApiEnvelopes
 import gh.shizkmoon.yawworld.data.api.ApiErrorText
 import gh.shizkmoon.yawworld.data.api.ApiException
-import gh.shizkmoon.yawworld.data.api.EntityCodec
+import gh.shizkmoon.yawworld.data.api.NativeData
 import gh.shizkmoon.yawworld.data.api.SportsWorldApi
+import gh.shizkmoon.yawworld.data.api.coreAnswer
+import gh.shizkmoon.yawworld.data.api.coreRequest
+import gh.shizkmoon.yawworld.data.api.textAt
 import gh.shizkmoon.yawworld.data.model.Teacher
 import gh.shizkmoon.yawworld.data.model.TeacherBindingStatus
-import gh.shizkmoon.yawworld.data.model.entity.TeaClassResModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -20,9 +23,9 @@ import kotlinx.coroutines.sync.withLock
  *  - `POST api/v67/student/choose/class`  → `BasicBean<String>`            (body NOT known)
  *  - `POST api/v43/student/cancel/class`  → `BasicBean<String>`            (no parameters at all)
  *
- * The read decodes straight into `entity.TeaClassResModel` (`.agents/knowledge/api-endpoint-contracts.md` §9): `teacherResModels` →
- * `TeacherResModel{mid, teacherName, myTeacher, classResModels[]}`, each class carrying
- * `cid`/`className`/`myClass`.
+ * The read goes through core's `teacherList` table (`yaw-world-protocol/src/api/forms.rs`): the
+ * `TeaClassResModel` data document in, the `Teacher` rows plus `quitClass`/`semesterName`/the
+ * bound row out — `.agents/knowledge/api-endpoint-contracts.md` §9 has the wire keys.
  *
  * **How a write is allowed to be wrong.** The bind body has never been captured (`.agents/knowledge/api-endpoint-contracts.md` §0.1:
  * `likely` at best, and the dex method that builds it is native). Rather than send one guess and
@@ -249,29 +252,65 @@ class RemoteTeacherRepository(
         } catch (error: Exception) {
             throw ApiException(readFailure(error), cause = error)
         }
-        val model = EntityCodec.decodeObject(
-            envelope.data,
-            TeaClassResModel::class.java,
-            STUDENT_CLASS_ENDPOINT,
+        // 成表在 core（`teacherList`）：`TeaClassResModel` 文档原样进，行表 + quitClass/
+        // semesterName + 绑定行一起回（口径在 ywp `api/forms.rs` 的 `teacher_list`）。
+        val answer = coreAnswer(
+            NativeData.teacherList(
+                coreRequest { add("data", envelope.data ?: com.google.gson.JsonNull.INSTANCE) },
+            ),
         )
-        val rows = model.teacherResModels.orEmpty()
-        if (rows.isEmpty()) {
+        answer.get("error")?.takeIf { it.isJsonPrimitive }?.let { error ->
+            throw ApiException(error.asString)
+        }
+        val teachers = teacherRowsOf(answer.getAsJsonArray("teachers"))
+        if (teachers.isEmpty()) {
             throw ApiException("老师列表是空的，点「重试」再试一次。")
         }
         return TeacherBinding(
-            teachers = TeacherMapping.teachers(model),
-            // quitClass is `1` on the captured quit-semester read (e2e round 2); decode the int once
+            teachers = teachers,
+            // quitClass is `1` on the captured quit-semester read (e2e round 2); decoded once
             // here so the pages never compare raw numbers.
             status = TeacherBindingStatus(
-                quitClass = model.quitClass == 1,
-                semesterName = model.semesterName?.takeIf(String::isNotBlank),
+                quitClass = answer.get("quitClass")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false,
+                semesterName = answer.textAt("semesterName").takeIf(String::isNotBlank),
             ),
         )
     }
 
-    internal companion object {
-        const val STUDENT_CLASS_ENDPOINT = "v69/student/get/class"
+    /** core 的行文档 → [Teacher]；JSON 形状即 core 的合同，读不出的行如实丢弃。 */
+    private fun teacherRowsOf(rows: JsonArray?): List<Teacher> {
+        if (rows == null) return emptyList()
+        return rows.mapNotNull { element ->
+            val row = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val teacher = Teacher(
+                id = row.textAt("id"),
+                name = row.textAt("name"),
+                title = row.textAt("title"),
+                className = row.textAt("className"),
+                staffNo = row.textAt("staffNo").takeIf(String::isNotBlank),
+                tags = row.get("tags")?.takeIf { it.isJsonArray }?.asJsonArray
+                    ?.mapNotNull { it.takeIf { tag -> tag.isJsonPrimitive }?.asString }
+                    ?.filter(String::isNotBlank)
+                    .orEmpty(),
+                classId = row.get("classId")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asInt,
+                teacherMid = row.get("teacherMid")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asInt,
+                classes = row.get("classes")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { classElement ->
+                    val cls = classElement.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                    gh.shizkmoon.yawworld.data.model.entity.ClassResModel().apply {
+                        cid = cls.get("cid")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
+                        className = cls.textAt("className").takeIf(String::isNotBlank)
+                        myClass = cls.get("myClass")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
+                        maxStudent = cls.get("maxStudent")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asInt ?: 0
+                        studentCount = cls.get("studentCount")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asInt ?: 0
+                    }
+                }.orEmpty(),
+                isBound = row.get("isBound")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false,
+            )
+            teacher.takeIf { it.id.isNotBlank() && it.name.isNotBlank() }
+        }
+    }
 
+    internal companion object {
         /**
          * One sentence naming the read that failed and what to do.
          *
