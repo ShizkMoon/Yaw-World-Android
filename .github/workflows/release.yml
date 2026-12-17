@@ -42,7 +42,7 @@ jobs:
       # 1375583 = the semester date bar's official-calendar fallback; the
       # unit tests (ProfileDegradationTest) run against this checkout, so the
       # pin must carry every behaviour the tests assert.
-      CORE_REF: 1375583dd94436d9ada2473f473c7210688ed62b
+      CORE_REF: a48445f
       SIMULATOR_REPO: https://github.com/demoliisher/yaw-world-running-simulator
       SIMULATOR_REF: e9e7c2e5af7324f5b6eb18a47b3679062ae6452d
     steps:
