@@ -1,7 +1,7 @@
 ---
 name: run-gate-and-abandon
 description: 起跑门禁与放弃本次的现行设计：老师绑定不是门禁只决定成绩归属、放弃只从暂停入口给
-updated: 2026-11-29
+updated: 2026-12-18
 ---
 
 # 起跑门禁与放弃本次的现行设计

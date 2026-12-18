@@ -1,7 +1,7 @@
 ---
 name: geetest-automation
 description: GeeTest v4 滑块自动化（客户端内）：透明浮层、纯 JS 过不了必须原生注入、缺口定位算法、闭环拖动、重试预算与 uuid 绑定
-updated: 2026-11-30
+updated: 2026-12-18
 ---
 
 # GeeTest v4 滑块自动化

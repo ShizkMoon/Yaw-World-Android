@@ -17,7 +17,7 @@ import com.google.gson.JsonParser
  * `NativeSimulator.simRun`) returns
  * 5-second fixes whose `t` is **relative seconds** and whose `steps` is the **cumulative** step
  * count — those two conventions become the app's wall-clock samples and per-window increments in
- * the simulator's own shape door（[NativeSimulator.simRecord] → `yaw-world-core/simulator/src/record.rs`，
+ * the simulator's own shape door（[NativeSimulator.simRecord] → `yaw-world-core/simulator/src/run/record.rs`，
  * 口径与 `TrackFabricator.rowsFor` 同一份契约）。This side is the read-back: the door's answer
  * becomes the structures the store and the upload chain speak, so a record built by the sim lands
  * in exactly the shape a recorded run does.

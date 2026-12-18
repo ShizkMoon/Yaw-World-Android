@@ -155,7 +155,7 @@ data class PhysioParam(
 
 /** The sim's parameter set as the page's sliders hold it, with the model's bounds. */
 object PhysioParams {
-    /** The model's bounds, quoted from `yaw-world-core/simulator/src/pacing.rs`. */
+    /** The model's bounds, quoted from `yaw-world-core/simulator/src/motion/pacing.rs`. */
     private const val RUN_SPEED_MIN = 2.0f
     private const val RUN_SPEED_MAX = 5.0f
     private const val WALK_SPEED_MIN = 0.8f
