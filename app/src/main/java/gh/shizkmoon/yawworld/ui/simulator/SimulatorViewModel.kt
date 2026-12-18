@@ -11,7 +11,7 @@ import gh.shizkmoon.yawworld.data.api.ApiException
 import gh.shizkmoon.yawworld.data.api.ErrorMessages
 import gh.shizkmoon.yawworld.data.api.NativeCore
 import gh.shizkmoon.yawworld.data.api.NativeSession
-import gh.shizkmoon.yawworld.data.api.NativeSimulator
+import gh.shizkmoon.yawworld.data.api.NativeSim
 import gh.shizkmoon.yawworld.data.api.coreAnswer
 import gh.shizkmoon.yawworld.data.api.coreRequest
 import gh.shizkmoon.yawworld.data.api.textAt
@@ -370,7 +370,7 @@ data class SimulatorUiState(
  * The record generator: load the run area and the school mod, simulate a plausible scoring run
  * through the server's checkpoints, look at it on the map, then send it — only when it qualifies.
  *
- * The trajectory comes from `NativeSimulator.simRun`: the sim is the generator now (2026-12-05
+ * The trajectory comes from `NativeSim.simRun`: the sim is the generator now (2026-12-05
  * TODO 批注：ywa 直接依赖 sim crate，protocol 不收编), reached over its own `libsimulator.so`.
  * Its plan is the school mod's roads/fence/rules plus the server's checkpoint answer,
  * so the drawn route always follows the campus's own network and the recorded numbers come from
@@ -449,18 +449,18 @@ class SimulatorViewModel(
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     /**
      * The sim call, injected so a JVM test can drive it with canned answers without a native
-     * library: the production call is [NativeSimulator.simRun].
+     * library: the production call is [NativeSim.simRun].
      */
-    private val simulate: (String) -> String = { input -> NativeSimulator.simRun(input) },
+    private val simulate: (String) -> String = { input -> NativeSim.simRun(input) },
     /**
      * The preview door, injected for the same reason: the six stats and their red states are the
-     * record's own answer (`NativeSimulator.simPreview` in production), not a Kotlin derivation.
+     * record's own answer (`NativeSim.simPreview` in production), not a Kotlin derivation.
      */
-    private val simPreview: (String) -> String = { input -> NativeSimulator.simPreview(input) },
+    private val simPreview: (String) -> String = { input -> NativeSim.simPreview(input) },
     /** 窗口/学期判定门（[NativeCore.modCovers]）——yws 的两个 `inValid*` 由此喂入。 */
     private val modCovers: (String) -> String = { input -> NativeSession.modCovers(input) },
-    /** 记录形状门（[NativeSimulator.simRecord]），JVM 单测注入 canned 应答。 */
-    private val simRecord: (String) -> String = { input -> NativeSimulator.simRecord(input) },
+    /** 记录形状门（[NativeSim.simRecord]），JVM 单测注入 canned 应答。 */
+    private val simRecord: (String) -> String = { input -> NativeSim.simRecord(input) },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SimulatorUiState())

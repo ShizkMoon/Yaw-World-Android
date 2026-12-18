@@ -1,7 +1,7 @@
 package gh.shizkmoon.yawworld.data.api
 
 /**
- * JNI 桥到 Rust `protocol` 库（yaw-world-core workspace）。对外面按层拆成六个 object，object 名直接编进 JNI 符号，
+ * JNI 桥到 Rust core（yaw-world-core 的单 crate `core`，产物 `libcore.so`）。对外面按层拆成七个 object，object 名直接编进 JNI 符号，
  * 调用点一眼可见归属哪层；对应的 Rust 门面表见 core 的 `src/ffi/mod.rs`，JNI 符号分组的
  * Rust 侧文档见 `src/jni.rs`：
  *
@@ -12,13 +12,14 @@ package gh.shizkmoon.yawworld.data.api
  * | [NativeData] | schoolKey / schoolRoads / calorie / weight / cache* | 纯数据语义（调用方持路径） |
  * | [NativeSource] | geojson | 第三方 HTTP |
  * | [NativeSession] | sessionDocument / checkpoints / schoolMod* | 会话与跑步形状的文档 |
+ * | [NativeSim] | simRun / simPreview / simRecord | 跑步记录生成器（core::sim） |
  * | [NativeCore] | version / setHttpProxy | 版本串与进程级传输配置 |
  *
- * 六个 object 各自 [System.loadLibrary]（同一份 `libprotocol.so`，重复加载是无操作）。
+ * 七个 object 各自 [System.loadLibrary]（同一份 `libcore.so`，重复加载是无操作）。
  */
 object NativeCore {
     init {
-        System.loadLibrary("protocol")
+        System.loadLibrary("core")
     }
 
     /** Core library version: `<crate 版本>+<核心源文件集 sha256 前 12 位>`，由 core 仓库的 `build.rs` 在编译期注入。 */
@@ -37,7 +38,7 @@ object NativeCore {
 /** 官方协议门（底层）：端点、签名、信封、OBS 通道、上传包。这层的调用方必须懂协议。 */
 object NativeProtocol {
     init {
-        System.loadLibrary("protocol")
+        System.loadLibrary("core")
     }
 
     /**
@@ -144,7 +145,7 @@ object NativeProtocol {
  */
 object NativeRun {
     init {
-        System.loadLibrary("protocol")
+        System.loadLibrary("core")
     }
 
     /** 起跑：`{"nowElapsedMillis","nowWallMillis","timeIntervalSeconds"?,"fence"?}` 进，快照出。 */
@@ -180,7 +181,7 @@ object NativeRun {
  */
 object NativeData {
     init {
-        System.loadLibrary("protocol")
+        System.loadLibrary("core")
     }
 
     /**
@@ -300,7 +301,7 @@ object NativeData {
  */
 object NativeSource {
     init {
-        System.loadLibrary("protocol")
+        System.loadLibrary("core")
     }
 
     /**
@@ -318,7 +319,7 @@ object NativeSource {
  */
 object NativeSession {
     init {
-        System.loadLibrary("protocol")
+        System.loadLibrary("core")
     }
 
     /**
@@ -354,7 +355,7 @@ object NativeSession {
      * 或 `{"error":".."}`（窗口或学期字段残缺，与客户端原读法一致）。
      *
      * 这是窗口/学期判定的唯一实现：历史页徽章（[historyTable]）、模拟页预览（经
-     * [NativeSimulator.simPreview] 的 `inValidTime`/`inValidDate` 传入）与我的页都读它。
+     * [NativeSim.simPreview] 的 `inValidTime`/`inValidDate` 传入）与我的页都读它。
      */
     external fun modCovers(requestJson: String): String
 

@@ -16,7 +16,7 @@ updated: 2026-12-18
 | `source/` | 第三方 HTTP：通用文档抓取（`geojson`）；逆地理已退役（2026-12-14，`address` 读 mod meta） | 无信封无签名不进端点表；走 `HttpClient` trait 可 mock（见 [[third-party-http]]） |
 | `data/` | 纯数据语义：缓存（`cache.rs`）、路网实体与清单查表（`school_roads.rs`）、校名归一化与 digest（`school_key.rs`）、卡路里（`calorie.rs`）、正文容器判定（`entity.rs`；逆地理响应解析 `address.rs` 已随逆地理退役） | 不碰网络、不认识 Kotlin 类型、**不读时钟**（"now" 由调用方传入）。**有意没有 `geojson` 模块**：绘图半在 Kotlin 的 `GeoJsonFeatures.kt`，core 只留唯一一处换轴在 `school_roads::point_of` |
 | `collect/` | 判定引擎（规则见 [[collect-engine]]） | 只有一份实现，Kotlin 不再判收点、建行、算窗口 |
-| `session/` | 会话状态机（起跑 → 取点 → 判定 → 结束 → 上传） | 会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对被拒并报字段名）；正文容器形状判定由 `campus_entity_decode` 回答。打卡点判定已收进 `yaw-world-core/protocol/src/session/checkpoints.rs`（25 m 闭区间、顺序认第一个未过、随机认半径内、已过不变回），`CheckpointTracker`/`RunSessionState` 都走可注入的 `CheckpointRules`。**`RunSessionController`（900 行）不搬**：每步绑定位订阅/前台服务/落盘/上传队列，core 不管 Android 生命周期 |
+| `session/` | 会话状态机（起跑 → 取点 → 判定 → 结束 → 上传） | 会话文档由 `campus_session_document` 用 `Session` 自己拼，客户端只交九个设备值（`DEVICE_FIELDS` 顺序，个数不对被拒并报字段名）；正文容器形状判定由 `campus_entity_decode` 回答。打卡点判定已收进 `yaw-world-core/core/src/session/checkpoints.rs`（25 m 闭区间、顺序认第一个未过、随机认半径内、已过不变回），`CheckpointTracker`/`RunSessionState` 都走可注入的 `CheckpointRules`。**`RunSessionController`（900 行）不搬**：每步绑定位订阅/前台服务/落盘/上传队列，core 不管 Android 生命周期 |
 
 验收标准：线上字节不变、断言在 cargo test、薄壳不加 JVM 测试、Kotlin 旧实现删干净。
 

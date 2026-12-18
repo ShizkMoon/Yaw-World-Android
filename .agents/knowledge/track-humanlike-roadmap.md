@@ -8,7 +8,7 @@ updated: 2026-12-06
 
 与仓库主定下的方向：生成的轨迹要更像真人跑出来的。排序标准是**不新增跨语言字段、改动小、收益大**。每一批动手前先看本文与 knowledge 里的官方行为证据（[[collect-engine]]、[[run-session-contract]]）。
 
-**2026-12-05 现状**：生成链已整体换成 sim crate（`NativeSimulator.simRun`，见 [[record-generate-upload]]）。第一批的「步频贴住速度」「停顿（打卡点驻足、起步 ramp）」「疲劳（配速随里程变差）」由 sim 的生理模型（STRIDE_TABLE 步幅表 + 耐力池 + AR(1) 漂移）**整体替代**——旧的 `track.rs` 生成器与 Kotlin `TrackFabricator` 兜底已删。本路线图的远期方向转为**对 sim 的输出**做精修：
+**2026-12-05 现状**：生成链已整体换成 sim crate（`NativeSim.simRun`，见 [[record-generate-upload]]）。第一批的「步频贴住速度」「停顿（打卡点驻足、起步 ramp）」「疲劳（配速随里程变差）」由 sim 的生理模型（STRIDE_TABLE 步幅表 + 耐力池 + AR(1) 漂移）**整体替代**——旧的 `track.rs` 生成器与 Kotlin `TrackFabricator` 兜底已删。本路线图的远期方向转为**对 sim 的输出**做精修：
 
 ## 仍有效的方向（针对 sim）
 

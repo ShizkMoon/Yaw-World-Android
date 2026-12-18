@@ -125,17 +125,16 @@ android {
     }
 }
 
-// Unit tests run on the desktop JVM, which has no Android `.so` — but the Rust core workspace
-// (https://github.com/demoliisher/yaw-world-core, crates `protocol` and `simulator`) builds the
-// same cores as Windows DLLs (`cargo build`, GNU toolchain, `target/debug/`). Point the test
-// JVM's `java.library.path` at it and `System.loadLibrary("protocol")` succeeds, so `CoreRunPacket`
+// Unit tests run on the desktop JVM, which has no Android `.so` — but the Rust core crate
+// (https://github.com/demoliisher/yaw-world-core, crate `core`) builds the
+// same core as a Windows DLL (`cargo build`, GNU toolchain, `target/debug/`). Point the test
+// JVM's `java.library.path` at it and `System.loadLibrary("core")` succeeds, so `CoreRunPacket`
 // (and the packet tests through it) exercise the *real* Rust core instead of a Kotlin oracle. No
 // `YAW_WORLD_CORE_HOME` or no DLL simply leaves the path unchanged and the core falls back to
 // answering nothing — tests that require it fail there, which is the honest reading.
 android {
     testOptions {
         unitTests.all { test ->
-            // Both host DLLs land in the workspace's root target/debug, so one entry covers them.
             val coreDir = providers.environmentVariable("YAW_WORLD_CORE_HOME")
                 .orNull?.let { file(it) }?.resolve("target/debug")
             if (coreDir?.isDirectory == true) {
@@ -145,19 +144,19 @@ android {
     }
 }
 
-// ---- The Rust cores (libprotocol.so, libsimulator.so) ----
+// ---- The Rust core (libcore.so) ----
 //
-// Neither library is checked in. Gradle builds each crate with cargo-ndk whenever a package
-// needs native libs, from the yaw-world-core workspace checkout: a sibling of this repository
+// The library is not checked in. Gradle builds the crate with cargo-ndk whenever a package
+// needs native libs, from the yaw-world-core checkout: a sibling of this repository
 // by default, or wherever -PyawWorld.coreHome= points (CI checks it out elsewhere). Cargo keeps
-// its incremental cache in the workspace's target/, so an unchanged crate costs one no-op cargo
+// its incremental cache in the checkout's target/, so an unchanged crate costs one no-op cargo
 // run and an edit under the checkout rebuilds only what changed.
-// JVM unit tests never reach these tasks: they load host DLLs through YAW_WORLD_CORE_HOME instead.
+// JVM unit tests never reach this task: they load the host DLL through YAW_WORLD_CORE_HOME instead.
 //
 // Both sides of the JNI surface are written out by hand (external fun in Kotlin, fn Java_… in
 // jni.rs) and nothing tells one about the other, so a change on one side alone otherwise surfaces
-// as an UnsatisfiedLinkError at the first call. JniContractCheck sits between the builds and the
-// package: the libraries reach the APK only once their Java_ exports together and the app's
+// as an UnsatisfiedLinkError at the first call. JniContractCheck sits between the build and the
+// package: the library reaches the APK only once its Java_ exports and the app's
 // compiled native methods are the same set.
 
 /** Builds one crate's `.so` for the only ABI the app ships. */
@@ -303,14 +302,13 @@ androidComponents {
         .filter { it.isNotEmpty() }
         .orElse(sdkComponents.ndkDirectory.map { it.asFile.absolutePath })
     val minSdkLevel = checkNotNull(android.defaultConfig.minSdk)
-    // One workspace checkout holds both crates: a sibling by default, else -PyawWorld.coreHome=.
+    // One crate checkout: a sibling by default, else -PyawWorld.coreHome=.
     val coreHome = (findProperty("yawWorld.coreHome") as String?)?.let(::file)
-        ?: rootProject.layout.projectDirectory.dir("../yaw-world-core").asFile
-    val builds = listOf("protocol", "simulator").map { name ->
-        val crate = coreHome.resolve(name)
+        ?: rootProject.layout.projectDirectory.dir("../yaw-world-core/core").asFile
+    val builds = listOf("core").map { name ->
         tasks.register<CargoNdkBuild>("build${name.replaceFirstChar(Char::uppercase)}Native") {
             description = "Builds lib$name.so with cargo-ndk."
-            crateDir.set(crate)
+            crateDir.set(coreHome)
             cargoOutDir.set(layout.buildDirectory.dir("intermediates/rust/cargo-ndk/$name"))
             libraryName.set(name)
             minSdk.set(minSdkLevel)
@@ -318,7 +316,7 @@ androidComponents {
             library.set(layout.buildDirectory.file("intermediates/rust/$name/arm64-v8a/lib$name.so"))
             // Everything but the build cache and the VCS metadata: anything else in the checkout can
             // change the bytes, and cargo itself decides what a change actually rebuilds.
-            inputs.files(fileTree(crate) { exclude("target", ".git") })
+            inputs.files(fileTree(coreHome) { exclude("target", ".git") })
                 .withPathSensitivity(PathSensitivity.RELATIVE)
             inputs.files(ndkHome.map { file("$it/source.properties") })
                 .withPathSensitivity(PathSensitivity.ABSOLUTE)

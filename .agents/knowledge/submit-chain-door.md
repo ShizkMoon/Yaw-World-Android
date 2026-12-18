@@ -8,7 +8,7 @@ updated: 2026-12-18
 
 ## 提交链门
 
-2026-12-12 起（protocol d61ed52 + ywa c5518ad，两个提交现都在 yaw-world-core 历史里），四步上传编排（gmttime 校时 → OBS 票据 → OBS PUT → save/record，含 10304=已重复、验签失败等分支）在 core 一处实现：`yaw-world-core/protocol/src/session/submit.rs` 的 Draft → `stamp()` → `submit_with`，经 `ffi/session.rs::submit_chain_json` 暴露为 JNI `NativeSession.submitChain(requestJson)`。
+2026-12-12 起（protocol d61ed52 + ywa c5518ad，两个提交现都在 yaw-world-core 历史里），四步上传编排（gmttime 校时 → OBS 票据 → OBS PUT → save/record，含 10304=已重复、验签失败等分支）在 core 一处实现：`yaw-world-core/core/src/session/submit.rs` 的 Draft → `stamp()` → `submit_with`，经 `ffi/session.rs::submit_chain_json` 暴露为 JNI `NativeSession.submitChain(requestJson)`。
 
 - 请求形状：`{"session":<会话文档>,"draft":<Draft>,"validTime":[["HH:mm:ss","HH:mm:ss"],…]}`。Draft = `{"input":<reportInput 深拷贝 + salt5 + rrid>,"now_millis","duration_seconds","fallback_seed","window"?,"fixed_clocks"?}`——salt5/rrid 在 input 对象内，时钟字段是 snake_case。
 - span 按 `ValidWindow::of_day(now_millis,…)` 解析到北京日；anchor 落入的 span 优先，无命中取最宽。
@@ -29,4 +29,4 @@ ywa 侧唯一映射点是 `RunPolicy.ruleSnapshot()`（起跑时事实）与 `Ru
 
 ## 产物联动
 
-改了 ywp `src/` 后，Android `.so` 由 ywa 的 Gradle 在打包时重编（[[core-artifact-contract]]）；JVM 单元测试加载的 debug DLL 仍要手编，**必须带 `--features jni-bridge`**——`cargo test` 不带 feature 会把 target/debug 的产物覆盖成无 `Java_` 符号的版本，随后 ywa 的 JVM 测试爆 `UnsatisfiedLinkError: no protocol in java.library.path`（protocol）、`NativeSimulator.simRecord`（simulator）或单个符号缺失如 `NativeData.schoolKey`，不容易联想到 feature；带 feature 重编即恢复（[[client-build-constraints]] 的对应行同步过）。
+改了 ywp `src/` 后，Android `.so` 由 ywa 的 Gradle 在打包时重编（[[core-artifact-contract]]）；JVM 单元测试加载的 debug DLL 仍要手编，**必须带 `--features jni-bridge`**——`cargo test` 不带 feature 会把 target/debug 的产物覆盖成无 `Java_` 符号的版本，随后 ywa 的 JVM 测试爆 `UnsatisfiedLinkError: no protocol in java.library.path`（protocol）、`NativeSim.simRecord`（simulator）或单个符号缺失如 `NativeData.schoolKey`，不容易联想到 feature；带 feature 重编即恢复（[[client-build-constraints]] 的对应行同步过）。

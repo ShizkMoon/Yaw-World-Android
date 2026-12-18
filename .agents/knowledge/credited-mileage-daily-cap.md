@@ -12,7 +12,7 @@ updated: 2026-12-17
 
 **单条里程的输入是官方 `records` 列表的 `validDis`**（2026-12-07 起，`RunRecord.validDistanceMeters`）：它是服务端对这条记录自己的判定里程，**不含日封顶**——现网实测（2026-12-07，GDPU 账号）12-06 两条 `validDis` 6760 / 5099，学期卡只认 8000。所以日上限仍在本地按天分配；字段缺失或为 0 时回落 `totalDis`。`validDis` 也不反映无效判定：一条 `complete=false` 的导出记录 `validDis` 仍是原值 2881，所以「无效记 0」靠三样：`complete`、mod `validTime` 窗口，以及服务端的复查结论——列表 `status != 0` 或 `appealStatus == 4`（申诉未通过）。2026-12-08 月巡样本：一条 `complete=true` 的记录被官方标「无效」，列表 `status=2`、`appealStatus=4`，详情 `isCheat=1`、`statusInfo=你的跑步成绩已被系统判为可疑`。**该条已于 2026-12-09 翻回**（用户未申诉、服务端单方面回滚：`status` 2→0、`isCheat` 1→0、`appealStatus` 4→1，详见下方翻案记录与 [[api-endpoint-contracts]]）——月巡「无效」判定每次都要重读列表，不能缓存。
 
-客户端两处展示都走 core 的同一份计入引擎（`yaw-world-core/protocol/src/data/credited.rs`）：
+客户端两处展示都走 core 的同一份计入引擎（`yaw-world-core/core/src/data/credited.rs`）：
 
 - 历史页走 `NativeData.historyForm`：一批记录进，成表行 + 每条 `credited`/`invalid` 出，**输出行保持输入页序**（服务器 `records` 是、最新在前），`credited` 按记录 id 回填。引擎的 `of_days` 按日升序返回，不能拿它的输出按位置与输入行 zip——两者顺序不同，会把每条记录的计入里程整体错位到别的记录上。
 - 模拟页 `SimulatorViewModel.creditedMeters` 用 `AppContainer.creditedTodayMeters()` 取当天服务端已计里程，剩余额度 = `dayGoal − 已计`。额度用完时预览计入 0，上传门槛 `canUpload` 随之关闭——不能靠再跑一条把上限顶开。读不到历史或 mod 时按已计 0、规则不截断处理，预览照常可用。

@@ -50,4 +50,4 @@ updated: 2026-12-18
 
 ## core 里的 simulator 转接（2026-12-06 删，生成器改由自己的 `.so` 提供）
 
-`NativeCore.simRun` 的 Kotlin 声明，以及 yaw-world-protocol 仓库里对 simulator 的路径依赖、`ffi.rs` 的 `sim_run_json`/`params_of`、`jni.rs` 的 `simRun` 导出。入口挪到 `NativeSimulator.simRun`（`libsimulator.so`），见 [[core-artifact-contract]] 与 [[record-generate-upload]]。
+`NativeCore.simRun` 的 Kotlin 声明，以及 yaw-world-protocol 仓库里对 simulator 的路径依赖、`ffi.rs` 的 `sim_run_json`/`params_of`、`jni.rs` 的 `simRun` 导出。入口挪到 `NativeSim.simRun`（`libsimulator.so`），见 [[core-artifact-contract]] 与 [[record-generate-upload]]。

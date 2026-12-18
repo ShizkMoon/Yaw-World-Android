@@ -26,7 +26,7 @@ import com.google.gson.JsonParser
  *
  * `yaw` is this client's own ledger; neither the mods repository nor any parser of the mod shape
  * knows the key, so the document as a whole is a legal mod and can be handed to
- * [gh.shizkmoon.yawworld.data.api.NativeSimulator.simRun] whole.
+ * [gh.shizkmoon.yawworld.data.api.NativeSim.simRun] whole.
  */
 data class CampusDocument(
     /** The school string the document was filed under, as the session spells it. */

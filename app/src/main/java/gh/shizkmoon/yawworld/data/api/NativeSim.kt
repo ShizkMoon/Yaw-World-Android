@@ -1,11 +1,7 @@
 package gh.shizkmoon.yawworld.data.api
 
-/** JNI bridge to the Rust simulator library (crate `simulator` in the yaw-world-core workspace). */
-object NativeSimulator {
-    init {
-        System.loadLibrary("simulator")
-    }
-
+/** JNI bridge to the run generator (`core::sim`, the `sim` module tree of the Rust core's one crate). */
+object NativeSim {
     /**
      * 模拟一条可上传的评分跑记录（模拟页的生成器）。`requestJson` 为
      * `{"mod":<school mod 原文 JSON>,"start":[lng,lat],"points":[<打卡点>…],
@@ -52,11 +48,8 @@ object NativeSimulator {
      * "stepsPerTenSec":[…],"speedPerTenSec":[…],"totalSteps","distanceMeters","durationSeconds",
      * "paceSecondsPerKm","avgCadenceSpm","startPoint"}`，或 `{"error":..}`（`raw` 本身是拒绝时
      * 原样透传）。`accuracyMeters`/`altitudeMeters` 的 `null` 是「平台没报」（Kotlin 的 NaN）。
-     * 口径在 simulator 仓库 `src/record.rs`（窗口归属、累计步数差分、`queueNum` 全部与
+     * 口径在 core 的 `src/sim/run/record.rs`（窗口归属、累计步数差分、`queueNum` 全部与
      * `SimRecordBuilder` 逐字同源）。
      */
     external fun simRecord(requestJson: String): String
-
-    /** Simulator library version: `<crate 版本>+<库源文件集 sha256 前 12 位>`，由 simulator 仓库的 `build.rs` 在编译期注入。 */
-    external fun version(): String
 }

@@ -7,7 +7,7 @@
 - 结构索引见 [`README.md`](README.md)；
 - 技术事实在 [`.agents/knowledge/`](.agents/knowledge/)；
 - 其余协作底稿在协作者本地的共享 `.agents/`（见工作区手册）；
-- Rust 核心（`protocol`、`simulator` 两 crate 的 workspace）在 [yaw-world-core](https://github.com/demoliisher/yaw-world-core)。
+- Rust 核心（单 crate `core`，含 `sim` 模块树）在 [yaw-world-core](https://github.com/demoliisher/yaw-world-core)。
 
 ## 0. 协作方式
 
@@ -51,12 +51,8 @@ python -I -X utf8 utils/check.py
 
 ### 3.3 `.so` 由 Gradle 编译
 
-`libprotocol.so`、`libsimulator.so` 不入库，`assembleDebug` / `assembleRelease` 打包时由 Gradle 经 cargo-ndk 从兄弟目录 yaw-world-core workspace 的两个 crate 源码编译（`--release --features jni-bridge`，产物进 `app/build/generated/rustJniLibs/`）。打包前 Gradle 核对两份 `.so` 的 `Java_` 导出与 Kotlin 的 `external fun` 声明是同一集合，不一致时构建失败并列出差额（此前要到运行期才抛 `UnsatisfiedLinkError`）。改了 Rust 源码后重新执行 Gradle 即得新库，没有手动步骤，也没有版本常量。前置：cargo 与 cargo-ndk 在 PATH、NDK 27.2.12479018 在 SDK 下；ZCode 的 Git Bash 不继承用户变量，导出方法见 [[cargo-toolchain]]。workspace 不在兄弟目录时用 `-PyawWorld.coreHome=`（Windows 风格路径）。细节见 [[core-artifact-contract]]。
+`libcore.so` 不入库，`assembleDebug` / `assembleRelease` 打包时由 Gradle 经 cargo-ndk 从兄弟目录 yaw-world-core 的 crate 目录编译（`--release --features jni-bridge`，产物进 `app/build/generated/rustJniLibs/`）。打包前 Gradle 核对 `.so` 的 `Java_` 导出与 Kotlin 的 `external fun` 声明是同一集合，不一致时构建失败并列出差额（此前要到运行期才抛 `UnsatisfiedLinkError`）。改了 Rust 源码后重新执行 Gradle 即得新库，没有手动步骤，也没有版本常量。前置：cargo 与 cargo-ndk 在 PATH、NDK 27.2.12479018 在 SDK 下；ZCode 的 Git Bash 不继承用户变量，导出方法见 [[cargo-toolchain]]。crate 目录不在兄弟位置时用 `-PyawWorld.coreHome=`（Windows 风格路径）。细节见 [[core-artifact-contract]]。
 
-### 3.4 模拟器联调
-
-联调事实（官方单通道、debug 包名、fill-login）见 [[emulator-debugging]] 与 [[real-device-iqoo-debug]]。最易踩：`adb push` 到 `/sdcard/...` 加 `MSYS_NO_PATHCONV=1`；iQOO 的 `adb install -r` 回 Success 但弹确认窗要手动点「继续安装」；登录凭据在共享 `.agents/secrets/`，agent 不读。
-
-### 3.5 构建 daemon 内存治理
+### 3.4 构建 daemon 内存治理
 
 Gradle / Kotlin daemon 空闲常驻 ~1.4GB / ~1.9GB（3h / 2h 后自灭），每轮任务结束直接删。

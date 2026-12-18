@@ -109,21 +109,20 @@ jobs:
           # For the Android `.so` files; the host target comes with the toolchain.
           targets: aarch64-linux-android
 
-      - name: Build host protocol and simulator libraries
+      - name: Build the host core library
         run: |
           # The JVM unit tests exercise the real Rust core (the Kotlin packet
-          # oracle was deleted, there is no fallback): without host
-          # libprotocol.so and libsimulator.so on the test JVM's
-          # java.library.path, every test that touches NativeCore or
-          # NativeSimulator fails by design. The core workspace is public, so
-          # CI builds both debug cdylibs into one staging tree and the gradle
+          # oracle was deleted, there is no fallback): without the host
+          # libcore.so on the test JVM's java.library.path, every test that
+          # touches NativeCore or NativeSim fails by design. The core
+          # repository is public, so CI builds the debug cdylib and the gradle
           # testOptions contract (app/build.gradle.kts) turns
-          # $YAW_WORLD_CORE_HOME into java.library.path. Both DLLs land in the
-          # workspace root's target/debug.
+          # $YAW_WORLD_CORE_HOME into java.library.path. The DLL lands in the
+          # checkout's target/debug.
           # jni-bridge must be on: without it the JNI symbols are absent and
           # the tests fail with NPEs instead of a clear message.
           # `git clone --depth 1 <url> <sha>` does not accept a commit, so the
-          # workspace is initialised and the pinned commit fetched directly.
+          # checkout is initialised and the pinned commit fetched directly.
           clone_at() {
             git init -q "$2"
             git -C "$2" remote add origin "$1"
@@ -132,17 +131,15 @@ jobs:
           }
           clone_at "$CORE_REPO" "$RUNNER_TEMP/yaw-world-core" "$CORE_REF"
           cargo build \
-            --manifest-path "$RUNNER_TEMP/yaw-world-core/Cargo.toml" \
-            -p protocol -p simulator \
+            --manifest-path "$RUNNER_TEMP/yaw-world-core/core/Cargo.toml" \
             --features jni-bridge \
             --target-dir "$RUNNER_TEMP/host-natives/target"
-          ls "$RUNNER_TEMP/host-natives/target/debug" \
-            | grep -E '^libprotocol\.so$|^libsimulator\.so$'
+          ls "$RUNNER_TEMP/host-natives/target/debug" | grep -E '^libcore\.so$'
 
       - name: Install cargo-ndk
         run: |
-          # assembleRelease builds both Android `.so` files through cargo-ndk
-          # (app/build.gradle.kts), from the pinned checkouts cloned above.
+          # assembleRelease builds the Android `.so` through cargo-ndk
+          # (app/build.gradle.kts), from the pinned checkout cloned above.
           cargo install cargo-ndk --locked
 
       - name: Unit tests

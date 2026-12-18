@@ -32,7 +32,7 @@ import gh.shizkmoon.yawworld.data.api.DeviceIdentity
 import gh.shizkmoon.yawworld.data.api.NativeCore
 import gh.shizkmoon.yawworld.data.api.NativeSession
 import gh.shizkmoon.yawworld.data.api.NativeData
-import gh.shizkmoon.yawworld.data.api.NativeSimulator
+import gh.shizkmoon.yawworld.data.api.NativeSim
 import gh.shizkmoon.yawworld.data.api.SportsWorldApi
 import gh.shizkmoon.yawworld.data.auth.AuthRepository
 import gh.shizkmoon.yawworld.data.auth.RememberedCredentialsStore

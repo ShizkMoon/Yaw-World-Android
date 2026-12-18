@@ -10,8 +10,8 @@ A failed step doesn't stop the run, so one pass shows everything that needs
 fixing; a step that needs a failed one is skipped instead. The exit code is
 non-zero when any step failed or was skipped.
 
-The Rust workspace is looked up next to this one; --core-home names another
-checkout, the same one the Gradle property yawWorld.coreHome takes.
+The Rust crate is looked up next to this one (yaw-world-core/core); --core-home names
+another checkout, the same one the Gradle property yawWorld.coreHome takes.
 """
 import argparse
 import os
@@ -30,14 +30,12 @@ def step(name, cwd, *command, env=None, needs=()):
 
 def steps(core: Path) -> list[dict]:
     gradlew = "gradlew.bat" if os.name == "nt" else "./gradlew"
-    homes = {"YAW_WORLD_CORE_HOME": str(core)}
+    homes = {"YAW_WORLD_CORE_HOME": str(core.parent)}
     return [
-        # Both crates in one run: the workspace builds and tests them together.
         step("core-tests", core, "cargo", "test", "--workspace"),
-        # cargo test rebuilds the host DLLs without jni-bridge, which leaves the JVM tests without
-        # a single Java_ symbol; this is release.yml's step that puts the testable ones back.
-        step("core-host-lib", core, "cargo", "build", "-p", "protocol", "-p", "simulator",
-             "--features", "jni-bridge"),
+        # cargo test rebuilds the host DLL without jni-bridge, which leaves the JVM tests without
+        # a single Java_ symbol; this is release.yml's step that puts the testable one back.
+        step("core-host-lib", core, "cargo", "build", "--features", "jni-bridge"),
         # --rerun: the test task doesn't track the host DLLs it loads at runtime, so after a
         # Rust-only change Gradle would call it up-to-date and no test would run at all.
         step("unit-tests", REPO, gradlew, ":app:testDebugUnitTest", "--rerun", "--console=plain", env=homes,
@@ -120,7 +118,7 @@ def problems_in(core: Path) -> list[str]:
     if not (java and java.is_file()) and not shutil.which("java"):
         found.append("JAVA_HOME doesn't point at a JDK and java is not on PATH: gradlew needs one of them.")
     if not (core / "Cargo.toml").is_file():
-        found.append(f"core workspace not found at {core}: clone yaw-world-core next to this "
+        found.append(f"core crate not found at {core}: clone yaw-world-core next to this "
                      f"repository or pass --core-home (a Windows-style path on Windows).")
     return found
 
@@ -128,7 +126,7 @@ def problems_in(core: Path) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("steps", nargs="*", metavar="STEP", help="only the named steps; default: all of them")
-    parser.add_argument("--core-home", type=Path, default=REPO.parent / "yaw-world-core")
+    parser.add_argument("--core-home", type=Path, default=REPO.parent / "yaw-world-core" / "core")
     parser.add_argument("--mapping-gate", action="store_true",
                         help="only verify the R8 mapping against the Gson model packages")
     args = parser.parse_args()
