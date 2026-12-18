@@ -1,7 +1,7 @@
 ---
 name: deleted-things
 description: 已删除的东西清单：底图链、CampusMap、演示模式、OEM 皮肤层、genRunTrack/TrackFabricator、campus-nav 清单链、归档目录、逆向工具——旧文档提到别照着恢复
-updated: 2026-12-06
+updated: 2026-12-18
 ---
 
 # 已删除的东西（旧文档提到别照着恢复）
@@ -42,7 +42,7 @@ updated: 2026-12-06
 
 ## 重构删除的死代码（2026-11-23，约 500 行）
 
-联调现场（`.w/` 29 个文件含真实围栏坐标与打卡点名、`tools/.pair.json`、`tools/.fp*.out|err` 含真实 token）、资产真实地名（`campus-roads.json` 107 个 OSM 名称清空成虚构演示校名）、死代码（`MapProjection.kt` 整份、`CampusRoads` 七个零调用成员、`core/test_encrypt.rs`（该文件现随 yaw-world-protocol 仓库））。
+联调现场（`.w/` 29 个文件含真实围栏坐标与打卡点名、`tools/.pair.json`、`tools/.fp*.out|err` 含真实 token）、资产真实地名（`campus-roads.json` 107 个 OSM 名称清空成虚构演示校名）、死代码（`MapProjection.kt` 整份、`CampusRoads` 七个零调用成员、`core/test_encrypt.rs`（该文件现随 yaw-world-core 的 protocol crate））。
 
 ## 生成链旧实现（2026-12-05 删，换 sim）
 

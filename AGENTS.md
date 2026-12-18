@@ -7,8 +7,7 @@
 - 结构索引见 [`README.md`](README.md)；
 - 技术事实在 [`.agents/knowledge/`](.agents/knowledge/)；
 - 其余协作底稿在协作者本地的共享 `.agents/`（见工作区手册）；
-- 协议核心在 [yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol)；
-- 轨迹生成器在 [yaw-world-running-simulator](https://github.com/demoliisher/yaw-world-running-simulator)。
+- Rust 核心（`protocol`、`simulator` 两 crate 的 workspace）在 [yaw-world-core](https://github.com/demoliisher/yaw-world-core)。
 
 ## 0. 协作方式
 
@@ -46,13 +45,13 @@ export JAVA_HOME='<JDK 路径>'
 python -I -X utf8 utils/check.py
 ```
 
-一条命令跑完两个 Rust 仓库的 `cargo test`、带 `jni-bridge` 的宿主库、`testDebugUnitTest` 与 `assembleRelease`（后三样即 `release.yml` 的步骤），某一步失败后其余步骤照跑，结束时按步列出结果与用时。只跑其中几步时在命令后列步骤名，名称见脚本的 `--help`。
+一条命令跑完 Rust 核心 workspace 的 `cargo test`、带 `jni-bridge` 的宿主库、`testDebugUnitTest` 与 `assembleRelease`（后三样即 `release.yml` 的步骤），某一步失败后其余步骤照跑，结束时按步列出结果与用时。只跑其中几步时在命令后列步骤名，名称见脚本的 `--help`。
 
-细节（代理参数、服务域名常量、测试基线、单步命令、两个 `YAW_WORLD_*` 环境变量**必须 Windows 风格路径**，Git Bash 的 `/d/...` 会让真 core 用例大片失败）见 [[client-build-constraints]]。测试总数**不硬记**，实跑后改文档数字。
+细节（代理参数、服务域名常量、测试基线、单步命令、`YAW_WORLD_CORE_HOME` 环境变量**必须 Windows 风格路径**，Git Bash 的 `/d/...` 会让真 core 用例大片失败）见 [[client-build-constraints]]。测试总数**不硬记**，实跑后改文档数字。
 
 ### 3.3 `.so` 由 Gradle 编译
 
-`libprotocol.so`、`libsimulator.so` 不入库，`assembleDebug` / `assembleRelease` 打包时由 Gradle 经 cargo-ndk 从兄弟目录的两个 Rust 仓库源码编译（`--release --features jni-bridge`，产物进 `app/build/generated/rustJniLibs/`）。打包前 Gradle 核对两份 `.so` 的 `Java_` 导出与 Kotlin 的 `external fun` 声明是同一集合，不一致时构建失败并列出差额（此前要到运行期才抛 `UnsatisfiedLinkError`）。改了 Rust 源码后重新执行 Gradle 即得新库，没有手动步骤，也没有版本常量。前置：cargo 与 cargo-ndk 在 PATH、NDK 27.2.12479018 在 SDK 下；ZCode 的 Git Bash 不继承用户变量，导出方法见 [[cargo-toolchain]]。Rust 仓库不在兄弟目录时用 `-PyawWorld.protocolHome=` / `-PyawWorld.simulatorHome=`（Windows 风格路径）。细节见 [[core-artifact-contract]]。
+`libprotocol.so`、`libsimulator.so` 不入库，`assembleDebug` / `assembleRelease` 打包时由 Gradle 经 cargo-ndk 从兄弟目录 yaw-world-core workspace 的两个 crate 源码编译（`--release --features jni-bridge`，产物进 `app/build/generated/rustJniLibs/`）。打包前 Gradle 核对两份 `.so` 的 `Java_` 导出与 Kotlin 的 `external fun` 声明是同一集合，不一致时构建失败并列出差额（此前要到运行期才抛 `UnsatisfiedLinkError`）。改了 Rust 源码后重新执行 Gradle 即得新库，没有手动步骤，也没有版本常量。前置：cargo 与 cargo-ndk 在 PATH、NDK 27.2.12479018 在 SDK 下；ZCode 的 Git Bash 不继承用户变量，导出方法见 [[cargo-toolchain]]。workspace 不在兄弟目录时用 `-PyawWorld.coreHome=`（Windows 风格路径）。细节见 [[core-artifact-contract]]。
 
 ### 3.4 模拟器联调
 

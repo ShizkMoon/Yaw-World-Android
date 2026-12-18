@@ -12,7 +12,7 @@ import kotlin.math.abs
  *
  * The wire orchestration — `gmttime`, the OBS ticket, the envelope `PUT`, `save/record`, the
  * duplicate (`10304`) and signature-rejection branches — lives in core now
- * (`yaw-world-protocol/src/session/submit.rs`, exposed through `NativeSession.submitChain`). This
+ * (`yaw-world-core/protocol/src/session/submit.rs`, exposed through `NativeSession.submitChain`). This
  * object keeps the three things that stay on the Kotlin side of the door:
  *
  * - the **clock gate**: `RunUploadHelper.OooO0OO` blocks the upload when the device clock differs

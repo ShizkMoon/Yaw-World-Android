@@ -1,6 +1,6 @@
 package gh.shizkmoon.yawworld.data.api
 
-/** JNI bridge to the Rust simulator library (crate `simulator`, repository yaw-world-running-simulator). */
+/** JNI bridge to the Rust simulator library (crate `simulator` in the yaw-world-core workspace). */
 object NativeSimulator {
     init {
         System.loadLibrary("simulator")

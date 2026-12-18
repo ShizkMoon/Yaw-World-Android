@@ -47,12 +47,12 @@ data class RunReport(
  * then as a `RunReportInput` projection over core (`CoreRunPacket`/`RunReportBuilder`, deleted
  * here): every surviving piece of that chain — the snapshot mint's two clock rules
  * (`stopWallClockMillis`, `flagStamp`), the field mapping, the two-column row merge — is
- * `yaw-world-protocol/src/api/report/savedrun.rs` now, and this object is the glue: serialise the
+ * `yaw-world-core/protocol/src/api/report/savedrun.rs` now, and this object is the glue: serialise the
  * run through [TrackCodec]'s own disk codec (the one shape both sides already agree on), call
  * [NativeCore.savedRunPacket], read the packet back.
  *
  * The wire-format rules (datum contract, the 31 signed keys, the 11 envelope keys, the MET table)
- * are documented where they are implemented — `yaw-world-protocol/src/api/report/` — each pinned
+ * are documented where they are implemented — `yaw-world-core/protocol/src/api/report/` — each pinned
  * by `cargo test`.
  */
 object SavedRunPackets {

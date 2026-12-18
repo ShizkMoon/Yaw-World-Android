@@ -1,7 +1,7 @@
 ---
 name: cargo-toolchain
 description: 两台机器 cargo 都已装但路径与目标不同：ShizkMoon 在 PATH 默认目标即可，demoliisher 在 D:\Program Files\rust 只能 GNU 目标
-updated: 2026-12-12
+updated: 2026-12-18
 ---
 
 # 两台机器的 cargo 工具链（都可用，结论不可互换）
@@ -15,7 +15,7 @@ updated: 2026-12-12
 `cargo 1.100.0`、`rustc 1.100.0`、`cargo-ndk 4.1.2` 都在 PATH，三个 Android target 已装。`ANDROID_NDK_HOME` / `ANDROID_SDK_ROOT` / `ANDROID_HOME` 都是空的，`local.properties` 的 `sdk.dir` cargo-ndk 不读；这台机器的 NDK 在 SDK 目录外（目录名 `android-ndk-r27c`，与 ywa 钉的 `ndkVersion` 27.2.12479018 对不上），Gradle 编 `.so` 前要显式给：
 
 ```bash
-# 工作目录：yaw-world-protocol 仓库（github.com/demoliisher/yaw-world-protocol）
+# 工作目录：yaw-world-core 仓库（github.com/demoliisher/yaw-world-core）
 
 rustup run stable-x86_64-pc-windows-gnu cargo test
 

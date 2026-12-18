@@ -33,7 +33,7 @@ data class LoginReply(val reply: ApiReply, val session: LoginSession?, val sessi
 /**
  * The whole network layer, over `protocol` (the Rust core library).
  *
- * Every call is one `NativeProtocol.apiCall` with a row name that `yaw-world-protocol/src/api/endpoints.rs`
+ * Every call is one `NativeProtocol.apiCall` with a row name that `yaw-world-core/protocol/src/api/endpoints.rs`
  * defines: the method, path, query, the 24 headers, the header signature, the body envelope and
  * the response envelope are all core's. This class only decides which row, hands over the params
  * the caller built, and gives the session document the row signs with.
@@ -248,7 +248,7 @@ class CoreGateway(
 
     /**
      * The session document a gateway call signs with, built by core's `Session`
-     * (`yaw-world-protocol/src/session/mod.rs`).
+     * (`yaw-world-core/protocol/src/session/mod.rs`).
      *
      * The device block goes over as its nine values in core's `DEVICE_FIELDS` order, and core
      * builds the rest. This class used to spell the whole document out field by

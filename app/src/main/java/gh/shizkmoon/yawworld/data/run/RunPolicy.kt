@@ -193,7 +193,7 @@ interface RunPolicyRepository {
 
 /**
  * `POST api/v70103/runModePolicy` 的门读取：解析在 core（`NativeCore.runPolicy` →
- * `yaw-world-protocol/src/api/points.rs` 的规则表），这里把表拼回 [RunPolicy]。业务错误码
+ * `yaw-world-core/protocol/src/api/points.rs` 的规则表），这里把表拼回 [RunPolicy]。业务错误码
  * （除 0/10000）与缺 `policy` 的应答由门报错，走调用方的失败分支。
  */
 class RemoteRunPolicyRepository(

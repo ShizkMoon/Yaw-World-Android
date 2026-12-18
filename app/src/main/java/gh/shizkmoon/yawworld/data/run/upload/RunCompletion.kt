@@ -24,7 +24,7 @@ data class RunOutcome(
 
 /**
  * The verdicts the official client computes at 结束 — one door over
- * `yaw-world-protocol/src/data/verdict.rs`（`NativeCore.runVerdict`），判定引擎在 core，这里只剩
+ * `yaw-world-core/protocol/src/data/verdict.rs`（`NativeCore.runVerdict`），判定引擎在 core，这里只剩
  * 请求的拼装与答案的读取：
  *
  * - [isUploadable] 是 `OutdoorRunViewModel.finishRun` 的上传门（`mTotalTime <= 30 || mTotalDis <

@@ -23,7 +23,7 @@ import kotlinx.coroutines.sync.withLock
  *  - `POST api/v67/student/choose/class`  → `BasicBean<String>`            (body NOT known)
  *  - `POST api/v43/student/cancel/class`  → `BasicBean<String>`            (no parameters at all)
  *
- * The read goes through core's `teacherList` table (`yaw-world-protocol/src/api/forms.rs`): the
+ * The read goes through core's `teacherList` table (`yaw-world-core/protocol/src/api/forms.rs`): the
  * `TeaClassResModel` data document in, the `Teacher` rows plus `quitClass`/`semesterName`/the
  * bound row out — `.agents/knowledge/api-endpoint-contracts.md` §9 has the wire keys.
  *

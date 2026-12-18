@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Runs what release.yml runs, plus the tests of the two Rust repositories, from one command.
+"""Runs what release.yml runs, plus the tests of the Rust core workspace, from one command.
 
-The steps run in this order: protocol-tests, simulator-tests, protocol-host-lib,
-simulator-host-lib, unit-tests, release-apk.
+The steps run in this order: core-tests, core-host-lib, unit-tests, release-apk.
 
     python -I -X utf8 utils/check.py                 # every step
     python -I -X utf8 utils/check.py unit-tests      # only the named steps
@@ -11,9 +10,8 @@ A failed step doesn't stop the run, so one pass shows everything that needs
 fixing; a step that needs a failed one is skipped instead. The exit code is
 non-zero when any step failed or was skipped.
 
-The Rust repositories are looked up next to this one; --protocol-home and
---simulator-home name other checkouts, the same ones the Gradle properties
-yawWorld.protocolHome / yawWorld.simulatorHome take.
+The Rust workspace is looked up next to this one; --core-home names another
+checkout, the same one the Gradle property yawWorld.coreHome takes.
 """
 import argparse
 import os
@@ -30,22 +28,22 @@ def step(name, cwd, *command, env=None, needs=()):
     return {"name": name, "cwd": cwd, "command": command, "env": env or {}, "needs": needs}
 
 
-def steps(protocol: Path, simulator: Path) -> list[dict]:
+def steps(core: Path) -> list[dict]:
     gradlew = "gradlew.bat" if os.name == "nt" else "./gradlew"
-    homes = {"YAW_WORLD_PROTOCOL_HOME": str(protocol), "YAW_WORLD_SIMULATOR_HOME": str(simulator)}
+    homes = {"YAW_WORLD_CORE_HOME": str(core)}
     return [
-        step("protocol-tests", protocol, "cargo", "test"),
-        step("simulator-tests", simulator, "cargo", "test"),
-        # cargo test rebuilds the host DLL without jni-bridge, which leaves the JVM tests without
-        # a single Java_ symbol; these are release.yml's step that puts the testable one back.
-        step("protocol-host-lib", protocol, "cargo", "build", "--features", "jni-bridge"),
-        step("simulator-host-lib", simulator, "cargo", "build", "--features", "jni-bridge"),
+        # Both crates in one run: the workspace builds and tests them together.
+        step("core-tests", core, "cargo", "test", "--workspace"),
+        # cargo test rebuilds the host DLLs without jni-bridge, which leaves the JVM tests without
+        # a single Java_ symbol; this is release.yml's step that puts the testable ones back.
+        step("core-host-lib", core, "cargo", "build", "-p", "protocol", "-p", "simulator",
+             "--features", "jni-bridge"),
         # --rerun: the test task doesn't track the host DLLs it loads at runtime, so after a
         # Rust-only change Gradle would call it up-to-date and no test would run at all.
         step("unit-tests", REPO, gradlew, ":app:testDebugUnitTest", "--rerun", "--console=plain", env=homes,
-             needs=("protocol-host-lib", "simulator-host-lib")),
+             needs=("core-host-lib",)),
         step("release-apk", REPO, gradlew, ":app:assembleRelease", "--console=plain",
-             f"-PyawWorld.protocolHome={protocol}", f"-PyawWorld.simulatorHome={simulator}"),
+             f"-PyawWorld.coreHome={core}"),
     ]
 
 
@@ -96,7 +94,7 @@ def verify_mapping(mapping: Path) -> str | None:
     return None
 
 
-def check_mapping(protocol: Path, simulator: Path) -> int:
+def check_mapping() -> int:
     """The mapping gate, as a step of its own so `check.py mapping-gate` is runnable alone."""
     mapping = REPO / "app" / "build" / "outputs" / "mapping" / "release" / "mapping.txt"
     if not mapping.is_file():
@@ -110,7 +108,7 @@ def check_mapping(protocol: Path, simulator: Path) -> int:
     return 0
 
 
-def problems_in(protocol: Path, simulator: Path) -> list[str]:
+def problems_in(core: Path) -> list[str]:
     """What stops every step up front; empty when the environment can run them."""
     found = []
     if not shutil.which("cargo"):
@@ -121,29 +119,27 @@ def problems_in(protocol: Path, simulator: Path) -> list[str]:
     java = Path(java_home, "bin", "java.exe" if os.name == "nt" else "java") if java_home else None
     if not (java and java.is_file()) and not shutil.which("java"):
         found.append("JAVA_HOME doesn't point at a JDK and java is not on PATH: gradlew needs one of them.")
-    for name, home in (("protocol", protocol), ("simulator", simulator)):
-        if not (home / "Cargo.toml").is_file():
-            found.append(f"{name} checkout not found at {home}: clone it next to this repository "
-                         f"or pass --{name}-home (a Windows-style path on Windows).")
+    if not (core / "Cargo.toml").is_file():
+        found.append(f"core workspace not found at {core}: clone yaw-world-core next to this "
+                     f"repository or pass --core-home (a Windows-style path on Windows).")
     return found
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("steps", nargs="*", metavar="STEP", help="only the named steps; default: all of them")
-    parser.add_argument("--protocol-home", type=Path, default=REPO.parent / "yaw-world-protocol")
-    parser.add_argument("--simulator-home", type=Path, default=REPO.parent / "yaw-world-running-simulator")
+    parser.add_argument("--core-home", type=Path, default=REPO.parent / "yaw-world-core")
     parser.add_argument("--mapping-gate", action="store_true",
                         help="only verify the R8 mapping against the Gson model packages")
     args = parser.parse_args()
     if args.mapping_gate:
-        return check_mapping(args.protocol_home, args.simulator_home)
-    everything = steps(args.protocol_home, args.simulator_home)
+        return check_mapping()
+    everything = steps(args.core_home)
     names = [s["name"] for s in everything]
     unknown = [name for name in args.steps if name not in names]
     if unknown:
         parser.error(f"unknown step(s) {', '.join(unknown)}; choose from: {', '.join(names)}")
-    problems = problems_in(args.protocol_home, args.simulator_home)
+    problems = problems_in(args.core_home)
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 2
@@ -171,7 +167,7 @@ def main() -> int:
         # The release build's own promise: R8's mapping keeps every Gson reflection model
         # verbatim. Runs right after release-apk so a keep-rule gap is red in the same pass.
         if s["name"] == "release-apk":
-            gate = check_mapping(args.protocol_home, args.simulator_home)
+            gate = check_mapping()
             if gate:
                 failed.add("mapping-gate")
                 results.append(("mapping-gate", "FAILED", time.perf_counter() - start))

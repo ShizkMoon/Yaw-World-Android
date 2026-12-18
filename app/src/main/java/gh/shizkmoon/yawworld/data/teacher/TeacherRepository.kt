@@ -7,7 +7,7 @@ import gh.shizkmoon.yawworld.data.model.TeacherBindingStatus
  * Teacher discovery and binding.
  *
  * The wire document (`api/v69/student/get/class` → `TeaClassResModel`) is mapped into [Teacher]
- * rows by core's `teacherList` table (`yaw-world-protocol/src/api/forms.rs`, 2026-12-17 下放自
+ * rows by core's `teacherList` table (`yaw-world-core/protocol/src/api/forms.rs`, 2026-12-17 下放自
  * 这里的 `TeacherMapping`); this side keeps the wording and the two display constants. Bind/unbind
  * paths are confirmed; their request bodies are not —
  * see `.agents/knowledge/login-flow-contract.md` and `.agents/knowledge/client-data-mappings.md`.

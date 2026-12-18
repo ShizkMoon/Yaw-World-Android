@@ -34,17 +34,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      # The two Rust repos are cloned at these exact commits, never at their
+      # The Rust core workspace is cloned at this exact commit, never at its
       # moving `main`: a release must build the same source every time. Both
       # the host libraries for the JVM tests and the Android `.so` files are
-      # compiled from these commits.
-      CORE_REPO: https://github.com/demoliisher/yaw-world-protocol
-      # 712b114 = the teacherList form table; the unit tests
-      # (RemoteTeacherRepositoryTest) run against this checkout, so the
+      # compiled from this commit.
+      CORE_REPO: https://github.com/demoliisher/yaw-world-core
+      # The workspace tip: it carries the protocol crate at 712b114 (the
+      # teacherList form table) and the simulator crate at e9e7c2e. The unit
+      # tests (RemoteTeacherRepositoryTest) run against this checkout, so the
       # pin must carry every behaviour the tests assert.
-      CORE_REF: 712b1144a492bb628428bb4af1fa72e6f26c673f  # full SHA: fetch by short SHA is refused
-      SIMULATOR_REPO: https://github.com/demoliisher/yaw-world-running-simulator
-      SIMULATOR_REF: e9e7c2e5af7324f5b6eb18a47b3679062ae6452d
+      CORE_REF: ae110faf61fa948b8a06626d6f914b24e46c32ad  # full SHA: fetch by short SHA is refused
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -116,30 +115,25 @@ jobs:
           # oracle was deleted, there is no fallback): without host
           # libprotocol.so and libsimulator.so on the test JVM's
           # java.library.path, every test that touches NativeCore or
-          # NativeSimulator fails by design. Both source repos are public, so
+          # NativeSimulator fails by design. The core workspace is public, so
           # CI builds both debug cdylibs into one staging tree and the gradle
           # testOptions contract (app/build.gradle.kts) turns
-          # $YAW_WORLD_PROTOCOL_HOME into java.library.path.
+          # $YAW_WORLD_CORE_HOME into java.library.path. Both DLLs land in the
+          # workspace root's target/debug.
           # jni-bridge must be on: without it the JNI symbols are absent and
           # the tests fail with NPEs instead of a clear message.
-          # `git clone --depth 1 <url> <sha>` does not accept a commit, so each
-          # repo is initialised and the pinned commit fetched directly.
+          # `git clone --depth 1 <url> <sha>` does not accept a commit, so the
+          # workspace is initialised and the pinned commit fetched directly.
           clone_at() {
             git init -q "$2"
             git -C "$2" remote add origin "$1"
             git -C "$2" fetch -q --depth 1 origin "$3"
             git -C "$2" checkout -q FETCH_HEAD
           }
-          clone_at "$CORE_REPO" "$RUNNER_TEMP/yaw-world-protocol" "$CORE_REF"
-          clone_at "$SIMULATOR_REPO" \
-            "$RUNNER_TEMP/yaw-world-running-simulator" "$SIMULATOR_REF"
+          clone_at "$CORE_REPO" "$RUNNER_TEMP/yaw-world-core" "$CORE_REF"
           cargo build \
-            --manifest-path "$RUNNER_TEMP/yaw-world-protocol/Cargo.toml" \
-            --features jni-bridge \
-            --target-dir "$RUNNER_TEMP/host-natives/target"
-          cargo build \
-            --manifest-path \
-              "$RUNNER_TEMP/yaw-world-running-simulator/Cargo.toml" \
+            --manifest-path "$RUNNER_TEMP/yaw-world-core/Cargo.toml" \
+            -p protocol -p simulator \
             --features jni-bridge \
             --target-dir "$RUNNER_TEMP/host-natives/target"
           ls "$RUNNER_TEMP/host-natives/target/debug" \
@@ -153,7 +147,7 @@ jobs:
 
       - name: Unit tests
         env:
-          YAW_WORLD_PROTOCOL_HOME: ${{ runner.temp }}/host-natives
+          YAW_WORLD_CORE_HOME: ${{ runner.temp }}/host-natives
         run: ./gradlew :app:testDebugUnitTest --console=plain
 
       - name: Resolve build inputs
@@ -182,12 +176,11 @@ jobs:
       - name: Assemble release APK
         # The gateway origin is a Kotlin constant (AppContainer.kt
         # SERVER_BASE_URL), not a build input: one channel, nothing to inject.
-        # The two Rust checkouts are not siblings of this repository here, so
-        # Gradle is told where they are; it builds both `.so` files from them.
+        # The Rust workspace is not a sibling of this repository here, so
+        # Gradle is told where it is; it builds both `.so` files from it.
         run: |
           ./gradlew :app:assembleRelease --console=plain \
-            -PyawWorld.protocolHome="$RUNNER_TEMP/yaw-world-protocol" \
-            -PyawWorld.simulatorHome="$RUNNER_TEMP/yaw-world-running-simulator"
+            -PyawWorld.coreHome="$RUNNER_TEMP/yaw-world-core"
 
       - name: Verify signing and package the artifact
         id: package

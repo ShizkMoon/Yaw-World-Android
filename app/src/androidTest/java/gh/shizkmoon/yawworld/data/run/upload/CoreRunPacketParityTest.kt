@@ -26,7 +26,7 @@ import org.junit.runner.RunWith
  *
  * B-5 删掉了 Kotlin oracle（`buildInKotlin`），2026-12 起构包整条链进了 core
  * （`SavedRunPackets` 门，`api/report/savedrun.rs`），规则断言由
- * `yaw-world-protocol/src/api/report/` 的单测完成。这一份留下的是**设备上才有意义**的两条：
+ * `yaw-world-core/protocol/src/api/report/` 的单测完成。这一份留下的是**设备上才有意义**的两条：
  * ART 的 bionic libm 与 core 链接的是同一个库，逐点距离的位级必须一致（桌面 JVM 是 HotSpot
  * 的实现，比不了）；以及真机上 [NativeProtocol.savedRunPacket] 加载得住、输入能答全。
  */

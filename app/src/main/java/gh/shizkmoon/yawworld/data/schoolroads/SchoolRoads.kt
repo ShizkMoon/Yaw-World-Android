@@ -23,7 +23,7 @@ import com.google.gson.JsonObject
  * Normalization is deliberately boring and stable: NFKC (full-width → half-width), drop
  * whitespace and the punctuation that campuses vary on (dots, dashes, brackets, commas), then
  * lowercase. Changing it would orphan every cached road-network entry, so the rule lives in
- * one place — `yaw-world-protocol/src/data/school_key.rs`, pinned there by a test against known spellings — and
+ * one place — `yaw-world-core/protocol/src/data/school_key.rs`, pinned there by a test against known spellings — and
  * this object only asks core for the answer.
  *
  * No real school name appears in this repository: only the digest is committed, and core's test
@@ -83,7 +83,7 @@ data class SchoolRoads(
 /**
  * 校内路网 GeoJSON（mod 的 `roads` 段）→ [SchoolRoads]。
  *
- * The parse itself is core's (`yaw-world-protocol/src/data/school_roads.rs`), which is also the one place the
+ * The parse itself is core's (`yaw-world-core/protocol/src/data/school_roads.rs`), which is also the one place the
  * GeoJSON `[lon, lat]` order is swapped into latitude-first [GeoPoint]s — swapping it in two
  * places is how a campus ends up drawn in another hemisphere without anything failing. This object
  * only re-shapes core's answer, whose points are already `[lat, lng]` GCJ-02.

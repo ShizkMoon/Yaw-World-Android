@@ -13,6 +13,6 @@ updated: 2026-12-07
 
 **为什么保留归一化**：服务端同一校区在不同接口里会带空格、不带空格、用全角或半角括号，归一化后本地缓存必须同键（服务端 `campusName` 与 `user/info` 口径不同）。mod 文件名选原文口径是 mods 仓库的发布决定（清单与文件名天然一致，客户端不改原文）。
 
-归一化规则由 core 的单测钉死（`yaw-world-protocol/src/data/school_key.rs`：同一校区的各种写法同键、去空白去标点但保留校名、空校名无键），Kotlin 侧 `SchoolKey` 是同一份规则的镜像。
+归一化规则由 core 的单测钉死（`yaw-world-core/protocol/src/data/school_key.rs`：同一校区的各种写法同键、去空白去标点但保留校名、空校名无键），Kotlin 侧 `SchoolKey` 是同一份规则的镜像。
 
 摘要单向不可逆，入库文本只出现摘要不出现校名，不泄露真实校名。

@@ -1,7 +1,7 @@
 package gh.shizkmoon.yawworld.data.api
 
 /**
- * The gateway calls this app makes, one method per row of `yaw-world-protocol/src/api/endpoints.rs`.
+ * The gateway calls this app makes, one method per row of `yaw-world-core/protocol/src/api/endpoints.rs`.
  *
  * A method name is the row name and nothing else: method, path, query, headers and both
  * envelopes live in core, so there is no annotation here to drift from it. `body` is the JSON the

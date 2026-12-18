@@ -11,13 +11,13 @@ import org.junit.Test
  * The Kotlin-to-core row contract.
  *
  * After the thin-shell cutover the client no longer carries paths, verbs or headers: it names a row
- * of the Rust endpoint table ([yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol),
- * `src/api/endpoints.rs`) and core builds the request. Two defects remain possible on this
+ * of the Rust endpoint table ([yaw-world-core](https://github.com/demoliisher/yaw-world-core),
+ * `protocol/src/api/endpoints.rs`) and core builds the request. Two defects remain possible on this
  * side — a row name that core does not have (a runtime "unknown endpoint") and a row name that two
  * methods share (one call would silently answer for the other). Both are checked here against the
  * actual Rust table, so the test fails in the same run that introduces the typo. The core lives in
- * its own repository now, so the table is found through `YAW_WORLD_PROTOCOL_HOME` (the yaw-world-protocol
- * checkout); unset, the cross-repo assertions are skipped instead of guessed.
+ * its own repository now, so the table is found through `YAW_WORLD_CORE_HOME` (the yaw-world-core
+ * workspace checkout); unset, the cross-repo assertions are skipped instead of guessed.
  */
 class ApiContractTest {
     @Test
@@ -34,7 +34,7 @@ class ApiContractTest {
     @Test
     fun theGatewayRowSetIsThePinnedOne() {
         // A change here is a change to the wire surface; it must be deliberate and paired with a
-        // new row in yaw-world-protocol/src/api/endpoints.rs.
+        // new row in yaw-world-core/protocol/src/api/endpoints.rs.
         assertEquals(EXPECTED_ROWS, gatewayRows().toSortedSet().toList())
     }
 
@@ -55,9 +55,9 @@ class ApiContractTest {
 
     /** The first string literal of every `get(...)`/`post(...)` row in the Rust table. */
     private fun coreEndpointNames(): Set<String> {
-        val file = coreRepoRoot()?.let { File(it, "src/api/endpoints.rs") }
+        val file = coreRepoRoot()?.let { File(it, "protocol/src/api/endpoints.rs") }
         assumeTrue(
-            "yaw-world-protocol checkout not found; set YAW_WORLD_PROTOCOL_HOME to run this assertion",
+            "yaw-world-core checkout not found; set YAW_WORLD_CORE_HOME to run this assertion",
             file?.isFile == true,
         )
         val pattern = Regex("""\b(?:get|post|put)(?:_query|_path)?\(\s*"([A-Za-z]+)"""")
@@ -81,9 +81,9 @@ class ApiContractTest {
         return fallback
     }
 
-    /** The yaw-world-protocol checkout, pointed at by `YAW_WORLD_PROTOCOL_HOME`; null when unset. */
+    /** The yaw-world-core workspace checkout, pointed at by `YAW_WORLD_CORE_HOME`; null when unset. */
     private fun coreRepoRoot(): File? {
-        val home = System.getenv("YAW_WORLD_PROTOCOL_HOME") ?: return null
+        val home = System.getenv("YAW_WORLD_CORE_HOME") ?: return null
         val dir = File(home).absoluteFile
         return if (dir.isDirectory) dir else null
     }

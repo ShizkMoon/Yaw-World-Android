@@ -1,7 +1,7 @@
 package gh.shizkmoon.yawworld.data.api
 
 /**
- * JNI 桥到 Rust yaw-world-protocol 库。对外面按层拆成六个 object，object 名直接编进 JNI 符号，
+ * JNI 桥到 Rust `protocol` 库（yaw-world-core workspace）。对外面按层拆成六个 object，object 名直接编进 JNI 符号，
  * 调用点一眼可见归属哪层；对应的 Rust 门面表见 core 的 `src/ffi/mod.rs`，JNI 符号分组的
  * Rust 侧文档见 `src/jni.rs`：
  *
@@ -45,7 +45,7 @@ object NativeProtocol {
      *
      * `requestJson` 是 `{"endpoint":<行名>,"params":<体文本>,"vars":{..},"session":<会话文档>}`；
      * 方法、路径、23 个公共头 + `Authorization` + `headerSign`、包体信封与响应信封都由
-     * `yaw-world-protocol/src/api/call.rs` 决定。返回 `{"endpoint","ok","status","error","message","dataJson",
+     * `yaw-world-core/protocol/src/api/call.rs` 决定。返回 `{"endpoint","ok","status","error","message","dataJson",
      * "raw","decrypted"}`：`status` 为 0 表示请求没发出去，`decrypted` 是解开信封后的明文。
      * 输入不成形（行名不认识、占位符没值）时返回 `{"error":..}`。
      */
@@ -67,7 +67,7 @@ object NativeProtocol {
 
     /**
      * 生成一次跑步的上传包体，`requestJson` 是 `{"rrid":..,"salt5":..,"input":<ReportInput>}`，
-     * 与 ffi 辅助层的 `build_run_packet_json` 同一份实现（模型定义见 `yaw-world-protocol/src/api/report/mod.rs`）。
+     * 与 ffi 辅助层的 `build_run_packet_json` 同一份实现（模型定义见 `yaw-world-core/protocol/src/api/report/mod.rs`）。
      *
      * 返回 `{"body","envelope","objectKey","runData","stepsPerTenSec","speedPerTenSec",
      * "laps","segments","fivePointJson","locJson","signFields","originalSign","signature",
@@ -104,7 +104,7 @@ object NativeProtocol {
      * `{"startTime","uuid","sportType"}` 由 core 构造键），或 legacy 记录的
      * `{"detail":<recordDetail 的 data>}`（jsonFromObs=0，轨迹内联，不联网）。
      * 返回 `{"source","runData":[行],"steps","speeds","laps","segments","fixedPoints",
-     * "columnBytes":{列:字节数}}`，或 `{"error":".."}`。规则在 `yaw-world-protocol/src/api/obs_read.rs`。
+     * "columnBytes":{列:字节数}}`，或 `{"error":".."}`。规则在 `yaw-world-core/protocol/src/api/obs_read.rs`。
      */
     external fun obsRunRead(requestJson: String): String
 
@@ -130,7 +130,7 @@ object NativeProtocol {
 }
 
 /**
- * 跑步判定引擎（`yaw-world-protocol/src/collect/mod.rs`）：Kotlin 只推事件，引擎持跑步状态并回答。
+ * 跑步判定引擎（`yaw-world-core/protocol/src/collect/mod.rs`）：Kotlin 只推事件，引擎持跑步状态并回答。
  * 判定层在 Rust，进程内单会话。八个入口一一对应 `Collector::begin/restore/fix/tick/screen_state/
  * pause/resume/finish`（旧名 `NativeCore.collector*` 的前缀由 object 名承担），全部是
  * 「一个 JSON 文档进、一个 JSON 文档出」；钟（`nowElapsedMillis` = `SystemClock.elapsedRealtime`，
@@ -139,7 +139,7 @@ object NativeProtocol {
  * 出口的每一行是报文里的十一键（`lat`/`lng`/`timestampMillis`/`accuracyMeters?`/
  * `altitudeMeters?`/`satellites`/`rowType`/`startsNewSegment`/`locType`/`rowState`/
  * `stepDistance`），**没有** `bdG` 与 `speed`：那两列是报文层从 `locType` + `satellites`
- * 和几何自己派生的（`yaw-world-protocol/src/api/report/rows.rs`）。文档不成形时返回
+ * 和几何自己派生的（`yaw-world-core/protocol/src/api/report/rows.rs`）。文档不成形时返回
  * `{"error":..}`。
  */
 object NativeRun {
@@ -173,7 +173,7 @@ object NativeRun {
 }
 
 /**
- * 数据层（`yaw-world-protocol/src/data/`）：客户端 `data/` 的纯逻辑——校名归一化与 digest、
+ * 数据层（`yaw-world-core/protocol/src/data/`）：客户端 `data/` 的纯逻辑——校名归一化与 digest、
  * 路网清单与几何解析、按 key 读写的文件缓存。仍然是一份 JSON 进、一份 JSON 出；
  * 路径（缓存根）由调用方给，core 不读平台钟、不选目录。文档不成形时返回 `{"error":..}`，
  * 调用方先查字段再取值。
@@ -228,7 +228,7 @@ object NativeData {
      * `{"rows":{"<id>":{"credited":<米>,"invalid":<bool>}},"creditedTotal":<米>}` 或
      * `{"error":".."}`。
      *
-     * 口径在 `yaw-world-protocol/src/data/credited.rs`：单条先过起计线（`minDistance`），
+     * 口径在 `yaw-world-core/protocol/src/data/credited.rs`：单条先过起计线（`minDistance`），
      * 同一自然日（设备时区）的有效跑按开跑时刻依次共用每日上限（`dayGoal`）；无效记录
      * （`complete == false` 或开跑时刻不在 mod 的 `validTime` 窗内）记 0 且不占当日额度。
      * mod 文本缺失或解析不了时不截断、只按 `complete` 判——与 Kotlin 原实现加载 mod 前的读法一致。
@@ -277,7 +277,7 @@ object NativeData {
      * `{"error":".."}`：`classes` 里每班是 `{cid,className,myClass,maxStudent,studentCount}`
      * （绑定老师的班上两个计数键为 null），`boundTeacher` 是 `myTeacher` 那行（多行取第一行），
      * 全 false 时为 null——退学期读法的形状。行按 `mid` 去重（首行保留）；`mid` 为 0 或名字
-     * 空白的行被丢弃。口径在 `yaw-world-protocol/src/api/forms.rs` 的 `teacher_list`。
+     * 空白的行被丢弃。口径在 `yaw-world-core/protocol/src/api/forms.rs` 的 `teacher_list`。
      */
     external fun teacherList(requestJson: String): String
     /**
@@ -288,13 +288,13 @@ object NativeData {
      * `checkpoints` 就按服务端 `policy` 选状态机（0/未知→随机、1→顺序、2→终点），补出
      * `{"complete":<bool>,"unCompleteReason":<int>}`。`destinationDistanceMeters` 不是数字
      * （Kotlin 无法序列化 NaN）读作「没有最后一钉」。口径在
-     * `yaw-world-protocol/src/data/verdict.rs`，含 BigDecimal HALF_UP 千米圆整。
+     * `yaw-world-core/protocol/src/data/verdict.rs`，含 BigDecimal HALF_UP 千米圆整。
      */
     external fun runVerdict(requestJson: String): String
 }
 
 /**
- * 第三方 HTTP（`yaw-world-protocol/src/source/`）：**只发一个请求**，预算由调用方传
+ * 第三方 HTTP（`yaw-world-core/protocol/src/source/`）：**只发一个请求**，预算由调用方传
  * （`timeoutMillis`）。运行时逆地理（高德/Nominatim）自 2026-12-14 退役：上传 `address` 读
  * mod 的 `meta.address`（官方记录页地址原文），不再有每次跑步的第三方调用。
  */
@@ -313,7 +313,7 @@ object NativeSource {
 }
 
 /**
- * 会话与跑步形状的文档（`yaw-world-protocol/src/session/`）：调用方交进服务器或自己缓存已给的
+ * 会话与跑步形状的文档（`yaw-world-core/protocol/src/session/`）：调用方交进服务器或自己缓存已给的
  * 内容，读回一份「形状即产品」的文档——没有端点、没有信封、没有要签的东西。
  */
 object NativeSession {
@@ -359,9 +359,9 @@ object NativeSession {
     external fun modCovers(requestJson: String): String
 
     /**
-     * 一次网关调用签名用的会话文档，由 `yaw-world-protocol/src/session/mod.rs` 的 `Session` 自己拼。
+     * 一次网关调用签名用的会话文档，由 `yaw-world-core/protocol/src/session/mod.rs` 的 `Session` 自己拼。
      * `requestJson` 是 `{"uid","token","unid","sid","account","server","device":[九个值]}`，
-     * `device` 的顺序见 `yaw-world-protocol/src/session/mod.rs` 的 `DEVICE_FIELDS`（个数不符会被拒）。
+     * `device` 的顺序见 `yaw-world-core/protocol/src/session/mod.rs` 的 `DEVICE_FIELDS`（个数不符会被拒）。
      *
      * 返回 `Session` 文档，或 `{"error":".."}`。**这份文档的形状归 core**：客户端以前用两个
      * 手抄的 data class 逐字段镜像 core 的结构体，任一边加字段都会静默丢掉，症状是服务端绑不上
@@ -375,7 +375,7 @@ object NativeSession {
      * "fix":{"lat","lng"},"sequential":..,"radius":..}`，返回 `{"ok":true,"points":[..],"passed":N,
      * "total":N,"next":<点>|null,"newlyPassed":[..]}` 或 `{"error":".."}`。
      *
-     * 规则在 `yaw-world-protocol/src/session/checkpoints.rs`：25 m 闭区间、顺序跑一次只认第一个未过的点、
+     * 规则在 `yaw-world-core/protocol/src/session/checkpoints.rs`：25 m 闭区间、顺序跑一次只认第一个未过的点、
      * 随机跑认任意半径内的点、已过点不再变回未过。**这份规则以前在 Kotlin 里有两份**——
      * `CheckpointTracker` 与 `RunSessionState.nextCheckpoint` 各写一遍。
      */

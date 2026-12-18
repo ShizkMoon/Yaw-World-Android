@@ -6,7 +6,7 @@ import java.time.ZoneId
 
 /**
  * The detail card's fields, read back out of core's `recordDetailForm` table
- * (`NativeCore.recordDetailForm` → `yaw-world-protocol/src/api/forms.rs`；单位归一与 canAppeal
+ * (`NativeCore.recordDetailForm` → `yaw-world-core/protocol/src/api/forms.rs`；单位归一与 canAppeal
  * 的判读都在那边，含 2026-11-30 实机验收定下的 `speed`×60）。这份 data class 是详情页说话的
  * 形状，屏幕与 ViewModel 继续用它。
  */

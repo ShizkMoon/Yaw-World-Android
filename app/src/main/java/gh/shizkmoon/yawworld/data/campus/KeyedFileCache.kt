@@ -20,7 +20,7 @@ internal enum class KeyPolicy(val label: String) {
  * The campus document is what this caches: a key that is a SHA-256 digest, a value that is a JSON
  * document, and no reason to keep a stale one.
  *
- * The implementation is core's (`yaw-world-protocol/src/data/cache.rs`, `FileCache`), with the
+ * The implementation is core's (`yaw-world-core/protocol/src/data/cache.rs`, `FileCache`), with the
  * on-disk layout unchanged: an entry written by the Kotlin cache is still read after the swap,
  * and the `2..=maxBytes` / oldest-first rules live in one place. What is left here is the request
  * (root, key rule, both bounds) and folding core's answer back into the old signatures — a `read`

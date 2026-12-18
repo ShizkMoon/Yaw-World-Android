@@ -35,7 +35,7 @@
 | [[session-coexistence]] | 单活跃会话模型、token 不绑 DeviceId、官版→偏航世界凭证导入依据、mitmproxy+adb reverse 提取官版凭据法 |
 | [[geo-datums]] | 三套坐标基准、换轴唯一处、`glon/glat` 与 `lon/lat` 的实测结论 |
 
-### core（[yaw-world-protocol](https://github.com/demoliisher/yaw-world-protocol)，独立仓库）与自家客户端
+### core（[yaw-world-core](https://github.com/demoliisher/yaw-world-core)，workspace 仓库）与自家客户端
 
 | 文件 | 一句话 |
 | --- | --- |
