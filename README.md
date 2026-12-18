@@ -110,11 +110,6 @@ utils/      开发用脚本：check.py（一键检查）
 
 `.scratch/`、`apk/` 等本地目录不入仓库。
 
-## 参与贡献
-
-- 问题与功能建议请开 issue。
-- 代码改动直接提交 `main` 分支：本项目没有 fork 流程与 CI，提交前以本地实跑为准。
-
 ## 许可协议
 
 采用 [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)：允许非商业目的的使用、修改与再发行（含基于本项目的二次开发 APP）；商业用途不在许可范围内。全文见根目录 LICENSE。
@@ -123,4 +118,3 @@ utils/      开发用脚本：check.py（一键检查）
 
 - [MapLibre](https://maplibre.org/) — 地图引擎
 - [yaw-world-school-modules](https://github.com/demoliisher/yaw-world-school-modules) — 学校模组数据源（校内路网、规则带与有效时段）
-- [awesome-readme-template](https://github.com/Louis3797/awesome-readme-template) — 本 README 的排版模板
