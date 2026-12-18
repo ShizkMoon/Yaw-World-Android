@@ -131,7 +131,7 @@ jobs:
           }
           clone_at "$CORE_REPO" "$RUNNER_TEMP/yaw-world-core" "$CORE_REF"
           cargo build \
-            --manifest-path "$RUNNER_TEMP/yaw-world-core/core/Cargo.toml" \
+            --manifest-path "$RUNNER_TEMP/yaw-world-core/Cargo.toml" \
             --features jni-bridge \
             --target-dir "$RUNNER_TEMP/host-natives/target"
           ls "$RUNNER_TEMP/host-natives/target/debug" | grep -E '^libcore\.so$'

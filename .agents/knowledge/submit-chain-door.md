@@ -8,7 +8,7 @@ updated: 2026-12-18
 
 ## 提交链门
 
-2026-12-12 起（protocol d61ed52 + ywa c5518ad，两个提交现都在 yaw-world-core 历史里），四步上传编排（gmttime 校时 → OBS 票据 → OBS PUT → save/record，含 10304=已重复、验签失败等分支）在 core 一处实现：`yaw-world-core/core/src/session/submit.rs` 的 Draft → `stamp()` → `submit_with`，经 `ffi/session.rs::submit_chain_json` 暴露为 JNI `NativeSession.submitChain(requestJson)`。
+2026-12-12 起（protocol d61ed52 + ywa c5518ad，两个提交现都在 yaw-world-core 历史里），四步上传编排（gmttime 校时 → OBS 票据 → OBS PUT → save/record，含 10304=已重复、验签失败等分支）在 core 一处实现：`yaw-world-core/src/session/submit.rs` 的 Draft → `stamp()` → `submit_with`，经 `ffi/session.rs::submit_chain_json` 暴露为 JNI `NativeSession.submitChain(requestJson)`。
 
 - 请求形状：`{"session":<会话文档>,"draft":<Draft>,"validTime":[["HH:mm:ss","HH:mm:ss"],…]}`。Draft = `{"input":<reportInput 深拷贝 + salt5 + rrid>,"now_millis","duration_seconds","fallback_seed","window"?,"fixed_clocks"?}`——salt5/rrid 在 input 对象内，时钟字段是 snake_case。
 - span 按 `ValidWindow::of_day(now_millis,…)` 解析到北京日；anchor 落入的 span 优先，无命中取最宽。

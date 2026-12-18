@@ -8,7 +8,7 @@ updated: 2026-12-14
 
 - **现状（2026-12-14）**：`source/` 只剩通用文档抓取一个入口（JNI `NativeSource.geojson`，Rust 门面 `source_geojson_json`）：调用方自己持 URL，原样取回文本；Kotlin 侧只有 androidTest 断言在调它。**运行时逆地理（高德 + Nominatim）整体退役**：`source/geocode.rs`、`data/address.rs`、`NativeSource.amap`/`nominatim`、`NativeData.address`（旧 `ReverseGeocoder` 与 `AMAP_WEB_KEY` 一并删除）。上传 `SportRecord.address` 改读 school mod 的 `meta.address.city`（随快照落盘，见 [[school-roads-manifest]] 与 mod 仓库 README 的 meta.address 契约；直筒子市如中山无县级区划，`district` 空串）。
 - **不进 29 行端点表，也不进信封模型**。端点表假定「路径 + 方法 + `@ApiCrypto` 四标志 + `{d,h,k,p,t}` 信封」全套存在，第三方请求一样都没有。
-- `source/` 只共享传输层：`yaw-world-core/core/src/http.rs` 的 `HttpClient` trait。测试里换一个 mock 就能断言请求形状，不必起本地服务器。
+- `source/` 只共享传输层：`yaw-world-core/src/http.rs` 的 `HttpClient` trait。测试里换一个 mock 就能断言请求形状，不必起本地服务器。
 
 ## 退役的编排原则（仍适用于未来的第三方调用）
 

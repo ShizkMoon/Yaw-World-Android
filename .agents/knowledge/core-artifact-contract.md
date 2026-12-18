@@ -29,7 +29,7 @@ JNI 面两侧都手写（Kotlin 的 `external fun`、Rust 的 `fn Java_…`）�
 
 ## 任务怎么找到源码、NDK 与工具链
 
-- **Rust crate 位置**：默认是 ywa 的兄弟目录 `../yaw-world-core/core`；放在别处或 CI 上用 `-PyawWorld.coreHome=<路径>` 指定，Windows 上必须是 Windows 风格路径（`D:\…` 或 `D:/…`，Git Bash 的 `/d/…` 会被当成相对路径）。目录里没有 `Cargo.toml` 时任务失败，并提示这两种给法。
+- **Rust crate 位置**：默认是 ywa 的兄弟目录 `../yaw-world-core`（crate 即仓库根）；放在别处或 CI 上用 `-PyawWorld.coreHome=<路径>` 指定，Windows 上必须是 Windows 风格路径（`D:\…` 或 `D:/…`，Git Bash 的 `/d/…` 会被当成相对路径）。目录里没有 `Cargo.toml` 时任务失败，并提示这两种给法。
 - **NDK**：`ndkVersion` 钉 27.2.12479018（与 `release.yml` 安装的版本一致），任务默认用 SDK 下这一份；shell 导出了非空 `ANDROID_NDK_HOME` 时优先用它，NDK 不在 SDK 目录下的机器靠这条（见 [[cargo-toolchain]]）。契约核对用的 `llvm-nm` 也从这份 NDK 里找（`toolchains/llvm/prebuilt/*/bin`），找不到或多于一个时核对任务失败。
 - **cargo**：任务调用 PATH 上的 `cargo`，需要 Rust 工具链与 cargo-ndk，PATH 上找不到时任务失败。两台协作机器各自的前置见 [[cargo-toolchain]]。
 - **增量**：cargo 任务的输入是 crate 目录里除 `target/` 与 `.git/` 外的全部文件、NDK 的 `source.properties` 与 `minSdk`，任一变化就重新执行 cargo，实际重编范围由 cargo 自己的指纹决定（缓存在 crate 的 `target/`）。核对任务的输入是 `.so` 与本模块编译出的类文件，所以只改 Kotlin 时 cargo 任务不重跑。`demoliisher` 机器实测（2026-12-12）：无改动时整次 `assembleDebug` 2 秒（38 个任务全部 `UP-TO-DATE`）；只改 protocol 源码（增删一个导出）后整次约 17 秒，还原后产物与改动前逐字节一致（`libprotocol.so` 的 sha256 前八位 `5c3ea7cc`）。

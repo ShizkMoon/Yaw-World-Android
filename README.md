@@ -33,7 +33,7 @@
 </details>
 
 <details>
-<summary>协议核心（yaw-world-core/core）</summary>
+<summary>协议核心（yaw-world-core）</summary>
 <br>
 
 - Rust 1.88（crate 名 `core`）
@@ -80,7 +80,7 @@
 ### 前置要求
 
 - JDK 21 与 Android SDK（或 Android Studio），SDK 里装好 NDK 27.2.12479018。
-- **另需 Rust 1.88+ 与 cargo-ndk**：`libcore.so` 不入库，由 Gradle 在打包时编译。源码在 [yaw-world-core](https://github.com/demoliisher/yaw-world-core)，克隆到本仓库旁边；放在别处时用 `-PyawWorld.coreHome=<路径>` 指定。
+- **另需 Rust 1.88+ 与 cargo-ndk**：`libcore.so` 不入库，由 Gradle 在打包时编译。源码在 [yaw-world-core](https://github.com/demoliisher/yaw-world-core)，克隆到本仓库旁边（crate 即仓库根）；放在别处时用 `-PyawWorld.coreHome=<路径>` 指定。
 - Python 3.10+：一键检查脚本 `utils/check.py` 需要。
 
 ### 构建客户端

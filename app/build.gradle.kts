@@ -238,7 +238,7 @@ abstract class JniContractCheck : DefaultTask() {
         check(problems.isEmpty()) {
             "The Rust libraries and the Kotlin external fun declarations disagree:\n  " +
                 problems.joinToString("\n  ") +
-                "\nRust exports: yaw-world-core/protocol/src/jni.rs, yaw-world-core/simulator/src/jni.rs; " +
+                "\nRust exports: src/jni.rs (yaw-world-core); " +
                 "CI builds them at CORE_REF in release.yml."
         }
         libraries.files.forEach { library ->
@@ -304,7 +304,7 @@ androidComponents {
     val minSdkLevel = checkNotNull(android.defaultConfig.minSdk)
     // One crate checkout: a sibling by default, else -PyawWorld.coreHome=.
     val coreHome = (findProperty("yawWorld.coreHome") as String?)?.let(::file)
-        ?: rootProject.layout.projectDirectory.dir("../yaw-world-core/core").asFile
+        ?: rootProject.layout.projectDirectory.dir("../yaw-world-core").asFile
     val builds = listOf("core").map { name ->
         tasks.register<CargoNdkBuild>("build${name.replaceFirstChar(Char::uppercase)}Native") {
             description = "Builds lib$name.so with cargo-ndk."

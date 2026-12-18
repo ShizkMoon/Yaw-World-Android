@@ -10,8 +10,8 @@ A failed step doesn't stop the run, so one pass shows everything that needs
 fixing; a step that needs a failed one is skipped instead. The exit code is
 non-zero when any step failed or was skipped.
 
-The Rust crate is looked up next to this one (yaw-world-core/core); --core-home names
-another checkout, the same one the Gradle property yawWorld.coreHome takes.
+The Rust crate is looked up next to this one; --core-home names another
+checkout, the same one the Gradle property yawWorld.coreHome takes.
 """
 import argparse
 import os
@@ -30,7 +30,7 @@ def step(name, cwd, *command, env=None, needs=()):
 
 def steps(core: Path) -> list[dict]:
     gradlew = "gradlew.bat" if os.name == "nt" else "./gradlew"
-    homes = {"YAW_WORLD_CORE_HOME": str(core.parent)}
+    homes = {"YAW_WORLD_CORE_HOME": str(core)}
     return [
         step("core-tests", core, "cargo", "test", "--workspace"),
         # cargo test rebuilds the host DLL without jni-bridge, which leaves the JVM tests without
@@ -126,7 +126,7 @@ def problems_in(core: Path) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("steps", nargs="*", metavar="STEP", help="only the named steps; default: all of them")
-    parser.add_argument("--core-home", type=Path, default=REPO.parent / "yaw-world-core" / "core")
+    parser.add_argument("--core-home", type=Path, default=REPO.parent / "yaw-world-core")
     parser.add_argument("--mapping-gate", action="store_true",
                         help="only verify the R8 mapping against the Gson model packages")
     args = parser.parse_args()
