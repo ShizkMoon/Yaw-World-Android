@@ -4,11 +4,9 @@ package gh.shizkmoon.yawworld.ui.theme
 
 import android.app.Activity
 import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -48,40 +46,12 @@ private val LightColors = lightColorScheme(
     onErrorContainer = Color(0xFF410002),
 )
 
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFF83D7B8),
-    onPrimary = Color(0xFF00382C),
-    primaryContainer = Color(0xFF00513F),
-    onPrimaryContainer = Color(0xFFA0F3D3),
-    secondary = Color(0xFFFFB68E),
-    onSecondary = Color(0xFF582000),
-    secondaryContainer = Color(0xFF7B3000),
-    onSecondaryContainer = Color(0xFFFFDBCA),
-    tertiary = Color(0xFF9FCBF8),
-    onTertiary = Color(0xFF003354),
-    tertiaryContainer = Color(0xFF164A73),
-    onTertiaryContainer = Color(0xFFD1E4FF),
-    background = Color(0xFF0E1512),
-    onBackground = Color(0xFFDEE4DF),
-    surface = Color(0xFF121A16),
-    onSurface = Color(0xFFDEE4DF),
-    surfaceVariant = Color(0xFF414945),
-    onSurfaceVariant = Color(0xFFC1C9C3),
-    surfaceContainerLowest = Color(0xFF090F0C),
-    surfaceContainerLow = Color(0xFF161E19),
-    surfaceContainer = Color(0xFF1A221E),
-    surfaceContainerHigh = Color(0xFF242C28),
-    surfaceContainerHighest = Color(0xFF2E3632),
-    outline = Color(0xFF8B938D),
-    outlineVariant = Color(0xFF414945),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
-)
-
 /**
- * Theme follows the system setting; the client deliberately has no in-app theme switch.
+ * The client renders in light colors only: the dark scheme once turned surfaces black while the
+ * text stayed dark (unreadable), and maintaining a second scheme was not worth it, so the theme
+ * is pinned regardless of the system setting, with no in-app theme switch. The map palette
+ * (RunMapView) derives its light/dark pick from `colorScheme.surface` luminance, which stays light
+ * here.
  *
  * Shapes are M3's own scale: every radius the app draws comes from `MaterialTheme.shapes`, so a
  * card, a button and a dialog cannot disagree about how round the app is. The expressive motion
@@ -91,16 +61,14 @@ private val DarkColors = darkColorScheme(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun YawWorldTheme(content: @Composable () -> Unit) {
-    val darkTheme = isSystemInDarkTheme()
-    val colorScheme = if (darkTheme) DarkColors else LightColors
     val view = LocalView.current
 
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !darkTheme
-                isAppearanceLightNavigationBars = !darkTheme
+                isAppearanceLightStatusBars = true
+                isAppearanceLightNavigationBars = true
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 window.isNavigationBarContrastEnforced = false
@@ -111,7 +79,7 @@ fun YawWorldTheme(content: @Composable () -> Unit) {
     // Material3 1.4.0 ships the expressive API publicly in bytecode but marks it internal in
     // Kotlin metadata; the file-level suppression keeps that dependency exception scoped here.
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = LightColors,
         typography = CampusTypography,
         motionScheme = MotionScheme.expressive(),
         content = content,
