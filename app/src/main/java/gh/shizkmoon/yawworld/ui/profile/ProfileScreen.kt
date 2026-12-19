@@ -78,9 +78,9 @@ import java.time.LocalDate
 import java.util.Locale
 
 /**
- * Alpha for every secondary line printed on `primaryContainer`. Composited over `#00513F` in the
- * dark scheme it lands at 5.10:1, and over `#B9F0D9` in the light scheme at 7.33:1. The 0.70 and
- * 0.62 alphas this replaced measured 4.45:1 and 3.85:1, both under the 4.5:1 floor for 12 sp text.
+ * Alpha for every secondary line printed on `primaryContainer`. Composited over `#D1E4FF` it
+ * lands at 7.26:1; at 0.70 and 0.62 the same ink lands at 5.66:1 and 4.44:1, the latter under
+ * the 4.5:1 floor for 12 sp text.
  */
 private const val INK_SOFT = 0.78f
 

@@ -14,30 +14,38 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
+// Every M3 surface tier collapses to one gray. Neighbouring tiers of the old five-slot ladder sat
+// within 14/255 of each other (indistinguishable), and the app only ever drew two levels — the
+// white page and the gray card — so every container slot pins to the same value and cards
+// separate from the page by fill alone. The slot names stay because M3 components pick among them
+// internally; leaving one unset would fall back to the stock purple-tinted grays.
+private val SurfaceGray = Color(0xFFF0F2EF)
+private val InkDark = Color(0xFF191C1A)
+private val ContainerBlue = Color(0xFFD1E4FF)
+private val OnContainerBlue = Color(0xFF001D35)
+private val PageWhite = Color(0xFFFFFFFF)
+
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF0D5C4B),
+    primary = Color(0xFF315E88),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFB9F0D9),
-    onPrimaryContainer = Color(0xFF002018),
-    secondary = Color(0xFFA64614),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFFFDBCA),
-    onSecondaryContainer = Color(0xFF371000),
-    tertiary = Color(0xFF315E88),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFD1E4FF),
-    onTertiaryContainer = Color(0xFF001D35),
-    background = Color(0xFFF7F8F3),
-    onBackground = Color(0xFF191C1A),
-    surface = Color(0xFFFBFCF8),
-    onSurface = Color(0xFF191C1A),
-    surfaceVariant = Color(0xFFDDE5DF),
+    primaryContainer = ContainerBlue,
+    onPrimaryContainer = OnContainerBlue,
+    // M3's nav bar indicator reads `secondaryContainer`, so the slot cannot go unset (the stock
+    // purple would bleed through); it pins to the primary container instead — no scheme consumer
+    // distinguishes the two, and one container hue keeps selection uniform.
+    secondaryContainer = ContainerBlue,
+    onSecondaryContainer = OnContainerBlue,
+    background = PageWhite,
+    onBackground = InkDark,
+    surface = PageWhite,
+    onSurface = InkDark,
+    surfaceVariant = SurfaceGray,
     onSurfaceVariant = Color(0xFF414945),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF4F6F1),
-    surfaceContainer = Color(0xFFF0F3EE),
-    surfaceContainerHigh = Color(0xFFE9EDE8),
-    surfaceContainerHighest = Color(0xFFE3E7E2),
+    surfaceContainerLowest = SurfaceGray,
+    surfaceContainerLow = SurfaceGray,
+    surfaceContainer = SurfaceGray,
+    surfaceContainerHigh = SurfaceGray,
+    surfaceContainerHighest = SurfaceGray,
     outline = Color(0xFF717974),
     outlineVariant = Color(0xFFC1C9C3),
     error = Color(0xFFBA1A1A),

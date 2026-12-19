@@ -37,7 +37,7 @@ import gh.shizkmoon.yawworld.ui.theme.YawMotion
  * runner actually needs from a floating label is the state of a run that is otherwise silent: it is
  * running, or it is stopped. So the pill exists only in those two states, floats top-left over the
  * map (where FitoTrack keeps its recording indicator), and takes its colours from the theme —
- * primary while running, secondary while paused, surface behind.
+ * primary while running, neutral gray while paused, surface behind.
  */
 @Composable
 internal fun RunStatePill(
@@ -50,7 +50,8 @@ internal fun RunStatePill(
     val shown = rememberLastPill(model)
     val dot = when (shown.dotRole) {
         DotRole.PRIMARY -> MaterialTheme.colorScheme.primary
-        DotRole.SECONDARY -> MaterialTheme.colorScheme.secondary
+        // Paused reads as "no longer live": a desaturated gray dot, not a second brand hue.
+        DotRole.SECONDARY -> MaterialTheme.colorScheme.outline
     }
     AnimatedVisibility(
         visible = model != null,

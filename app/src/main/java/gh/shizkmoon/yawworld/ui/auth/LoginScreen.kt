@@ -373,7 +373,7 @@ private fun LiveLoginForm(
 @Composable
 private fun WarCry() {
     val highlight = FontWeight.ExtraBold
-    val glow = MaterialTheme.colorScheme.secondary
+    val glow = MaterialTheme.colorScheme.error
 
     data class Mark(val start: Int, val text: String)
 
