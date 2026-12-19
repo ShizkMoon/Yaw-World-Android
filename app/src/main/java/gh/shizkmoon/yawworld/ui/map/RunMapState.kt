@@ -12,7 +12,7 @@ import gh.shizkmoon.yawworld.data.run.track.CheckpointState
  * from the school mod, drawn whenever it is loaded.
  *
  * The renderer reads only this: it owns no state of its own beyond the camera, so a run console, a
- * plan preview and a history detail differ purely in what they put here.
+ * so a run console, a simulator preview and a history detail differ purely in what they put here.
  */
 data class RunMapState(
     val runner: GeoPoint? = null,
@@ -23,13 +23,6 @@ data class RunMapState(
     val nextCheckpoint: CheckpointState? = null,
     val track: List<GeoPoint> = emptyList(),
     val fences: List<List<GeoPoint>> = emptyList(),
-    /**
-     * Points picked on the map, in visit order, drawn as one polyline plus a node per point.
-     *
-     * The record page fills this; a live run leaves it empty, so the layers it drives stay empty
-     * and nothing on the run console changes.
-     */
-    val waypoints: List<GeoPoint> = emptyList(),
     /** The school's own road network (the school mod's `roads` segment). Null until it loads. */
     val schoolRoads: SchoolRoads? = null,
     /**

@@ -56,7 +56,7 @@ import gh.shizkmoon.yawworld.ui.theme.YawMotion
  * the drawn geometry off the canvas — the background is the only thing outside the data, and a
  * pan onto bare background reads as "the map disappeared".
  *
- * The checkpoints' and waypoints' ordinals are Compose text drawn over the map, projected through
+ * The checkpoints' ordinals are Compose text drawn over the map, projected through
  * the same [MapProjection] as the geometry: one transform drives both, so a label cannot drift
  * off its point the way two independent layers can. They fade out while a finger moves the map
  * and fade back in when the gesture ends.
@@ -173,7 +173,6 @@ fun RunMapView(
                 drawFences(s.fences, projection, palette)
                 drawAccuracy(s.runner, s.accuracyMeters, projection, palette)
                 drawTrack(s.track, projection, palette)
-                drawWaypoints(s.waypoints, projection, palette)
                 drawCheckpoints(s.checkpoints, s.nextCheckpoint, projection, palette)
                 drawRunner(s.runner, projection, palette)
                 // Ordinals ride the same projection as the geometry, in the same frame: one
@@ -192,15 +191,14 @@ private fun fitPoints(state: RunMapState): List<GeoPoint> {
     // The history detail page fits the run itself: adding the road network's frame to the fit
     // points would zoom the campus out and shrink the recorded track into a few pixels.
     if (state.fitToTrack) return state.track
-    return buildList {
-        val fencePoints = state.fences.flatten().filter { it.isValid }
-        if (fencePoints.isNotEmpty()) {
-            addAll(fencePoints)
-        } else {
-            state.checkpoints.forEach { add(it.point) }
-            addAll(state.track)
-            addAll(state.waypoints)
-            state.schoolRoads?.frame?.let {
+        return buildList {
+            val fencePoints = state.fences.flatten().filter { it.isValid }
+            if (fencePoints.isNotEmpty()) {
+                addAll(fencePoints)
+            } else {
+                state.checkpoints.forEach { add(it.point) }
+                addAll(state.track)
+                state.schoolRoads?.frame?.let {
                 add(GeoPoint(it.south, it.west, gh.shizkmoon.yawworld.data.geo.CoordinateSystem.GCJ02))
                 add(GeoPoint(it.north, it.east, gh.shizkmoon.yawworld.data.geo.CoordinateSystem.GCJ02))
             }
@@ -241,8 +239,8 @@ private fun clampCamera(camera: MapCamera, state: RunMapState): MapCamera {
 }
 
 // -------------------------------------------------------------------------------------------
-// Layer drawing, bottom to top: school network, fences, accuracy, track, plan, checkpoints,
-// runner. One function per layer, each reading only what it draws.
+// Layer drawing, bottom to top: school network, fences, accuracy, track, checkpoints, runner.
+// One function per layer, each reading only what it draws.
 // -------------------------------------------------------------------------------------------
 
 private fun DrawScope.pathFor(points: List<GeoPoint>, projection: MapProjection): Path {
@@ -378,26 +376,6 @@ private fun DrawScope.drawTrack(
     drawWayLine(track, projection, MapPalette.colorOf(palette.track), 4.5f.dp.toPx(), 1f)
 }
 
-private fun DrawScope.drawWaypoints(
-    waypoints: List<GeoPoint>,
-    projection: MapProjection,
-    palette: MapPalette,
-) {
-    // The picked route is a plan, not a recorded path: thinner than the live track and in its
-    // own colour, so a glance cannot mistake one for the other.
-    drawWayLine(waypoints, projection, MapPalette.colorOf(palette.waypointLine), 3f.dp.toPx(), 0.9f)
-    waypoints.filter { it.isValid }.forEach { point ->
-        val screen = projection.toScreen(point)
-        drawCircle(MapPalette.colorOf(palette.waypointNode), 9.dp.toPx(), Offset(screen.x, screen.y))
-        drawCircle(
-            MapPalette.colorOf(palette.markerStroke),
-            9.dp.toPx(),
-            Offset(screen.x, screen.y),
-            style = Stroke(width = 2.dp.toPx()),
-        )
-    }
-}
-
 private fun DrawScope.drawCheckpoints(
     checkpoints: List<CheckpointState>,
     nextCheckpoint: CheckpointState?,
@@ -462,7 +440,7 @@ private fun DrawScope.drawRunner(
 }
 
 /**
- * Checkpoint and waypoint ordinals: Compose text through the same projection as the geometry.
+ * Checkpoint ordinals: Compose text through the same projection as the geometry.
  *
  * A passed checkpoint gets a tick instead of a number, matching the marker colour it sits on.
  */
@@ -478,9 +456,6 @@ private fun DrawScope.drawOrdinals(
         if (it.luminance() > 0.5f) MarkerInkOnLightMarker else MarkerInkOnDarkMarker
     }
     val tickColor = MapPalette.colorOf(palette.markerStroke)
-    val waypointInk = MapPalette.colorOf(palette.waypointNode).let {
-        if (it.luminance() > 0.5f) MarkerInkOnLightMarker else MarkerInkOnDarkMarker
-    }
     state.checkpoints.forEach { checkpoint ->
         if (!checkpoint.point.isValid) return@forEach
         val screen = projection.toScreen(checkpoint.point)
@@ -489,10 +464,6 @@ private fun DrawScope.drawOrdinals(
         } else if (checkpoint.order > 0) {
             drawCentredOrdinal(screen, checkpoint.order.toString(), textMeasurer, ordinalColor.copy(alpha = alpha), 11)
         }
-    }
-    state.waypoints.filter { it.isValid }.forEachIndexed { index, point ->
-        val screen = projection.toScreen(point)
-        drawCentredOrdinal(screen, (index + 1).toString(), textMeasurer, waypointInk.copy(alpha = alpha), 10)
     }
 }
 

@@ -206,7 +206,6 @@ private fun MapCard(
     val mapState = remember(
         state.checkpoints,
         state.fences,
-        state.startPoint,
         state.schoolRoads,
         state.preview,
     ) {
@@ -217,7 +216,6 @@ private fun MapCard(
             nextCheckpoint = null,
             track = previewTrack,
             fences = state.fences,
-            waypoints = listOfNotNull(state.startPoint),
             schoolRoads = state.schoolRoads,
         )
     }
