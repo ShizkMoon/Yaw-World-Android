@@ -86,6 +86,6 @@
 | --- | --- |
 | [[desensitize-school-names]] | 真实校名不进仓库，摘要单向不可逆 |
 | [[reverse-scope]] | 逆向归仓库主，`apk/` 不随仓库走，过程产物/结果判据，分析对象元数据 |
-| [[deleted-things]] | 已删清单：底图链、CampusMap、演示模式、OEM 皮肤层、归档目录、tools/ 废弃档、地图规划路线图层、深色配色方案 |
+| [[deleted-things]] | 已删清单：底图链、CampusMap、演示模式、OEM 皮肤层、归档目录、tools/ 废弃档、地图规划路线图层、深色配色方案、道路的 random_exclude 标记与自行随机取点 |
 | [[out-of-scope]] | 范围红线：去广告、改原 app、假数据代跑、未授权写操作、桌面端、刷跑 |
 | [[track-humanlike-roadmap]] | 轨迹拟真远期 TODO 三批 |

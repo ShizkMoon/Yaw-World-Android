@@ -1,7 +1,7 @@
 ---
 name: school-roads-manifest
 description: 校内路网数据源 = yaw-world-school-modules 的 mod 文件（roads 段即 FeatureCollection），campus-nav 清单已退役；modHash 与 SchoolKey 是两套键
-updated: 2026-12-09
+updated: 2026-12-19
 ---
 
 # 校内路网数据源：mod 文件
@@ -31,10 +31,11 @@ updated: 2026-12-09
 
 | 输入 | 归类 | 画法 |
 | --- | --- | --- |
-| LineString，无标记 | `roads` | 细棕实线 |
-| LineString，`random_exclude: true` | `roads` 虚线**单独一层** | 门侧路段只画一次：它是语义——图里能走，但生成点位时永不选 |
+| LineString | `roads` | 细棕实线 |
 | Polygon，`traverse: "ring"` | `rings` | 琥珀色虚线（跑道/环岛） |
 | Polygon，`traverse: "area"` | `areas` | 淡填充 |
 | Polygon，`traverse: "fence"` | 丢弃 | 围栏是服务端的 |
 
-四个 source（`school-road/ring/area/gate`）与跑圈图层分组隔离；图层顺序在跑区与点位之下。页面行为：模拟页/跑步页各自独立 latch；加载失败只进诊断日志、界面静默降级到底图；校名从 session 每次现取。mod 的解析属性（规则带、有效时段、ref、当前文本）另有进程级持有者 `SchoolModState`（我的页与模拟页共读一个流），历史页的无效判定也从它取窗口。现存测试钉子：`SchoolOverlayStyleTest`；归一化规则钉在 core 的 `data/school_key.rs` 单测（见 [[school-key-normalization]]）。
+`random_exclude` 自 2026-12-19 起不再读取（见 [[deleted-things]]）：它是客户端还自己随机取点时给门口段打的标记，点位改由服务端下发后已无用途。旧 mod 里带着这个标记的道路与其余 `roads` 画法相同，新 mod 不需要再标。
+
+三类要素由 `RunMapView` 的 `drawSchool` 绘制，顺序在围栏、精度圈、轨迹、检查点、跑者之下。页面行为：模拟页/跑步页各自独立 latch；加载失败只进诊断日志、界面静默降级（不画路网）；校名从 session 每次现取。mod 的解析属性（规则带、有效时段、ref、当前文本）另有进程级持有者 `SchoolModState`（我的页与模拟页共读一个流），历史页的无效判定也从它取窗口。环线虚线的几何钉在 `DashCutterTest`；归一化规则钉在 core 的 `data/school_key.rs` 单测（见 [[school-key-normalization]]）。
