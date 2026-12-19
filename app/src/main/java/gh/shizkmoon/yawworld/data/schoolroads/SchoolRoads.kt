@@ -45,10 +45,6 @@ object SchoolKey {
  * Polygons are either `traverse: "ring"` (a ring road / the running track, boundary only) or
  * `traverse: "area"` (a plaza, freely traversable). It is drawn as a thin overlay on top of the
  * basemap so a runner can see the network the record is planned on.
- *
- * [gateRoads] are the features carrying `random_exclude`: they exist in the graph but are never
- * used when the server generates checkpoints, so they are drawn differently instead of being
- * silently merged into the rest.
  */
 data class SchoolRoads(
     val digest: String,
@@ -65,8 +61,6 @@ data class SchoolRoads(
     data class Way(
         val name: String,
         val points: List<GeoPoint>,
-        /** `random_exclude`: in the graph, never chosen by the server's checkpoint generator. */
-        val excluded: Boolean = false,
     )
 
     /** A `traverse: "area"` polygon, closed and GCJ-02. */
@@ -119,7 +113,6 @@ object SchoolRoadsParser {
             SchoolRoads.Way(
                 name = way.textAt("name"),
                 points = pointsOf(way.get("points")),
-                excluded = way.get("excluded")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false,
             )
         }
 

@@ -290,14 +290,11 @@ private fun DrawScope.drawSchool(
             style = Stroke(width = 1.dp.toPx()),
         )
     }
-    schoolRoads.roads.filterNot { it.excluded }.forEach { way ->
+    schoolRoads.roads.forEach { way ->
         drawWayLine(way.points, projection, MapPalette.colorOf(palette.schoolRoad), 2.6f.dp.toPx(), 0.85f)
     }
     schoolRoads.rings.forEach { way ->
         drawDashedWay(way.points, projection, MapPalette.colorOf(palette.schoolRing), 3f.dp.toPx(), 0.95f)
-    }
-    schoolRoads.roads.filter { it.excluded }.forEach { way ->
-        drawDashedWay(way.points, projection, MapPalette.colorOf(palette.schoolGate), 1.8f.dp.toPx(), 0.7f)
     }
 }
 

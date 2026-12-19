@@ -3,7 +3,7 @@ package gh.shizkmoon.yawworld.ui.map
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 
 /**
- * Dashed-line geometry shared by the renderer's ring and gate layers.
+ * Dashed-line geometry of the renderer's ring layer.
  *
  * The dash pattern is cut along the polyline's arc in **metres** and converted to screen space at
  * draw time, so the same pattern works at every zoom without re-cutting: the segments are world

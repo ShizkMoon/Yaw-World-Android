@@ -192,7 +192,7 @@ object NativeData {
 
     /**
      * 单校 GeoJSON → 路网。`requestJson` 是 `{"geojson","digest","label","url"}`，返回
-     * `{"ok":true,"digest","label","sourceUrl","roads":[{"name","points","excluded"}],
+     * `{"ok":true,"digest","label","sourceUrl","roads":[{"name","points"}],
      * "rings":[..],"areas":[{"name","points"}],"frame":{south,west,north,east}|null}`；
      * `points` 是 `[lat,lng]` 的 GCJ-02。画不出任何要素时返回 `{"ok":false}`。
      */

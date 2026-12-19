@@ -9,10 +9,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The dash cutter is the geometry the renderer inherits from the GeoJSON era: rings and gate roads
- * are drawn as dashes cut along the arc, and the two properties a screenshot cannot show are that
- * a dash spanning a corner keeps the corner, and that a short line is coarsened rather than
- * subdivided into a dotted blur.
+ * The dash cutter is the geometry the renderer inherits from the GeoJSON era: rings are drawn as
+ * dashes cut along the arc, and the two properties a screenshot cannot show are that a dash
+ * spanning a corner keeps the corner, and that a short line is coarsened rather than subdivided
+ * into a dotted blur.
  */
 class DashCutterTest {
 

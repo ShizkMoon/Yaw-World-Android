@@ -25,7 +25,6 @@ data class MapPalette(
     val schoolRing: String,
     val schoolArea: String,
     val schoolAreaOutline: String,
-    val schoolGate: String,
 ) {
     companion object {
         val light = MapPalette(
@@ -45,7 +44,6 @@ data class MapPalette(
             schoolRing = "#B07A2E",
             schoolArea = "#8A7F6A",
             schoolAreaOutline = "#7C6F5B",
-            schoolGate = "#9A6B6B",
         )
 
         val dark = MapPalette(
@@ -65,7 +63,6 @@ data class MapPalette(
             schoolRing = "#F0C070",
             schoolArea = "#B9A88E",
             schoolAreaOutline = "#C9B79A",
-            schoolGate = "#C08A8A",
         )
 
         fun colorOf(hex: String): Color = try {
