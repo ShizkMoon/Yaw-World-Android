@@ -191,7 +191,7 @@ fun ProfileScreen(
             onDismissRequest = { showSignOutDialog = false },
             title = { Text("退出登录？") },
             text = {
-                Text("会清除本机保存的登录态和老师绑定；本机跑步记录会保留。")
+                Text("下线此账号并清除本机登录态。")
             },
             confirmButton = {
                 Button(
