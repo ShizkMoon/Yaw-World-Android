@@ -381,8 +381,8 @@ class RunScreenSourceTest {
     }
 
     /**
-     * 点位 is not a console metric any more: the route draws it, the finish dialog reports it and
-     * the status sheet has its row. A row of three equal cells made 距离 and 点位 the same size.
+     * 点位 is not a console metric any more: the route draws it and the finish dialog reports it.
+     * A row of three equal cells made 距离 and 点位 the same size.
      */
     @Test
     fun theConsoleShowsTwoSecondaryMetricsAndAPointsTallyIsNotOneOfThem() {
@@ -457,22 +457,18 @@ class RunScreenSourceTest {
             RunUiState(
                 uploadSupported = true,
                 upload = UploadState.REFUSED,
-                uploadMessage = "当前时间段不允许跑步",
                 samples = listOf(trackSample()),
             ),
         )
         assertEquals(UploadCopy.STATUS_FAILED, refused.text)
         assertTrue(refused.isError)
         assertTrue(refused.showRetry)
-        // The server's sentence goes to the sheet, never under the one-line label.
-        assertEquals("当前时间段不允许跑步", refused.message)
 
         val exhausted = uploadPresentation(
             RunUiState(
                 uploadSupported = true,
                 upload = UploadState.PENDING,
                 uploadExhausted = true,
-                uploadMessage = "网络中断",
                 samples = listOf(trackSample()),
             ),
         )
@@ -501,7 +497,6 @@ class RunScreenSourceTest {
             "refused" to RunUiState(
                 uploadSupported = true,
                 upload = UploadState.REFUSED,
-                uploadMessage = "当前时间段不允许跑步",
                 samples = listOf(trackSample()),
             ),
             "exhausted" to RunUiState(
@@ -591,8 +586,6 @@ class RunScreenSourceTest {
         val local = uploadPresentation(RunUiState(samples = listOf(trackSample())))
         assertEquals(UploadKind.LOCAL_ONLY, local.kind)
         assertEquals(UploadCopy.STATUS_LOCAL_ONLY, local.text)
-        // One line only: no second sentence under the label.
-        assertEquals(null, local.message)
         assertFalse(local.isError)
         assertFalse("nothing to retry without a queue", local.showRetry)
         assertFalse(local.text.contains("待上传"))
@@ -639,7 +632,7 @@ class RunScreenSourceTest {
         assertFalse(stored.showRetry)
     }
 
-    /** P1-2: the strip speaks in plain words; 顺序跑/随机跑 belong to the sheet only. */
+    /** P1-2: the strip speaks in plain words; 顺序跑/随机跑 stay off the run console. */
     @Test
     fun theStripUsesPlainWordsInsteadOfModeJargon() {
         val running = statusStripModel(
@@ -702,7 +695,7 @@ class RunScreenSourceTest {
     /**
      * Release-gate finding (c): the strip described the run *mode* in every state, so a finished
      * run with no fix read 「顺序打卡 · 等待定位」 and a paused one 「顺序打卡 · 已暂停」. A finished
-     * run is not locating anything and the mode is sheet material; PAUSED is already the pill's
+     * run is not locating anything and does not name the mode; PAUSED is already the pill's
      * word, so the strip says it once and stops.
      */
     @Test

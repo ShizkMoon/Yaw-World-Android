@@ -19,7 +19,6 @@ import gh.shizkmoon.yawworld.data.geo.GeoMath
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.location.LocationPermission
 import gh.shizkmoon.yawworld.data.location.LocationState
-import gh.shizkmoon.yawworld.data.runarea.RunChainStage
 import gh.shizkmoon.yawworld.data.runarea.RunChainUnavailable
 import gh.shizkmoon.yawworld.data.runarea.RunZoneData
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolKey
@@ -95,18 +94,16 @@ data class RunUiState(
     val zoneLoading: Boolean = false,
     /** Readable sentence for a failed run chain; never a raw HTTP status line. */
     val zoneError: String? = null,
-    /** Which step of policy → fence → points failed, or null when the chain loaded. */
-    val zoneStage: RunChainStage? = null,
     /** Run mode the server assigned; null until `runModePolicy` has answered. */
     val policyMode: RunMode? = null,
     /**
      * True when [zone] came from the on-disk answer instead of a request made in this process.
-     * The status sheet says so; the strip does not, because the cached state is normal.
+     * Cached state is normal and must not surface as an error.
      */
     val zoneFromCache: Boolean = false,
     /** When the cached [zone] was fetched; 0 when it came from this session. */
     val zoneCachedAtMillis: Long = 0L,
-    /** The anchor has been outside the cached fence for long enough to offer 「使用当前位置」. */
+    /** The anchor has been outside the cached fence for long enough to offer the 切换 action. */
     val outsideRunArea: Boolean = false,
     /** A refresh the runner asked for arrived before the cooldown: the request was not made. */
     val refreshBlockedUntilMillis: Long = 0L,
@@ -117,8 +114,6 @@ data class RunUiState(
     val uploadSupported: Boolean = false,
     /** Upload state of [lastRun], mirrored from [RunUploadQueue] while it is being sent. */
     val upload: UploadState? = null,
-    /** Server sentence for a refusal, or the transport message for a pending retry. */
-    val uploadMessage: String? = null,
     /** PENDING plus this flag means the automatic schedule ran out; the runner must tap 重试. */
     val uploadExhausted: Boolean = false,
     val recordsError: String? = null,
@@ -368,8 +363,8 @@ class RunViewModel(
      * A tap during the cooldown does not send anything: [refreshBlockedUntilMillis] is set and
      * the UI says when the server will accept another request.
      *
-     * @param userInitiated true for the sheet's 「重新加载跑步范围」 and the strip's retry. Those
-     * are the only paths allowed to replace a cached campus without the runner having left it.
+     * @param userInitiated true for the strip's retry. It is the only path allowed to replace a
+     * cached campus without the runner having left it.
      */
     fun refreshZone(userInitiated: Boolean = true) {
         if (isSessionLive()) return
@@ -385,7 +380,7 @@ class RunViewModel(
         requestZone(anchor = locationProvider.currentFix()?.gcj02)
     }
 
-    /** 「使用当前位置」: the runner confirmed they are somewhere else, so ask for the new campus. */
+    /** 「切换」: the runner confirmed they are somewhere else, so ask for the new campus. */
     fun switchRunArea() {
         if (isSessionLive()) return
         dismissedCampus = null
@@ -445,7 +440,7 @@ class RunViewModel(
         wallClock() - stamp.at >= CAMPUS_MAX_AGE_MILLIS
 
     /**
-     * Watches the live anchor against the cached fence and offers 「使用当前位置」 after 30 s outside.
+     * Watches the live anchor against the cached fence and offers 「切换」 after 30 s outside.
      *
      * The timer is what makes "one coarse fix" harmless. Leaving needs to be *persistent*: the
      * app sits next to a campus with bad GNSS, and a single fix in the car park used to re-request
@@ -505,7 +500,6 @@ class RunViewModel(
                                 zone = data,
                                 zoneLoading = false,
                                 zoneError = null,
-                                zoneStage = null,
                                 policyMode = data.policy.mode,
                                 zoneFromCache = false,
                                 zoneCachedAtMillis = entry.savedAtMillis,
@@ -551,7 +545,6 @@ class RunViewModel(
                                 // hiding it was how the runner came to believe the map had
                                 // silently lost half its content.
                                 zoneError = if (throttled) ThrottleText.MESSAGE else sentence,
-                                zoneStage = chain?.stage,
                                 policyMode = it.policyMode.takeIf { _ -> keepOld },
                                 checkpointsTotal = if (keepOld) it.checkpointsTotal else 0,
                                 checkpointsPassed = if (keepOld) it.checkpointsPassed else 0,
@@ -570,7 +563,6 @@ class RunViewModel(
                     it.copy(
                         zoneLoading = false,
                         zoneError = ErrorMessages.forDisplay(error, "暂时拿不到点位"),
-                        zoneStage = null,
                     )
                 }
             }
@@ -593,7 +585,6 @@ class RunViewModel(
                 zone = data,
                 zoneLoading = false,
                 zoneError = null,
-                zoneStage = null,
                 policyMode = data.policy.mode,
                 zoneFromCache = fromCache,
                 zoneCachedAtMillis = shownZone?.savedAtMillis ?: 0L,
@@ -752,7 +743,6 @@ class RunViewModel(
                 mockFix = false,
                 usedMockFix = false,
                 upload = null,
-                uploadMessage = null,
                 uploadExhausted = false,
             )
         }
@@ -871,7 +861,6 @@ class RunViewModel(
                 distanceMeters = run?.distanceMeters?.toDouble() ?: it.distanceMeters,
                 accuracyMeters = null,
                 upload = run?.upload?.state ?: it.upload,
-                uploadMessage = run?.upload?.message ?: it.uploadMessage,
                 uploadExhausted = false,
             )
         }
@@ -1062,7 +1051,6 @@ class RunViewModel(
                 accuracyMeters = null,
                 lastRun = if (saveError == null) run else it.lastRun,
                 upload = run.upload?.state,
-                uploadMessage = run.upload?.message,
                 uploadExhausted = false,
             )
         }
@@ -1140,7 +1128,6 @@ class RunViewModel(
         mockFix = false,
         usedMockFix = false,
         upload = null,
-        uploadMessage = null,
         uploadExhausted = false,
     )
 
@@ -1168,7 +1155,6 @@ class RunViewModel(
             _uiState.update {
                 it.copy(
                     upload = task.state,
-                    uploadMessage = task.message,
                     uploadExhausted = task.exhausted,
                 )
             }
@@ -1178,7 +1164,6 @@ class RunViewModel(
         _uiState.update {
             it.copy(
                 upload = snapshot.state,
-                uploadMessage = snapshot.message,
                 uploadExhausted = false,
             )
         }
@@ -1314,7 +1299,7 @@ class RunViewModel(
         /** The server's own window: three point requests per five minutes. */
         const val COOLDOWN_MILLIS = 5L * 60L * 1000L
 
-        /** A fix must be outside the cached fence this long before 「使用当前位置」 is offered. */
+        /** A fix must be outside the cached fence this long before 「切换」 is offered. */
         const val OUTSIDE_GRACE_MILLIS = 30L * 1000L
 
         /** A cached answer this fresh is never replaced even if the anchor looks off-campus. */

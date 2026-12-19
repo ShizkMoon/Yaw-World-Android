@@ -1,21 +1,15 @@
 package gh.shizkmoon.yawworld.ui.run.components
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 
 /**
- * The run page's own app bar: the campus, and one way into the status sheet.
+ * The run page's own app bar: only the campus title.
  *
  * It replaces the shell's brand bar (product name + "第三方客户端" + a channel badge) and the header
  * line underneath it ("老师 · 校区"). The campus belongs in a title, the coach belongs on 我的, and
@@ -26,25 +20,14 @@ import androidx.compose.ui.platform.testTag
 @Composable
 internal fun RunTopBar(
     campusName: String?,
-    onOpenStatus: () -> Unit,
 ) {
     TopAppBar(
         title = {
-            Column {
-                Text(
-                    text = campusOf(campusName).orEmpty(),
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
-                )
-            }
-        },
-        actions = {
-            IconButton(
-                onClick = onOpenStatus,
-                modifier = Modifier.testTag("run_status_more"),
-            ) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = "跑步状态")
-            }
+            Text(
+                text = campusOf(campusName).orEmpty(),
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+            )
         },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.surface,

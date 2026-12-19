@@ -143,12 +143,11 @@ class RunViewModelUploadTest {
 
             val state = viewModel.uiState.value
             assertEquals(UploadState.REFUSED, state.upload)
-            assertEquals("当前时间段不允许跑步", state.uploadMessage)
+            assertEquals("当前时间段不允许跑步", store.readRun(run.id)?.upload?.message)
             val presentation = uploadPresentation(state)
             assertEquals(UploadCopy.STATUS_FAILED, presentation.text)
             assertTrue(presentation.isError)
             assertTrue(presentation.showRetry)
-            assertEquals(state.uploadMessage, presentation.message)
 
             viewModel.retryUpload()
             advanceUntilIdle()

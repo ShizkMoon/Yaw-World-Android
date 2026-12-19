@@ -32,13 +32,12 @@ enum class UploadKind {
 /**
  * What the FINISHED primary area says above 完成.
  *
- * [message] is the detail for the status sheet, not a second line under [text]: the finished panel
- * only has room for one line of upload status.
+ * The finished panel only has room for one line of upload status; the server's refusal sentence
+ * stays in the stored run and diagnostics, not on screen.
  */
 data class UploadPresentation(
     val kind: UploadKind,
     val text: String,
-    val message: String?,
     val isError: Boolean,
     val showRetry: Boolean,
 )
@@ -58,14 +57,13 @@ data class UploadPresentation(
  *
  * The line is single-line and never longer than [UploadCopy.MAX_STATUS_CHARS]: FINISHED is the
  * tightest state in the 360×740 budget. The refusal sentence does not get a second line either —
- * it is already in the status sheet, and the failed label itself says 点击重试.
+ * the failed label itself says 点击重试.
  */
 fun uploadPresentation(state: RunUiState): UploadPresentation {
     if (!state.hasUploadableTrack()) {
         return UploadPresentation(
             kind = UploadKind.NO_TRACK,
             text = UploadCopy.STATUS_NO_TRACK,
-            message = null,
             isError = false,
             showRetry = false,
         )
@@ -74,7 +72,6 @@ fun uploadPresentation(state: RunUiState): UploadPresentation {
         return UploadPresentation(
             kind = UploadKind.LOCAL_ONLY,
             text = UploadCopy.STATUS_LOCAL_ONLY,
-            message = null,
             isError = false,
             showRetry = false,
         )
@@ -85,7 +82,6 @@ fun uploadPresentation(state: RunUiState): UploadPresentation {
         return UploadPresentation(
             kind = UploadKind.TOO_SHORT,
             text = UploadCopy.STATUS_TOO_SHORT,
-            message = null,
             isError = false,
             showRetry = false,
         )
@@ -94,32 +90,25 @@ fun uploadPresentation(state: RunUiState): UploadPresentation {
         UploadState.UPLOADED -> UploadPresentation(
             kind = UploadKind.UPLOADED,
             text = UploadCopy.STATUS_UPLOADED,
-            message = null,
             isError = false,
             showRetry = false,
         )
         UploadState.REFUSED -> UploadPresentation(
             kind = UploadKind.FAILED,
             text = UploadCopy.STATUS_FAILED,
-            message = state.uploadMessage,
             isError = true,
             showRetry = true,
         )
         UploadState.PENDING if state.uploadExhausted -> UploadPresentation(
             kind = UploadKind.FAILED,
             text = UploadCopy.STATUS_FAILED,
-            message = state.uploadMessage,
             isError = true,
             showRetry = true,
         )
-        // Still retrying on the queue's own schedule. The last failure's sentence is kept on the
-        // state (the queue publishes it), so the status sheet can say *what* went wrong between
-        // attempts instead of only "待上传" — the 2026-10-31 run showed a pending row whose
-        // reason nobody could see.
+        // Still retrying on the queue's own schedule.
         else -> UploadPresentation(
             kind = UploadKind.PENDING,
             text = UploadCopy.STATUS_PENDING,
-            message = state.uploadMessage?.takeIf { it.isNotBlank() },
             isError = false,
             showRetry = false,
         )

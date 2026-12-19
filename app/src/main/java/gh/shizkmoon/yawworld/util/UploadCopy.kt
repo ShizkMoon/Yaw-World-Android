@@ -42,7 +42,6 @@ object UploadCopy {
     /** The server has it. */
     const val STATUS_UPLOADED = WORD_UPLOADED
 
-    /** Refused or out of retries; tapping opens the detail sheet with the sentence. */
+    /** Refused or out of retries; tapping the line retries the upload. */
     const val STATUS_FAILED = "上传失败·点击重试"
-
 }

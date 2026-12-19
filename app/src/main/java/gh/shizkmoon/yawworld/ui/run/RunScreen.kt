@@ -43,7 +43,6 @@ import gh.shizkmoon.yawworld.ui.run.components.AbandonRunDialog
 import gh.shizkmoon.yawworld.ui.run.components.FinishRunDialog
 import gh.shizkmoon.yawworld.ui.run.components.RunControls
 import gh.shizkmoon.yawworld.ui.run.components.RunMetrics
-import gh.shizkmoon.yawworld.ui.run.components.RunStatusSheet
 import gh.shizkmoon.yawworld.ui.run.components.RunStatePill
 import gh.shizkmoon.yawworld.ui.run.components.RunStatusStrip
 import gh.shizkmoon.yawworld.ui.run.components.RunTopBar
@@ -58,11 +57,11 @@ import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
 
 /**
  * The live run console: an app bar with the campus, one card that is almost all map, and one bottom
- * panel holding the numbers, the button and at most one sentence. There is no scroll container; if
- * something does not fit it belongs in the status sheet.
+ * panel holding the numbers, the button and at most one sentence. There is no scroll container and
+ * no detail sheet; anything that does not fit is not shown.
  *
  * This is FitoTrack's RecordingScaffold arrangement — map takes the remaining height, the recording
- * controls live in a sheet tucked under it — minus that project's code: FitoTrack is GPL-3.0, so
+ * controls sit in a panel tucked under it — minus that project's code: FitoTrack is GPL-3.0, so
  * only the structure and the interaction rules were taken (see 动效弹簧参数表（见 `ui/theme/Motion.kt` 注释）).
  * The problem line and the 进行中 pill float over the map rather than stacking above it, which is
  * how the old header line, brand bar and red banner together left the map 29% of the screen.
@@ -81,7 +80,6 @@ fun RunScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val teacher by viewModel.selectedTeacher.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var showStatusSheet by remember { mutableStateOf(false) }
     var showFinishDialog by remember { mutableStateOf(false) }
     var showAbandonDialog by remember { mutableStateOf(false) }
     // True when opening the finish dialog paused a running run. Only then does dismissing the
@@ -214,7 +212,6 @@ fun RunScreen(
     ) {
         RunTopBar(
             campusName = uiState.campusName,
-            onOpenStatus = { showStatusSheet = true },
         )
         Column(
             modifier = Modifier
@@ -228,10 +225,7 @@ fun RunScreen(
             // 1. The map card, inside the page gutter, and everything that floats over it. A
             //    Surface, not a clipped Box: the skin's card shadow is what separates the map from
             //    the page, and `clip` on a Box paints none. Its stack (the problem line, the pill)
-            //    sits inside the Surface's content, so the map's height is what the column divides
-            //    — a header above it would push the map down and duplicate the app bar's
-            //    right-hand MoreVert. Until the status sheet merges with the anchored menu, the
-            //    strip's chevron is the second way in.
+            //    sits inside the Surface's content, so the map's height is what the column divides.
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -258,7 +252,6 @@ fun RunScreen(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .padding(MAP_OVERLAY_INSET),
-                        onOpenSheet = { showStatusSheet = true },
                         onRetry = { action ->
                             when (action) {
                                 StripAction.RETRY_ZONE -> viewModel.refreshZone()
@@ -323,9 +316,9 @@ fun RunScreen(
                         onFinish = { openFinishDialog() },
                         onReset = viewModel::resetToIdle,
                         onBindTeacher = onBindTeacher,
-                        // The failure label says 点击重试 but has no room for the server's
-                        // sentence; the sheet has both the sentence and the real retry button.
-                        onOpenUploadSheet = { showStatusSheet = true },
+                        // The failure label says 点击重试; the tap runs the same queue retry
+                        // directly, with no second screen in between.
+                        onRetryUpload = viewModel::retryUpload,
                         onRequestPermission = requestPermission,
                         onOpenSettings = openLocationSettings,
                         modifier = Modifier.padding(top = CARD_GAP),
@@ -333,19 +326,6 @@ fun RunScreen(
                 }
             }
         }
-    }
-
-    if (showStatusSheet) {
-        RunStatusSheet(
-            state = uiState,
-            onDismiss = { showStatusSheet = false },
-            onRetryZone = viewModel::refreshZone,
-            onSwitchArea = viewModel::switchRunArea,
-            onRequestPermission = requestPermission,
-            onOpenSettings = openLocationSettings,
-            onRetryUpload = viewModel::retryUpload,
-            onCreate = { showStatusSheet = false },
-        )
     }
 
     if (showFinishDialog) {
@@ -457,7 +437,6 @@ private fun BoxScope.FloatingStatusStrip(
     state: RunUiState,
     visible: Boolean,
     modifier: Modifier = Modifier,
-    onOpenSheet: () -> Unit,
     onRetry: (StripAction) -> Unit,
 ) {
     androidx.compose.animation.AnimatedVisibility(
@@ -470,7 +449,6 @@ private fun BoxScope.FloatingStatusStrip(
     ) {
         RunStatusStrip(
             state = state,
-            onOpenSheet = onOpenSheet,
             onRetry = onRetry,
         )
     }

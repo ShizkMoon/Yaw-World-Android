@@ -776,13 +776,11 @@ class RunViewModelTest {
                 now = { 0L },
                 source = FakeLocationSource(),
                 zoneFailure = "该校未开定点跑",
-                zoneStage = RunChainStage.MODE_UNAVAILABLE,
             )
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
             assertEquals("该校未开定点跑", state.zoneError)
-            assertEquals(RunChainStage.MODE_UNAVAILABLE, state.zoneStage)
             assertFalse(RunViewModel.canStart(state))
             // The card shows the chain's sentence, not the generic "拿不到点位" hint: this campus
             // has no fixed-destination run at all, which is a different problem from a dead network.
@@ -1626,7 +1624,6 @@ class RunViewModelTest {
         store: FakeTrackStore = FakeTrackStore(),
         selectedTeacher: Teacher? = teacher,
         zoneFailure: String? = null,
-        zoneStage: RunChainStage = RunChainStage.POINTS,
         zonePartial: RunZoneData? = null,
         bindingStatus: TeacherBindingStatus = TeacherBindingStatus.NONE,
         policyMode: gh.shizkmoon.yawworld.data.run.RunMode = gh.shizkmoon.yawworld.data.run.RunMode.SEQUENCE,
@@ -1642,7 +1639,6 @@ class RunViewModelTest {
         store = store,
         selectedTeacher = selectedTeacher,
         zoneFailure = zoneFailure,
-        zoneStage = zoneStage,
         zonePartial = zonePartial,
         bindingStatus = bindingStatus,
         policyMode = policyMode,
@@ -1659,7 +1655,6 @@ class RunViewModelTest {
         store: FakeTrackStore = FakeTrackStore(),
         selectedTeacher: Teacher? = teacher,
         zoneFailure: String? = null,
-        zoneStage: RunChainStage = RunChainStage.POINTS,
         zonePartial: RunZoneData? = null,
         bindingStatus: TeacherBindingStatus = TeacherBindingStatus.NONE,
         policyMode: gh.shizkmoon.yawworld.data.run.RunMode = gh.shizkmoon.yawworld.data.run.RunMode.SEQUENCE,
@@ -1673,7 +1668,6 @@ class RunViewModelTest {
     ): Harness {
         val repository = FakeCheckpointRepository(
             failure = zoneFailure,
-            stage = zoneStage,
             partial = zonePartial,
             policyMode = policyMode,
             pointSets = pointSets,
@@ -1718,7 +1712,6 @@ class RunViewModelTest {
     private class FakeCheckpointRepository(
         /** Mutable so a test can make the *second* call fail the way the rate limit does. */
         var failure: String? = null,
-        private val stage: RunChainStage = RunChainStage.POINTS,
         private val partial: RunZoneData? = null,
         private val policyMode: gh.shizkmoon.yawworld.data.run.RunMode =
             gh.shizkmoon.yawworld.data.run.RunMode.SEQUENCE,
@@ -1742,7 +1735,7 @@ class RunViewModelTest {
         override suspend fun load(anchor: GeoPoint?): Result<RunZoneData> {
             val checkpoints = sets[minOf(loadCalls, sets.lastIndex)]
             loadCalls++
-            return failure?.let { Result.failure(RunChainUnavailable(it, stage, partial = partial)) }
+            return failure?.let { Result.failure(RunChainUnavailable(it, RunChainStage.POINTS, partial = partial)) }
                 ?: Result.success(
                     RunZoneData(
                         zone = TestGeo.zone,

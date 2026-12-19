@@ -95,7 +95,7 @@ internal fun RunControls(
     onFinish: () -> Unit,
     onReset: () -> Unit,
     onBindTeacher: () -> Unit,
-    onOpenUploadSheet: () -> Unit,
+    onRetryUpload: () -> Unit,
     onRequestPermission: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -164,7 +164,7 @@ internal fun RunControls(
                     NoticeLine(
                         notice = line,
                         onBindTeacher = onBindTeacher,
-                        onOpenUploadSheet = onOpenUploadSheet,
+                        onRetryUpload = onRetryUpload,
                         onRequestPermission = onRequestPermission,
                         onOpenSettings = onOpenSettings,
                     )
@@ -242,7 +242,7 @@ internal fun secondaryNotice(state: RunUiState, teacher: Teacher?): SecondaryNot
 private fun NoticeLine(
     notice: SecondaryNotice,
     onBindTeacher: () -> Unit,
-    onOpenUploadSheet: () -> Unit,
+    onRetryUpload: () -> Unit,
     onRequestPermission: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -252,7 +252,7 @@ private fun NoticeLine(
         modifier = Modifier
             .fillMaxWidth()
             .height(SECONDARY_SLOT_HEIGHT)
-            .then(if (clickable) Modifier.clickable { onOpenUploadSheet() } else Modifier)
+            .then(if (clickable) Modifier.clickable { onRetryUpload() } else Modifier)
             .testTag(if (upload != null) "upload_status" else "secondary_notice"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
