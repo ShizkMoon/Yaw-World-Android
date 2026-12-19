@@ -1,7 +1,7 @@
 ---
 name: deleted-things
-description: 已删除的东西清单：底图链、CampusMap、演示模式、OEM 皮肤层、genRunTrack/TrackFabricator、campus-nav 清单链、归档目录、逆向工具——旧文档提到别照着恢复
-updated: 2026-12-18
+description: 已删除的东西清单：底图链、CampusMap、演示模式、OEM 皮肤层、genRunTrack/TrackFabricator、campus-nav 清单链、归档目录、逆向工具、地图规划路线图层、深色配色方案——旧文档提到别照着恢复
+updated: 2026-12-19
 ---
 
 # 已删除的东西（旧文档提到别照着恢复）
@@ -51,3 +51,9 @@ updated: 2026-12-18
 ## core 里的 simulator 转接（2026-12-06 删，生成器改由自己的 `.so` 提供）
 
 `NativeCore.simRun` 的 Kotlin 声明，以及 yaw-world-protocol 仓库里对 simulator 的路径依赖、`ffi.rs` 的 `sim_run_json`/`params_of`、`jni.rs` 的 `simRun` 导出。入口挪到 `NativeSim.simRun`（`libsimulator.so`），见 [[core-artifact-contract]] 与 [[record-generate-upload]]。
+
+## 地图上的规划路线图层与配色的深色方案（2026-12-19 删）
+
+规划路线（严格贴线的路径）的显示只在模拟器开发初期的桌面端需要，移动客户端不渲染。已删：`RunMapState.waypoints`、`RunMapView` 的规划线与规划点绘制及规划点序号、相机取景范围里的规划点、`MapPalette` 的 `waypointLine` / `waypointNode`；模拟页不再把起点当规划点传入。数据本身保留：`TrackFabricator.Plan.waypoints` 仍是拟真散步走的路线点。
+
+配色固定为浅色：`DarkColors` 与 `res/values-night/` 删除，界面不再跟随系统深色模式（原深色方案下背景变黑而文字仍是深色）。色相只留主色蓝一种：`tertiary` 一族与 `secondary` / `onSecondary` 不再赋值，读这些槽位拿到的是 M3 默认色，界面代码不得再取用；`secondaryContainer` 钉成主色的浅色容器，因为底栏指示器内部读它，不赋值会露出默认的紫色。零调用的 `StatusPill` 随之删除。设计动因见 `ui/theme/Theme.kt` 的注释与提交 `6002e91`、`434737d`、`4152f2c`。
