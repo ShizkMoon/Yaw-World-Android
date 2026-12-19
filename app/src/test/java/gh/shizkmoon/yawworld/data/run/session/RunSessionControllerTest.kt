@@ -349,6 +349,37 @@ class RunSessionControllerTest {
         env.scope.cancel()
     }
 
+    @Test
+    fun discardDropsARunningSessionWithoutWritingARecord() = runTest {
+        val env = environment(testScheduler)
+        env.controller.start(launch())
+        runCurrent()
+        now = 5_000
+        env.source.emit(fixAt(30.0000, 120.0100))
+        runCurrent()
+
+        assertTrue(env.controller.discard())
+        runCurrent()
+
+        assertEquals(RunSessionStatus.IDLE, env.controller.state.value.status)
+        assertEquals(0, env.trackStore.appendCalls)
+        assertTrue(env.trackStore.runs.isEmpty())
+        assertNull(env.stateStore.load())
+        assertEquals(1, env.service.stops)
+        assertFalse("sensor collection stops with the dropped run", env.sensor.isActive)
+        env.scope.cancel()
+    }
+
+    @Test
+    fun discardIsANoOpWithoutALiveSession() = runTest {
+        val env = environment(testScheduler)
+
+        assertFalse(env.controller.discard())
+        assertEquals(RunSessionStatus.IDLE, env.controller.state.value.status)
+        assertEquals(0, env.service.stops)
+        env.scope.cancel()
+    }
+
     /**
      * `SavedRun.fivePoints[i].position` must be the 0-based index into that same list: the official
      * `RunSequencePImpl.passFivePoint(getPosition())` feeds it straight into `mFivePoints.get(i)`

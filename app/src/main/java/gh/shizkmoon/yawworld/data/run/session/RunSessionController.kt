@@ -393,14 +393,32 @@ class RunSessionController(
     /** Throw a paused run away without writing anything. RUNNING is refused, like the screen. */
     fun abandon(): Boolean {
         if (run.status != RunSessionStatus.PAUSED) return false
+        dropSession("放弃本次")
+        return true
+    }
+
+    /**
+     * Drop a live run without writing a record (2026-12-20 用户口径：退出登录或账号切换时丢弃
+     * 进行中会话). Unlike [abandon] this accepts RUNNING too, because the account the record would
+     * belong to is going away. Saved records in [trackStore] are untouched.
+     */
+    fun discard(): Boolean {
+        if (!run.live) return false
+        dropSession("登出丢弃")
+        return true
+    }
+
+    private fun dropSession(reason: String) {
         tickerJob?.cancel()
         tickerJob = null
+        startTimeJob?.cancel()
+        startTimeJob = null
         provider.stop()
         runCatching { sensorRecorder.stop() }
         DiagnosticsStore.append(
             DiagnosticsStore.LEVEL_INFO,
             NOTE_TAG,
-            "放弃本次 ${run.distanceMeters.roundToInt()}m 采样=${run.samples.size}",
+            "$reason ${run.distanceMeters.roundToInt()}m 采样=${run.samples.size}",
         )
         // 引擎没有“丢弃”入口：收尾到 FINISHED 只是让它不再持有一个可写的活会话，答案被丢掉；
         // 卡盘那一行由 [stateStore.clear] 负责，记录仓库一行不写。
@@ -411,7 +429,6 @@ class RunSessionController(
         publish(run, persist = false)
         serviceControl.stop()
         host?.onSessionFinished()
-        return true
     }
 
     /** Clear a finished session. The saved record is untouched. */

@@ -150,6 +150,25 @@ class AccountDomainTest {
     }
 
     @Test
+    fun aSignOutRunsTheOnSwitchHolders() = runTest {
+        val sessionRepository = RecordingSession()
+        val store = MemoryStore()
+        store.files[777] = AccountProfile(uid = 777, sex = 1)
+        val resets = mutableListOf<String>()
+        val domain = AccountDomain(
+            sessionRepository = sessionRepository,
+            store = store,
+            scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
+            onSwitch = listOf({ resets.add("run") }),
+        )
+        domain.start()
+        assertTrue(resets.isEmpty())
+
+        sessionRepository.clear()
+        assertEquals(listOf("run"), resets)
+    }
+
+    @Test
     fun updateMergesIntoTheCachedProfileAndPersistsIt() = runTest {
         val sessionRepository = RecordingSession()
         val store = MemoryStore()

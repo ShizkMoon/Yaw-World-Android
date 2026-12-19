@@ -62,6 +62,7 @@ import gh.shizkmoon.yawworld.data.run.RemoteRunPolicyRepository
 import gh.shizkmoon.yawworld.data.run.RunPolicyRepository
 import gh.shizkmoon.yawworld.data.run.sensor.AndroidRunSensorRecorder
 import gh.shizkmoon.yawworld.data.run.sensor.RunSensorRecorder
+import gh.shizkmoon.yawworld.data.run.session.RunSessions
 import gh.shizkmoon.yawworld.data.run.track.TrackStore
 import gh.shizkmoon.yawworld.data.run.track.SavedRun
 import gh.shizkmoon.yawworld.data.run.track.ruleSnapshot
@@ -531,6 +532,7 @@ class AppContainer(context: Context) {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         onSwitch = listOf(
             { checkpointBoard.clear() },
+            { RunSessions.current()?.discard() },
         ),
     )
 
