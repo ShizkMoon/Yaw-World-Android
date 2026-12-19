@@ -32,10 +32,10 @@ updated: 2026-12-19
 | 输入 | 归类 | 画法 |
 | --- | --- | --- |
 | LineString | `roads` | 细棕实线 |
-| Polygon，`traverse: "ring"` | `rings` | 琥珀色虚线（跑道/环岛） |
+| Polygon，`traverse: "ring"` | `rings` | 细棕实线（跑道/环岛，与 `roads` 同画法） |
 | Polygon，`traverse: "area"` | `areas` | 淡填充 |
 | Polygon，`traverse: "fence"` | 丢弃 | 围栏是服务端的 |
 
 `random_exclude` 自 2026-12-19 起不再读取（见 [[deleted-things]]）：它是客户端还自己随机取点时给门口段打的标记，点位改由服务端下发后已无用途。旧 mod 里带着这个标记的道路与其余 `roads` 画法相同，新 mod 不需要再标。
 
-三类要素由 `RunMapView` 的 `drawSchool` 绘制，顺序在围栏、精度圈、轨迹、检查点、跑者之下。页面行为：模拟页/跑步页各自独立 latch；加载失败只进诊断日志、界面静默降级（不画路网）；校名从 session 每次现取。mod 的解析属性（规则带、有效时段、ref、当前文本）另有进程级持有者 `SchoolModState`（我的页与模拟页共读一个流），历史页的无效判定也从它取窗口。环线虚线的几何钉在 `DashCutterTest`；归一化规则钉在 core 的 `data/school_key.rs` 单测（见 [[school-key-normalization]]）。
+三类要素由 `RunMapView` 的 `drawSchool` 绘制（`roads` 与 `rings` 合成一个循环画同一款式），顺序在围栏、精度圈、轨迹、检查点、跑者之下。页面行为：模拟页/跑步页各自独立 latch；加载失败只进诊断日志、界面静默降级（不画路网）；校名从 session 每次现取。mod 的解析属性（规则带、有效时段、ref、当前文本）另有进程级持有者 `SchoolModState`（我的页与模拟页共读一个流），历史页的无效判定也从它取窗口。归一化规则钉在 core 的 `data/school_key.rs` 单测（见 [[school-key-normalization]]）。

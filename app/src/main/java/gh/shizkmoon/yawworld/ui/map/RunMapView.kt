@@ -43,7 +43,7 @@ import gh.shizkmoon.yawworld.ui.theme.YawMotion
  * There is no map engine and no network: the whole map is one Canvas that projects GCJ-02 geometry
  * through [MapProjection] and strokes it with the platform's own drawing calls. A campus is under
  * 2 km across, so a flat affine projection is exact enough at every zoom the camera allows, and
- * what the map needs — fills, strokes, circles, dashes — is a fraction of what a tile engine
+ * what the map needs — fills, strokes, circles — is a fraction of what a tile engine
  * ships for.
  *
  * Camera: the first frame fits the fence (or the campus frame, or the track on a history page —
@@ -290,11 +290,8 @@ private fun DrawScope.drawSchool(
             style = Stroke(width = 1.dp.toPx()),
         )
     }
-    schoolRoads.roads.forEach { way ->
+    (schoolRoads.roads + schoolRoads.rings).forEach { way ->
         drawWayLine(way.points, projection, MapPalette.colorOf(palette.schoolRoad), 2.6f.dp.toPx(), 0.85f)
-    }
-    schoolRoads.rings.forEach { way ->
-        drawDashedWay(way.points, projection, MapPalette.colorOf(palette.schoolRing), 3f.dp.toPx(), 0.95f)
     }
 }
 
@@ -312,19 +309,6 @@ private fun DrawScope.drawWayLine(
         color.copy(alpha = alpha),
         style = Stroke(width = widthPx, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
     )
-}
-
-private fun DrawScope.drawDashedWay(
-    points: List<GeoPoint>,
-    projection: MapProjection,
-    color: Color,
-    widthPx: Float,
-    alpha: Float,
-) {
-    val dashed = DashCutter.cut(points) ?: return
-    dashed.segments.forEach { segment ->
-        drawWayLine(segment, projection, color, widthPx, alpha)
-    }
 }
 
 private fun DrawScope.drawFences(

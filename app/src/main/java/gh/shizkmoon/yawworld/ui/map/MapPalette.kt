@@ -22,7 +22,6 @@ data class MapPalette(
     val accuracyFill: String,
     val accuracyStroke: String,
     val schoolRoad: String,
-    val schoolRing: String,
     val schoolArea: String,
     val schoolAreaOutline: String,
 ) {
@@ -41,7 +40,6 @@ data class MapPalette(
             accuracyFill = "#E0563C",
             accuracyStroke = "#B23A2E",
             schoolRoad = "#7C6F5B",
-            schoolRing = "#B07A2E",
             schoolArea = "#8A7F6A",
             schoolAreaOutline = "#7C6F5B",
         )
@@ -60,7 +58,6 @@ data class MapPalette(
             accuracyFill = "#FF7A5C",
             accuracyStroke = "#FF7A5C",
             schoolRoad = "#C9B79A",
-            schoolRing = "#F0C070",
             schoolArea = "#B9A88E",
             schoolAreaOutline = "#C9B79A",
         )
