@@ -116,5 +116,4 @@ utils/      开发用脚本：check.py（一键检查）
 
 ## 致谢
 
-- [MapLibre](https://maplibre.org/) — 地图引擎
 - [yaw-world-school-modules](https://github.com/demoliisher/yaw-world-school-modules) — 学校模组数据源（校内路网、规则带与有效时段）

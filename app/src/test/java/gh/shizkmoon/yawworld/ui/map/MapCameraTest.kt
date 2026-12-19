@@ -93,4 +93,69 @@ class MapCameraTest {
         // The window size is unchanged: follow recentres, never zooms.
         assertEquals(camera.window.latSpan, moved.window.latSpan, 1e-12)
     }
+
+    private fun visibleSpans(camera: MapCamera, widthPx: Float, heightPx: Float): Pair<Double, Double> {
+        val window = camera.window
+        val lonAdj = window.lonScaleFactor(window.centreLat)
+        val scale = minOf(widthPx / (window.lonSpan * lonAdj), heightPx / window.latSpan)
+        return (heightPx / scale) to (widthPx / (scale * lonAdj))
+    }
+
+    @Test
+    fun aZoomedOutPanMayHideAtMostHalfTheDataPerSide() {
+        val camera = MapCamera.fromFrame(campusFrame)
+        val (visibleLat, visibleLon) = visibleSpans(camera, 1000f, 1000f)
+        val centreLat = (campusFrame.south + campusFrame.north) / 2
+        val centreLon = (campusFrame.west + campusFrame.east) / 2
+        val panEast = camera.pannedBy(0.0, 10.0).clampedTo(campusFrame, 1000f, 1000f)
+        assertEquals(centreLon + visibleLon / 2, panEast.window.centreLon, 1e-12)
+        val panWest = camera.pannedBy(0.0, -10.0).clampedTo(campusFrame, 1000f, 1000f)
+        assertEquals(centreLon - visibleLon / 2, panWest.window.centreLon, 1e-12)
+        val panNorth = camera.pannedBy(10.0, 0.0).clampedTo(campusFrame, 1000f, 1000f)
+        assertEquals(centreLat + visibleLat / 2, panNorth.window.centreLat, 1e-12)
+        val panSouth = camera.pannedBy(-10.0, 0.0).clampedTo(campusFrame, 1000f, 1000f)
+        assertEquals(centreLat - visibleLat / 2, panSouth.window.centreLat, 1e-12)
+    }
+
+    @Test
+    fun aLetterboxedCanvasGetsTheSameHalfOverhangSideways() {
+        // Tall, narrow data in a wide canvas: the projection centres the drawn window, so the
+        // old window-based clamp allowed only a sliver of horizontal overhang.
+        val tall = GeoFrame(south = 0.0, west = 0.0, north = 10.0, east = 1.0)
+        val camera = MapCamera.fromFrame(tall)
+        val (_, visibleLon) = visibleSpans(camera, 1000f, 600f)
+        val pan = camera.pannedBy(0.0, 100.0).clampedTo(tall, 1000f, 600f)
+        assertEquals(0.5 + visibleLon / 2, pan.window.centreLon, 1e-12)
+        // The canvas's west edge sits on the data centre: half the data width is off-canvas.
+        assertEquals(0.5, pan.window.centreLon - visibleLon / 2, 1e-12)
+    }
+
+    @Test
+    fun aTinyPanDoesNotSnapTheWindowToTheDataEdge() {
+        val camera = MapCamera.fromFrame(campusFrame)
+        val moved = camera.pannedBy(0.0, 1e-4).clampedTo(campusFrame, 1000f, 1000f)
+        assertEquals(camera.window.centreLon + 1e-4, moved.window.centreLon, 1e-12)
+    }
+
+    @Test
+    fun aZoomedInWindowStaysInsideTheData() {
+        val bounds = GeoFrame(south = 0.0, west = 0.0, north = 10.0, east = 10.0)
+        val far = MapCamera(MapWindow(south = 19.0, west = 19.0, north = 21.0, east = 21.0))
+        val clamped = far.clampedTo(bounds, 200f, 200f)
+        // A 2-degree window inside 10-degree data still stops flush at the data edge.
+        assertEquals(10.0, clamped.window.east, 1e-12)
+        assertEquals(8.0, clamped.window.west, 1e-12)
+        assertEquals(10.0, clamped.window.north, 1e-12)
+        assertEquals(8.0, clamped.window.south, 1e-12)
+    }
+
+    @Test
+    fun fenceBoundsTakeTheValidFencePoints() {
+        val fence = GeoFrame(south = 1.0, west = 1.0, north = 2.0, east = 2.0)
+        assertEquals(fence, MapCamera.fenceBounds(listOf(rect(fence))))
+        assertNull(MapCamera.fenceBounds(emptyList()))
+        // Invalid points (and lone spots, which cannot form a polygon) do not reach the bounds.
+        val withGarbage = rect(fence) + p(30.0, 120.0).copy(latitude = Double.NaN)
+        assertEquals(fence, MapCamera.fenceBounds(listOf(withGarbage)))
+    }
 }

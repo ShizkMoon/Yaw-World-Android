@@ -15,7 +15,7 @@ import gh.shizkmoon.yawworld.data.run.track.CheckpointState
  * subject is the area the runner must stay inside), otherwise the school network's frame; a track
  * page ([RunMapState.fitToTrack]) fits the run alone with everything else as reference. A fix
  * outside every fence is drawn but does not move the camera, so a cold-start cell-tower fix cannot
- * pull the campus away.
+ * pull the campus away; the idle console does not follow fixes at all ([RunMapState.followRunner]).
  */
 data class MapCamera(
     val window: MapWindow,
@@ -81,6 +81,46 @@ data class MapCamera(
         return pannedBy(dLat, dLon)
     }
 
+    /**
+     * Keep a pan within reach of the effective geometry ([bounds] — the fence). Measured on the
+     * canvas the projection draws into, the data may leave view by up to half its own pixel
+     * extent per direction: a data span of `a` px at the current zoom may lose `a/2` px past
+     * either edge. When the window itself is smaller than the data the old, tighter rule holds
+     * too — the window stays inside the data, so no background shows through a pan.
+     */
+    fun clampedTo(bounds: GeoFrame, widthPx: Float, heightPx: Float): MapCamera {
+        if (widthPx <= 0f || heightPx <= 0f) return this
+        val w = window
+        val latSpan = w.latSpan
+        val lonSpan = w.lonSpan
+        val lonAdj = w.lonScaleFactor(w.centreLat)
+        val scale = minOf(
+            widthPx.toDouble() / (lonSpan * lonAdj),
+            heightPx.toDouble() / latSpan,
+        )
+        if (scale <= 0.0) return this
+        // The canvas can be wider or taller than the window's drawn extent (the projection
+        // centres the drawn window in it); the allowed overhang is measured against the canvas.
+        val visibleLat = heightPx.toDouble() / scale
+        val visibleLon = widthPx.toDouble() / (scale * lonAdj)
+        val dataLat = (bounds.north - bounds.south).coerceAtLeast(0.0)
+        val dataLon = (bounds.east - bounds.west).coerceAtLeast(0.0)
+        val halfLat = maxOf(visibleLat / 2.0, (dataLat - latSpan) / 2.0)
+        val halfLon = maxOf(visibleLon / 2.0, (dataLon - lonSpan) / 2.0)
+        val centreLat = (bounds.south + bounds.north) / 2.0
+        val centreLon = (bounds.west + bounds.east) / 2.0
+        val cLat = w.centreLat.coerceIn(centreLat - halfLat, centreLat + halfLat)
+        val cLon = w.centreLon.coerceIn(centreLon - halfLon, centreLon + halfLon)
+        return copy(
+            window = MapWindow(
+                south = cLat - latSpan / 2.0,
+                west = cLon - lonSpan / 2.0,
+                north = cLat + latSpan / 2.0,
+                east = cLon + lonSpan / 2.0,
+            ),
+        )
+    }
+
     companion object {
         /** The fit never zooms the campus smaller than this fraction of its natural size. */
         const val MIN_ZOOM = 0.5
@@ -119,6 +159,15 @@ data class MapCamera(
 
         /** The frame a map with no fence should fall back to: the school network's. */
         fun fallbackFrame(schoolRoads: SchoolRoads?): GeoFrame? = schoolRoads?.frame
+
+        /**
+         * Bounds a pan is clamped against: the fence's valid points. The fence is always
+         * present — with no mod the app falls back to the official data, which carries it, and
+         * without a fence there is no run to draw — so the mod's roads are never consulted (an
+         * enclave or a stray far point must not widen the clamp).
+         */
+        fun fenceBounds(fences: List<List<GeoPoint>>): GeoFrame? =
+            GeoFrame.of(fences.flatten().filter { it.isValid })
 
         /** Whether [point] lies inside any of [fences] (open rings); empty fences mean "always". */
         fun followsCamera(point: GeoPoint, fences: List<List<GeoPoint>>): Boolean =

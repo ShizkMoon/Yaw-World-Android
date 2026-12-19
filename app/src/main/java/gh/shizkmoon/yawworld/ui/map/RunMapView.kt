@@ -31,7 +31,6 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import gh.shizkmoon.yawworld.data.geo.GeoFrame
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.run.track.CheckpointState
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
@@ -52,9 +51,9 @@ import gh.shizkmoon.yawworld.ui.theme.YawMotion
  * camera, so a cold-start cell-tower fix cannot zoom the campus away.
  *
  * Gestures: one finger pans, pinch zooms about the pinch centroid, a tap is offered to
- * [onMapTap]; rotation and tilt do not exist. The camera window is clamped so a drag cannot push
- * the drawn geometry off the canvas — the background is the only thing outside the data, and a
- * pan onto bare background reads as "the map disappeared".
+ * [onMapTap]; rotation and tilt do not exist. The camera window is clamped so a pan cannot hide
+ * more than half the data's width in either direction, and while zoomed in the window stays
+ * inside the data — the background is the only thing outside the data.
  *
  * The checkpoints' ordinals are Compose text drawn over the map, projected through
  * the same [MapProjection] as the geometry: one transform drives both, so a label cannot drift
@@ -95,10 +94,12 @@ fun RunMapView(
         }
     }
 
-    // Follow: when a new fix lands and the runner is inside a fence, slide the window so the
-    // runner sits at the canvas centre. The jump is per-fix (one a second at most), which reads
-    // as the ground moving under a stationary dot.
-    LaunchedEffect(state.runner) {
+    // Follow: while a run is live, when a new fix lands and the runner is inside a fence, slide
+    // the window so the runner sits at the canvas centre. The jump is per-fix (one a second at
+    // most), which reads as the ground moving under a stationary dot. The idle console still
+    // streams fixes for the start gate; those must leave the fence fit alone.
+    LaunchedEffect(state.runner, state.followRunner) {
+        if (!state.followRunner) return@LaunchedEffect
         val runner = state.runner ?: return@LaunchedEffect
         val current = camera ?: return@LaunchedEffect
         if (!MapCamera.followsCamera(runner, state.fences)) return@LaunchedEffect
@@ -147,7 +148,7 @@ fun RunMapView(
                         if (size.width == 0 || size.height == 0) return@detectTransformGestures
                         val zoomed = current.zoomed(current.zoom * zoomScale.toDouble())
                         val moved = zoomed.pannedScreen(pan, centroid, size.width.toFloat(), size.height.toFloat())
-                        camera = clampCamera(moved, latestState)
+                        camera = clampCamera(moved, latestState, size.width.toFloat(), size.height.toFloat())
                     }
                 }
                 .pointerInput(latestTap) {
@@ -207,35 +208,18 @@ private fun fitPoints(state: RunMapState): List<GeoPoint> {
 }
 
 /**
- * Keep the drawn geometry on screen: a pan may not move the window's edge past the data's far
- * side, and the zoom ceiling is the camera's own. The data bounds are the fence when there is
- * one, else the school network's frame.
+ * Keep the drawn geometry within reach. The clamp lives in [MapCamera.clampedTo]; the bounds are
+ * the fence's valid points (always present when there is a run), so a mod's enclave or a stray
+ * far point cannot widen the clamp.
  */
-private fun clampCamera(camera: MapCamera, state: RunMapState): MapCamera {
-    val frame: GeoFrame = GeoFrame.of(state.fences.flatten().filter { it.isValid })
-        ?: state.schoolRoads?.frame
-        ?: return camera
-    val w = camera.window
-    val lat = w.latSpan
-    val lon = w.lonSpan
-    // Window centre: stay within the frame shrunk by half the window, so no window edge shows
-    // bare background on the far side of the data.
-    val centreLatMax = frame.north - lat / 2
-    val centreLatMin = frame.south + lat / 2
-    val centreLonMax = frame.east - lon / 2
-    val centreLonMin = frame.west + lon / 2
-    val cLat = w.centreLat.coerceIn(centreLatMin, maxOf(centreLatMin, centreLatMax))
-    val cLon = w.centreLon.coerceIn(centreLonMin, maxOf(centreLonMin, centreLonMax))
-    val halfLat = lat / 2
-    val halfLon = lon / 2
-    return camera.copy(
-        window = MapWindow(
-            south = cLat - halfLat,
-            west = cLon - halfLon,
-            north = cLat + halfLat,
-            east = cLon + halfLon,
-        ),
-    )
+private fun clampCamera(
+    camera: MapCamera,
+    state: RunMapState,
+    widthPx: Float,
+    heightPx: Float,
+): MapCamera {
+    val bounds = MapCamera.fenceBounds(state.fences) ?: return camera
+    return camera.clampedTo(bounds, widthPx, heightPx)
 }
 
 // -------------------------------------------------------------------------------------------

@@ -91,6 +91,11 @@ android {
             }
         }
         release {
+            // The release APK carries the same debug capability as debug: the owner accepts local adb
+            // exposure so a release install can be inspected over USB (run-as, logcat, overrides.json,
+            // WebView debugging). BuildConfig.DEBUG follows isDebuggable and opens the debug-only
+            // switches in code as well.
+            isDebuggable = true
             // Release minifies too (same keep rules): unminified it shipped at 17.2 MB against
             // the debug APK's 9.2 MB — R8 brings it to 6.2 MB, same dex as debug.
             isMinifyEnabled = true
