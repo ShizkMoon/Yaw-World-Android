@@ -180,7 +180,7 @@ private fun SignedInApp(
     // sits on 跑步 and 我的 keeps its page title.
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (running) {
@@ -466,7 +466,7 @@ private fun isRootTab(route: String?): Boolean =
 private fun OpaquePage(content: @Composable () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
+        color = MaterialTheme.colorScheme.surface,
         content = content,
     )
 }

@@ -56,7 +56,7 @@ updated: 2026-12-19
 
 规划路线（严格贴线的路径）的显示只在模拟器开发初期的桌面端需要，移动客户端不渲染。已删：`RunMapState.waypoints`、`RunMapView` 的规划线与规划点绘制及规划点序号、相机取景范围里的规划点、`MapPalette` 的 `waypointLine` / `waypointNode`；模拟页不再把起点当规划点传入。数据本身保留：`TrackFabricator.Plan.waypoints` 仍是拟真散步走的路线点。
 
-配色固定为浅色：`DarkColors` 与 `res/values-night/` 删除，界面不再跟随系统深色模式（原深色方案下背景变黑而文字仍是深色）。色相只留主色蓝一种：`tertiary` 一族与 `secondary` / `onSecondary` 不再赋值，读这些槽位拿到的是 M3 默认色，界面代码不得再取用；`secondaryContainer` 钉成主色的浅色容器，因为底栏指示器内部读它，不赋值会露出默认的紫色。零调用的 `StatusPill` 随之删除。设计动因见 `ui/theme/Theme.kt` 的注释与提交 `6002e91`、`434737d`、`4152f2c`。
+配色固定为浅色：`DarkColors` 与 `res/values-night/` 删除，界面不再跟随系统深色模式（原深色方案下背景变黑而文字仍是深色）。色相只留主色蓝一种，且只给被读取的槽位赋值：蓝容器读 `secondaryContainer` / `onSecondaryContainer`（界面 chip、卡片、选中行与底栏指示器、Slider 等 M3 组件默认色同读这对），白表面读 `surface` / `onSurface`（界面与 `Scaffold` / `TopAppBar` 都显式传 `surface`），灰容器读 `surfaceVariant` 与 `surfaceContainerLow` 到 `surfaceContainerHighest` 四档；`primaryContainer` / `onPrimaryContainer`、`background` / `onBackground`、`surfaceContainerLowest`、`tertiary` 一族与 `secondary` / `onSecondary` 不赋值，读这些槽位拿到的是 M3 默认色，界面代码不得取用。零调用的 `StatusPill` 随之删除。设计动因见 `ui/theme/Theme.kt` 的注释与提交 `6002e91`、`434737d`、`4152f2c`。
 
 ## 道路的 `random_exclude` 标记与客户端自行随机取点（2026-12-19 删）
 
@@ -65,3 +65,7 @@ updated: 2026-12-19
 已删：core 的 `simulate`（bench 入口）、`ImmersiveSession::start` / `new_point` / `SessionRng`、`CampusMap` 的 `random_road_point` / `random_road_point_seeded` / `random_eids` / `random_total_m`、`Way.excluded` 与只为读这个标记存在的 `gson_boolean`；`sim_cli` 的 `--points` 改为必填。客户端的 `Way.excluded` 与 `schoolGate`。
 
 保留：记录的 `seed`，它同时决定散步游走、配速与回程终点站，两端客户端都在传；`random_finish_station` 抽的是记录在哪一站结束，与点位无关。旧 mod 里的 `random_exclude` 属性被解析器忽略，core 有测试钉住；mod 契约里不再有这个属性。
+
+## 地图环线的异色虚线（2026-12-19 删）
+
+环线（mod 的 `traverse: "ring"` 多边形）原以琥珀色虚线单独一层绘制：`RunMapView.drawDashedWay`、`MapPalette.schoolRing`、按弧长切段的 `DashCutter` 与 `DashCutterTest`。现 `rings` 与 `roads` 合成一个循环、同用 `schoolRoad` 色 2.6dp@85% 实线；`DashCutter` 两文件随之删除，`SchoolRoads.rings` 数据仍由 core 按 mod 输出。

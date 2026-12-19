@@ -90,7 +90,7 @@ fun LoginScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(MaterialTheme.colorScheme.surface)
             .testTag("login_screen"),
     ) {
         Column(
@@ -401,7 +401,7 @@ private fun WarCry() {
             lineHeight = 36.sp,
             fontWeight = FontWeight.Normal,
         ),
-        color = MaterialTheme.colorScheme.onBackground,
+        color = MaterialTheme.colorScheme.onSurface,
         onTextLayout = { layout = it },
         // The fluorescent bar is the only underline. getHorizontalPosition(o) is the LEFT edge of
         // the glyph at o, so the bar's right edge is the position of `end` (one past the last

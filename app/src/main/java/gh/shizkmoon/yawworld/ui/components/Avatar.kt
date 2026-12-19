@@ -20,8 +20,8 @@ import androidx.compose.ui.unit.dp
 fun Avatar(
     text: String,
     size: Dp = 44.dp,
-    background: Color = MaterialTheme.colorScheme.primaryContainer,
-    foreground: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    background: Color = MaterialTheme.colorScheme.secondaryContainer,
+    foreground: Color = MaterialTheme.colorScheme.onSecondaryContainer,
 ) {
     Box(
         modifier = Modifier

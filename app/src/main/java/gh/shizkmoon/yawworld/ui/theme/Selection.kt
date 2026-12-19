@@ -5,7 +5,7 @@ package gh.shizkmoon.yawworld.ui.theme
  * the school-mod version picker).
  *
  * A quarter: enough to see which row is armed, light enough that the name keeps its contrast.
- * The bound/current surface is solid `primaryContainer`, so "chosen" is one fill and "about to be
+ * The bound/current surface is solid `secondaryContainer`, so "chosen" is one fill and "about to be
  * chosen" is a tint of it.
  */
 const val SELECTED_CONTAINER_ALPHA = 0.24f

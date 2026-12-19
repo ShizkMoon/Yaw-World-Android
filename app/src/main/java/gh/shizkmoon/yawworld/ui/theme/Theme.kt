@@ -14,11 +14,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
+// Only the slots something reads are assigned. The consumer set is this app's own reads plus the
+// default colours of the M3 components in use (NavigationBar's indicator reads secondaryContainer,
+// Scaffold's container reads background unless one is passed, Card reads the surface containers,
+// AlertDialog reads surfaceContainerHigh, ...). Every slot nobody reads stays at M3's stock value
+// and must stay unread: secondary / onSecondary / tertiary / onTertiary, primaryContainer /
+// onPrimaryContainer, background / onBackground, surfaceContainerLowest.
+//
 // Every M3 surface tier collapses to one gray. Neighbouring tiers of the old five-slot ladder sat
 // within 14/255 of each other (indistinguishable), and the app only ever drew two levels — the
 // white page and the gray card — so every container slot pins to the same value and cards
-// separate from the page by fill alone. The slot names stay because M3 components pick among them
-// internally; leaving one unset would fall back to the stock purple-tinted grays.
+// separate from the page by fill alone.
 private val SurfaceGray = Color(0xFFF0F2EF)
 private val InkDark = Color(0xFF191C1A)
 private val ContainerBlue = Color(0xFFD1E4FF)
@@ -27,21 +33,15 @@ private val PageWhite = Color(0xFFFFFFFF)
 
 private val LightColors = lightColorScheme(
     primary = Color(0xFF315E88),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = ContainerBlue,
-    onPrimaryContainer = OnContainerBlue,
-    // M3's nav bar indicator reads `secondaryContainer`, so the slot cannot go unset (the stock
-    // purple would bleed through); it pins to the primary container instead — no scheme consumer
-    // distinguishes the two, and one container hue keeps selection uniform.
+    onPrimary = PageWhite,
+    // The one container pair the scheme keeps: the UI's blue chips/cards and M3's own
+    // secondary-container consumers (nav bar indicator, tonal button, slider, progress track).
     secondaryContainer = ContainerBlue,
     onSecondaryContainer = OnContainerBlue,
-    background = PageWhite,
-    onBackground = InkDark,
     surface = PageWhite,
     onSurface = InkDark,
     surfaceVariant = SurfaceGray,
     onSurfaceVariant = Color(0xFF414945),
-    surfaceContainerLowest = SurfaceGray,
     surfaceContainerLow = SurfaceGray,
     surfaceContainer = SurfaceGray,
     surfaceContainerHigh = SurfaceGray,
@@ -49,7 +49,7 @@ private val LightColors = lightColorScheme(
     outline = Color(0xFF717974),
     outlineVariant = Color(0xFFC1C9C3),
     error = Color(0xFFBA1A1A),
-    onError = Color(0xFFFFFFFF),
+    onError = PageWhite,
     errorContainer = Color(0xFFFFDAD6),
     onErrorContainer = Color(0xFF410002),
 )

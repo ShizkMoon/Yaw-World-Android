@@ -98,14 +98,14 @@ internal fun RunStatusStrip(
         StripTone.ERROR -> MaterialTheme.colorScheme.errorContainer
         // A wash apart from ERROR's red: with no secondary family left, the primary container is
         // the scheme's only other tint.
-        StripTone.WARNING -> MaterialTheme.colorScheme.primaryContainer
+        StripTone.WARNING -> MaterialTheme.colorScheme.secondaryContainer
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     // A small card over the basemap: one 3 dp shadow, the same one the state pill carries, because
     // at this size a 1 dp edge is invisible against a satellite tile.
     val targetContent = when (model.tone) {
         StripTone.ERROR -> MaterialTheme.colorScheme.onErrorContainer
-        StripTone.WARNING -> MaterialTheme.colorScheme.onPrimaryContainer
+        StripTone.WARNING -> MaterialTheme.colorScheme.onSecondaryContainer
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     // Colour only: `effects` is the critically-damped family, so the tint cannot flash through a

@@ -90,7 +90,7 @@ fun TeacherScreen(
             // Matches the root shell: one bar on the page background, so leaving this page back to
             // the one that opened it (跑步记录 or 我的) reads as the same surface changing content.
             colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = MaterialTheme.colorScheme.surface,
             ),
         )
         Box(modifier = Modifier.weight(1f)) {
@@ -309,10 +309,10 @@ private fun BoundTeacherCard(
     Card(
         modifier = Modifier.fillMaxWidth().testTag("bound_teacher"),
         shape = MaterialTheme.shapes.large,
-        // Solid primaryContainer, the same fill the identity panel on 我的 uses: "already bound" is
+        // Solid secondaryContainer, the same fill the identity panel on 我的 uses: "already bound" is
         // one material, and the pending candidate is a tint of it.
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
         ),
     ) {
         Row(
@@ -415,7 +415,7 @@ private fun ClassPickDialog(
                                 null
                             },
                             color = if (selected) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = SELECTED_CONTAINER_ALPHA)
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = SELECTED_CONTAINER_ALPHA)
                             } else {
                                 MaterialTheme.colorScheme.surface
                             },

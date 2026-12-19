@@ -87,7 +87,7 @@ fun SimulatorScreen(viewModel: SimulatorViewModel) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(MaterialTheme.colorScheme.surface)
             .testTag("simulator_screen"),
     ) {
         RecordTopBar(
@@ -188,7 +188,7 @@ private fun RecordTopBar(
             ) { Text("重选起点") }
         },
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = MaterialTheme.colorScheme.surface,
         ),
     )
 }

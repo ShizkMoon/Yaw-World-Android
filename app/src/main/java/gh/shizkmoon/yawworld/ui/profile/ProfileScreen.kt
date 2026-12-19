@@ -78,7 +78,7 @@ import java.time.LocalDate
 import java.util.Locale
 
 /**
- * Alpha for every secondary line printed on `primaryContainer`. Composited over `#D1E4FF` it
+ * Alpha for every secondary line printed on `secondaryContainer`. Composited over `#D1E4FF` it
  * lands at 7.26:1; at 0.70 and 0.62 the same ink lands at 5.66:1 and 4.44:1, the latter under
  * the 4.5:1 floor for 12 sp text.
  */
@@ -88,7 +88,7 @@ private const val INK_SOFT = 0.78f
  * Alpha of the divider inside the identity card: a line, not a second tone.
  *
  * It is a fraction of the card's own ink rather than a scheme colour, because `outlineVariant` on
- * `primaryContainer` is the same value as the shadow and the line disappears.
+ * `secondaryContainer` is the same value as the shadow and the line disappears.
  */
 private const val INK_DIVIDER = 0.14f
 
@@ -253,7 +253,7 @@ private fun ProfileTopBar(isRefreshing: Boolean, onRefresh: () -> Unit) {
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = MaterialTheme.colorScheme.surface,
         ),
     )
 }
@@ -270,7 +270,7 @@ private fun IdentityPanel(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
         ),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -279,7 +279,7 @@ private fun IdentityPanel(
                     Text(
                         text = user.displayName,
                         style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -292,7 +292,7 @@ private fun IdentityPanel(
                         Text(
                             text = identity,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = INK_SOFT),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = INK_SOFT),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("profile_identity"),
@@ -306,14 +306,14 @@ private fun IdentityPanel(
 
             Spacer(Modifier.height(12.dp))
             HorizontalDivider(
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = INK_DIVIDER),
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = INK_DIVIDER),
             )
             Spacer(Modifier.height(10.dp))
 
             when {
                 isLoading -> InlineLoading(
                     label = "正在读取资料",
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
 
                 loadError != null -> InlineRetry(
@@ -321,8 +321,8 @@ private fun IdentityPanel(
                     onRetry = onRefresh,
                     messageTag = "profile_load_error",
                     retryTag = "retry_profile",
-                    messageColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    actionColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    messageColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    actionColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
 
                 else -> ProfileDetails(
@@ -357,7 +357,7 @@ private fun ProfileDetails(
         Text(
             text = "资料暂未读取到",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = INK_SOFT),
+            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = INK_SOFT),
         )
     } else {
         Column(
@@ -369,7 +369,7 @@ private fun ProfileDetails(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = INK_SOFT),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = INK_SOFT),
                         // A minimum, not a fixed column: at fontScale 2.0 a two-character Chinese label
                         // wraps inside 52 dp instead of pushing the value off the card.
                         modifier = Modifier.widthIn(min = 52.dp),
@@ -377,7 +377,7 @@ private fun ProfileDetails(
                     Text(
                         text = value,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -391,7 +391,7 @@ private fun ProfileDetails(
         Text(
             text = userError,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = INK_SOFT),
+            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = INK_SOFT),
             modifier = Modifier.testTag("user_error"),
         )
     }
@@ -680,7 +680,7 @@ private fun ModRefRow(
         shape = MaterialTheme.shapes.medium,
         border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
         color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = SELECTED_CONTAINER_ALPHA)
+            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = SELECTED_CONTAINER_ALPHA)
         } else {
             MaterialTheme.colorScheme.surface
         },
@@ -700,12 +700,12 @@ private fun ModRefRow(
                 Spacer(Modifier.width(8.dp))
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
                 ) {
                     Text(
                         text = "最新",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
