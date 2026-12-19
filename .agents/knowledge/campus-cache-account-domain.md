@@ -1,7 +1,7 @@
 ---
 name: campus-cache-account-domain
 description: 2026-12-06 缓存大合并：校级三份缓存并成 files/campus/<digest>.json（mod 形状 + yaw 记账键）；账号级个人资料 files/account/<uid>.json（选课与老师绑定一起缓存）；SavedRun.ownerUid 按记录主人上传；SelectedTeacherStore/RunProfileRepository/RunZoneCache 一族/老师仓库缓存退役。2026-12-10 起 mod 与磁盘文件都不带校名
-updated: 2026-12-10
+updated: 2026-12-20
 ---
 
 # 校级缓存与账号域（2026-12-06 大合并）
@@ -18,7 +18,7 @@ updated: 2026-12-10
 
 - 一账号一文件 `files/account/<uid>.json`（`AccountCodec` 手写键，schemaVersion=1）：`uid/savedAt/unid/campusName/displayName/studentNo/sex/weight` + `enrolment{mid,cid,teacherName,className,myTeacher,quitClass,semesterName}`（null = 未绑定）。键名与官方同名的同名（AGENTS.md §2.5）。
 - 用户口径（2026-12-06）：**这学期的体育选课（和老师）与 uid、校区、性别、体重都视为个人资料一起缓存；老师仓库不缓存、每次现查**（改绑低频）；登出不删账号文件（下次登录同号命中）。
-- `AccountDomain`：账号域唯一入口。观察 `sessionStore.session`，uid 变化时加载该号 profile 并复位注册的持有者（`onSwitch`，目前只有 `checkpointBoard.clear()`）；登出/被踢走 `clearCurrent()`（`CheckpointBoard.clear()` 的假注释随此整改变真）。写入面 `update(sessionUid){...}` 与 `selectTeacher(sessionUid, teacher?)`（老师页绑定/解绑后调）；读取面 `profile`/`profileOf(uid)`/`selectedTeacher: StateFlow<Teacher?>`（镜像流，替代 SelectedTeacherStore）。
+- `AccountDomain`：账号域唯一入口。观察 `sessionStore.session`，uid 变化时加载该号 profile 并复位注册的持有者（`onSwitch`：`checkpointBoard.clear()` 与 `RunSessions.current()?.discard()`——`run_session_state` 是设备级单槽、没有 uid 字段，登出/换号时进行中会话直接丢弃，已保存的 `local_run_tracks` 记录与 `files/account/<uid>.json` 都不动，2026-12-20）；登出/被踢走 `clearCurrent()`（`CheckpointBoard.clear()` 的假注释随此整改变真）。写入面 `update(sessionUid){...}` 与 `selectTeacher(sessionUid, teacher?)`（老师页绑定/解绑后调）；读取面 `profile`/`profileOf(uid)`/`selectedTeacher: StateFlow<Teacher?>`（镜像流，替代 SelectedTeacherStore）。
 - 退役：`SelectedTeacherStore` + `TeacherBindingStorage`/`PreferencesTeacherBindingStorage`（teacher_binding prefs）；`RunProfileRepository`（两个实例、单槽无 uid 键、clear() 生产零调用——全部问题随实例合并消失）；`RemoteTeacherRepository.cached` 进程缓存（现在每次 `load()` 现查）。
 
 ## 记录带 ownerUid
