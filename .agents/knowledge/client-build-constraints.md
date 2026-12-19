@@ -1,20 +1,20 @@
 ---
 name: client-build-constraints
 description: 客户端构建硬约束：一键检查 utils/check.py、服务域名内置为常量（无需域名参数）、单步命令、JNI DLL 必须带 jni-bridge
-updated: 2026-12-18
+updated: 2026-12-19
 ---
 
 # 客户端构建硬约束
 
 ## 一键检查：`utils/check.py`
 
-`python -I -X utf8 utils/check.py` 从仓库根执行，依次跑四步：`core-tests`（yaw-world-core workspace 的 `cargo test --workspace`）、`core-host-lib`（`cargo build -p protocol -p simulator --features jni-bridge`）、`unit-tests`（`testDebugUnitTest`）、`release-apk`（`assembleRelease`，内含 JNI 契约核对，见 [[core-artifact-contract]]）；后三步对应 `release.yml` 的「Build host protocol and simulator libraries」「Unit tests」「Assemble release APK」。命令行用法与步骤名以脚本自己的 `--help` 为准，这里只记设计动因与实测值。
+`python -I -X utf8 utils/check.py` 从仓库根执行，依次跑四步：`core-tests`（yaw-world-core 的 `cargo test --workspace`）、`core-host-lib`（`cargo build --features jni-bridge`）、`unit-tests`（`testDebugUnitTest`）、`release-apk`（`assembleRelease`，内含 JNI 契约核对，见 [[core-artifact-contract]]）；后三步对应 `release.yml` 的「Build the host core library」「Unit tests」「Assemble release APK」。命令行用法与步骤名以脚本自己的 `--help` 为准，这里只记设计动因与实测值。
 
 - **顺序**：`cargo test` 不带 feature，会把 `target/debug` 的 DLL 覆盖成无 `Java_` 符号的版本（见下文），所以宿主库一步排在 `cargo test` 之后，单测拿到的 DLL 一定带 `jni-bridge`。
 - **`--rerun`**：`testDebugUnitTest` 的任务输入不包含它运行时加载的 DLL，只改 Rust 时 Gradle 报 `UP-TO-DATE`，一项测试都不执行；脚本给这一步加任务级 `--rerun`，保证实跑。
 - **失败处理**：某一步失败后其余步骤照跑，依赖它的步骤跳过（`unit-tests` 依赖宿主库步骤）；结束时按步列出结果与用时，有失败或跳过时退出码为 1。开工前先校验 `cargo`、`cargo-ndk`、`JAVA_HOME` 与 workspace 目录，缺项时一次列全并以 2 退出。
 - **仓库位置**：默认取兄弟目录，`--core-home` 另指；路径由脚本原样传给 Gradle 的 `-PyawWorld.coreHome` 与单测的 `YAW_WORLD_CORE_HOME` 变量，不需要手工设置。
-- **实测**（`demoliisher` 机器，2026-12-12）：缓存已热时六步共 18 秒（`protocol-tests` 5.1 秒、`unit-tests` 7.8 秒、`release-apk` 3.0 秒），`cargo test` 两 crate 合计 416 项通过，JVM 单测 78 类 693 项 0 失败 2 跳过；改动后首次运行约 73 秒。注入一处 Rust 语法错误时三步失败、`unit-tests` 跳过、退出码 1。
+- **实测**（`demoliisher` 机器，2026-12-19，单 crate 布局）：改动后一次全量四步约 158 秒（`core-tests` 9.2 秒、`core-host-lib` 8.1 秒、`unit-tests` 20.4 秒、`release-apk` 119.8 秒），紧接着只重跑 `core-tests` 与 `unit-tests` 两步为 0.9 秒与 8.9 秒；`cargo test` 425 项通过，JVM 单测 78 类 697 项 0 失败 3 跳过。2026-12-12 双 crate 布局下的旧记录（缓存热时六步 18 秒、416 项、693 项 2 跳过）已不适用；注入 Rust 语法错误的试验（三步失败、`unit-tests` 跳过、退出码 1）未在单 crate 布局下复测。
 
 脚本不跑 `--ignored` 的联网用例，也不复现 `release.yml` 的其余步骤（按固定 commit 拉取、签名、发布）。
 
