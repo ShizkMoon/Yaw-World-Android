@@ -28,11 +28,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -110,9 +107,6 @@ class RunSessionController(
     private val _state = MutableStateFlow(RunSessionState.IDLE)
     val state: StateFlow<RunSessionState> = _state.asStateFlow()
 
-    private val _events = MutableSharedFlow<RunSessionEvent>(extraBufferCapacity = 8)
-    val events: SharedFlow<RunSessionEvent> = _events.asSharedFlow()
-
     private var provider: DefaultLocationProvider = provider
     private var bridgeJob: Job? = null
     private var tickerJob: Job? = null
@@ -146,7 +140,7 @@ class RunSessionController(
      * The service is started only here — never from application start — and only after the caller
      * has checked the location permission (the screen does that before calling). A service start
      * that the platform refuses (background start restrictions) does not stop the run: recording
-     * continues while the app is visible and the reason is surfaced as an event.
+     * continues while the app is visible and the failure is recorded in the diagnostics ring.
      */
     fun start(launch: RunLaunch): Boolean {
         if (run.live) return false
@@ -155,7 +149,6 @@ class RunSessionController(
         // any other caller.)
         if (!provider.hasPermission()) {
             DiagnosticsStore.append(DiagnosticsStore.LEVEL_WARN, NOTE_TAG, "起跑被拒：没有定位权限")
-            _events.tryEmit(RunSessionEvent.PermissionMissing)
             return false
         }
         val resolved = launch.copy(unid = launch.unid.takeIf { it >= 0 } ?: unidProvider())
@@ -184,7 +177,6 @@ class RunSessionController(
         if (snapshot == null) {
             val reason = engineError ?: "判定引擎没有回应起跑"
             DiagnosticsStore.append(DiagnosticsStore.LEVEL_ERROR, NOTE_TAG, "起跑被拒：$reason")
-            _events.tryEmit(RunSessionEvent.EngineUnavailable(reason))
             return false
         }
         tracker = CheckpointTracker(resolved.checkpoints, checkpointRadiusMeters, resolved.sequential)
@@ -221,7 +213,6 @@ class RunSessionController(
             val reason = serviceStart.exceptionOrNull()?.message ?: "无法启动前台服务"
             DiagnosticsStore.append(DiagnosticsStore.LEVEL_WARN, NOTE_TAG, "前台服务启动失败：$reason")
             publish(run.copy(serviceActive = false), persist = true)
-            _events.tryEmit(RunSessionEvent.ServiceUnavailable(reason))
         }
         return true
     }
@@ -450,7 +441,6 @@ class RunSessionController(
     fun onServiceDestroyed(): Boolean {
         if (run.status != RunSessionStatus.RUNNING) return false
         pauseForLostService("前台服务被系统终止，跑步自动暂停")
-        _events.tryEmit(RunSessionEvent.ServiceStopped)
         return true
     }
 
@@ -458,7 +448,7 @@ class RunSessionController(
      * 服务不在以后这一跑没法诚实地继续：没有前台服务就没有合法的后台定位，钟接着走只会记下一段
      * 必然被服务端退回的空轨迹。冻结跑步钟、停订阅、立刻落盘。
      *
-     * [reason] 只进诊断环（为什么停）；跑者看到的那句话由调用方按自己的事件发。
+     * [reason] 只进诊断环（为什么停），界面不弹提示。
      */
     private fun pauseForLostService(reason: String) {
         if (clockCommand(engine::pause, clock(), runningSinceMillis = 0L) == null) {
@@ -516,16 +506,18 @@ class RunSessionController(
         if (!run.live || host != null) return
         val error = runCatching { serviceControl.ensureStarted() }.exceptionOrNull() ?: return
         val reason = error.message ?: "无法启动前台服务"
-        // 起跑那一次失败（[start]）仍只发事件：那时屏幕就在跑者面前，记录还能在前台继续。恢复出来的
-        // 会话不一样——它一睁眼就落在「没有服务」里，接着计时就是记一段没有轨迹的时间，所以走
-        // [onServiceDestroyed] 的诚实暂停。事件用 ServiceStopped：`ServiceUnavailable` 的文案说
-        // 「切到后台可能停止记录」，而这里已经停了。
+        // 起跑那一次失败（[start]）仍只记日志继续跑：那时屏幕就在跑者面前，记录还能在前台继续。
+        // 恢复出来的会话不一样——它一睁眼就落在「没有服务」里，接着计时就是记一段没有轨迹的时间，
+        // 所以走 [onServiceDestroyed] 的诚实暂停。
         if (run.status != RunSessionStatus.RUNNING) {
-            _events.tryEmit(RunSessionEvent.ServiceUnavailable(reason))
+            DiagnosticsStore.append(
+                DiagnosticsStore.LEVEL_WARN,
+                NOTE_TAG,
+                "会话恢复后前台服务启动失败：$reason",
+            )
             return
         }
         pauseForLostService("会话恢复后前台服务没能起来，跑步自动暂停：$reason")
-        _events.tryEmit(RunSessionEvent.ServiceStopped)
     }
 
     private fun startLocation() {
@@ -549,9 +541,15 @@ class RunSessionController(
         }
         if (locationWasActive && running && !locationLossNotified) {
             locationLossNotified = true
+            val why = when (locationState) {
+                LocationState.ServiceDisabled -> "系统定位已关闭"
+                LocationState.PermissionMissing -> "定位权限被收回"
+                is LocationState.Failed -> "定位失败：${locationState.reason}"
+                else -> locationState.toString()
+            }
+            DiagnosticsStore.append(DiagnosticsStore.LEVEL_WARN, NOTE_TAG, "跑步中定位中断：$why")
             run = run.copy(lastAccuracyMeters = null)
             publish(run, persist = true)
-            _events.tryEmit(RunSessionEvent.LocationLost(locationState))
         }
         locationWasActive = false
     }
@@ -583,12 +581,6 @@ class RunSessionController(
                 NOTE_TAG,
                 "过点 ${run.checkpointsPassed}/${run.checkpointsTotal} ${passed.name}",
             )
-            _events.tryEmit(RunSessionEvent.CheckpointPassed(passed.name))
-        }
-        // 收点判定是官方的打分制，「被拒」没有单一原因（星数、精度、速度、非 GPS 都算），
-        // 所以事件名与文案都不能再说「精度不足」。时机不变：仍然只在被拒时发一次。
-        if (!answer.appended && answer.rejection == REJECTION_SIGNAL) {
-            _events.tryEmit(RunSessionEvent.WeakSignal)
         }
         publish(run, persist = true)
     }
@@ -660,11 +652,10 @@ class RunSessionController(
 
     /**
      * 冻结检测（对应官方 `FreezeDetectionPlugin`）：息屏且距上一帧定位超过 30 秒时每秒记一次，第 3 次
-     * 仍如此就提示跑者看一眼手机。
+     * 仍如此就记一条诊断日志。
      *
-     * 只数连续的拍子：亮屏、来一帧新定位、或者这一跑不再 RUNNING，计数都归零。提示只发一次，计数停在
-     * 3——每秒一条会盖掉屏幕上真正要紧的那句话。还没收到过任何定位时不计：那会儿连「上次定位」都
-     * 没有，等待定位是正常状态，`LocationLost` 有它自己的说法。
+     * 只数连续的拍子：亮屏、来一帧新定位、或者这一跑不再 RUNNING，计数都归零。日志只记一次，计数停在
+     * 3——每秒一条会刷屏。还没收到过任何定位时不计：那会儿连「上次定位」都没有，等待定位是正常状态。
      */
     private fun detectFixStall(nowElapsedMillis: Long) {
         val last = lastFixAtMillis
@@ -680,9 +671,8 @@ class RunSessionController(
         DiagnosticsStore.append(
             DiagnosticsStore.LEVEL_WARN,
             NOTE_TAG,
-            "息屏 ${(nowElapsedMillis - last) / 1000} 秒没有新定位，提示跑者检查手机",
+            "息屏 ${(nowElapsedMillis - last) / 1000} 秒没有新定位",
         )
-        _events.tryEmit(FixStalled)
     }
 
     private fun wallClockNow(): Long = epochMillisOf(nowDateTime())
@@ -998,11 +988,3 @@ class RunSessionController(
     private fun epochMillisOf(dateTime: LocalDateTime): Long =
         dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 }
-
-/**
- * 息屏后 30 秒没有新定位，连续第 3 拍还是如此：手机可能被系统压住了 GNSS，跑者该看一眼。
- *
- * `RunSessionEvent` 是 sealed interface，同包同模块的声明同样算它的实现，所以这条事件写在它的唯一
- * 来源（控制器）旁边，不去改 `RunSessionState.kt` 里的事件族。
- */
-data object FixStalled : RunSessionEvent

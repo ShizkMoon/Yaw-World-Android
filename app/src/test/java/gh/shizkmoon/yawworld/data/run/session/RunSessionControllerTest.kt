@@ -2,6 +2,7 @@ package gh.shizkmoon.yawworld.data.run.session
 
 import android.hardware.SensorManager
 import gh.shizkmoon.yawworld.MainDispatcherRule
+import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsStore
 import gh.shizkmoon.yawworld.data.run.track.CheckpointRules
 import gh.shizkmoon.yawworld.data.run.track.NativeCheckpointRules
 import gh.shizkmoon.yawworld.data.run.track.ScriptedCheckpointRules
@@ -791,45 +792,35 @@ class RunSessionControllerTest {
     }
 
     /**
-     * 起跑那一次服务没起来仍只是「发条事件、继续跑」：屏幕就在跑者面前，记录还能在前台走。
+     * 起跑那一次服务没起来仍继续跑：屏幕就在跑者面前，记录还能在前台走，失败只记诊断日志。
      * 恢复出来的会话不一样，见 `aRestoredRunPausesWhenItsServiceWillNotStart`。
      */
     @Test
     fun theFirstServiceStartFailureLeavesTheRunRunning() = runTest {
+        DiagnosticsStore.clearForTests()
         val env = environment(testScheduler)
         env.service.failWith = IllegalStateException("后台启动被拒")
-        val events = mutableListOf<RunSessionEvent>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            env.controller.events.collect(events::add)
-        }
-        runCurrent()
 
         assertTrue(env.controller.start(launch()))
         runCurrent()
 
         assertEquals(RunSessionStatus.RUNNING, env.controller.state.value.status)
         assertFalse(env.controller.state.value.serviceActive)
-        assertEquals(listOf(RunSessionEvent.ServiceUnavailable("后台启动被拒")), events)
+        assertTrue(DiagnosticsStore.snapshot().contains("前台服务启动失败：后台启动被拒"))
         env.scope.cancel()
     }
 
     /**
      * 恢复出来的会话没有服务就活不下去：后台定位不合法，钟再走就是一段没有轨迹的时间。所以这条
-     * 入口失败时走 [RunSessionController.onServiceDestroyed] 的诚实暂停，而不是发一条「切到后台
-     * 可能停止记录」然后接着计时。
+     * 入口失败时走 [RunSessionController.onServiceDestroyed] 的诚实暂停，并记诊断日志。
      */
     @Test
     fun aRestoredRunPausesWhenItsServiceWillNotStart() = runTest {
+        DiagnosticsStore.clearForTests()
         val env = environment(testScheduler)
         env.controller.start(launch())
         runCurrent()
         now = 6_000
-
-        val events = mutableListOf<RunSessionEvent>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            env.controller.events.collect(events::add)
-        }
-        runCurrent()
 
         env.service.failWith = IllegalStateException("后台启动被拒")
         env.controller.ensureServiceForRestoredRun()
@@ -838,7 +829,7 @@ class RunSessionControllerTest {
         assertEquals(RunSessionStatus.PAUSED, env.controller.state.value.status)
         assertEquals(6_000L, env.controller.state.value.elapsedMillis)
         assertEquals(RunSessionStatus.PAUSED, env.stateStore.load()?.status)
-        assertEquals(listOf<RunSessionEvent>(RunSessionEvent.ServiceStopped), events)
+        assertTrue(DiagnosticsStore.snapshot().contains("会话恢复后前台服务没能起来，跑步自动暂停：后台启动被拒"))
         env.scope.cancel()
     }
 
@@ -942,11 +933,12 @@ class RunSessionControllerTest {
     }
 
     /**
-     * 息屏 + 30 秒没有新定位：前两拍不响，第 3 拍提示一次，之后不再重复；来一帧新 fix 后重新
-     * 开始数，满三拍再提示一次（官方 `FreezeDetectionPlugin` 的每秒检查与三次重试）。
+     * 息屏 + 30 秒没有新定位：前两拍不记，第 3 拍记一条诊断日志，之后不再重复；来一帧新 fix 后重新
+     * 开始数，满三拍再记一条（官方 `FreezeDetectionPlugin` 的每秒检查与三次重试）。
      */
     @Test
-    fun aScreenOffRunWithNoFixIsCalledOutOnTheThirdTickAndAgainAfterANewFix() = runTest {
+    fun aScreenOffRunWithNoFixIsLoggedOnTheThirdTickAndAgainAfterANewFix() = runTest {
+        DiagnosticsStore.clearForTests()
         val env = environment(testScheduler)
         env.controller.start(launch())
         runCurrent()
@@ -954,30 +946,26 @@ class RunSessionControllerTest {
         env.source.emit(fixAt(30.0000, 120.0100))
         runCurrent()
 
-        val events = mutableListOf<RunSessionEvent>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            env.controller.events.collect(events::add)
-        }
-        runCurrent()
         env.controller.onScreenState(screenOff = true)
         runCurrent()
 
-        // 距上一帧定位已超 30 秒（1 s → 40 s）；每拍一秒，第 3 拍才发。
+        // 距上一帧定位已超 30 秒（1 s → 40 s）；每拍一秒，第 3 拍才记。
         now = 40_000
         repeat(3) {
             advanceTimeBy(1_000)
             runCurrent()
         }
-        assertEquals(1, events.count { it is FixStalled })
+        fun stallLogs() = DiagnosticsStore.snapshot().lines().count { it.contains("没有新定位") }
+        assertEquals(1, stallLogs())
 
-        // 第 4、5 拍不再重复，免得每秒一条盖掉屏幕上真正要紧的句子。
+        // 第 4、5 拍不再重复，免得每秒一条刷屏。
         repeat(2) {
             advanceTimeBy(1_000)
             runCurrent()
         }
-        assertEquals(1, events.count { it is FixStalled })
+        assertEquals(1, stallLogs())
 
-        // 新 fix 把计数清零；再等 30 秒并满三拍，才会再提示一次。
+        // 新 fix 把计数清零；再等 30 秒并满三拍，才会再记一条。
         now = 46_000
         env.source.emit(fixAt(30.0001, 120.0101))
         runCurrent()
@@ -986,13 +974,14 @@ class RunSessionControllerTest {
             advanceTimeBy(1_000)
             runCurrent()
         }
-        assertEquals(2, events.count { it is FixStalled })
+        assertEquals(2, stallLogs())
         env.scope.cancel()
     }
 
-    /** 亮屏时不计：定位卡住但屏幕开着，跑者看得见，不需要另一条提示。 */
+    /** 亮屏时不计：定位卡住但屏幕开着，不需要另一条诊断。 */
     @Test
     fun aLitScreenIsNeverCountedAsAFreeze() = runTest {
+        DiagnosticsStore.clearForTests()
         val env = environment(testScheduler)
         env.controller.start(launch())
         runCurrent()
@@ -1000,18 +989,12 @@ class RunSessionControllerTest {
         env.source.emit(fixAt(30.0000, 120.0100))
         runCurrent()
 
-        val events = mutableListOf<RunSessionEvent>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            env.controller.events.collect(events::add)
-        }
-        runCurrent()
-
         now = 40_000
         repeat(5) {
             advanceTimeBy(1_000)
             runCurrent()
         }
-        assertEquals(0, events.count { it is FixStalled })
+        assertEquals(0, DiagnosticsStore.snapshot().lines().count { it.contains("没有新定位") })
         env.scope.cancel()
     }
 

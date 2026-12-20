@@ -1,6 +1,6 @@
 ---
 name: deleted-things
-description: 已删除的东西清单：底图链、CampusMap、演示模式、OEM 皮肤层、genRunTrack/TrackFabricator、campus-nav 清单链、归档目录、逆向工具、地图规划路线图层、深色配色方案、道路的 random_exclude 标记与自行随机取点、地图相机自动跟随——旧文档提到别照着恢复
+description: 已删除的东西清单：底图链、CampusMap、演示模式、OEM 皮肤层、genRunTrack/TrackFabricator、campus-nav 清单链、归档目录、逆向工具、地图规划路线图层、深色配色方案、道路的 random_exclude 标记与自行随机取点、地图相机自动跟随、跑步会话事件提示——旧文档提到别照着恢复
 updated: 2026-12-20
 ---
 
@@ -73,3 +73,7 @@ updated: 2026-12-20
 ## 地图相机的自动跟随（2026-12-20 删）
 
 `RunMapView` 曾在每次定位 fix 到达时把相机窗口居中到跑者：空闲态起跑门禁定位每几秒把地图向下顶边；把条件限定为 RUNNING 后，点「开始跑步」与结束后仍因首帧跟随/相机残位顶边。已删：`RunMapView` 的跟随 `LaunchedEffect`、`RunMapState.followRunner`、`MapCamera.centredOn` / `followsCamera` 及对应测试。相机只首帧取景一次，之后仅由手势平移与缩放移动；定位 fix 只画点，不移动窗口。
+
+## 跑步会话事件的界面提示（2026-12-20 删）
+
+`RunSessionEvent` 整个事件族、`RunSessionController.events` 流与 `RunViewModel` 的中文 snackbar 映射删除：过点、权限缺失、定位中断、前台服务异常、熄屏无定位、判定引擎不可用均只进 `DiagnosticsStore` 诊断日志（`NOTE_TAG`），不再弹提示。待补的正式反馈登记在 `TODO.md` 计划中。

@@ -42,7 +42,7 @@ interface RunCollectorEngine {
 
 /**
  * 打分制判否的原因码之一（`yaw-world-core/protocol/src/collect/score.rs` 的 `REJECTION_SIGNAL`）。分数不够、
- * 星数/精度不达标都是这个码，所以它只决定「发一次弱信号事件」，不代表唯一原因。
+ * 星数/精度不达标、非 GPS 都是这个码；引擎仍按它回传，客户端不据此弹提示。
  */
 const val REJECTION_SIGNAL = "SIGNAL"
 

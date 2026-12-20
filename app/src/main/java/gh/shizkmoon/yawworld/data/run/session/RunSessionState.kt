@@ -1,6 +1,5 @@
 package gh.shizkmoon.yawworld.data.run.session
 
-import gh.shizkmoon.yawworld.data.location.LocationState
 import gh.shizkmoon.yawworld.data.runarea.RunCheckpoint
 import gh.shizkmoon.yawworld.data.run.track.CheckpointState
 import gh.shizkmoon.yawworld.data.run.track.SavedRun
@@ -173,34 +172,6 @@ data class RunLaunch(
      */
     val ruleSnapshot: com.google.gson.JsonObject = com.google.gson.JsonObject(),
 )
-
-/** What a session change means to the runner. The screen turns these into one-line messages. */
-sealed interface RunSessionEvent {
-    data class CheckpointPassed(val name: String) : RunSessionEvent
-
-    /** The grant disappeared before the service could start; no run may begin. */
-    data object PermissionMissing : RunSessionEvent
-
-    data class LocationLost(val state: LocationState) : RunSessionEvent
-
-    /**
-     * 有 fix 没过收点判定（官方 `isValidPoint` 打分制，或不是 GPS 点）。原因不唯一：卫星数、
-     * 精度、速度任何一项拖低总分都会被拒，所以对跑者的说法是「信号弱」，不是「精度低」。
-     */
-    data object WeakSignal : RunSessionEvent
-
-    /** The foreground service could not be started; recording continues only while visible. */
-    data class ServiceUnavailable(val reason: String) : RunSessionEvent
-
-    /** The service was destroyed mid-run (swiped away / system kill), so the clock was frozen. */
-    data object ServiceStopped : RunSessionEvent
-
-    /**
-     * 判定引擎（`.so` 的 collector 入口）没答。最要紧的一处是起跑：引擎是唯一的判定层，
-     * 没有它就写不出一行合规的轨迹，所以起跑直接被拒，而不是降级录一段。
-     */
-    data class EngineUnavailable(val reason: String) : RunSessionEvent
-}
 
 /** The result of ending a run: the record (when it could be built) and why saving failed, if it did. */
 data class RunSessionFinish(

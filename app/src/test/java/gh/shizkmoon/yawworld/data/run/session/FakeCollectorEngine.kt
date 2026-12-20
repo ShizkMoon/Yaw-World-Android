@@ -41,7 +41,7 @@ class FakeCollectorEngine : RunCollectorEngine {
     /** 每个入口收到的原文（`入口名 to 文档`），用来断言时钟是怎么传进去的。 */
     val calls = mutableListOf<Pair<String, String>>()
 
-    /** false ⇒ 下一次 fix 返回 `SIGNAL` 拒收且不建行，用来覆盖弱信号事件。 */
+    /** false ⇒ 下一次 fix 返回 `SIGNAL` 拒收且不建行，用来模拟被判定层拒收的 fix。 */
     var acceptNextFix = true
 
     /** 非 null 时下一次调用直接抛它，模拟 `.so` 装不上或入口崩了。 */

@@ -35,6 +35,7 @@ import gh.shizkmoon.yawworld.data.account.AccountStore
 import gh.shizkmoon.yawworld.data.campus.CampusRepository
 import gh.shizkmoon.yawworld.data.campus.CampusDocument
 import gh.shizkmoon.yawworld.data.campus.CampusStore
+import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsStore
 import gh.shizkmoon.yawworld.data.teacher.TeacherRepository
 import gh.shizkmoon.yawworld.ui.run.components.StripAction
 import gh.shizkmoon.yawworld.ui.run.components.statusStripModel
@@ -94,6 +95,7 @@ class RunViewModelTest {
             var now = 0L
             val source = FakeLocationSource()
             val store = FakeTrackStore()
+            DiagnosticsStore.clearForTests()
             val viewModel = newViewModel(now = { now }, source = source, store = store)
             advanceUntilIdle()
 
@@ -123,7 +125,8 @@ class RunViewModelTest {
             source.emit(fixAt(GeoPoint(30.0000, 120.0100, CoordinateSystem.GCJ02), atMillis = now))
             runCurrent()
             assertEquals(1, viewModel.uiState.value.checkpointsPassed)
-            assertTrue(events.any { it.startsWith("已通过打卡点") })
+            assertTrue(DiagnosticsStore.snapshot().contains("过点 1/"))
+            assertTrue(events.none { it.startsWith("已通过打卡点") })
 
             now = 30_000
             viewModel.finishRun()
@@ -573,10 +576,11 @@ class RunViewModelTest {
         }
 
     @Test
-    fun losingLocationMidRunClearsAccuracyAndWarnsOnce() =
+    fun losingLocationMidRunClearsAccuracyAndLogsOnce() =
         runTest(mainDispatcherRule.dispatcher.scheduler) {
             var now = 0L
             val source = FakeLocationSource()
+            DiagnosticsStore.clearForTests()
             val viewModel = newViewModel(now = { now }, source = source)
             advanceUntilIdle()
 
@@ -599,7 +603,11 @@ class RunViewModelTest {
 
             assertEquals(LocationState.ServiceDisabled, viewModel.uiState.value.locationState)
             assertNull(viewModel.uiState.value.accuracyMeters)
-            assertEquals(listOf("系统定位被关闭，这段没有记录轨迹"), events)
+            assertTrue("location loss is logged, not announced", events.isEmpty())
+            assertEquals(
+                1,
+                DiagnosticsStore.snapshot().lines().count { it.contains("跑步中定位中断：系统定位已关闭") },
+            )
 
             viewModel.pauseRun()
         }

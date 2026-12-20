@@ -27,12 +27,10 @@ import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoadsRepository
 import gh.shizkmoon.yawworld.data.run.RunMode
 import gh.shizkmoon.yawworld.data.run.ruleSnapshot
 import gh.shizkmoon.yawworld.data.run.session.InMemoryRunSessionStore
-import gh.shizkmoon.yawworld.data.run.session.FixStalled
 import gh.shizkmoon.yawworld.data.run.session.RunLaunch
 import gh.shizkmoon.yawworld.data.run.session.NativeRunCollector
 import gh.shizkmoon.yawworld.data.run.session.RunCollectorEngine
 import gh.shizkmoon.yawworld.data.run.session.RunSessionController
-import gh.shizkmoon.yawworld.data.run.session.RunSessionEvent
 import gh.shizkmoon.yawworld.data.run.session.RunSessionState
 import gh.shizkmoon.yawworld.data.run.session.RunSessionStatus
 import gh.shizkmoon.yawworld.data.run.session.RunSessionServiceControl
@@ -1178,7 +1176,8 @@ class RunViewModel(
             controller.state.value.live
 
     /**
-     * Mirror the controller into the screen state and forward its events as one-line messages.
+     * Mirror the controller into the screen state. Session failures and checkpoint passes are
+     * recorded in the diagnostics ring by the controller; the screen only receives the state.
      *
      * IDLE is skipped on purpose: going idle is the view model's own transition, and re-applying
      * the controller's empty run would wipe the zone's un-passed points from the start gate.
@@ -1190,27 +1189,6 @@ class RunViewModel(
                 _uiState.update { it.mergedWith(session) }
             }
         }
-        viewModelScope.launch {
-            controller.events.collect { event -> _events.emit(event.message()) }
-        }
-    }
-
-    private fun RunSessionEvent.message(): String = when (this) {
-        is RunSessionEvent.CheckpointPassed -> "已通过打卡点：$name"
-        RunSessionEvent.PermissionMissing -> NO_PERMISSION_MESSAGE
-        RunSessionEvent.WeakSignal -> "定位信号不足，这一段没有计入轨迹"
-        is RunSessionEvent.LocationLost -> when (state) {
-            LocationState.ServiceDisabled -> "系统定位被关闭，这段没有记录轨迹"
-            LocationState.PermissionMissing -> "定位权限被收回，这段没有记录轨迹"
-            is LocationState.Failed -> "定位中断：${state.reason}"
-            else -> "定位中断，正在重新获取信号"
-        }
-        is RunSessionEvent.ServiceUnavailable ->
-            "后台服务没能启动（$reason），切到后台可能停止记录"
-        RunSessionEvent.ServiceStopped -> "后台服务被系统停止，计时已暂停"
-        FixStalled -> "熄屏后一直没收到定位，检查一下手机"
-        is RunSessionEvent.EngineUnavailable ->
-            "跑步判定不可用（$reason），这一跑起不来"
     }
 
     private fun RunUiState.mergedWith(session: RunSessionState): RunUiState = copy(
