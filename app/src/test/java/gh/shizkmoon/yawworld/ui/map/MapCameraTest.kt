@@ -13,10 +13,9 @@ import org.junit.Test
 /**
  * The camera is the only mutable state the renderer owns; its contract is what the runner feels.
  *
- * Three rules are checkable on the JVM and invisible in a screenshot: the fit subject order (fence
- * first, school frame as fallback, track alone on a history page), the clamp (a pan cannot push
- * the drawn geometry off the canvas), and the follow (a fix outside every fence must not move the
- * camera — a cold-start cell-tower fix cannot zoom the campus away).
+ * Two rules are checkable on the JVM and invisible in a screenshot: the fit subject order (fence
+ * first, school frame as fallback, track alone on a history page), and the clamp (a pan cannot
+ * push more than half the data off the canvas, and zoomed in the window stays inside the data).
  */
 class MapCameraTest {
 
@@ -73,25 +72,21 @@ class MapCameraTest {
     }
 
     @Test
-    fun aFixOutsideEveryFenceDoesNotMoveTheCamera() {
-        val fences = listOf(rect(campusFrame))
-        val outside = p(30.0, 120.0)
-        assertTrue(!MapCamera.followsCamera(outside, fences))
-        // Empty fences mean offline/demo: there is nothing to be outside of.
-        assertTrue(MapCamera.followsCamera(outside, emptyList()))
-        val inside = p(22.474, 113.414)
-        assertTrue(MapCamera.followsCamera(inside, fences))
-    }
-
-    @Test
-    fun centredOnShiftsTheWindowToThePoint() {
-        val camera = MapCamera.fromFrame(campusFrame)
-        val target = p(22.475, 113.416)
-        val moved = camera.centredOn(target)
-        assertEquals(target.latitude, moved.window.centreLat, 1e-12)
-        assertEquals(target.longitude, moved.window.centreLon, 1e-12)
-        // The window size is unchanged: follow recentres, never zooms.
-        assertEquals(camera.window.latSpan, moved.window.latSpan, 1e-12)
+    fun noSourceCodeCarriesAnAutomaticCameraFollow() {
+        val root = listOf(
+            java.io.File("src/main/java/gh/shizkmoon/yawworld/ui"),
+            java.io.File("../app/src/main/java/gh/shizkmoon/yawworld/ui"),
+        ).first { it.exists() }
+        val forbidden = listOf("centredOn", "followsCamera", "followRunner")
+        root.walkTopDown().filter { it.extension == "kt" }.forEach { file ->
+            val text = file.readText()
+            forbidden.forEach { token ->
+                assertTrue(
+                    "${file.name} must not bring back automatic camera follow ($token)",
+                    !text.contains(token),
+                )
+            }
+        }
     }
 
     private fun visibleSpans(camera: MapCamera, widthPx: Float, heightPx: Float): Pair<Double, Double> {

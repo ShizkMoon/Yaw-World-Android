@@ -12,7 +12,7 @@
 
 本仓库是安卓客户端；协议核心与轨迹生成器同在一个姊妹仓库 [yaw-world-core](https://github.com/demoliisher/yaw-world-core)，单 crate `core` 编出一份 `libcore.so`。
 
-- **安卓客户端**（本仓库，`app/`）— Kotlin + Jetpack Compose，界面基于 Material Design 3 Expressive，地图引擎为 MapLibre。支持运动世界的跑步记录与成绩上传、老师绑定（成绩归属）、个人信息读取与历史成绩查看。没有广告、统计、推送与社交。
+- **安卓客户端**（本仓库，`app/`）— Kotlin + Jetpack Compose，界面基于 Material Design 3 Expressive。支持运动世界的跑步记录与成绩上传、老师绑定（成绩归属）、个人信息读取与历史成绩查看。没有广告、统计、推送与社交。
 - **[yaw-world-core](https://github.com/demoliisher/yaw-world-core)** — Rust 核心仓库，单 crate `core`：
   - 协议核心层（`api/`、`session/`、`collect/` 等）——承载与官方服务交互的全部协议行为：请求信封与响应解密、密钥派生、采集判定引擎、上传包体，通过 JNI 导出。
   - 跑步记录生成器（`sim/`）——读取学校模组的路网、围栏与规则，按生理模型生成一条可上传的跑步轨迹。生成器是运动世界专属（不跨平台复用），与协议层同 crate 同 `.so`。

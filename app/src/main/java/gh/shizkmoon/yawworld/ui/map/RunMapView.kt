@@ -46,9 +46,8 @@ import gh.shizkmoon.yawworld.ui.theme.YawMotion
  * ships for.
  *
  * Camera: the first frame fits the fence (or the campus frame, or the track on a history page —
- * see [MapCamera.fitted] for the subject order), then every later runner fix recentres the window
- * while the runner stays inside a fence. A fix outside every fence is drawn but does not move the
- * camera, so a cold-start cell-tower fix cannot zoom the campus away.
+ * see [MapCamera.fitted] for the subject order). After that only a gesture moves the window:
+ * incoming fixes and tracks are drawn in place and never recentre or refit it.
  *
  * Gestures: one finger pans, pinch zooms about the pinch centroid, a tap is offered to
  * [onMapTap]; rotation and tilt do not exist. The camera window is clamped so a pan cannot hide
@@ -79,8 +78,7 @@ fun RunMapView(
     // a camera held in composition would reset the view every tick.
     var camera by remember { mutableStateOf<MapCamera?>(null) }
     var cameraReady by remember { mutableStateOf(false) }
-    // True while a finger is on the map; drives the label fade. Programmatic follow moves do not
-    // hide the labels: the runner watches the ring during those.
+    // True while a finger is on the map; drives the label fade.
     var gesturing by remember { mutableStateOf(false) }
     val labelAlpha = remember { Animatable(1f) }
     val latestState by rememberUpdatedState(state)
@@ -92,19 +90,6 @@ fun RunMapView(
         } else {
             labelAlpha.animateTo(1f, YawMotion.effects())
         }
-    }
-
-    // Follow: while a run is live, when a new fix lands and the runner is inside a fence, slide
-    // the window so the runner sits at the canvas centre. The jump is per-fix (one a second at
-    // most), which reads as the ground moving under a stationary dot. The idle console still
-    // streams fixes for the start gate; those must leave the fence fit alone.
-    LaunchedEffect(state.runner, state.followRunner) {
-        if (!state.followRunner) return@LaunchedEffect
-        val runner = state.runner ?: return@LaunchedEffect
-        val current = camera ?: return@LaunchedEffect
-        if (!MapCamera.followsCamera(runner, state.fences)) return@LaunchedEffect
-        if (!cameraReady) return@LaunchedEffect
-        camera = current.centredOn(runner)
     }
 
     // The first fit: wait until the state carries something to fit on.

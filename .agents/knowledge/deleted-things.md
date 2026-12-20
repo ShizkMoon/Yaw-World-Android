@@ -1,7 +1,7 @@
 ---
 name: deleted-things
-description: 已删除的东西清单：底图链、CampusMap、演示模式、OEM 皮肤层、genRunTrack/TrackFabricator、campus-nav 清单链、归档目录、逆向工具、地图规划路线图层、深色配色方案、道路的 random_exclude 标记与自行随机取点——旧文档提到别照着恢复
-updated: 2026-12-19
+description: 已删除的东西清单：底图链、CampusMap、演示模式、OEM 皮肤层、genRunTrack/TrackFabricator、campus-nav 清单链、归档目录、逆向工具、地图规划路线图层、深色配色方案、道路的 random_exclude 标记与自行随机取点、地图相机自动跟随——旧文档提到别照着恢复
+updated: 2026-12-20
 ---
 
 # 已删除的东西（旧文档提到别照着恢复）
@@ -69,3 +69,7 @@ updated: 2026-12-19
 ## 地图环线的异色虚线（2026-12-19 删）
 
 环线（mod 的 `traverse: "ring"` 多边形）原以琥珀色虚线单独一层绘制：`RunMapView.drawDashedWay`、`MapPalette.schoolRing`、按弧长切段的 `DashCutter` 与 `DashCutterTest`。现 `rings` 与 `roads` 合成一个循环、同用 `schoolRoad` 色 2.6dp@85% 实线；`DashCutter` 两文件随之删除，`SchoolRoads.rings` 数据仍由 core 按 mod 输出。
+
+## 地图相机的自动跟随（2026-12-20 删）
+
+`RunMapView` 曾在每次定位 fix 到达时把相机窗口居中到跑者：空闲态起跑门禁定位每几秒把地图向下顶边；把条件限定为 RUNNING 后，点「开始跑步」与结束后仍因首帧跟随/相机残位顶边。已删：`RunMapView` 的跟随 `LaunchedEffect`、`RunMapState.followRunner`、`MapCamera.centredOn` / `followsCamera` 及对应测试。相机只首帧取景一次，之后仅由手势平移与缩放移动；定位 fix 只画点，不移动窗口。

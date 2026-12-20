@@ -2,7 +2,6 @@ package gh.shizkmoon.yawworld.ui.map
 
 import androidx.compose.ui.geometry.Offset
 import gh.shizkmoon.yawworld.data.geo.GeoFrame
-import gh.shizkmoon.yawworld.data.geo.GeoMath
 import gh.shizkmoon.yawworld.data.geo.GeoPoint
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolRoads
 import gh.shizkmoon.yawworld.data.run.track.CheckpointState
@@ -13,9 +12,9 @@ import gh.shizkmoon.yawworld.data.run.track.CheckpointState
  *
  * Fit subject order: the fence wins when there is one (the run console's
  * subject is the area the runner must stay inside), otherwise the school network's frame; a track
- * page ([RunMapState.fitToTrack]) fits the run alone with everything else as reference. A fix
- * outside every fence is drawn but does not move the camera, so a cold-start cell-tower fix cannot
- * pull the campus away; the idle console does not follow fixes at all ([RunMapState.followRunner]).
+ * page ([RunMapState.fitToTrack]) fits the run alone with everything else as reference. The
+ * camera opens on that first fit and afterwards moves only by pan and zoom; a fix is drawn
+ * without moving it, so a cold-start cell-tower fix cannot pull the campus away.
  */
 data class MapCamera(
     val window: MapWindow,
@@ -53,17 +52,6 @@ data class MapCamera(
             east = w.east + lonDegrees,
         )
         return copy(window = shifted)
-    }
-
-    /**
-     * The window shifted so [point] sits at the canvas centre: the run follow. The degrees-per-
-     * pixel conversion uses the window's own spans, so the shift is exact at any zoom.
-     */
-    fun centredOn(point: GeoPoint): MapCamera {
-        val w = window
-        val dLat = point.latitude - w.centreLat
-        val dLon = point.longitude - w.centreLon
-        return pannedBy(dLat, dLon)
     }
 
     /**
@@ -168,9 +156,5 @@ data class MapCamera(
          */
         fun fenceBounds(fences: List<List<GeoPoint>>): GeoFrame? =
             GeoFrame.of(fences.flatten().filter { it.isValid })
-
-        /** Whether [point] lies inside any of [fences] (open rings); empty fences mean "always". */
-        fun followsCamera(point: GeoPoint, fences: List<List<GeoPoint>>): Boolean =
-            fences.isEmpty() || fences.any { GeoMath.contains(point, it) }
     }
 }

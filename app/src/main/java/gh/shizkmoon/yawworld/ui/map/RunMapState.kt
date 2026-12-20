@@ -26,12 +26,6 @@ data class RunMapState(
     /** The school's own road network (the school mod's `roads` segment). Null until it loads. */
     val schoolRoads: SchoolRoads? = null,
     /**
-     * Recentre the window on every new [runner] fix while the runner is inside a fence: the live
-     * run follows the runner. Off by default — the idle console keeps its fence fit and only draws
-     * the fix as a dot, so the periodic idle fix stream cannot drag the map around.
-     */
-    val followRunner: Boolean = false,
-    /**
      * Fit the first camera move to [track] alone, with the road network and the fences as
      * reference layers instead of fit subjects.
      *

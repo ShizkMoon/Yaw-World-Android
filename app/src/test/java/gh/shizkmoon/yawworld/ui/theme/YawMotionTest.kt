@@ -108,8 +108,9 @@ class YawMotionTest {
 
     @Test
     fun theMapFollowDurationsAreGoneWithTheMapEngine() {
-        // The camera follow is now a per-fix retarget by the Compose renderer (ui/map/RunMapView),
-        // so the eased-camera durations and their animator-scale shim have no caller left.
+        // The Compose map renderer has no camera follow: the window fits once and then moves only
+        // on pan and zoom, so the eased-camera durations and their animator-scale shim have no
+        // caller left.
         val source = java.io.File("src/main/java/gh/shizkmoon/yawworld/ui/theme/Motion.kt")
             .takeIf { it.exists() }
             ?: java.io.File("../app/src/main/java/gh/shizkmoon/yawworld/ui/theme/Motion.kt")

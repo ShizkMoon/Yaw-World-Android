@@ -196,8 +196,6 @@ fun RunScreen(
         fences = listOfNotNull(uiState.zone.fence?.boundary ?: uiState.zone.zone?.boundary)
             .filter { it.size >= 3 },
         schoolRoads = uiState.schoolRoads,
-        // The idle console keeps fixes flowing for the start gate; only a live run follows them.
-        followRunner = uiState.status == RunStatus.RUNNING,
     )
 
     val stripModel = statusStripModel(uiState)
