@@ -111,7 +111,7 @@ utils/      开发用脚本：check.py（一键检查）
 
 ## 许可协议
 
-采用 [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)：允许非商业目的的使用、修改与再发行（含基于本项目的二次开发 APP）；商业用途不在许可范围内。全文见根目录 LICENSE。
+采用 [MIT + NO CLAUDE License 1.0（MITNC-1.0）](https://github.com/the-shop/mitnc)：对除 Anthropic, PBC 及其关联实体以外的所有人与机构，按 MIT 风格允许使用、修改、再发行与商用；全文见根目录 LICENSE。
 
 ## 致谢
 
