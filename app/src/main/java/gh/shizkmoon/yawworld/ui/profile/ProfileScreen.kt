@@ -25,8 +25,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,7 +36,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -55,7 +52,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import gh.shizkmoon.yawworld.data.api.NativeSession
 import gh.shizkmoon.yawworld.data.api.coreAnswer
@@ -70,6 +66,10 @@ import gh.shizkmoon.yawworld.ui.profile.ProfileViewModel
 import gh.shizkmoon.yawworld.data.profile.SemesterSummary
 import gh.shizkmoon.yawworld.data.profile.SemesterWindow
 import gh.shizkmoon.yawworld.data.teacher.TeacherMapping
+import gh.shizkmoon.yawworld.ui.components.AppDialog
+import gh.shizkmoon.yawworld.ui.components.AppDialogBody
+import gh.shizkmoon.yawworld.ui.components.AppDialogTitle
+import gh.shizkmoon.yawworld.ui.components.DialogButtons
 import gh.shizkmoon.yawworld.ui.components.InlineLoading
 import gh.shizkmoon.yawworld.ui.components.InlineRetry
 import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
@@ -187,28 +187,22 @@ fun ProfileScreen(
     }
 
     if (showSignOutDialog) {
-        AlertDialog(
-            onDismissRequest = { showSignOutDialog = false },
-            title = { Text("退出登录？") },
-            text = {
-                Text("下线此账号并清除本机登录态。")
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showSignOutDialog = false
-                        onSignOut()
-                    },
-                ) {
-                    Text("退出")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSignOutDialog = false }) {
-                    Text("取消")
-                }
-            },
-        )
+        AppDialog(onDismissRequest = { showSignOutDialog = false }) {
+            AppDialogTitle("退出登录？")
+            Spacer(Modifier.height(8.dp))
+            AppDialogBody("下线此账号并清除本机登录态。")
+            Spacer(Modifier.height(20.dp))
+            DialogButtons(
+                negativeText = "取消",
+                onNegative = { showSignOutDialog = false },
+                positiveText = "退出",
+                onPositive = {
+                    showSignOutDialog = false
+                    onSignOut()
+                },
+                positiveDestructive = true,
+            )
+        }
     }
 
     if (showModDialog) {
@@ -577,90 +571,76 @@ private fun SchoolModDialog(
         if (!mod.loading) pendingRef = null
     }
     val selectedRef = pendingRef ?: mod.ref
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = PAGE_GUTTER)
-                .testTag("school_mod_dialog"),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "选择 $school 的模组",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(12.dp))
-                when {
-                    checking -> Text(
-                        text = "正在检查清单…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+    AppDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("school_mod_dialog"),
+    ) {
+        AppDialogTitle("选择 $school 的模组")
+        Spacer(Modifier.height(12.dp))
+        when {
+            checking -> Text(
+                text = "正在检查清单…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
-                    manifestError != null -> Text(
-                        text = manifestError!!,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.testTag("school_mod_manifest_error"),
-                    )
+            manifestError != null -> Text(
+                text = manifestError!!,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("school_mod_manifest_error"),
+            )
 
-                    refs!!.isEmpty() -> Text(
-                        text = "本校暂无可用模组",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            refs!!.isEmpty() -> Text(
+                text = "本校暂无可用模组",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
-                    else -> LazyColumn(
-                        modifier = Modifier.weight(1f, fill = false),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        itemsIndexed(refs!!, key = { _, ref -> ref }) { index, ref ->
-                            ModRefRow(
-                                ref = ref,
-                                newest = index == 0,
-                                selected = ref == selectedRef,
-                                enabled = !mod.loading,
-                                onClick = { pendingRef = ref },
-                            )
-                        }
-                    }
-                }
-                if (!mod.loading) {
-                    mod.error?.let { error ->
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = error,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(
-                        onClick = if (manifestError != null && !checking) {
-                            { checkAttempt += 1; Unit }
-                        } else {
-                            onDismiss
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(if (manifestError != null && !checking) "重试" else "取消")
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Button(
-                        onClick = { modState.load(school, atRef = selectedRef) },
-                        enabled = !checking && refs != null && !mod.loading && selectedRef != mod.ref,
-                        modifier = Modifier.testTag("school_mod_switch"),
-                    ) {
-                        Text(if (mod.loading) "切换中" else "切换")
-                    }
+            else -> LazyColumn(
+                modifier = Modifier.weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                itemsIndexed(refs!!, key = { _, ref -> ref }) { index, ref ->
+                    ModRefRow(
+                        ref = ref,
+                        newest = index == 0,
+                        selected = ref == selectedRef,
+                        enabled = !mod.loading,
+                        onClick = { pendingRef = ref },
+                    )
                 }
             }
         }
+        if (!mod.loading) {
+            mod.error?.let { error ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        val retrying = manifestError != null && !checking
+        DialogButtons(
+            negativeText = "取消",
+            onNegative = onDismiss,
+            positiveText = when {
+                retrying -> "重试"
+                mod.loading -> "切换中"
+                else -> "切换"
+            },
+            onPositive = if (retrying) {
+                { checkAttempt += 1 }
+            } else {
+                { modState.load(school, atRef = selectedRef) }
+            },
+            positiveEnabled = retrying ||
+                (!checking && refs != null && !mod.loading && selectedRef != mod.ref),
+            positiveModifier = Modifier.testTag("school_mod_switch"),
+        )
     }
 }
 

@@ -19,12 +19,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Card
@@ -52,11 +49,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import gh.shizkmoon.yawworld.data.model.Teacher
 import gh.shizkmoon.yawworld.data.model.entity.ClassResModel
+import gh.shizkmoon.yawworld.ui.components.AppDialog
+import gh.shizkmoon.yawworld.ui.components.AppDialogBody
+import gh.shizkmoon.yawworld.ui.components.AppDialogTitle
 import gh.shizkmoon.yawworld.ui.components.Avatar
+import gh.shizkmoon.yawworld.ui.components.DialogButtons
 import gh.shizkmoon.yawworld.ui.components.EmptyState
 import gh.shizkmoon.yawworld.ui.components.ErrorState
 import gh.shizkmoon.yawworld.ui.components.LoadingState
@@ -274,29 +274,23 @@ fun TeacherScreen(
     }
 
     if (showUnbindDialog) {
-        AlertDialog(
-            onDismissRequest = { showUnbindDialog = false },
-            title = { Text("解绑老师？") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showUnbindDialog = false
-                        viewModel.unbind()
-                    },
-                    modifier = Modifier.testTag("confirm_unbind"),
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
-                    ),
-                ) {
-                    Text("解绑")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showUnbindDialog = false }) {
-                    Text("取消")
-                }
-            },
-        )
+        AppDialog(onDismissRequest = { showUnbindDialog = false }) {
+            AppDialogTitle("解绑老师？")
+            Spacer(Modifier.height(8.dp))
+            AppDialogBody("解绑后将清除当前老师与班级的绑定，之后可重新选择。")
+            Spacer(Modifier.height(20.dp))
+            DialogButtons(
+                negativeText = "取消",
+                onNegative = { showUnbindDialog = false },
+                positiveText = "解绑",
+                onPositive = {
+                    showUnbindDialog = false
+                    viewModel.unbind()
+                },
+                positiveDestructive = true,
+                positiveModifier = Modifier.testTag("confirm_unbind"),
+            )
+        }
     }
 }
 
@@ -369,7 +363,7 @@ private fun BoundTeacherCard(
  *
  * Centered (Compose `Dialog` default), classes listed vertically — a teacher with ten classes is a
  * scroll, not a squeezed row. Selection reuses the pending tint + outline family from the old list
- * row; the confirm button is the bind bar's own button style.
+ * row; the footer is the shared [AppDialog] shell with equal-half [DialogButtons].
  */
 @Composable
 private fun ClassPickDialog(
@@ -381,85 +375,54 @@ private fun ClassPickDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = PAGE_GUTTER)
-                .testTag("class_pick_dialog"),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    AppDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("class_pick_dialog"),
+    ) {
+        AppDialogTitle("选择 ${teacher.name} 的班级")
+        Spacer(Modifier.height(12.dp))
+        LazyColumn(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "选择 ${teacher.name} 的班级",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(12.dp))
-                LazyColumn(
-                    modifier = Modifier.weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+            items(classes, key = { it.cid }) { cls ->
+                val selected = cls.cid == selectedClassId
+                Surface(
+                    onClick = { onSelectClass(cls.cid) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("class_option_${cls.cid}"),
+                    shape = MaterialTheme.shapes.medium,
+                    border = if (selected) {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                    } else {
+                        null
+                    },
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = SELECTED_CONTAINER_ALPHA)
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
                 ) {
-                    items(classes, key = { it.cid }) { cls ->
-                        val selected = cls.cid == selectedClassId
-                        Surface(
-                            onClick = { onSelectClass(cls.cid) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("class_option_${cls.cid}"),
-                            shape = MaterialTheme.shapes.medium,
-                            border = if (selected) {
-                                BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
-                            } else {
-                                null
-                            },
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = SELECTED_CONTAINER_ALPHA)
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            },
-                        ) {
-                            Text(
-                                text = cls.className.orEmpty().ifBlank { "班级 ${cls.cid}" },
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("取消")
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Button(
-                        onClick = onConfirm,
-                        enabled = !isBinding && selectedClassId != null,
-                        modifier = Modifier.weight(1f).testTag("confirm_teacher"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            when {
-                                isBinding -> "提交中"
-                                else -> "绑定"
-                            },
-                        )
-                    }
+                    Text(
+                        text = cls.className.orEmpty().ifBlank { "班级 ${cls.cid}" },
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
+        Spacer(Modifier.height(16.dp))
+        DialogButtons(
+            negativeText = "取消",
+            onNegative = onDismiss,
+            positiveText = if (isBinding) "提交中" else "绑定",
+            onPositive = onConfirm,
+            positiveEnabled = !isBinding && selectedClassId != null,
+            positiveModifier = Modifier.testTag("confirm_teacher"),
+        )
     }
 }
 
