@@ -32,7 +32,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,13 +58,9 @@ import gh.shizkmoon.yawworld.data.api.coreRequest
 import gh.shizkmoon.yawworld.data.api.textAt
 import gh.shizkmoon.yawworld.data.diagnostics.DiagnosticsLog
 import gh.shizkmoon.yawworld.data.model.CampusUser
-import gh.shizkmoon.yawworld.data.model.Teacher
 import gh.shizkmoon.yawworld.data.profile.ProfileUser
 import gh.shizkmoon.yawworld.data.schoolroads.SchoolModState
 import gh.shizkmoon.yawworld.ui.profile.ProfileViewModel
-import gh.shizkmoon.yawworld.data.profile.SemesterSummary
-import gh.shizkmoon.yawworld.data.profile.SemesterWindow
-import gh.shizkmoon.yawworld.data.teacher.TeacherMapping
 import gh.shizkmoon.yawworld.ui.components.AppDialog
 import gh.shizkmoon.yawworld.ui.components.AppDialogBody
 import gh.shizkmoon.yawworld.ui.components.AppDialogTitle
@@ -74,8 +69,6 @@ import gh.shizkmoon.yawworld.ui.components.InlineLoading
 import gh.shizkmoon.yawworld.ui.components.InlineRetry
 import gh.shizkmoon.yawworld.ui.theme.PAGE_GUTTER
 import gh.shizkmoon.yawworld.ui.theme.SELECTED_CONTAINER_ALPHA
-import java.time.LocalDate
-import java.util.Locale
 
 /**
  * Alpha for every secondary line printed on `secondaryContainer`. Composited over `#D1E4FF` it
@@ -96,9 +89,7 @@ private const val INK_DIVIDER = 0.14f
 fun ProfileScreen(
     user: CampusUser,
     profileViewModel: ProfileViewModel,
-    selectedTeacher: Teacher?,
     modState: SchoolModState,
-    onOpenHistory: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val state by profileViewModel.uiState.collectAsStateWithLifecycle()
@@ -142,36 +133,6 @@ fun ProfileScreen(
                     userError = snapshot?.userError,
                     onRefresh = profileViewModel::refresh,
                 )
-            }
-
-            item {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "本学期",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        snapshot?.semester?.sname?.let { name ->
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = name,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    SemesterCard(
-                        semester = snapshot?.semester,
-                        semesterWindow = snapshot?.semesterWindow,
-                        teacher = selectedTeacher,
-                        isLoading = state.isLoading,
-                        error = snapshot?.semesterError,
-                        onRetry = profileViewModel::refresh,
-                        onClick = onOpenHistory,
-                    )
-                }
             }
 
             item {
@@ -693,172 +654,3 @@ private fun ModRefRow(
         }
     }
 }
-
-@Composable
-private fun SemesterCard(
-    semester: SemesterSummary?,
-    semesterWindow: SemesterWindow?,
-    teacher: Teacher?,
-    isLoading: Boolean,
-    error: String?,
-    onRetry: () -> Unit,
-    onClick: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("semester_card"),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            when {
-                isLoading && semester == null -> InlineLoading(label = "正在读取学期数据")
-
-                semester == null -> InlineRetry(
-                    message = error ?: "没有拿到学期数据",
-                    onRetry = onRetry,
-                    messageTag = "semester_error",
-                    retryTag = "retry_semester",
-                )
-
-                else -> {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = String.format(Locale.ROOT, "%.1f", semester.distanceKm),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.testTag("semester_distance"),
-                        )
-                        // The semester goal is the distance's denominator: `37.9 / 100 km`. With
-                        // no goal from the server the plain unit stands alone.
-                        Text(
-                            text = semester.goalKm
-                                ?.takeIf { it > 0.0 }
-                                ?.let { " / ${formatGoal(it)}" }
-                                ?: " km",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    EnrolmentLine(teacher = teacher)
-                    semester.progressPercent?.let { percent ->
-                        Spacer(Modifier.height(9.dp))
-                        ProgressBar(label = "目标", progress = percent / 100f)
-                    }
-                    semesterWindow?.let { window ->
-                        Spacer(Modifier.height(7.dp))
-                        ProgressBar(label = "期限", progress = window.fraction(LocalDate.now()))
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    HorizontalDivider()
-                    Spacer(Modifier.height(11.dp))
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        CountMetric("跑步次数", semester.semesterCount?.toString() ?: "—")
-                        CountMetric("有效次数", semester.semesterValidCount?.toString() ?: "—")
-                        // 每有效一次的平均计入里程：分子是计入成绩里程，所以分母用有效次数。
-                        // 没有有效次数时占住第三格，三格等宽的版面不塌。
-                        val average = semester.semesterValidCount?.takeIf { it > 0 }
-                            ?.let { String.format(Locale.ROOT, "%.2f km", semester.distanceKm / it) }
-                            ?: "—"
-                        CountMetric("平均", average)
-                    }
-                    if (error != null) {
-                        Spacer(Modifier.height(9.dp))
-                        Text(
-                            text = error,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * 本学期选课的一句话：`【老师】课程`，没绑定时说「未选课」。
- *
- * 选课与老师按学期一次，改绑入口在跑步记录页的顶栏；这里只是把当前归属低声说出来，不设点击。
- * 服务端没给课程名时只报老师名，不把「未提供课程」这种占位填进课程位置。
- */
-internal fun enrolmentLine(teacher: Teacher?): String {
-    teacher ?: return "未选课"
-    val className = teacher.className.takeIf {
-        it.isNotBlank() && it != TeacherMapping.UNKNOWN_CLASS_NAME
-    }
-    return if (className == null) "【${teacher.name}】" else "【${teacher.name}】$className"
-}
-
-@Composable
-private fun EnrolmentLine(teacher: Teacher?) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = "选课",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(32.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = enrolmentLine(teacher),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (teacher == null) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.testTag("semester_enrolment"),
-        )
-    }
-}
-
-@Composable
-private fun RowScope.CountMetric(label: String, value: String) {
-    // 三格等宽：一行三项各占三分之一，名与值都在格内居中。
-    Column(
-        modifier = Modifier.weight(1f),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/** 两字标签 + 进度条：里程用「目标」，学期日期用「期限」。 */
-@Composable
-private fun ProgressBar(label: String, progress: Float) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(32.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier.weight(1f).height(7.dp),
-        )
-    }
-}
-
-private fun formatGoal(km: Double): String =
-    if (km >= 10) String.format(Locale.ROOT, "%.0f km", km)
-    else String.format(Locale.ROOT, "%.1f km", km)

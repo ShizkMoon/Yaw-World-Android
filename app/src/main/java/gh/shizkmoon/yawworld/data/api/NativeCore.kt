@@ -272,6 +272,17 @@ object NativeData {
      */
     external fun semesterCard(requestJson: String): String
     /**
+     * 进展页成表。`requestJson` 是
+     * `{"records":[<records 的 bean>…],"mod":<mod 原文>,"sex":<0|1>,
+     * "zoneOffsetSeconds":<偏移秒>,"nowMillis":<墙钟>}`，返回
+     * `{"totalDistanceMeters":<米>,"weekDistanceMeters":<米>,
+     * "calendar":[{epochDay,dayOfMonth,isToday,ran}×7（周一→周日）],
+     * "best":{"week":{longestDistanceMeters,longestDurationSeconds,bestPaceSecondsPerKm},
+     * "month":{…}}}` 或 `{"error":".."}`。累计/本周跑量按 `totalDis` 求和；日历 `ran` 与
+     * best 按计入引擎判定的有效记录（`credited > 0`），与 [historyForm] 同一口径。
+     */
+    external fun progressForm(requestJson: String): String
+    /**
      * 老师绑定读成表。`requestJson` 是 `{"data":<student/get/class 的 data>}`，返回
      * `{"teachers":[{id,name,title,className,staffNo,tags,classId,teacherMid,classes,isBound}…],
      * "quitClass":<bool>,"semesterName":<string>|null,"boundTeacher":<id>|null}` 或

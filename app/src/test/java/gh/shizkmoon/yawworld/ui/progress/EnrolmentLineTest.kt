@@ -1,4 +1,4 @@
-package gh.shizkmoon.yawworld.ui.profile
+package gh.shizkmoon.yawworld.ui.progress
 
 import gh.shizkmoon.yawworld.data.model.Teacher
 import gh.shizkmoon.yawworld.data.teacher.TeacherMapping

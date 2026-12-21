@@ -1,7 +1,7 @@
 ---
 name: core-abi-surface
 description: core 的 JNI 面、客户端的消费方式、登录链三特例、位级一致性事实
-updated: 2026-12-12
+updated: 2026-12-21
 ---
 
 # core 的对外面（JNI / 路由）
@@ -10,15 +10,16 @@ updated: 2026-12-12
 
 ## JNI 面
 
-45 个 `Java_gh_shizkmoon_yawworld_data_api_Native*_*` 符号，拆在六个 Kotlin object（2026-12-14 起，object 名直接编进 JNI 符号，调用点可见归属；全部声明在 `NativeCore.kt` 一个文件里），Kotlin 声明 45 个 `external fun`，一一对应（2026-12-12 实测；此后两侧是否一致由 ywa 构建期的契约核对保证，见 [[core-artifact-contract]]）。同日两次演进：六 object 拆分与逆地理三导出退役（34→31），再并入 core 的 run 侧门（modCovers/runVerdict/savedRunPacket + credited/forms 族 13 导出，31→44），其后 `NativeSession` 增 `submitChain`（44→45）：
+50 个 `Java_gh_shizkmoon_yawworld_data_api_Native*_*` 符号，拆在七个 Kotlin object（2026-12-14 起，object 名直接编进 JNI 符号，调用点可见归属；声明在 `NativeCore.kt`，`NativeSim` 的 3 个在 `NativeSim.kt`），Kotlin 声明 50 个 `external fun`，一一对应（2026-12-21 核对；此后两侧是否一致由 ywa 构建期的契约核对保证，见 [[core-artifact-contract]]）。
 
 | object | 入口 | 层 |
 | --- | --- | --- |
 | `NativeProtocol`（10） | `apiCall`/`login`/`pathSign`/`buildRunPacket`/`savedRunPacket`/`obsPut`/`obsRunRead`/`obsPutTicketBody`/`obsReadTicketBody`/`obsTicketParse` | 官方协议 + 报文构建 |
 | `NativeRun`（8） | `begin`/`restore`/`fix`/`tick`/`screenState`/`pause`/`resume`/`finish`（旧 `NativeCore.collector*`，前缀由 object 名承担） | 跑步判定引擎 |
-| `NativeData`（14） | `schoolKey`/`schoolRoads`/`calorie`/`weight`/`cache*`（4）+ `historyTable`/`creditedToday`/`recordDetailForm`/`historyForm`/`semesterCard`/`runVerdict` | 纯数据语义 + 展示成表/判定 |
+| `NativeData`（16） | `schoolKey`/`schoolRoads`/`calorie`/`weight`/`cache*`（4）+ `historyTable`/`creditedToday`/`recordDetailForm`/`historyForm`/`semesterCard`/`progressForm`/`teacherList`/`runVerdict` | 纯数据语义 + 展示成表/判定 |
 | `NativeSource`（1） | `geojson`（旧 `NativeCore.source*`；`amap`/`nominatim` 随逆地理退役） | 第三方 HTTP |
 | `NativeSession`（10） | `sessionDocument`/`checkpoints`/`fivePoint`/`runPolicy`/`geoFencesJson`/`schoolMod*`（3）/`modCovers`/`submitChain` | 会话、校 mod 与跑步形状的文档 |
+| `NativeSim`（3） | `simRun`/`simPreview`/`simRecord` | 轨迹生成器 |
 | `NativeCore`（2） | `version`/`setHttpProxy` | 版本串与进程级传输配置 |
 
 Rust 侧符号分组见 `jni.rs` 模块头，JSON 门面 ↔ Kotlin 对照表见 `src/ffi/mod.rs`。上传 `address` 自 2026-12-14 起随快照走 school mod 的 `meta.address.city`（[[third-party-http]]），运行时逆地理整体退役；报文构包经 `SavedRunPackets` 门（`savedRunPacket`）在 core 完成。JNI 符号名把 Kotlin 包名与 object 名钉进 ABI：改包名或 object 名不产生编译错误，ywa 打包前的契约核对（[[core-artifact-contract]]）把这类不一致拦在构建期并列出对不上的符号。

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DirectionsRun
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.Icon
@@ -62,6 +63,8 @@ import gh.shizkmoon.yawworld.ui.auth.AuthViewModel
 import gh.shizkmoon.yawworld.ui.auth.LoginScreen
 import gh.shizkmoon.yawworld.ui.auth.rememberGeeTestSolver
 import gh.shizkmoon.yawworld.ui.profile.ProfileScreen
+import gh.shizkmoon.yawworld.ui.progress.ProgressScreen
+import gh.shizkmoon.yawworld.ui.progress.ProgressViewModel
 import gh.shizkmoon.yawworld.ui.simulator.SimulatorScreen
 import gh.shizkmoon.yawworld.ui.simulator.SimulatorViewModel
 import gh.shizkmoon.yawworld.ui.run.RunScreen
@@ -166,6 +169,7 @@ private fun SignedInApp(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val selectedTab = when {
+        currentRoute?.startsWith(Routes.PROGRESS) == true -> MainTab.PROGRESS
         currentRoute?.startsWith(Routes.PROFILE) == true -> MainTab.PROFILE
         currentRoute?.startsWith(Routes.SIMULATOR) == true -> MainTab.SIMULATOR
         else -> MainTab.RUN
@@ -264,18 +268,30 @@ private fun SignedInApp(
                 }
             }
 
-            composable(Routes.PROFILE) {
+            composable(Routes.PROGRESS) {
                 OpaquePage {
-                    ProfileScreen(
-                        user = user,
+                    val progressViewModel: ProgressViewModel = viewModel(
+                        factory = ProgressViewModel.factory(container),
+                    )
+                    ProgressScreen(
                         profileViewModel = profileViewModel,
+                        progressViewModel = progressViewModel,
                         selectedTeacher = selectedTeacher,
-                        modState = container.schoolModState,
                         onOpenHistory = {
                             navController.navigate(Routes.HISTORY) {
                                 launchSingleTop = true
                             }
                         },
+                    )
+                }
+            }
+
+            composable(Routes.PROFILE) {
+                OpaquePage {
+                    ProfileScreen(
+                        user = user,
+                        profileViewModel = profileViewModel,
+                        modState = container.schoolModState,
                         onSignOut = onSignOut,
                     )
                 }
@@ -451,7 +467,7 @@ private const val SHARED_AXIS_RECEDE = 24
 
 /** The three destinations that own the shell's bottom bar; every other route is a child page. */
 private fun isRootTab(route: String?): Boolean =
-    route == Routes.RUN || route == Routes.SIMULATOR || route == Routes.PROFILE
+    route == Routes.PROGRESS || route == Routes.RUN || route == Routes.SIMULATOR || route == Routes.PROFILE
 
 /**
  * An opaque backing for one navigation destination.
@@ -472,6 +488,7 @@ private fun OpaquePage(content: @Composable () -> Unit) {
 }
 
 private object Routes {
+    const val PROGRESS = "progress"
     const val RUN = "run"
     const val SIMULATOR = "simulator"
     const val PROFILE = "profile"
@@ -495,6 +512,7 @@ private enum class MainTab(
     val icon: ImageVector,
     val testTag: String,
 ) {
+    PROGRESS(Routes.PROGRESS, "进展", Icons.Rounded.Insights, "tab_progress"),
     RUN(Routes.RUN, "跑步", Icons.Rounded.DirectionsRun, "tab_run"),
     SIMULATOR(Routes.SIMULATOR, "模拟", Icons.Rounded.Timeline, "tab_simulator"),
     PROFILE(Routes.PROFILE, "我的", Icons.Rounded.Person, "tab_profile"),
