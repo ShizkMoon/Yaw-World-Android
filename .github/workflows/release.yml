@@ -42,7 +42,7 @@ jobs:
       # The current tip (the one-crate root layout). The unit tests
       # (RemoteTeacherRepositoryTest) run against this checkout, so the
       # pin must carry every behaviour the tests assert.
-      CORE_REF: abbfe7ea554522a7654fe7a448b89da2dbda7283  # full SHA: fetch by short SHA is refused
+      CORE_REF: cad6549533b7f81a838aaaf9a17c0bd7251653f3  # full SHA: fetch by short SHA is refused
     steps:
       - name: Checkout
         uses: actions/checkout@v5
