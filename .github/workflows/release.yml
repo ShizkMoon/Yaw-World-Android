@@ -43,6 +43,10 @@ jobs:
       # (RemoteTeacherRepositoryTest) run against this checkout, so the
       # pin must carry every behaviour the tests assert.
       CORE_REF: cad6549533b7f81a838aaaf9a17c0bd7251653f3  # full SHA: fetch by short SHA is refused
+      # The core repository is private: the fetch below authenticates with
+      # this fine-grained PAT (read-only Contents on yaw-world-core only,
+      # expires on its own schedule — renew before it lapses).
+      CORE_REPO_TOKEN: ${{ secrets.CORE_REPO_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -114,7 +118,7 @@ jobs:
           # oracle was deleted, there is no fallback): without the host
           # libcore.so on the test JVM's java.library.path, every test that
           # touches NativeCore or NativeSim fails by design. The core
-          # repository is public, so CI builds the debug cdylib and the gradle
+          # repository is private (secrets.CORE_REPO_TOKEN), so CI builds the debug cdylib and the gradle
           # testOptions contract (app/build.gradle.kts) turns
           # $YAW_WORLD_CORE_HOME into java.library.path. The DLL lands in the
           # checkout's target/debug.
@@ -122,10 +126,17 @@ jobs:
           # the tests fail with NPEs instead of a clear message.
           # `git clone --depth 1 <url> <sha>` does not accept a commit, so the
           # checkout is initialised and the pinned commit fetched directly.
+          # The repository is private, so the fetch URL carries the PAT:
+          # without it GitHub answers 404 and git prompts for a username.
           clone_at() {
+            if [ -z "$CORE_REPO_TOKEN" ]; then
+              echo "::error::CORE_REPO_TOKEN secret missing; refusing to fetch the private core anonymously"
+              exit 1
+            fi
             git init -q "$2"
             git -C "$2" remote add origin "$1"
-            git -C "$2" fetch -q --depth 1 origin "$3"
+            git -C "$2" fetch -q --depth 1 \
+              "https://x-access-token:${CORE_REPO_TOKEN}@${1#https://}" "$3"
             git -C "$2" checkout -q FETCH_HEAD
           }
           clone_at "$CORE_REPO" "$RUNNER_TEMP/yaw-world-core" "$CORE_REF"
